@@ -1,0 +1,34 @@
+# Global Defensive: files that never go into the repo
+
+# Local symlinks / installs (no trailing slash, so a symlink is matched too)
+/node_modules
+/user-assets
+/user-maps
+
+# LAN host data written at run time: TLS key, room code, saves, skins
+lan/lan-tls.json
+lan/*.room
+lan/*-save*.json
+lan/gd-skins*.json
+lan/room-code.txt
+# half-written saves and downloads (writeFile <file>.tmp / <file>.part, then rename) left by a killed host
+*.tmp
+*.part
+
+# Valve file lists from local extraction runs
+exceptions*.txt
+
+# Desktop build output
+desktop/out/
+desktop/game/
+desktop/node_modules
+
+# Python (tools run by Blender's Python) and numpy dumps
+__pycache__/
+*.pyc
+*.npz
+
+# OS / editor / env
+.DS_Store
+.env*
+*.log

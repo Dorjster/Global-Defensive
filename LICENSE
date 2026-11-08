@@ -1,0 +1,15 @@
+Copyright (c) 2026 Dorjster. All rights reserved.
+
+This applies to Global Defensive's own source code, models, pictures, sounds and documentation, and not to the
+third-party parts below.
+
+Third-party parts keep their own licences and notices, which this LICENSE does not change. They are listed with their
+authors and licences in CREDITS.md: the three.js library and loaders (MIT), the meshoptimizer decoder (MIT), the Barlow
+Semi Condensed font (SIL Open Font License 1.1), the awpy and Lexogrine map reference data (MIT), the CC0 and
+CC BY 4.0 models, sounds and textures, and the Epidemic Sound recordings in dist/sounds (Epidemic Sound's, under
+Epidemic Sound's terms, not CC0 or CC BY; see CREDITS.md). The full licence texts and notices are in
+dist/THREE-LICENSE.txt, dist/fonts/OFL-BarlowSemiCondensed.txt, dist/cs-maps/LICENSES.md and
+dist/models/fp/*/LICENSE.txt.
+
+Counter-Strike and the Counter-Strike map designs are Valve Corporation's. Global Defensive is not affiliated with or
+endorsed by Valve.
