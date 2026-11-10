@@ -22,7 +22,7 @@ let n = 0; const ok = (name, cond, detail = '') => { n++; assert(cond, name + (d
   ok('no gun\'s head shot is an automatic kill (damage decides)', WEAPONS.every(w => !hitDamage(w, 'head', 5, 1, helm()).headKill)); }
 for (const w of WEAPONS) ok(w.name + ': finite magazine and reserve', w.mag > 0 && w.reserve > 0 && Array.isArray(w.pattern) && w.pattern.length >= 1 && w.pattern[0][0] === 0 && w.pattern[0][1] === 0);
 { const ak = weaponById('ak'), bare = hitDamage(ak, 'chest', 0), armored = hitDamage(ak, 'chest', 0, 1, { kevlar: 100, helmet: false }), legs = hitDamage(ak, 'legs', 0, 1, { kevlar: 100 });
-  ok('AK chest, no armor: 36', bare.hp === 36); ok('armor takes part of a body hit', armored.hp === Math.round(36 * .775) && armored.armor === Math.round((36 - armored.hp) * .5), JSON.stringify(armored));
+  ok('AK chest, no armor: 36', bare.hp === 36); ok('armor takes part of a body hit', armored.hp === Math.floor(36 * .775) && armored.armor === Math.ceil((36 - 36 * .775) * .5), JSON.stringify(armored));
   ok('legs are never armored', legs.hp === hitDamage(ak, 'legs', 0).hp && legs.armor === 0);
   const thin = hitDamage(ak, 'chest', 0, 1, { kevlar: 2 }); ok('worn-out armor lets the rest through', thin.armor === 2 && thin.hp === 36 - 4);
   const knife = hitDamage(weaponById('knife'), 'head', 0, 1, null, 40); ok('a knife to the head is not an automatic kill', !knife.headKill && knife.hp === 40); }

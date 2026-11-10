@@ -17,7 +17,7 @@ import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPist
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight } from './arena-nades.js';
-import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading } from './arena-defuse.js';
+import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy } from './arena-defuse.js';
 import { hurt, poseFeet } from './combat-logic.js';
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
 import { KNIFE_IDS, STAR_KNIVES, knifeTitle } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)
@@ -35,7 +35,7 @@ const BOT_GUNS = ['ak', 'm4', 'ak', 'smg', 'm4', 'shotgun', 'ak', 'sniper'];
 // A LAN match opens with a lobby (`lobbyMs`, normally 2 minutes): players join, pick teams and ready up, walking
 // around with no fighting; it starts at the timeout (if there are enough players) or when the host starts it.
 export const LOBBY_MS = 120000, LOBBY_MORE_MS = 30000, DIFFICULTY = { easy: { skill: .35, react: 800, head: .03, aim: .5 }, normal: { skill: .55, react: 480, head: .06, aim: 1 }, hard: { skill: .8, react: 260, head: .12, aim: 1.4 } };
-export const TIMER_LIMITS = { warmup: [0, 600], freeze: [0, 60] };   // seconds (host settings)
+export const TIMER_LIMITS = { warmup: [0, 600], freeze: [0, 15] };   // seconds (host settings; freeze at most CS2's mp_freezetime 15 — the user's rule: a host may shorten it, never lengthen it)
 const clampS = (v, [lo, hi], dflt) => { const n = Math.round(+v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt; };
 // Practice (spec §15): any map, deathmatch rules (free buying, respawns) with no time limit, and its settings: bots
 // stand still / move without shooting / fight back, infinite ammo, and the assists the client draws (bullet impacts,
@@ -53,16 +53,21 @@ export function cleanPractice(p = {}) { const god = {}; if (p.god && typeof p.go
   return out; }
 // A practice round from `now`: still until free (the freeze time), its clock running out at ends.
 export function practiceRound(P, now, n = (P.round?.n || 0) + 1) { if (!(P.roundtime > 0)) { delete P.round; return null; } const free = now + P.freezetime * 1000; return P.round = { start: now, free, ends: free + P.roundtime * 60000, n }; }
-export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs = 0, difficulty = 'normal', freezeS = 15, warmupS = null, rules = null, practice = null, reserve = null } = {}, now = Date.now()) {
+export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs = 0, difficulty = 'normal', freezeS = 15, warmupS = null, rules = null, practice = null, reserve = null, teamSelect = false } = {}, now = Date.now()) {
   if (!ARENA_MAPS[map] || ARENA_MAPS[map].stub) throw Error(ARENA_MAPS[map]?.stub ? ARENA_MAPS[map].name + ': the room has no map file for it' : 'Unknown arena map');   // (a file-only map's stand-in: arena-maps.js)
   if (practice) kind = 'dm';
   else if (ARENA_MAPS[map].kind !== kind) throw Error(ARENA_MAPS[map].name + ' is not a ' + (kind === 'defuse' ? 'Defuse' : 'Deathmatch') + ' map');
   game.mode = 'arena'; game.payday = false;
   const rm = cleanReserveMode(reserve ?? game.arena?.reserveModeNext ?? game.arena?.reserveMode);   // (v53 RESERVE: the host's reserve-ammo model — a choice queued during the last match starts with this one)
-  const slots = game.arena?.slots, knives = game.arena?.knives || {}, skins = game.arena?.skins || {}, skinsNext = game.arena?.skinsNext, srev = game.arena?.srev || 0;   // (the knives and skins people chose stay theirs from match to match; srev keeps rising: a page never takes a new table for an old one)
+  const botTeams = game.arena?.botTeams === 'manual' ? 'manual' : null, slots = game.arena?.slots, knives = game.arena?.knives || {}, skins = game.arena?.skins || {}, skinsNext = game.arena?.skinsNext, srev = game.arena?.srev || 0;   // (the knives and skins people chose stay theirs from match to match; srev keeps rising: a page never takes a new table for an old one)
   const seq = { g: game.combat?.groundSeq || 0, n: game.combat?.nadeSeq || 0, shots: game.mode === 'arena' ? game.combat?.shots : null };   // (ground items and grenades keep counting: an id never names two things on a client; shots: each client's shot numbering, freshMatch)
   game.arena = { kind, map, match: matchId(now), startedAt: now, endsAt: now + DM_MS, loadout: {}, bots: [], botSeq: 0, respawnMs: 2500, over: null, difficulty: DIFFICULTY[difficulty] ? difficulty : 'normal', lobby: lobbyMs > 0 ? { until: now + lobbyMs, started: false, ready: {}, note: '' } : null, freezeMs: clampS(freezeS, TIMER_LIMITS.freeze, 15) * 1000, warmupS: Math.round(lobbyMs / 1000), nextMap: null };
   game.arena.knives = knives; game.arena.skins = skins; game.arena.srev = srev + 1; if (skinsNext) game.arena.skinsNext = skinsNext;
+  // teamSelect (Defuse, the start screen's matches — gd-menu.js): CS2's team select — a person entering is on no side and
+  // watches until they pick one (arena-defuse.js unassigned; the M menu opens by itself). Without it (headless callers:
+  // tests, tools — no menu to pick in) a newcomer is put on the smaller side as before (assignTeam). Kept by rematch.
+  if (teamSelect) game.arena.teamSelect = true;   // (a Deathmatch map in the rotation keeps it for the next Defuse one)
+  if (botTeams) game.arena.botTeams = botTeams;   // (the host's 'Bot teams: Manual' stays from match to match — before the bots and startDefuse read it)
   if (slots) game.arena.slots = slots;   // (v53 GUNS8: the players' CS2 loadouts stay theirs from match to match — a rematch's pistol round is set up before any client sends them again)
   game.arena.rules = cleanRules(rules || {});   // Defuse match rules (host settings), fixed for this match
   game.arena.reserveMode = rm;   // (v53 RESERVE: before the bots: addBot gives them the model)
@@ -163,7 +168,7 @@ function place(game, bot, players = []) { const s = bestSpot(game, occupied(game
 // Everyone alive (players in the arena + bots), except `but`.
 function alive(game, players, but) {
   const out = []; for (const p of players) if (p.pose && !stillLoading(game, p) && p.pose.z < ARENA.maxZ && key(p.name) !== key(but) && !isDown(game, p.name)) out.push({ name: p.name, x: p.pose.x, z: p.pose.z, y: p.pose.y, fy: poseFeet(p.pose), cr: !!p.pose.crouched });   // (fy / cr: feet and hull for the bots' smoke check, sees)
-  for (const b of game.arena?.bots || []) if (key(b.name) !== key(but) && !isDown(game, b.name)) { const fy = botFloor(game, b); out.push({ name: b.name, x: b.x, z: b.z, y: EYE + fy, fy, cr: false }); } return out;
+  for (const b of game.arena?.bots || []) if (key(b.name) !== key(but) && !b.ctl && !isDown(game, b.name)) { const fy = botFloor(game, b);   /* (a controlled bot: its controller is the body — arena-defuse.js takeover) */ out.push({ name: b.name, x: b.x, z: b.z, y: EYE + fy, fy, cr: false }); } return out;
 }
 
 // A pane a grenade or a tossed gun went through (its id: map movers): broken in the map state for everyone, once.
@@ -230,7 +235,7 @@ export const loadoutOf = (game, name) => game.arena.loadout[key(name)] ??= { pri
 // A live Defuse round (fighting, bomb down, round end): a skin chosen now waits for the next freeze (arena.skinsNext) —
 // skin textures load in freeze time, never mid-fight. Freeze, warmup, the lobby and Deathmatch take it at once.
 export const skinsLive = game => { const r = game.combat?.d?.round; return !!r && (r.phase === 'live' || r.phase === 'planted' || r.phase === 'over'); };
-export const ROUND_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-zeus', 'refund', 'plant', 'defuse']);   // (v53 GUNS8: buy-zeus)
+export const ROUND_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover']);   // (v53 GUNS8: buy-zeus; bot takeover: one asked for in a round that has ended does nothing)
 export function arenaApply(game, a, name, players = [], now = Date.now(), perm = { isHost: true }) {
   if (game.mode !== 'arena' || !game.arena) throw Error('Start the arena first');
   const A = game.arena;
@@ -279,17 +284,34 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const kn = (A.knives ??= {}); kn[key(who)] = k; const ks = A.skins?.[key(who)]?.knife;   /* (v53 KNIVES final: a finish CS2 doesn't make for this knife shows its built-in look — said so) */
     return (STAR_KNIVES[k]?.name || 'Default knife') + ' equipped' + (key(who) !== key(name) ? ' on ' + who : '') + (ks && knifeLacks(k, ks.finish) ? ` · CS2 has no ${finishName(ks)} for it: its built-in look` : ''); }
   if (a.type === 'team') return changeTeam(game, name, a.team, players, now);
+  // CS2's bot takeover (Defuse): dead, watching a living bot of your side — E plays on in its body (arena-defuse.js takeover:
+  // every rule checked here on the host; the client only asks and is sent there). While you control one, no buying (CS2:
+  // the bot's wallet is its own, yours stays yours).
+  if (a.type === 'takeover') return takeover(game, name, String(a.bot || '').slice(0, 40), players, now);
+  if (['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-zeus', 'refund'].includes(a.type) && game.combat?.d?.ctl?.[key(name)]) throw Error('No buying while you control a bot');
   // Host administration (the room checks the host): pause, restart the round, move someone to spectator, the next
   // match's map. Disruptive ones are confirmed in the host's menu first.
   if (['pause', 'restart-round', 'move-spec', 'next-map'].includes(a.type)) { if (!perm.isHost) throw Error('Only the host can do that'); const d = game.combat?.d;
     if (a.type === 'next-map') { if (a.map && !mapReady(a.map)) throw Error('That map is not available'); A.nextMap = a.map || null;   /* (not built here: mid-match, this request held the room's one thread — every tick, pose and hit — for 3–7 s on a CS2 file; built during the scoreboard instead, arenaTick) */ return A.nextMap ? 'Next match: ' + (mapMeta(A.nextMap)?.name || A.nextMap) : 'Next match: same map'; }
     if (!d) throw Error('Defuse matches only');
     if (a.type === 'pause') { const on = !!a.on; if (on === !!d.paused) return on ? 'Already paused' : 'Not paused'; if (on) { d.paused = { at: now }; return 'Match paused'; }
-      const dt = now - d.paused.at, r = d.round; d.paused = null; if (r) { for (const f of ['freezeUntil', 'buyUntil', 'endsAt', 'overAt']) if (Number.isFinite(r[f]) && r[f] < 4e15) r[f] += dt; if (r.planted) r.planted.explodeAt += dt; if (r.plant) r.plant.start += dt; if (r.defuse) r.defuse.start += dt; }
+      const dt = now - d.paused.at, r = d.round; d.paused = null; if (r) { for (const f of ['freezeUntil', 'buyUntil', 'endsAt', 'overAt', 'nextAt']) if (Number.isFinite(r[f]) && r[f] < 4e15) r[f] += dt; if (r.planted) r.planted.explodeAt += dt; if (r.plant) r.plant.start += dt; if (r.defuse) r.defuse.start += dt; }
       if (A.lobby && !A.lobby.started) A.lobby.until += dt; return 'Match resumed'; }
     if (a.type === 'restart-round') { if (d.matchOver) throw Error('The match is over'); A.restarting = true; newRound(game, players, now); return 'Round restarted'; }
     if (a.type === 'move-spec') { const k = key(a.name); if (!d.teams[k]) throw Error('No such player'); applyTeam(game, k, 'spec', players, now); return a.name + ' is now a spectator'; } }
+  // The host's Bot teams (Defuse): Auto — CS2's (the bots even the sides out and one gives way for a person: balanceBots,
+  // teamRoom); Manual — the host sets how many bots play T and CT (settings botsT / botsCT) and moves single bots
+  // ('move-bot'); they stay exactly there, and the side limit counts people only. In the lobby / warmup at once, during
+  // a match from the next round (d.botNext). Everyone sees the same sides: they are d.teams, in the arena state.
+  if (a.type === 'move-bot') { if (!perm.isHost) throw Error('Only the host moves bots'); const d = game.combat?.d; if (!d) throw Error('Defuse matches only'); if (!manualBots(game)) throw Error('Set Bot teams to Manual first');
+    const b = A.bots.find(x => key(x.name) === key(a.name)); if (!b) throw Error('No such bot'); const k = key(b.name), at = d.botNext?.[k] ?? d.teams[k];
+    return moveBot(game, b, a.team === 't' || a.team === 'ct' ? a.team : at === 't' ? 'ct' : 't', players); }
   if (a.type === 'settings') { if (!perm.isHost) throw Error('Only the host changes match settings');
+    if (a.botTeams !== undefined || a.botsT !== undefined || a.botsCT !== undefined) { const d = game.combat?.d;
+      if (a.botTeams !== undefined) { if (a.botTeams !== 'auto' && a.botTeams !== 'manual') throw Error('Bot teams: Auto or Manual'); if (a.botTeams === 'manual') A.botTeams = 'manual'; else delete A.botTeams; if (d) { d.botTeams = a.botTeams; if (a.botTeams === 'auto') d.botNext = {}; } }
+      let msg = 'Bot teams: ' + (manualBots(game) ? 'Manual' : 'Auto');
+      if (a.botsT !== undefined || a.botsCT !== undefined) { if (!d) throw Error('Defuse matches only'); if (!manualBots(game)) throw Error('Set Bot teams to Manual first'); msg += ' · ' + splitBots(game, players, now, a.botsT, a.botsCT); }
+      if (a.freeze === undefined && a.warmup === undefined && a.difficulty === undefined && a.bots === undefined && a.reserve === undefined && a.preset === undefined && a.rules === undefined) return msg; }
     // Match rules: a preset and / or single fields. Before the match starts (lobby / warmup) they apply now; during a
     // match, from the next match (a running match never changes its rules mid-way).
     if (a.preset !== undefined || a.rules !== undefined) { if (a.preset !== undefined && !MATCH_PRESETS[a.preset]) throw Error('Unknown preset');
@@ -349,9 +371,10 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const am = it.ammo || fullAmmo(game, it.item); return 'Picked up ' + itemName(it.item) + (am ? ' · ' + am[0] + ' / ' + am[1] : '');
   }
   // Plant / defuse: where the client says it stands (the host's copy of its position is a few frames old and a
-  // CS2 stop still slides), as long as that agrees with the host's copy within a few units.
+  // CS2 stop still slides), as long as that agrees with the host's copy within a few units (8: arena-defuse.js ACT_TOL.accept).
+  // The host's copy goes along as the record's second anchor, so the tick never cancels what this just accepted (ACT_TOL).
   if (isDefuse(game) && ['buy-kit', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z } : null;
-    return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now); }
+    return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now, hp); }
   if (['loadout', 'buy-nade', 'buy-armor'].includes(a.type) && isDown(game, name, now)) throw Error('You are dead');
   // Undo a purchase (CS2): during buy time, in your spawn, an item bought this round and not used yet goes back for
   // its full price; a gun brings back the one it replaced if that is still lying where it was dropped.
@@ -364,7 +387,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     else if (b.kind === 'nade') { const list = l.nades || [], j = list.lastIndexOf(b.item); if (j < 0) throw Error('Already thrown'); list.splice(j, 1); }
     else if (b.kind === 'armor') { const arm = C.armor?.[k]; if (!arm || arm.kevlar < 100) throw Error('Already damaged'); arm.kevlar = b.prev.kevlar; arm.helmet = b.prev.helmet; }
     else if (b.kind === 'kit') { if (!d.kits[k]) throw Error('You no longer have it'); delete d.kits[k]; }
-    else if (b.kind === 'zeus') { if (!l.zeus) throw Error('You no longer have it'); l.zeus = false; }   // (v53 GUNS8: the Zeus x27, unfired)
+    else if (b.kind === 'zeus') { if (!l.zeus) throw Error('You no longer have it'); if (l.zeusFired || l.zeusReady) throw Error('Already used'); l.zeus = false; if (game.combat.ammo?.[k]) delete game.combat.ammo[k].zeus; }   // (v53 GUNS8: the Zeus x27, unfired — v53 ZEUS: a fired one recharges in your hands, never back for $200)
     log.splice(i, 1); charge(game, name, -b.price); return 'Refunded ' + (b.kind === 'armor' ? (b.item === 'helmet' ? 'Kevlar + Helmet' : 'Kevlar Vest') : b.kind === 'kit' ? 'Defuse kit' : itemName(b.item)) + ' · +$' + b.price; }
   if (a.type === 'loadout' || a.type === 'buy') {
     // Buying a gun: one primary and one pistol at most; the one you had drops at your feet with its rounds.
@@ -381,13 +404,13 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
       if (isDefuse(game) && item) bought(game, name, { kind: 'gun', item, slot, price: PRICE[item] ?? 0, prev: old ? { item: old, ammo: had, ground, ...(was !== key(name) ? { own: was } : {}) } : null }); }
     return (isDefuse(game) ? 'Bought ' : 'Loadout · ') + [l.primary && weaponById(l.primary).name, l.secondary && weaponById(l.secondary).name].filter(Boolean).join(' + ') + (dropped.length ? ' · dropped your ' + dropped.join(' and ') : '');
   }
-  // v53 GUNS8: the Zeus x27 (CS2's Equipment column, $200: one charge — combat-logic takeShots spends it) and the
+  // v53 GUNS8: the Zeus x27 (CS2's Equipment column, $200: one charge — combat-logic takeShots spends it, combatTick recharges it 30 s later: v53 ZEUS) and the
   // player's CS2 loadouts (weapons-data LOADOUT_KEYS: per side the starting pistol s0, 4 pistols, 5 Mid-Tier, 5 rifles —
   // what the buy menu offers and, in Defuse, the host sells; s0 the CT starting pistol from the next spawn). Small fields:
   // loadout.zeus (true); arena.slots[name] { ct: { s0: 'usps', … }, t: { … } } (host only: not in arenaView).
   if (a.type === 'buy-zeus') { const l = loadoutOf(game, name); if (l.zeus) throw Error('You already have a Zeus x27');
     if (isDefuse(game)) { const e = buyError(game, name, poseOf(players, name), now); if (e) throw Error(e); if ((game.combat.d.money[key(name)] ?? rulesOf(game).start) < PRICE.zeus) throw Error('Not enough money ($' + PRICE.zeus + ')'); pay(game, name, 'zeus'); bought(game, name, { kind: 'zeus', item: 'zeus', price: PRICE.zeus }); }
-    l.zeus = true; delete l.zeusSpent; setAmmo(game, name, 'zeus', null); return 'Bought Zeus x27'; }
+    l.zeus = true; delete l.zeusSpent; delete l.zeusReady; delete l.zeusFired; setAmmo(game, name, 'zeus', null); return 'Bought Zeus x27'; }   // (v53 ZEUS: a new one, full — no recharge pending)
   if (a.type === 'slots') { const sl = cleanSlots(a.slots); (A.slots ??= {})[key(name)] = sl; A.dirty = true; return 'Loadout saved'; }
   if (a.type === 'buy-armor') {
     const kind = a.kind === 'helmet' ? 'helmet' : 'kevlar', C = game.combat, k = key(name), arm = (C.armor ??= {})[k] ??= { kevlar: 0, helmet: false };
@@ -424,6 +447,22 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   throw Error('Unknown arena action');
 }
 
+// Manual bot teams: a bot to `side` — at once in the lobby / warmup (its side's pistol, a spot there), else at the next round.
+const botsNow = game => !!game.arena.lobby && !game.arena.lobby.started || game.combat.d?.round?.phase === 'warmup';
+function moveBot(game, b, side, players) { const d = game.combat.d, k = key(b.name);
+  if (botsNow(game)) { if (d.botNext) delete d.botNext[k]; if (d.teams[k] !== side) seatBot(game, players, b, side); return b.name + ' is now ' + TEAM_NAME[side]; }
+  if (d.teams[k] === side) { if (d.botNext) delete d.botNext[k]; return b.name + ' stays ' + TEAM_NAME[side]; }
+  (d.botNext ??= {})[k] = side; return b.name + ' joins the ' + TEAM_NAME[side] + ' next round'; }
+// Manual bot teams: wantT bots on T and wantCT on CT (either left out: as it is) — bots added or removed (the last ones
+// of a side with too many) now, as the Bots setting does, then moved with moveBot. → 'T n · CT m' (+ when).
+function splitBots(game, players, now, wantT, wantCT) { const A = game.arena, d = game.combat.d, sideOf = b => d.botNext?.[key(b.name)] ?? d.teams[key(b.name)];
+  const has = s => A.bots.filter(b => sideOf(b) === s), num = (v, s) => v === undefined ? has(s).length : Math.max(0, Math.min(MAX_BOTS, Math.floor(+v) || 0));
+  const want = { t: num(wantT, 't'), ct: num(wantCT, 'ct') }; if (want.t + want.ct > MAX_BOTS) throw Error('At most ' + MAX_BOTS + ' bots');
+  for (const b of A.bots.filter(b => sideOf(b) !== 't' && sideOf(b) !== 'ct')) { A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game); }   // (a bot with no side: none should be — dropped)
+  for (const s of ['t', 'ct']) while (A.bots.length > want.t + want.ct && has(s).length > want[s]) { const b = has(s).pop(); A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game); }
+  while (A.bots.length < want.t + want.ct) { const s = has('t').length < want.t ? 't' : 'ct', b = addBot(game, now, players); if (botsNow(game)) seatBot(game, players, b, s); else { d.teams[key(b.name)] = s; botArm(b, defaultPistol(s)); } }   // (a bot added mid-round sits it out: defuseTick's newcomer rule)
+  for (const s of ['t', 'ct']) { const o = s === 't' ? 'ct' : 't'; for (const b of has(s).slice(want[s]).reverse()) moveBot(game, b, o, players); }
+  return 'T ' + want.t + ' · CT ' + want.ct + (botsNow(game) || !Object.keys(d.botNext || {}).length ? '' : ' from the next round'); }
 function removeBot(game) { const A = game.arena, b = A.bots.pop(); if (!b) return null; const k = key(b.name), C = game.combat; for (const f of ['hp', 'down', 'kills', 'deaths', 'assists']) if (C[f]) delete C[f][k]; if (C.d) { delete C.d.teams[k]; delete C.d.money[k]; if (C.d.bomb?.carrier === k) C.d.bomb.carrier = null; } return b; }
 // Players present in the arena (from the room roster): not bots.
 const humans = (players, game) => players.filter(p => !p.bot && p.pose && !stillLoading(game, p));   // (still loading this map: not here yet — arena-defuse.js members)
@@ -464,19 +503,19 @@ function freshMatch(game) { const A = game.arena, C = game.combat, keep = { grou
   if (keep.rev !== undefined) C.rev = keep.rev; if (keep.clock !== undefined) C.clock = keep.clock; if (keep.shots) C.shots = keep.shots;   // (shots: where each client's shot / reload numbering is — a sequence, not match state: the next match's first shot costs its round)
   if (keep.mapState) C.mapState = { map: A.map, v: (keep.mapState.v || 0) + 1, doors: {}, broken: {}, hp: {} };   // doors shut, glass whole
   A.loadout = {}; A.deathDrops = {}; A.over = null; A.restarting = false;
-  for (const b of A.bots) { b.weapon = null; b.target = null; b.cover = null; b.path = null; b.avoid = null; b.retake = false; b.dead = false; b.blindUntil = 0; b.reloadUntil = 0; b.magInAt = 0; } }
+  for (const b of A.bots) { b.ctl = null; b.ctlDown = null; b.ctlGone = false; b.ctlPose = null; b.weapon = null; b.target = null; b.cover = null; b.path = null; b.avoid = null; b.retake = false; b.dead = false; b.blindUntil = 0; b.reloadUntil = 0; b.magInAt = 0; } }
 // The match is over: the next one, on the host's next map or the same map, with the host's settings (bots, difficulty,
 // freeze time, the rules queued during this match) — a full new match (startArena). People keep their sides (Defuse);
 // new bots even them out, and round 1 places everyone on their own side's spots.
 // (map: the host's change-map / restart choice; else the scheduled next map, else this one.)
 export function rematch(game, players = [], now = Date.now(), map = null) {
-  const A = game.arena, C = game.combat, id = map || (A.nextMap && ARENA_MAPS[A.nextMap] && !ARENA_MAPS[A.nextMap].stub ? A.nextMap : A.map), m = ARENA_MAPS[id], teams = C.d?.teams ? { ...C.d.teams } : null;
-  startArena(game, { map: id, kind: m.kind, bots: A.bots.length, difficulty: A.difficulty, freezeS: (A.freezeNext ?? A.freezeMs ?? 15000) / 1000, rules: A.rulesNext || A.rules, practice: A.practice || null }, now);
-  if (teams && game.combat.d) { for (const [k, t] of Object.entries(teams)) if (!/^bot /.test(k)) game.combat.d.teams[k] = t; balanceBots(game, players); game.arena.restarting = true; newRound(game, players, now); }
+  const A = game.arena, C = game.combat, manual = manualBots(game), id = map || (A.nextMap && ARENA_MAPS[A.nextMap] && !ARENA_MAPS[A.nextMap].stub ? A.nextMap : A.map), m = ARENA_MAPS[id], teams = C.d?.teams ? { ...C.d.teams } : null;
+  startArena(game, { map: id, kind: m.kind, bots: A.bots.length, difficulty: A.difficulty, freezeS: (A.freezeNext ?? A.freezeMs ?? 15000) / 1000, rules: A.rulesNext || A.rules, practice: A.practice || null, teamSelect: !!A.teamSelect }, now);
+  if (teams && game.combat.d) { for (const [k, t] of Object.entries(teams)) if (!/^bot /.test(k) || manual && game.combat.d.teams[k]) game.combat.d.teams[k] = t; balanceBots(game, players); game.arena.restarting = true; newRound(game, players, now); }   // (Manual bot teams: the bots keep the host's sides too — same names, same order; balanceBots is off)
   return game.arena; }
 // A request made in a match or round that has since ended (it crossed the change on the network) — a hit, a throw, a buy,
 // a drop, a pickup, a door: refused (the message), else null. Requests without ids (older clients, tests) are not judged.
-export const EPOCH_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-zeus', 'refund', 'plant', 'defuse', 'throw', 'drop', 'pickup', 'use', 'break', 'hit']);
+export const EPOCH_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover', 'throw', 'drop', 'pickup', 'use', 'break', 'hit']);
 export function epochError(game, a) { if (!a || !EPOCH_BOUND.has(a.type) || game?.mode !== 'arena') return null; const A = game.arena, rid = game.combat?.d?.round?.id;
   if (a.match !== undefined && A?.match && a.match !== A.match) return 'That match has ended';
   if (a.round !== undefined && rid && a.round !== rid) return 'That round has ended'; return null; }
@@ -503,23 +542,75 @@ const NO_SHIFT = new Set(['startedAt', 'spawnTo', 'respawnedAt', 'feed', 'ground
 export function shiftClock(game, ms, now = Date.now()) { if (!(ms > 0) || game?.mode !== 'arena') return 0; let n = 0; const lo = now - ms - 864e5, hi = now + 864e5;
   const walk = (o, depth) => { if (!o || typeof o !== 'object' || depth > 6) return; for (const k of Object.keys(o)) { if (depth === 0 && NO_SHIFT.has(k)) continue; const v = o[k]; if (typeof v === 'number') { if (v > lo && v < hi && v > 1e12) { o[k] = v + ms; n++; } } else if (v && typeof v === 'object') walk(v, depth + 1); } };
   walk(game.arena, 0); walk(game.combat, 0); return n; }
+// The team pick's side rule: ONE function for the host (changeTeam below) and the M menu (gd-team-loadout.js sideRoom:
+// the FULL chip, the Auto-select preview), so what the menu greys and what the host refuses cannot drift.
+// teams: d.teams (key → 't' | 'ct' | 'spec'); meKey: the one asking (his own seat left out); present: the keys in the match
+// now (players and bots); bots: the bot keys (in the arena's bot order); o.pending / o.botMoves: d's moves waiting for the
+// next round, counted on their NEW side (two Auto-selects in one round must not both see the same smaller side).
+// → { ok, over, giveWay, count: { t, ct }, humans: { t, ct } } — a side may be at most one ahead of the other once you join
+// it (over: it would be more), unless a bot of that side gives way (giveWay: its key — one not already moving).
+// o.botTeams 'manual' (the host's Bot teams: Manual, d.botTeams): people alone are counted for the limit, no bot gives way.
+export function teamRoom(teams, meKey, side, present, bots, o = {}) {
+  const pending = o?.pending || null, flip = new Set(); for (const b of o?.botMoves || []) flip.has(b) ? flip.delete(b) : flip.add(b);
+  const sideOf = k => { let s = pending?.[k] ?? teams?.[k]; if (flip.has(k) && (s === 't' || s === 'ct')) s = s === 't' ? 'ct' : 't'; return s; };
+  const c = { t: 0, ct: 0 }, h = { t: 0, ct: 0 };
+  for (const k of new Set([...Object.keys(teams || {}), ...Object.keys(pending || {})])) { if (k === meKey || !present.has(k)) continue; const s = sideOf(k); if (s !== 't' && s !== 'ct') continue; c[s]++; if (!bots.has(k)) h[s]++; }
+  if (side !== 't' && side !== 'ct') return { ok: true, over: false, giveWay: null, count: c, humans: h };
+  const manual = o?.botTeams === 'manual', other = side === 't' ? 'ct' : 't', over = manual ? h[side] + 1 - h[other] > 1 : c[side] + 1 - c[other] > 1; let giveWay = null;   // (Manual bot teams: the host placed the bots — only people are balanced, and no bot gives way)
+  if (over && !manual) for (const b of bots) if (b !== meKey && present.has(b) && !flip.has(b) && sideOf(b) === side) { giveWay = b; break; }
+  return { ok: !over || !!giveWay, over, giveWay, count: c, humans: h };
+}
+// CS2's Auto-select, in order: the side with fewer humans; then fewer players (bots too); then the side you are on (no
+// needless move); then the side behind on score; then CT. humans / count: teamRoom's (you left out).
+export function sideOrder(humans, count, score = {}, cur = null) {
+  if (humans.t !== humans.ct) return humans.t < humans.ct ? 't' : 'ct'; if (count.t !== count.ct) return count.t < count.ct ? 't' : 'ct';
+  if (cur === 't' || cur === 'ct') return cur; const st = score?.t || 0, sc = score?.ct || 0; return st !== sc ? (st < sc ? 't' : 'ct') : 'ct';
+}
+// → the side Auto-select puts meKey on (o: teamRoom's, plus score: d.score) — never one the balance rule refuses.
+export function autoTeam(teams, meKey, present, bots, o = {}) {
+  const r = { t: teamRoom(teams, meKey, 't', present, bots, o), ct: teamRoom(teams, meKey, 'ct', present, bots, o) };
+  const want = sideOrder(r.t.humans, r.t.count, o?.score, o?.pending?.[meKey] ?? teams?.[meKey]), other = want === 't' ? 'ct' : 't';
+  return r[want].ok || !r[other].ok ? want : other;
+}
 // M: change team. In the lobby / warmup at once; during a match at the next round (the round in play stays fair).
-// Balance: a side may not get two more players than the other, unless a bot gives way.
+// Balance: a side may not get two more players than the other, unless a bot gives way (teamRoom). 'auto': Auto-select —
+// the HOST picks the side (autoTeam) and applies it in this same call, so two players pressing it at once are decided one
+// after the other on the room's one thread and land on different sides (older clients still send 't' / 'ct').
 function changeTeam(game, name, team, players, now) {
   const d = game.combat.d, k = key(name); if (!d) throw Error('Deathmatch has no teams');
-  if (!['t', 'ct', 'spec'].includes(team)) throw Error('Choose Terrorists, Counter-Terrorists or Spectator'); const cur = d.teams[k];
-  if (cur === team && !d.pending?.[k]) return 'You are already ' + TEAM_NAME[team];
-  if (team !== 'spec') { const c = { t: 0, ct: 0 }; for (const [kk, t] of Object.entries(d.teams)) if (kk !== k && c[t] !== undefined && (players.some(p => key(p.name) === kk) || game.arena.bots.some(b => key(b.name) === kk))) c[t]++;
-    const other = team === 't' ? 'ct' : 't', botOnTeam = game.arena.bots.find(b => d.teams[key(b.name)] === team);
-    if (c[team] + 1 - c[other] > 1) { if (!botOnTeam) throw Error(TEAM_NAME[team] + ' would have too many players'); (d.botMoves ??= []).push(key(botOnTeam.name)); } }
-  const now_ = game.arena.lobby && !game.arena.lobby.started || d.round?.phase === 'warmup';
-  if (now_) { applyTeam(game, k, team, players, now); return 'You are now ' + TEAM_NAME[team]; }
-  (d.pending ??= {})[k] = team; return 'You join the ' + TEAM_NAME[team] + ' next round';
+  const bots = new Set(game.arena.bots.map(b => key(b.name))), present = new Set(bots); for (const p of players) present.add(key(p.name));
+  const auto = team === 'auto', say = m => auto ? 'Auto-select: ' + m[0].toLowerCase() + m.slice(1) : m, cur = d.teams[k];
+  // A move already waiting for the next round is taken back first (and the bot that was to give way for it stays): the
+  // new pick is judged without it — picking the side you are on now cancels it (before: it queued a move to the same
+  // side, and the next round took the loadout and ammo as for a side change).
+  const old = d.pending?.[k] !== undefined ? { side: d.pending[k], gave: d.gave?.[k] } : null; if (old) dropPending(d, k);
+  const undo = e => { if (old) { d.pending[k] = old.side; if (old.gave) { (d.botMoves ??= []).push(old.gave); (d.gave ??= {})[k] = old.gave; } } throw e; };
+  if (auto) team = autoTeam(d.teams, k, present, bots, d);
+  if (!['t', 'ct', 'spec'].includes(team)) undo(Error('Choose Terrorists, Counter-Terrorists, Auto-select or Spectator'));
+  if (old && cur === team) return say('You stay on ' + TEAM_NAME[team]);
+  if (cur === team) return say('You are already ' + TEAM_NAME[team]);
+  let give = null; if (team !== 'spec') { const r = teamRoom(d.teams, k, team, present, bots, d);
+    if (r.over) { if (!r.giveWay) undo(Error(TEAM_NAME[team] + ' would have too many players')); give = r.giveWay; } }
+  // At once: in the lobby / warmup, and a spectator (one who has not picked yet too) joining a side in the freeze time —
+  // CS2 spawns you then; later in a round you wait for the next one.
+  const now_ = game.arena.lobby && !game.arena.lobby.started || d.round?.phase === 'warmup' || (cur === 'spec' || !cur) && team !== 'spec' && d.round?.phase === 'freeze' && !d.matchOver;
+  if (now_) { applyTeam(game, k, team, players, now, give); return say('You are now ' + TEAM_NAME[team]); }
+  (d.pending ??= {})[k] = team; if (give) { (d.botMoves ??= []).push(give); (d.gave ??= {})[k] = give; } return say('You join the ' + TEAM_NAME[team] + ' next round');
 }
+// k's move waiting for the next round taken back, with the bot move queued to make room for it (d.gave: person → bot).
+function dropPending(d, k) { const b = d.gave?.[k]; if (b) { const i = (d.botMoves || []).indexOf(b); if (i >= 0) d.botMoves.splice(i, 1); delete d.gave[k]; } if (d.pending) delete d.pending[k]; }
 const TEAM_NAME = { t: 'Terrorists', ct: 'Counter-Terrorists', spec: 'Spectator' };
-export function applyTeam(game, k, team, players, now) {
-  const d = game.combat.d, C = game.combat; d.teams[k] = team; if (d.pending) delete d.pending[k]; delete game.arena.loadout[k]; delete (C.ammo ??= {})[k]; if (d.bomb?.carrier === k) d.bomb.carrier = null;
-  for (const bk of d.botMoves || []) if (d.teams[bk]) d.teams[bk] = d.teams[bk] === 't' ? 'ct' : 't'; d.botMoves = [];
+// give: the bot that gives way for this move (teamRoom), moved now too. Only k's own queued moves are touched (another
+// player's move waiting for the next round keeps its bot move: before, every queued bot move was applied here).
+export function applyTeam(game, k, team, players, now, give = null) {
+  const d = game.combat.d, C = game.combat; if (d.ctl) { const ck = d.ctl[k] ? k : ctlBy(d, k); if (ck) releaseCtl(game, ck, 'back', players, now); }   // (bot takeover: a move (the host's move-spec, of the controller or of the bot) gives the body back first — the bot plays on where it is with its HP, gear and the bomb; never its death)
+  // The bomb leaves with its carrier's move: dropped where they stand (a quiet toss, as G) — before, it vanished for the round.
+  if (d.bomb?.carrier === k) { const bb = game.arena.bots.find(x => key(x.name) === k), pp = bb ? null : poseOf(players, k);   // (a bot: at its feet, as its death drop)
+    if (bb) dropItem(game, 'c4', bb.x, bb.z, botFloor(game, bb), k, now); else if (pp) dropItem(game, 'c4', pp.x, pp.z, Math.max(0, (pp.y ?? EYE) - EYE), k, now, null, { ...tossOf(pp), q: 1 }); d.bomb.carrier = null; }
+  dropPending(d, k); d.teams[k] = team; delete game.arena.loadout[k]; delete (C.ammo ??= {})[k];
+  // The bot giving way is seated on its new side now too (its side's pistol, a spot in that spawn): flipping its side alone
+  // left it in the old spawn holding the old side's pistol for the round (a freeze-time join).
+  const gb = give && (d.teams[give] === 't' || d.teams[give] === 'ct') && game.arena.bots.find(x => key(x.name) === give); if (gb) seatBot(game, players, gb, d.teams[give] === 't' ? 'ct' : 't');
   if (team === 'spec') { C.down[k] = { until: 4e15, by: '', weapon: 'spectating' }; return; }
   delete C.down[k]; C.hp[k] = MAX_HP; const at = freeSpot(game, players, team, k); C.spawnTo[k] = { at: now, x: at.x, z: at.z, ...(at.y !== undefined ? { y: at.y } : {}) };
 }
@@ -562,7 +653,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   // Doors and breakables: bots open the doors they reach and smash what blocks their way (they walk the map's paths,
   // which run through doorways and vents); the host's collision follows the state.
   { const movers = ARENA_MAPS[A.map]?.movers; if (movers?.length && A.bots.length) { let st = null;
-      for (const b of A.bots) { if (isDown(game, b.name, now)) continue; const x = b.x - ARENA.cx, z = b.z - ARENA.cz;
+      for (const b of A.bots) { if (b.ctl || isDown(game, b.name, now)) continue; const x = b.x - ARENA.cx, z = b.z - ARENA.cz;
         movers.forEach((m, id) => { const d = boxDist(m.box, x, z); if (d > 2.2) return; st ??= mapStateOf(game);
           if (m.kind === 'break') { const feet = botFloor(game, b); if (!m.pane && !st.broken[id] && d < 1.2 && feet > m.box[4] - 3 && feet < m.box[5]) { st.broken[id] = 1; st.v++; changed = true; } }   // (what's in their way at their height — a vent, boards; never a window they pass)
           else if (!st.doors[id]?.open) { let side = awaySide(m, x, z); const bx = sg => m.open?.[m.kind === 'rotdoor' ? (sg < 0 ? '-' : '+') : 'open'];   // (never swung into a body: the other way, or not yet)
@@ -608,6 +699,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   if (C.ground?.length) { const n = C.ground.length; C.ground = C.ground.filter(it => it.item === 'c4' || now - it.at < GROUND_MS); if (C.ground.length !== n) changed = true; }
   for (const bot of A.bots) {
     if (isDown(game, bot.name, now)) { bot.dead = true; continue; }
+    if (bot.ctl) continue;   // (bot takeover: a player plays it — no AI, no reload, no pickups: arena-defuse.js)
     if (bot.dead && !C.d) { bot.dead = false; place(game, bot, players); botArm(bot, bot.weapon || 'pistol'); changed = true; }
     if (!bot.weapon) botArm(bot, defaultPistol(C.d?.teams?.[key(bot.name)]));
     if (botSeat(bot, now)) changed = true;   // (v53 RELOAD: its magazine seated at CS2's moment — every tick, in sight of an enemy or behind cover)
@@ -706,9 +798,11 @@ const wp = (g, i) => { const [x, z] = g.map.spawns[i]; return [ARENA.cx + x, ARE
 // Bots as roster entries, so every client draws, hears and can shoot them like players.
 // (each pose stamped with the tick that moved it — not when the roster went out: rosters also go out between ticks, as
 // players' poses arrive, and a later stamp on a position that hadn't moved made bots stop and lurch on everyone's screen)
+// (bot takeover: a controlled bot — and one that died controlled, for the rest of the round — is not in it: its body is its
+// controller's, drawn, heard and hit as that player)
 export function botRoster(game) {
-  return (game.mode === 'arena' && game.arena?.bots || []).map((b, i) => ({ id: b.id, name: b.name, role: 'bot', bot: true, color: [0xff879e, 0xe2e779, 0x7ca1ff, 0xc5a27d][i % 4], slot: -1,
-    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 } } }));   // (own: the player whose gun it carries — skins.js skinFor's hint)
+  return (game.mode === 'arena' && game.arena?.bots || []).map((b, i) => b.ctl || b.ctlGone ? null : ({ id: b.id, name: b.name, role: 'bot', bot: true, color: [0xff879e, 0xe2e779, 0x7ca1ff, 0xc5a27d][i % 4], slot: -1,
+    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 } } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
 }
 // The player whose gun a bot carries (picked up from the ground), or null: a bot's own guns take no skin.
 const botOwn = b => b.own && b.own.w === b.weapon ? b.own.k : null;

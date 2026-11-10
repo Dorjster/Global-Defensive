@@ -54,7 +54,9 @@ function match(label) {
   // Rounds 4–12 (CTs win each); then halftime.
   const before = Object.fromEntries(players.map(p => [k(p), teamOf(g, p.name)]));
   for (let r = 4; r <= 12; r++) { tick(DEFUSE.overMs + 100); follow(); tick(DEFUSE.freezeMs + 100); killAll(side('ct')[0], side('t')); tick(100); }
-  tick(DEFUSE.overMs + 100);
+  check(`${label}: round 12's end is halftime — CS2's 15 s pause on top of the 7 s gap`, d.round.half === true && d.round.nextAt === d.round.overAt + DEFUSE.overMs + DEFUSE.halftimeMs, JSON.stringify({ half: d.round.half, gap: d.round.nextAt - d.round.overAt }));
+  tick(DEFUSE.overMs + 100); check(`${label}: …still the round's end after 7 s`, d.round.phase === 'over' && d.n === 12, d.round.phase);
+  tick(DEFUSE.halftimeMs);
   check(`${label}: after 12 rounds the sides swap, money resets, scores follow the teams`, players.every(p => teamOf(g, p.name) !== before[k(p)]) && players.every(p => d.money[k(p)] === DEFUSE.start) && d.n === 13, JSON.stringify({ n: d.n, score: d.score }));
   roundSpawns(13);
   // To 13: the team that was CT (now T) wins the next round by elimination.

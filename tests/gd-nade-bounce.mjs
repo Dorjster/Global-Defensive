@@ -19,7 +19,7 @@ import { buildNadeMesh } from '../tools/maps/nade-mesh.mjs';
 import { createNadeMesh, windowPanes } from '../dist/nade-mesh.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { parseCs2Map } from '../dist/cs2-map.js';
-import { stepNade, simThrow, setNadeProbe, BOUNCE, NADE_DT, NADE_MS, NADES } from '../dist/arena-nades.js';
+import { stepNade, simThrow, setNadeProbe, BOUNCE, NADE_DT, NADE_MS, NADES, NADE_BOX, NADE_H, setNadeHull } from '../dist/arena-nades.js';
 let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 const near = (a, b, e) => Math.abs(a - b) <= e, HU = 2.54 / 16.5, f2 = v => (+v).toFixed(2);
 // Quads (two triangles each) and boxes (12 triangles) → a mesh as the game reads it from a map file.
@@ -37,7 +37,7 @@ const F = 500, M = meshOf((T, see) => { quad(T, see, [[-F, 0, -F], [F, 0, -F], [
 // (as mapBoxes gives it: a list of boxes — one far off here — carrying the map's grenade mesh and its doors)
 // (the map wrapper's contact as bsp-map.js gives it: an out with room for 7 also gets the touched face's normal — faceOf)
 const FO = new Float64Array(3), wrap = m => ({ tris: m.tris, blocked: m.blocked, first: m.first, contact: (x, y, z, r, out) => { if (!m.contact(x, y, z, r, out)) return false; if (out.length > 6 && m.faceOf(FO)) { out[4] = FO[0]; out[5] = FO[1]; out[6] = FO[2]; } return true; } });
-const boxes = Object.assign([{ minX: 9e5, maxX: 9e5 + 1, minZ: 9e5, maxZ: 9e5 + 1, y0: 0, y1: 1 }], { nadeMesh: wrap(M), movers: [] }), bounds = { minX: -F, maxX: F, minZ: -F, maxZ: F }, R = .35;
+const boxes = Object.assign([{ minX: 9e5, maxX: 9e5 + 1, minZ: 9e5, maxZ: 9e5 + 1, y0: 0, y1: 1 }], { nadeMesh: wrap(M), movers: [] }), bounds = { minX: -F, maxX: F, minZ: -F, maxZ: F }, R = NADE_H;   // (the shipped hull's reach — what it rests at over a floor, its reach from a wall: the ball's .35)
 const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g.rest; i++) stepNade(g, boxes, bounds, dt, bodies); return g; };
 // 1 · the 45 % reflection: a straight drop on the floor leaves straight up at 0.45 of its speed.
 { const g = { x: 0, y: 2, z: 0, vx: 0, vy: -100, vz: 0, grav: 1e-9, still: 0 }; let k = 0; while (g.vy < 0 && k++ < 64) stepNade(g, boxes, bounds, NADE_DT);
@@ -65,9 +65,15 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
   const h = { x: 0, y: 72 * HU + R + .01, z: 0, vx: 0, vy: -50 * HU, vz: 0, grav: 1e-9, still: 0, by: 'Bo' }; stepNade(h, boxes, bounds, NADE_DT, body);
   check('…a slow one landing on a head is stopped there (speed² < 30²), not at rest (a player is no floor)', h.vy === 0 && h.vx === 0 && !h.rest, 'v ' + f2(h.vy / HU) + ' u/s, rest ' + !!h.rest); }
 // 6 · the box hull at an edge: dropped just past the wall's top outer edge (x 101…101.35: the ball touches the edge,
-//     not the face), it leaves straight up off the axial plane — a ball's rounded normal threw it sideways.
+//     not the face), it leaves straight up off the axial plane — a ball's rounded normal threw it sideways (boxWayOut).
+//     And Source's own ±2-unit box (arena-nades.js NADE_HULL 'box' — built, measured, not shipped): set down with its
+//     middle 1.5 units out over a ledge it RESTS on it (its flat bottom still meets the top), as Source's box does ("so
+//     we rest on the ground"); 2.1 out — past its half-size — it falls. (Ours resolves overlap, not a swept trace.)
 { const g = { x: 101.2, y: 300.5, z: 0, vx: 0, vy: -50, vz: 0, grav: 1e-9, still: 0 }; let k = 0; while (g.vy < 0 && k++ < 64) stepNade(g, boxes, bounds, NADE_DT);
-  check('off an edge it answers with a plane (the box hull: up), not a rounded normal', near(g.vx, 0, 1e-6) && g.vy > 0, 'v ' + f2(g.vx) + ', ' + f2(g.vy)); }
+  check('off an edge it answers with a plane (the box hull: up), not a rounded normal', near(g.vx, 0, 1e-6) && g.vy > 0, 'v ' + f2(g.vx) + ', ' + f2(g.vy));
+  setNadeHull('box'); const drop = dx => { const q = { x: 101 + dx, y: 300 + NADE_BOX + .001, z: 0, vx: 0, vy: 0, vz: 0, still: 0 }; for (let i = 0; i < 200 && !q.rest; i++) stepNade(q, boxes, bounds, NADE_DT); return q; };
+  const on = drop(1.5 * HU), off = drop(2.1 * HU); setNadeHull('ball');
+  check('…(the box, held back) a box half over a ledge rests on it (its middle 1.5 units out), 2.1 out it falls (its half-size: 2 units)', on.rest && near(on.y, 300 + NADE_BOX, .01) && near(on.x, 101 + 1.5 * HU, 1e-6) && !(off.rest && off.y > 299), `1.5: rest ${!!on.rest} at y ${f2(on.y)} · 2.1: y ${f2(off.y)}`); }
 // 7 · CS2's window panes: a see-through box 0.5 thick, 84 × 68 (nuke_window_84x68's size) is found (its box) and left
 //     out of the grenades' copy of the triangles, the file's own untouched; a grenade clip box 1.0 thick of the same size,
 //     and a solid 0.5 one, stay. On the user's Nuke and Anubis (if present) they become breakable glass panes (cs2-map.js).
@@ -75,7 +81,8 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
   const C = wp && createNadeMesh({ ...W.raw, tri: wp.tri }), b0 = wp?.boxes[0] || [];
   check('CS2\'s window panes (thin see-through boxes) are found, and left out of the grenades\' copy', wp?.boxes.length === 1 && near(b0[3] - b0[0], .5, .2) && near(b0[4] - b0[1], 68, .2) && near(b0[5] - b0[2], 84, .2) && !C.contact(-1, 30, 40, 2, o) && !C.contact(.25, 30, 40, 2, o) && W.contact(.25, 30, 40, 2, o), 'boxes ' + JSON.stringify(wp?.boxes));
   check('…a grenade clip box 1 unit thick and a solid pane stay', C.contact(199, 30, 40, 2, o) && C.contact(399, 30, 40, 2, o));
-  const got = {}; for (const id of ['nuke', 'anubis']) { const f = new URL('../user-maps/' + id + '.bsp', import.meta.url); if (!existsSync(f)) continue; const P = parseCs2Map(readFileSync(f)), ws = P.entities.filter(e => e.window);
+  const got = {}; for (const id of ['nuke', 'anubis']) { const f = ((await import('./lib/maps-dir.mjs')).mapsDir() || 'user-maps') + '/' + id + '.bsp';   // (v53 LINEUPS A: tests/lib/maps-dir.mjs)
+    if (!existsSync(f)) continue; const P = parseCs2Map(readFileSync(f)), ws = P.entities.filter(e => e.window);
     got[id] = ws.length + (ws.every(e => e.pane && e.classname === 'func_breakable') ? '' : ' (not all breakable panes)'); }
   check('…on the user\'s CS2 maps they become breakable glass panes (Nuke 8, Anubis 15)', String(got.nuke ?? 8) === '8' && String(got.anubis ?? 15) === '15', JSON.stringify(got)); }
 // 7b · glass: a breakable pane breaks and the grenade flies on at 0.4 of its velocity (Source's breakthrough); a CS2

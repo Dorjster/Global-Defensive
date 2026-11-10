@@ -54,6 +54,27 @@ const jn = await p.evaluate(() => ({ h: document.querySelector('#ss-sub h2')?.te
 check('Join: the game-only form (no engineer title; on the room\'s own page no address field)', jn.h === 'Join a LAN game' && !jn.title && !jn.addr && jn.name === 'Player', JSON.stringify(jn));
 await p.click('[data-start=credits]'); await p.waitForTimeout(200);
 check('Credits: Global Defensive / created by Darja', await p.evaluate(() => /Global Defensive\s*created by\s*Darja/i.test(document.querySelector('.ss-credits')?.innerText || '')));
+// v1.1 redesign: the bundled UI font, the keyboard (↑ ↓, 1–4, Esc back), nothing clipped at laptop sizes, reduced motion.
+check('the bundled UI font is loaded (GD UI, offline-safe)', await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('700 20px "GD UI"') && [...document.fonts].some(f => f.family.replace(/"/g, '') === 'GD UI' && f.status === 'loaded'); }));
+await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+check('Esc closes the open panel back to the menu (the start screen stays)', await p.evaluate(() => document.getElementById('ss-sub').hidden && !document.getElementById('start-screen').hidden && !document.getElementById('start-screen').classList.contains('ss-has-sub') && __infra.lab.campaignUI.startOpen));
+await p.evaluate(() => document.querySelector('#start-screen [data-start=arena]').focus()); await p.keyboard.press('ArrowDown');
+check('ArrowDown: Play → Practice', await p.evaluate(() => document.activeElement?.dataset.start === 'practice'));
+await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
+check('ArrowUp wraps from Play to the last item', await p.evaluate(() => { const it = [...document.querySelectorAll('#start-screen .ss-rail [data-start]')]; return document.activeElement === it[it.length - 1]; }));
+await p.keyboard.press('2'); await p.waitForFunction(() => document.querySelector('#ss-sub h2')?.textContent === 'Practice', null, { timeout: 5000 }).catch(() => {});
+check('key 2 opens Practice', await p.evaluate(() => document.querySelector('#ss-sub h2')?.textContent === 'Practice' && !document.getElementById('ss-sub').hidden));
+await p.evaluate(() => document.getElementById('ss-ar-name').focus()); await p.keyboard.press('2');
+check('typing in a field is left alone (2 typed, the panel kept)', await p.evaluate(() => document.getElementById('ss-ar-name').value.endsWith('2') && document.querySelector('#ss-sub h2')?.textContent === 'Practice'));
+await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+check('Esc in a field: leaves the field, the next Esc the panel', await p.evaluate(() => document.getElementById('ss-sub').hidden));
+for (const [w, h] of [[1200, 740], [1280, 720], [1366, 768]]) { await p.setViewportSize({ width: w, height: h }); await p.click('[data-start=arena]'); await p.waitForSelector('#ss-ar-solo'); await p.waitForTimeout(450);
+  const clip = await p.evaluate(() => [...document.querySelectorAll('#start-screen [data-start], .gd-go button')].map(b => { const r = b.getBoundingClientRect(); return { id: b.dataset.start || b.id, out: r.left < 0 || r.top < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || !r.width }; }).filter(x => x.out).map(x => x.id));
+  check(`${w}×${h}: no menu item or Play button clipped`, !clip.length, clip.join(',')); }
+await p.setViewportSize({ width: 1440, height: 900 });
+await p.emulateMedia({ reducedMotion: 'reduce' }); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+check('reduced motion: no animation on the menu', await p.evaluate(() => getComputedStyle(document.querySelector('#start-screen .ss-card')).animationName === 'none' && getComputedStyle(document.querySelector('#start-screen .ss-bg-grad')).animationName === 'none'));
+await p.emulateMedia({ reducedMotion: 'no-preference' });
 check('no page errors (room page)', errs.length === 0, errs.slice(0, 3).join(' | '));
 
 // The desktop's Join form (address field): an Infra Simulator room is refused, a Global Defensive room is joined.

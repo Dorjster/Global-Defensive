@@ -47,8 +47,8 @@ function match(rules, players = ['Ann', 'Cy']) {
   const d = () => g.combat.d, tick = ms => { arenaTick(g, P, .05, t += ms); };
   const win = k => { const side = d().teams[k.toLowerCase()], r = d().round; assert.equal(r.phase, 'live', 'round live before ending it');
     if (side === 'ct') r.endsAt = t + 1; else { r.phase = 'planted'; r.planted = { x: ARENA.cx + M.siteGoals.A[0], z: ARENA.cz + M.siteGoals.A[1], y: 0, site: 'A', at: t, explodeAt: t + 1, by: 'x' }; }
-    tick(50); assert.equal(r.winner, side, 'the round went to ' + k); if (!d().matchOver) tick(DEFUSE.overMs + 50); };
-  return { g, P, d, win, tick, get t() { return t; } };
+    tick(50); assert.equal(r.winner, side, 'the round went to ' + k); if (!d().matchOver) { m.halves += r.half ? 1 : 0; tick(r.nextAt - t + 50); } };   // (r.nextAt: the round-end gap, + the halftime pause before a side swap)
+  const m = { g, P, d, win, tick, halves: 0, get t() { return t; } }; return m;
 }
 const teamScore = (d, k) => d.score[d.teams[k]];
 
@@ -64,9 +64,17 @@ for (const ff of [false, true]) { const m = match({ ff }, ['A1', 'B1', 'A2', 'B2
     ok('friendly fire off: a team mate takes no damage, is never killed, and nobody pays', dmg === 0 && !isDown(m.g, y, m.t + 3000) && d.money[x] === money, JSON.stringify({ dmg, money: d.money[x] })); }
   else ok('friendly fire on: a third of the damage', dmg > 0 && dmg < 20, dmg); }
 
+// ── The freeze: the host's, at most CS2's 15 s (the user's rule), 15 by default ──
+{ let t = 3e10; const g = { levels: {} }; startArena(g, { map: 'dust2', kind: 'defuse', bots: 0, lobbyMs: LOBBY_MS, freezeS: 30 }, t); const P = [{ id: 'h', name: 'Host', pose: at(M.t[0]) }]; arenaTick(g, P, .05, t += 50);
+  ok('a match asked with 30 s of freeze starts with 15', g.arena.freezeMs === 15000, g.arena.freezeMs);
+  arenaApply(g, { type: 'settings', freeze: 60 }, 'Host', P, t); ok('the host may not set more than 15 s', g.arena.freezeMs === 15000, g.arena.freezeMs);
+  arenaApply(g, { type: 'settings', freeze: 8 }, 'Host', P, t); ok('…a shorter one is kept', g.arena.freezeMs === 8000);
+  const h = { levels: {} }; startArena(h, { map: 'dust2', kind: 'defuse', bots: 0 }, t); ok('default 15 s', h.arena.freezeMs === 15000 && DEFUSE.freezeMs === 15000); }
+
 // ── Regulation: halftime swap, first to `win` ──
 { const m = match({ win: 5 }); const side0 = m.d().teams.ann;
   for (let i = 0; i < 4; i++) m.win(i % 2 ? 'Cy' : 'Ann');
+  ok('halftime after round 4 (first to 5) came after CS2\'s pause: r.half, the gap 7 + 15 s', m.halves === 1);
   ok('halftime after win − 1 rounds (4 for first to 5): sides swap, money back to the start', m.d().teams.ann !== side0 && m.d().money.ann === 800 && teamScore(m.d(), 'ann') === 2, JSON.stringify([m.d().teams, m.d().score]));
   m.win('Ann'); m.win('Ann'); ok('not over at 4', !m.d().matchOver); m.win('Ann'); ok('first to 5 wins', m.d().matchOver?.winner === m.d().teams.ann && teamScore(m.d(), 'ann') === 5); }
 
@@ -80,6 +88,7 @@ const tie = (m, w) => { for (let i = 0; i < 2 * (w - 1); i++) m.win(i % 2 ? 'Cy'
   ok('MR3: 4–4 goes to overtime', !d().matchOver && d().n === 9);
   ok('overtime starts with $10,000 each, sides as they were', d().money.ann === 10000 && d().money.cy === 10000, JSON.stringify(d().money));
   const sideOT = d().teams.ann; m.win('Ann'); m.win('Cy'); m.win('Ann');   // 6–5 after three overtime rounds
+  ok('regulation\'s halftime, then the overtime\'s after its 3rd round: two pauses', m.halves === 2, m.halves);
   ok('overtime halftime after 3 rounds: sides swap, $10,000 again', d().teams.ann !== sideOT && d().money.ann === 10000 && teamScore(d(), 'ann') === 6, JSON.stringify([d().teams, d().score, d().money]));
   m.win('Cy'); m.win('Ann'); ok('7–6: not yet', !d().matchOver); m.win('Cy');   // 7–7 after six: the block is drawn
   ok('a drawn block (7–7) plays another one, $10,000 again', !d().matchOver && d().money.ann === 10000 && teamScore(d(), 'ann') === 7, JSON.stringify([d().score, d().money]));

@@ -19,8 +19,8 @@
 // 'inspect_variation', option weights [2, 1, 1] over Inspect0 = lookat01, Inspect1 = lookat02, Inspect2 = none — so
 // lookat01 twice as often as lookat02 where a knife has both).
 export const STAR_KNIVES = {
-  butterfly: { name: 'Butterfly Knife', cls: 'weapon_knife_butterfly', dir: 'knife_butterfly', icon: 'knife_butterfly', inspects: 1 },
-  stiletto: { name: 'Stiletto Knife', cls: 'weapon_knife_stiletto', dir: 'knife_stiletto', icon: 'knife_stiletto', inspects: 1 },
+  butterfly: { name: 'Butterfly Knife', cls: 'weapon_knife_butterfly', dir: 'knife_butterfly', icon: 'knife_butterfly', inspects: 3 },
+  stiletto: { name: 'Stiletto Knife', cls: 'weapon_knife_stiletto', dir: 'knife_stiletto', icon: 'knife_stiletto', inspects: 2 },
   m9: { name: 'M9 Bayonet', cls: 'weapon_knife_m9_bayonet', dir: 'knife_m9', icon: 'knife_m9_bayonet', inspects: 1 },
   karambit: { name: 'Karambit', cls: 'weapon_knife_karambit', dir: 'knife_karambit', icon: 'knife_karambit', inspects: 1 },
   bayonet: { name: 'Bayonet', cls: 'weapon_bayonet', dir: 'knife_bayonet', icon: 'bayonet', inspects: 1 },
@@ -29,7 +29,9 @@ export const STAR_KNIVES = {
   flip: { name: 'Flip Knife', cls: 'weapon_knife_flip', dir: 'knife_flip', icon: 'knife_flip', inspects: 1 },
   nomad: { name: 'Nomad Knife', cls: 'weapon_knife_outdoor', dir: 'knife_outdoor', icon: 'knife_outdoor', inspects: 2 },
 };
-// (the stiletto, too, has a lookat02 in the install; its set was built before v53 with lookat01 only)
+// (v53 INSPECT: the Butterfly has three — its own graph, viewmodel_knife_butterfly.vnmgraph, weights [2, 1, 1] — and the
+// Stiletto two; their sets built before v53 have lookat01 only until export_missing.py rebuilds them with every variant.
+// The weights a set plays come from its manifest entry, fp-view.js inspectVariants; this count is what CS2 has.)
 // (v53 KNIVES final) CS2's draw choice: viewmodel_knife.vnmgraph+skeleton / +outdoor, DeployOptions0/1 — a
 // Parameterized Clip Selector on deploy_variation, m_optionWeights [1, 8, 1] over draw_<k>, draw2_<k> and an empty
 // clip, m_bIgnoreInvalidOptions true: the rare draw_<k> (the Nomad's 2.23 s flourish) 1 time in 9, draw2 (1.0 s, as
@@ -39,7 +41,9 @@ export const DRAW_RARE = 1;
 // and the Flip have one) when the draw clip's CNmIDEvent WPN_INSPECT_USE_DRAW_VERSION is on — seconds from the draw's
 // start. draw_bayonet.vnmclip: m_flDuration 1.1667, events 0–0.142857 and 0–0.285714 (fractions of the clip, as
 // fp_sounds.py reads clip events) → 0.333 s; draw_flip.vnmclip: m_flDuration 1.0, 0–0.4 → 0.4 s.
-export const INSPECT_DRAW_S = { bayonet: 0.333, flip: 0.4 };
+// (v53 INSPECT: the M9 too — draw_m9's event 0–11 frames at 30: 0.367 s. A set rebuilt with its variants reads the
+// window from its manifest, every draw's own: fp-view.js; this table is for a set without them.)
+export const INSPECT_DRAW_S = { bayonet: 0.333, flip: 0.4, m9: 0.367 };
 // The new ones (v53): what tests and the asset pack list check.
 export const NEW_KNIVES = ['bayonet', 'skeleton', 'talon', 'flip', 'nomad'];
 // Every pick a player may make, in the M menu's order: the default, then the star knives.

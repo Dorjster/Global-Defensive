@@ -85,7 +85,7 @@ check('short streak (user: about 8 m, runs to the landing spot), not a long CS2 
 P.clear();
 
 // 3 · the effects: your shots and others' (fun-pistol), no meshes made per shot.
-const s2 = new THREE.Scene(), fx = createPistolEffects(s2, { camera: () => cam }), gfxPool = o => o === fx.gunfx?.mesh || o === fx.gunfx?.shells, kids = () => s2.children.filter(o => !gfxPool(o)).length;   // (v53 GUNS: the two fixed CS2 flash / shell pools, made with the effects — gd-gunfx.js — are not per-shot meshes)
+const s2 = new THREE.Scene(), fx = createPistolEffects(s2, { camera: () => cam }), gfxPool = o => o === fx.gunfx?.mesh || o === fx.gunfx?.shells || o === fx.tracers.arcMesh,   /* (v53 ZEUS: the Zeus's fixed arc pool too) */ kids = () => s2.children.filter(o => !gfxPool(o)).length;   // (v53 GUNS: the two fixed CS2 flash / shell pools, made with the effects — gd-gunfx.js — are not per-shot meshes)
 const end = (x, z) => ({ point: new THREE.Vector3(x, 9, z), normal: null, flesh: false });
 fx.update(0); const before = kids(), muzzle = new THREE.Vector3(.5, 8, -1);
 let drawnBy = id => { fx.tracers.clear(); let c = 0; for (let k = 1; k <= 9; k++) { fx.shootAt(muzzle, [end(0, -100)], { id, n: k }); c += fx.tracers.active; fx.tracers.clear(); } return c; };

@@ -73,7 +73,7 @@ for (const m of MAPS) { const L = seedsFor(m), s = L.filter(l => l.kind === 'smo
     ok('another map has its own file', (await req('/api/lineups/dust2')).j.lineups.length === 0);
   } finally { await room.close?.(); room.server?.close?.(); } }
 // ── the preview: the throw's own steps, into a reused flight, without garbage ──
-{ let boxes = [], bounds = null, label = 'no map (flat)'; const F = 'user-maps/mirage.bsp';
+{ let boxes = [], bounds = null, label = 'no map (flat)'; const F = (await import('./lib/maps-dir.mjs')).mapsDir() + '/mirage.bsp';   // (v53 LINEUPS A: tests/lib/maps-dir.mjs)
   if (existsSync(F) && readFileSync(F).subarray(0, 4).toString() === 'CS2M') { useMapFile('mirage', readFileSync(F)); const M = ARENA_MAPS.mirage, [W, D] = M.size; boxes = mapBoxes(M, ARENA.cx, ARENA.cz); bounds = { minX: ARENA.cx - W / 2, maxX: ARENA.cx + W / 2, minZ: ARENA.cz - D / 2, maxZ: ARENA.cz + D / 2 }; label = 'CS2 Mirage';
     var fr = mapFrame(M, ARENA.cx, ARENA.cz); }
   let seed = 777; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, G = {}, P = {}; let same = 0;
@@ -90,7 +90,14 @@ for (const m of MAPS) { const L = seedsFor(m), s = L.filter(l => l.kind === 'smo
   const still = n => { for (let i = 0; i < n; i++) FPv.hold('smoke', s, arr); }, moving = n => { for (let i = 0; i < n; i++) { s.pitch += 1e-7; FPv.hold('flash', s, arr); } };
   const heap = (f, n) => { f(2000); const r = () => { gc(); gc(); const h0 = process.memoryUsage().heapUsed; f(n); return process.memoryUsage().heapUsed - h0; }; return Math.min(r(), r(), r()); };
   const f0 = FPv.flights, dStill = heap(still, 200000); ok('a still aim: nothing flown again, nothing allocated (200 000 frames grow the heap < 64 KB)', FPv.flights === f0 && dStill < 64 * 1024, (dStill / 1024).toFixed(1) + ' KB');
-  const dMove = heap(moving, 20000); ok('a moving aim: one flight a frame, no object kept (< 1 KB a flight of short-lived numbers)', dMove / 20000 < 1024, (dMove / 20000).toFixed(0) + ' B a flight'); }
+  const dMove = heap(moving, 20000); ok('a moving aim: one flight a frame, no object kept (< 1 KB a flight of short-lived numbers)', dMove / 20000 < 1024, (dMove / 20000).toFixed(0) + ' B a flight');
+  // v53 LINEUPS: the session's frames (now passed): a moving aim flies at most once every 40 ms; the last change is flown
+  // once the wait is over, still or not, and the line then is exactly the throw's
+  { const T = createFlightPreview(() => boxes, () => bounds), a2 = new Float32Array(260 * 3), q = { ...s }; let t = 1000; const f0 = T.flights;
+    for (let i = 0; i < 20; i++, t += 5) { q.pitch += 1e-4; T.hold('smoke', q, a2, t); } const fMoving = T.flights - f0;
+    for (let i = 0; i < 10; i++, t += 5) T.hold('smoke', q, a2, t); const fAll = T.flights - f0, g = T.g, ref2 = simThrow('smoke', throwPacket(q), boxes, bounds, 8000);
+    ok('the preview while the aim moves: one flight per 40 ms (100 ms of 5 ms frames: 3), the last aim flown after it stops, then nothing', fMoving === 3 && fAll === 4 && g.x === ref2.x && g.z === ref2.z && g.n === ref2.n, `${fMoving} moving, ${fAll} in all`);
+    T.hold('flash', q, a2, t); ok('…a new grenade kind flies at once', T.flights - f0 === 5); } }
 // v53 S2 review: lineup_save records how it is thrown (the words, else the last throw), and standing on a spot costs
 // nothing per frame (the practice tools cache each lineup's look in place(); aimOff reads the lineup's cached angles).
 { const a = saveArgs('Window from cart right jump'), b = saveArgs('My smoke', { strength: 'medium', jt: 1 }), c = saveArgs('', null, 1), d = saveArgs('Mid walk both');

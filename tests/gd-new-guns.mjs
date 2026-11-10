@@ -7,7 +7,7 @@
 //    the starting pistol s0, then 4 pistols, 5 Mid-Tier and 5 rifles, any gun of the category in any slot, the file's
 //    defaults; checked against the install's items_game.txt when this computer has it). The host sells a player who
 //    sent a loadout only its guns, keeps it across a rematch; the starting pistol follows slot s0.
-//  · ZEUS: $200 in Defuse, after the knife in the arsenal, one charge (fired, it leaves the loadout), kills through a
+//  · ZEUS: $200 in Defuse, after the knife in the arsenal, one charge (fired, it recharges — v53 ZEUS, tests/gd-zeus.mjs), kills through a
 //    helmet at arm's length, nothing past its 120 HU m_flRange.
 //  · R8: the primary waits REVOLVER.prepMs for the hammer (let go before: no shot); the secondary fans at once and then
 //    every 0.4 s (m_flCycleTime[1]); the host accepts the fan's rate.
@@ -148,7 +148,7 @@ const rec = (a, b, nn, ft, h = 7.9) => ({ type: 'hit', target: 'b', weapon: 'zeu
 { const t0 = 3e9, { g, P, a, b } = zeusAt(10, t0); takeShots(g, 'Ann', 4e6, 'zeus');   // (the pose stream's numbering)
   const r = combatApply(g, rec(a, b, 4e6 + 1, 100), 'Ann', P, 'a', t0 + 5000);
   ok('the Zeus at 65 HU (10 units) kills through a helmet and a vest in one shot (500, armour ratio 2)', hpOf(g, 'Bo') === 0 && r.dmg >= 100, J(r));
-  ok('…and its one charge is gone: out of the loadout (ITEM_FLAG_EXHAUSTIBLE)', !g.arena.loadout.ann.zeus && !arenaArsenalOf(g, 'Ann').includes('zeus') && ammoOf(g, 'Ann', 'zeus')[0] === 0); }
+  ok('…and its one charge is spent but the Zeus stays yours, recharging (v53 ZEUS: CS2\'s 30 s — tests/gd-zeus.mjs)', g.arena.loadout.ann.zeus && arenaArsenalOf(g, 'Ann').includes('zeus') && ammoOf(g, 'Ann', 'zeus')[0] === 0 && g.arena.loadout.ann.zeusReady > 0); }
 { const t0 = 3.1e9, { g, P, a, b } = zeusAt(25, t0); takeShots(g, 'Ann', 4e6, 'zeus');
   assert.throws(() => combatApply(g, rec(a, b, 4e6 + 1, 100), 'Ann', P, 'a', t0 + 5000), /range|Missed|reach/i); n++;
   ok('the Zeus at 162 HU (25 units, past m_flRange 120): no hit', hpOf(g, 'Bo') === 100); }
@@ -192,12 +192,12 @@ const frames = (P, ms, fps = 60) => { let left = ms; while (left > 0) { const dt
   ok('open-B#14: the loop\'s sounds once per shell, the intro\'s before, the outro\'s after the last', J(sch.map(([s, e]) => [+s.toFixed(3), e[1][0]])) === J([[.1, 'intro'], [.5, 'insert'], [.7, 'add'], [1, 'insert'], [1.2, 'add'], [1.5, 'insert'], [1.7, 'add'], [2.2, 'pump']]), J(sch));
   const out = []; ok('…into the caller\'s array (no allocation per reload but the pairs)', shellSchedule(c, { intro: .4, loop: .5, n: 1 }, out) === out && out.length === 4); }
 
-// ── The Zeus's own tracer (weapon_tracers_taser: blue, the whole path at once, 0.4 s) — GUNS8 final, review ──
+// ── The Zeus's own look (weapon_tracers_taser: two blue wires, the whole path at once, 0.4 s) — GUNS8 final, v53 ZEUS ──
 { const { createTracers, TASER } = await import('../dist/gd-tracers.js'); const cam = new THREE.PerspectiveCamera(74, 1.6, .1, 1000); cam.position.set(0, 9, 5);
   const Z = createTracers(new THREE.Scene(), { camera: () => cam }), o = new THREE.Vector3(0, 9, 0), e = [{ point: new THREE.Vector3(0, 9, -15) }];
-  Z.shot(o, e, 'zeus', 1); Z.update(.016); const c = Z.buffers.col, p = Z.buffers.pos;
-  ok('the Zeus: its own blue streak (CS2 weapon_tracers_taser_wire2 [149, 218–232, 255]), the whole path at once', Z.drawn === 1 && c[2] > c[0] * 2 && Math.abs(p[8] - -15) < .01, J([Z.drawn, c[0], c[2], p[8]]));
-  Z.update(TASER.life); ok('…gone after its 0.4 s life', Z.drawn === 0 && Z.active === 0);
+  Z.shot(o, e, 'zeus', 1); Z.update(.016); const c = Z.buffers.acol, p = Z.buffers.apos, q = Z.arcQuads;
+  ok('the Zeus: its own blue arcs (CS2 weapon_tracers_taser_wire2 [149, 218–232, 255]), the whole path at once — no bullet streak', Z.drawn === 0 && Z.arcs === 1 && q === 2 * TASER.segs + 1 && c[2] > c[0] * 2 && Math.abs(p[(2 * TASER.segs - 1) * 12 + 8] - -15) < .01, J([Z.drawn, Z.arcs, q, c[0], c[2]]));
+  Z.update(TASER.life); ok('…gone after its 0.4 s life', Z.arcs === 0 && Z.active === 0 && Z.arcQuads === 0);
   Z.shot(o, e, 'ak', 1); Z.update(.016); ok('…a gun\'s streak keeps CS2\'s orange bullet look', Z.drawn === 1 && Z.buffers.col[0] > Z.buffers.col[2]); }
 
 // ── SOUNDS: G9–G11 ──

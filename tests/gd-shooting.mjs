@@ -115,22 +115,24 @@ const yawTo = (f, x, z) => Math.atan2(-(x - f.x), -(z - f.z)), pitchTo = (f, x, 
 const fresh = (prim = 'ak', t0 = 3e9) => { const g = { levels: {} }; startArena(g, { map: 'yard', bots: 0 }, t0); const a = { x: spot.x, y: 9.7, z: spot.z }, b = { x: spot.x + 30, y: 9.7, z: spot.z, yaw: 0 }; a.yaw = yawTo(a, b.x, b.z);
   const P = [{ id: 'a', name: 'Ann', pose: a }, { id: 'b', name: 'Bo', pose: b }]; arenaApply(g, { type: 'loadout', primary: prim }, 'Ann', P, t0); return { g, P, a, b }; };
 // A client-like record aimed at height h above the target's feet (yaw offset dyaw), shot n, trigger time ft.
+// The AK's chest hit at the 30 units fresh() sets them apart (CS2 truncates: 35).
+const AK30 = damageFor(weaponById('ak'), 'chest', 30);
 const rec = (wpn, a, b, nn, ft, h = 7.9, extra = {}) => ({ type: 'hit', target: 'b', weapon: wpn, n: nn, ft, eye: [a.x, a.y, a.z], look: [pitchTo(a, b.x, h, b.z), yawTo(a, b.x, b.z) + (extra.dyaw || 0)], pu: [0, 0], ia: weaponById(wpn).acc.stand, zone: 'chest', ...extra });
 { const { g, P, a, b } = fresh(); const t = 3e9 + 5000;
-  let r = combatApply(g, rec('ak', a, b, 1001, 100), 'Ann', P, 'a', t); ok('a chest shot the host traced: 36 (AK, CS2)', r.dmg === 36 && r.zone === 'chest', JSON.stringify(r));
-  assert.throws(() => combatApply(g, rec('ak', a, b, 1001, 100), 'Ann', P, 'a', t + 1), /Already counted/); n++; ok('…the same shot again adds nothing (HP down by one hit only)', hpOf(g, 'Bo') === 64);
-  r = combatApply(g, rec('ak', a, b, 1002, 200), 'Ann', P, 'a', t + 5); ok('SHOOT-02: the next shot 100 ms later on the shooter\'s clock, arriving 5 ms after: counted', r.dmg === 36, JSON.stringify(r));
+  let r = combatApply(g, rec('ak', a, b, 1001, 100), 'Ann', P, 'a', t); ok('a chest shot the host traced: 35 (AK at 30 units, CS2: 36 × .98^(195/500) = 35.7, truncated)', r.dmg === AK30 && AK30 === 35 && r.zone === 'chest', JSON.stringify(r));
+  assert.throws(() => combatApply(g, rec('ak', a, b, 1001, 100), 'Ann', P, 'a', t + 1), /Already counted/); n++; ok('…the same shot again adds nothing (HP down by one hit only)', hpOf(g, 'Bo') === 100 - AK30);
+  r = combatApply(g, rec('ak', a, b, 1002, 200), 'Ann', P, 'a', t + 5); ok('SHOOT-02: the next shot 100 ms later on the shooter\'s clock, arriving 5 ms after: counted', r.dmg === AK30, JSON.stringify(r));
   assert.throws(() => combatApply(g, rec('ak', a, b, 1003, 230), 'Ann', P, 'a', t + 400), /Too fast/); n++;
-  ok('…one 30 ms after it on the shooter\'s clock is too fast, however late it arrives (no damage)', hpOf(g, 'Bo') === 100 - 72, hpOf(g, 'Bo'));
+  ok('…one 30 ms after it on the shooter\'s clock is too fast, however late it arrives (no damage)', hpOf(g, 'Bo') === 100 - 2 * AK30, hpOf(g, 'Bo'));
   // Reordered: 1005 then 1004 (both a cycle apart from what came before).
   const S0 = 4e6, { g: g2, P: P2, a: a2, b: b2 } = fresh(); takeShots(g2, 'Ann', S0 + 3, 'ak');   // (the pose stream has numbered the shots so far — a game client's numbering, from 1e6 up)
   combatApply(g2, rec('ak', a2, b2, S0 + 5, 500), 'Ann', P2, 'a', t); r = combatApply(g2, rec('ak', a2, b2, S0 + 4, 400), 'Ann', P2, 'a', t + 1);
-  ok('reordered delivery: both land, each round charged once', hpOf(g2, 'Bo') === 100 - 72 && ammoOf(g2, 'Ann', 'ak')[0] === 30 - 2, JSON.stringify([hpOf(g2, 'Bo'), ammoOf(g2, 'Ann', 'ak')]));
+  ok('reordered delivery: both land, each round charged once', hpOf(g2, 'Bo') === 100 - 2 * AK30 && ammoOf(g2, 'Ann', 'ak')[0] === 30 - 2, JSON.stringify([hpOf(g2, 'Bo'), ammoOf(g2, 'Ann', 'ak')]));
   poseAmmo(g2, 'Ann', { n: S0 + 5, r: 0, w: 'ak' }, 'ak'); ok('the pose with those numbers charges nothing more', ammoOf(g2, 'Ann', 'ak')[0] === 28);
   assert.throws(() => combatApply(g2, rec('ak', a2, b2, S0 + 5 + 600, 9e9), 'Ann', P2, 'a', t + 9000), /Unknown shot/); n++; ok('SHOOT-12: a number 600 past the last is refused and charges nothing', ammoOf(g2, 'Ann', 'ak')[0] === 28);
   // A forged zone: the record says head, the ray goes through the chest.
   const { g: g3, P: P3, a: a3, b: b3 } = fresh(); r = combatApply(g3, rec('ak', a3, b3, 3001, 0, 7.9, { zone: 'head', head: true }), 'Ann', P3, 'a', t);
-  ok('a "head" claim on a chest ray scores the chest', r.zone === 'chest' && r.dmg === 36, JSON.stringify(r));
+  ok('a "head" claim on a chest ray scores the chest', r.zone === 'chest' && r.dmg === AK30, JSON.stringify(r));
   r = combatApply(g3, rec('ak', a3, b3, 3002, 100, 10.25), 'Ann', P3, 'a', t + 200); ok('a ray through the head is a head shot (the host\'s own)', r.zone === 'head', JSON.stringify(r)); delete g3.combat.down.bo; g3.combat.hp.bo = 100;   // (Bo up again for the refusals)
   assert.throws(() => combatApply(g3, rec('ak', a3, b3, 3003, 200, 7.9, { dyaw: .2 }), 'Ann', P3, 'a', t + 400), /Missed/); n++;   // (a claimed hit whose ray passes beside the body)
   const P3b = [{ ...P3[0], pose: { ...P3[0].pose, yaw: P3[0].pose.yaw + 2 } }, P3[1]];   // (a shot sent well to the side of where the shooter faced)
@@ -184,7 +186,7 @@ const rec = (wpn, a, b, nn, ft, h = 7.9, extra = {}) => ({ type: 'hit', target: 
   for (const [flick, after] of [[Math.PI, false], [1.6, false], [Math.PI, true]]) { const { g, P, a, b } = fresh(), aim = a.yaw, H = createPoseHistory();
     for (let s = 0; s <= 990; s += 33) { H.record('a', s, { ...a, yaw: aim + flick }); H.record('b', s, b); } if (after) H.record('a', 1040, { ...a, yaw: aim });
     const r = { ...rec('ak', a, b, 6e6 + 1, 1010), seen: 990 }; try { got.push(combatApply(g, r, 'Ann', rewound(H, P, r, 'a'), 'a', 3e9 + 5000).dmg); } catch (e) { got.push(e.message); } }
-  ok('flick and fire: a 180° / 92° turn whose pose has not arrived, and a 180° turn between two poses, all land (36 each)', got.every(x => x === 36), JSON.stringify(got));
+  ok('flick and fire: a 180° / 92° turn whose pose has not arrived, and a 180° turn between two poses, all land (35 each)', got.every(x => x === AK30), JSON.stringify(got));
   const { g, P, a, b } = fresh(), H = createPoseHistory(); for (let s = 0; s <= 1100; s += 33) { H.record('a', s, { ...a, yaw: a.yaw }); H.record('b', s, b); }
   const r = { ...rec('ak', a, b, 6e6 + 1, 1010, 7.9, { dyaw: 2 }), seen: 990 }; assert.throws(() => combatApply(g, r, 'Ann', rewound(H, P, r, 'a'), 'a', 3e9 + 5000), /Not where you looked/); n++;
   const H2 = createPoseHistory(); for (let s = 0; s <= 990; s += 33) { H2.record('a', s, { ...a, x: a.x - 8 }); H2.record('b', s, b); }
@@ -196,7 +198,7 @@ const rec = (wpn, a, b, nn, ft, h = 7.9, extra = {}) => ({ type: 'hit', target: 
 for (const S2 of [2e8, 2e6]) { const { g, P, a, b } = fresh(), t = 3e9 + 5000, S1 = 5e6; poseAmmo(g, 'Ann', { n: S1, r: 0, w: 'ak' }, 'ak');
   combatApply(g, rec('ak', a, b, S1 + 1, 600000, 5.8), 'Ann', P, 'a', t); poseAmmo(g, 'Ann', { n: S2, r: 0, w: 'ak' }, 'ak'); const got = [];
   for (let i = 1; i <= 2; i++) { try { got.push(combatApply(g, rec('ak', a, b, S2 + i, 5000 + i * 2000, 5.8), 'Ann', P, 'a', t + 60000 + i * 2000).dmg); } catch (e) { got.push(e.message); } delete g.combat.down?.bo; g.combat.hp.bo = 100; }
-  ok('after a reload to numbering ' + S2 + ' (' + (S2 > S1 ? 'higher' : 'lower') + ') on a fresh clock: the hits count', got.every(x => x === 45), JSON.stringify(got));
+  ok('after a reload to numbering ' + S2 + ' (' + (S2 > S1 ? 'higher' : 'lower') + ') on a fresh clock: the hits count', got.every(x => x === damageFor(weaponById('ak'), 'stomach', 30)),   /* (44: 44.6 truncated) */ JSON.stringify(got));
   assert.throws(() => combatApply(g, rec('ak', a, b, S2 + 3, 9030, 5.8), 'Ann', P, 'a', t + 70000), /Too fast/); n++;   // (…and the new session is gated again: 30 ms after its last shot)
 }
 

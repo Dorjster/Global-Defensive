@@ -32,4 +32,31 @@ ok('a picture already small enough is kept as is', await fitImage({ width: 512, 
   const { live } = await import('../dist/live-settings.js'), { savePreferences, loadPreferences } = await import('../dist/player-preferences.js');
   savePreferences({ ...loadPreferences(), detail: 'high', rim: 'off' }); ok('map detail and outline follow a change at once', live.detail === 1.6 && live.rim === false, JSON.stringify(live));
   savePreferences({ ...loadPreferences(), detail: 'auto', graphics: 'Low', rim: 'on' }); ok('map detail auto: near on Performance', live.detail === .6 && live.rim === true); }
+// the frame rate limit: 120 by default; an old save's 0 ("Auto · 60") or none reads as 120, an old 30 / 60 / 120 is kept;
+// after the mark (fpsCapV 2) 0 is "unlimited" and stays; the Settings menu offers 30–240 and Unlimited, 120 selected by default
+{ const store = {}; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+  const { defaultPreferences, loadPreferences, savePreferences, fpsCapOf, FPS_CHOICES } = await import('../dist/player-preferences.js'), K = 'infra-player-preferences', put = o => { store[K] = JSON.stringify(o); };
+  ok('fpsCap default 120', defaultPreferences.fpsCap === 120 && loadPreferences().fpsCap === 120);
+  put({ fpsCap: 0, fov: 90 }); ok('an old save: 0 (Auto · 60) → 120, the rest kept', loadPreferences().fpsCap === 120 && loadPreferences().fov === 90);
+  put({ fov: 90 }); ok('an old save without fpsCap → 120', loadPreferences().fpsCap === 120);
+  ok('an old 60 / 30 / 120 / 300 kept', [60, 30, 120, 300].every(v => (put({ fpsCap: v }), loadPreferences().fpsCap === v)));
+  put({ fpsCap: 0 }); savePreferences(loadPreferences()); ok('the migration saved with the mark: 120 stays 120', JSON.parse(store[K]).fpsCapV === 2 && loadPreferences().fpsCap === 120);
+  savePreferences({ ...loadPreferences(), fpsCap: 0 }); ok('after the mark 0 is unlimited and kept', loadPreferences().fpsCap === 0);
+  ok('fpsCapOf: junk → 120, 10 → 30, 5000 → 1000, 143.6 → 144', fpsCapOf('x') === 120 && fpsCapOf(-3) === 120 && fpsCapOf(10) === 30 && fpsCapOf(5000) === 1000 && fpsCapOf(143.6) === 144);
+  ok('choices: 30 60 90 120 144 165 240 unlimited', FPS_CHOICES.join() === '30,60,90,120,144,165,240,0');
+  const menu = (await import('node:fs')).readFileSync(new URL('../dist/gd-menu.js', import.meta.url), 'utf8'), line = menu.split('\n').find(l => l.includes('data-set="fpsCap"')) || '';
+  ok('the Settings menu builds its options from FPS_CHOICES (no "Auto · 60" any more)', /FPS_CHOICES/.test(line) && !/Auto · 60/.test(line) && /Unlimited/.test(line), line.slice(0, 120)); }
+// the music kit (Settings → Audio): CS2's default kit by default, kept in the preferences (this computer only); the menu
+// lists Random and every kit this computer imported, the saved one selected; none imported: a disabled note
+{ const store = {}; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+  const { defaultPreferences, loadPreferences, savePreferences } = await import('../dist/player-preferences.js'), { musicKitHTML } = await import('../dist/gd-menu.js'), S = await import('../dist/gd-sounds.js');
+  ok('musicKit default: CS2\'s default kit', defaultPreferences.musicKit === 'valve_cs2_01' && loadPreferences().musicKit === 'valve_cs2_01');
+  savePreferences({ ...loadPreferences(), musicKit: 'halo_01' }); ok('a chosen kit is kept', loadPreferences().musicKit === 'halo_01');
+  const h = musicKitHTML({ musicKit: 'halo_01' }, ['valve_cs2_01', 'halo_01']), opts = [...h.matchAll(/<option value="([^"]+)" ?(selected)?/g)].map(m => m[1] + (m[2] ? '*' : ''));
+  ok('the menu: Random, then every imported kit, the saved one selected', /data-set="musicKit"/.test(h) && opts.join() === 'random,valve_cs2_01,halo_01*', opts.join());
+  ok('a saved kit no longer imported: the default kit selected', /value="valve_cs2_01" selected/.test(musicKitHTML({ musicKit: 'gone_01' }, ['valve_cs2_01', 'halo_01'])));
+  ok('none imported: disabled, says how to import', /disabled/.test(musicKitHTML({}, [])) && /--kits all/.test(musicKitHTML({}, [])));
+  S.setMusicKits(['valve_cs2_01', 'halo_01']); savePreferences({ ...loadPreferences(), musicKit: 'halo_01' }); ok('the sounds follow the setting at once (infra-preferences)', S.myKit() === 'halo_01', S.myKit());
+  savePreferences({ ...loadPreferences(), musicKit: 'random' }); ok('random: one of the imported kits', ['valve_cs2_01', 'halo_01'].includes(S.myKit()));
+  S.setMusicKits([]); }
 console.log('PASS: graphics settings · ' + n + ' checks');

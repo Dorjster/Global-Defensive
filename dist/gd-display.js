@@ -104,7 +104,7 @@ export function applyBox(doc, L) {
     + 'body.gd-bars #ar-buy>div{left:max(16px,calc(var(--gd-view-w)*.05));top:calc(var(--gd-view-h)*.07);bottom:calc(var(--gd-view-h)*.05);width:min(1120px,calc(var(--gd-view-w)*.74))}'
     + 'body.gd-bars:has(#ar-buy:not([hidden])) #game-notifications{width:max(180px,min(300px,calc(var(--gd-view-w) - max(16px,calc(var(--gd-view-w)*.05)) - min(1120px,calc(var(--gd-view-w)*.74)) - 32px)))}'
     + 'body.gd-bars #ar-board>div{min-width:min(560px,calc(var(--gd-view-w) - 16px));width:min(1040px,calc(var(--gd-view-w)*.96));max-height:calc(var(--gd-view-h)*.88)}'
-    + 'body.gd-bars #ar-team>div{max-height:calc(var(--gd-view-h) - 24px);width:min(640px,calc(var(--gd-view-w)*.94))}'
+    + 'body.gd-bars #ar-team>div{max-height:calc(var(--gd-view-h) - 24px);width:min(1040px,calc(var(--gd-view-w)*.94))}body.gd-bars #ar-team>div.wide{width:min(1180px,calc(var(--gd-view-w)*.96))}'   // (the team pick's two side cards: 1040 px, as arena-ui.js; the skins tab keeps its 1180 under bars too)
     + 'body.gd-bars #campaign-panel{top:calc(var(--gd-view-h)*.04);bottom:calc(var(--gd-view-h)*.04);width:min(1100px,calc(var(--gd-view-w) - 32px))}'
     + 'body.gd-stretched #gd-x{transform:scaleX(var(--gd-sx,1));transform-origin:50% 50%}'; (doc.head || body).append(sheet); }
   if (L.on && L.stretched && L.aspect) { rs.setProperty('--gd-sx', String((L.w / L.h) / L.aspect)); body.classList.add('gd-stretched'); }

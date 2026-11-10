@@ -33,7 +33,7 @@ import { mapFrame, lineupsFor, lineupStand, aimOff, AIM_OK, HU, lineupFrom, pars
 import { createConsole } from './gd-console.js';
 import { hostNow } from './host-clock.js';
 
-const MARKS = 192, MARK_MS = 4000, PATHS = 6, PATH_MS = 8000, PTS = 260, BOUNCES = 24, LINEUPS = 16 + MAX_USER, ON_SPOT = 8 * HU, PIP_W = 288, PIP_H = 162, PIP_BOTTOM = 150, PIP_RIGHT = 16;
+const PREVIEW_MS = 40, MARKS = 192, MARK_MS = 4000, PATHS = 6, PATH_MS = 8000, PTS = 260, BOUNCES = 24, LINEUPS = 16 + MAX_USER, ON_SPOT = 8 * HU, PIP_W = 288, PIP_H = 162, PIP_BOTTOM = 150, PIP_RIGHT = 16;
 const KIND_COLOR = { smoke: 0x7fb4ff, flash: 0xf2f2f2, he: 0xff6a4a, molotov: 0xffa040, incendiary: 0xffa040, decoy: 0xb0b0b0 };
 // The preview's flight (pure — no DOM, no scene; tests/gd-lineup-library.mjs): fly(kind, s, arr) flies the release
 // state s (throwPacket's fields) with simThrow into a reused flight object, writing every 3rd step's point into arr
@@ -47,11 +47,17 @@ export function createFlightPreview(boxes, bounds) {
     F.pvx = g.vx; F.pvy = g.vy; F.pvz = g.vz; };
   F.fly = (kind, a, arr) => { F.arr = arr; F.n = 0; F.nb = 0; F.flights++; const g = simThrow(kind, a, boxes(), bounds(), kind === 'smoke' || kind === 'decoy' ? 8000 : 4000, onStep, true, G);
     if (g.n % 3 && F.n < PTS) { arr[F.n * 3] = g.x; arr[F.n * 3 + 1] = g.y; arr[F.n * 3 + 2] = g.z; F.n++; } return F.g = g; };
-  // the held grenade's flight: only when something changed since the last frame
-  const put = (i, v) => { const d = K[i] !== v; K[i] = v; return d; };
-  F.hold = (kind, s, arr) => { const st = s.strength === 'short' ? 0 : s.strength === 'medium' ? 1 : 2;
+  // the held grenade's flight: only when something changed since the last frame. now (ms; the session passes its frame
+  // time, a test may leave it out: every change flown at once): v53 LINEUPS — while the aim keeps moving, at most one
+  // flight every PREVIEW_MS (a whole flight is ~1–2 ms on an M3 and several on a low-end laptop: one a frame at 144 fps
+  // was most of the frame budget there); the last change still gets flown — on the first frame after the wait, moving
+  // or not — so a held aim always shows its own line. The same flight as the throw's, only less often while it moves.
+  const put = (i, v) => { const d = K[i] !== v; K[i] = v; return d; }; let flownAt = -Infinity, pending = false;
+  F.hold = (kind, s, arr, now) => { const st = s.strength === 'short' ? 0 : s.strength === 'medium' ? 1 : 2;
     let ch = put(0, s.x); ch = put(1, s.y) || ch; ch = put(2, s.z) || ch; ch = put(3, s.duck || 0) || ch; ch = put(4, s.vx || 0) || ch; ch = put(5, s.vy || 0) || ch; ch = put(6, s.vz || 0) || ch; ch = put(7, s.pitch) || ch; ch = put(8, s.yaw) || ch; ch = put(9, st) || ch; ch = put(10, s.jt ? 1 : 0) || ch;
-    if (!ch && kind === kindWas && arr === arrWas && F.g) return F.g; kindWas = kind; arrWas = arr; return F.fly(kind, throwPacket(s, P), arr); };
+    const same = kind === kindWas && arr === arrWas && F.g; if (!ch && !pending && same) return F.g;
+    if (same && now !== undefined && now - flownAt < PREVIEW_MS) { pending = true; return F.g; }   // (too soon: the last line stays a moment longer)
+    pending = false; flownAt = now ?? flownAt; kindWas = kind; arrWas = arr; return F.fly(kind, throwPacket(s, P), arr); };
   return F; }
 // deps (lab.js): scene, pistol, boxes(), bounds(), settings() (arena.practice), map() (its id), me() → { x y z (feet),
 // duck, pitch, yaw } or null, teleport(x, y, z, pitch, yaw) (feet), look(pitch, yaw), act(action) → Promise (an arena
@@ -141,7 +147,7 @@ export function createPractice({ scene, pistol, boxes, bounds = () => null, sett
     // yaw, strength, jt } — the release state, as the throw takes it — or null to hide it. Returns the flight's end.
     preview(kind, s) {
       if (!kind || !s || !NADES[kind]) { if (pipOn || prevGeo.drawRange.count) { prevGeo.setDrawRange(0, 0); ring.position.y = -5000; pipOn = false; pipBox.style.display = 'none'; } return null; }
-      const n0 = FL.flights, g = FL.hold(kind, s, prevArr); if (FL.flights === n0 && pipOn) return g;   // (nothing changed: the same line, ring and picture spot)
+      const n0 = FL.flights, g = FL.hold(kind, s, prevArr, performance.now()); if (FL.flights === n0 && pipOn) return g;   // (nothing changed: the same line, ring and picture spot)
       PS.x = s.x; PS.z = s.z; prevGeo.setDrawRange(0, FL.n); prevGeo.attributes.position.needsUpdate = true; ring.position.set(g.x, g.y + .05, g.z);
       // the picture: from above and behind the landing spot, along the throw
       const dx = g.x - PS.x, dz = g.z - PS.z, dl = Math.hypot(dx, dz) || 1; pipCam.position.set(g.x - dx / dl * 9, g.y + 11, g.z - dz / dl * 9); pipCam.lookAt(g.x, g.y, g.z); pipCam.updateMatrixWorld();

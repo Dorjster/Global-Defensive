@@ -9,7 +9,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 export function createComms({ lan, world, name, notify = () => {} }) {
   const css = document.createElement('style'); css.textContent = `
 #gd-feed{position:fixed;left:18px;bottom:96px;z-index:37;width:min(440px,46vw);display:flex;flex-direction:column;gap:3px;pointer-events:none;font:600 13px system-ui;text-shadow:0 1px 2px #000,0 0 3px #000}
-#gd-feed div{background:#0008;padding:3px 8px;border-radius:4px;color:#e9eef0;transition:opacity .4s}#gd-feed .t b{color:#e8b25b}#gd-feed .ct b{color:#6fb1ef}#gd-feed .radio{color:#c9f3c9}#gd-feed small{color:#9fb2bb;font-weight:600}
+#gd-feed div{background:#0008;padding:3px 8px;border-radius:4px;color:#e9eef0;transition:opacity .4s}#gd-feed .t b{color:#e8b25b}#gd-feed .ct b{color:#6fb1ef}#gd-feed .radio{color:#c9f3c9}#gd-feed small{color:#9fb2bb;font-weight:600}#gd-feed .dmg{color:#e9eef0}#gd-feed .dmg .g{color:#8fff6f}#gd-feed .dmg .t{color:#fd3535}
 #gd-chat{position:fixed;left:18px;bottom:60px;z-index:46;display:flex;gap:6px;align-items:center;background:#0b1118ee;border:1px solid #ffffff33;border-radius:6px;padding:6px 8px;font:600 13px system-ui;color:#fff}#gd-chat[hidden]{display:none}
 #gd-chat span{font:800 11px system-ui;letter-spacing:.08em;padding:2px 6px;border-radius:3px;background:#ffffff22}#gd-chat span.team{background:#2e6b8f}#gd-chat input{width:min(340px,40vw);background:transparent;border:0;outline:0;color:#fff;font:600 14px system-ui}
 #gd-radio{position:fixed;left:18px;top:50%;transform:translateY(-50%);z-index:46;background:#0b1118ee;border:1px solid #ffffff33;border-radius:6px;padding:10px 14px;font:600 13px system-ui;color:#fff;min-width:210px}#gd-radio[hidden]{display:none}#gd-radio h4{margin:0 0 6px;font:800 11px system-ui;letter-spacing:.12em;color:#9fd8ff}#gd-radio div{padding:2px 0}#gd-radio kbd{display:inline-block;min-width:16px;text-align:center;background:#ffffff22;border-radius:3px;margin-right:8px}`;
@@ -28,6 +28,12 @@ export function createComms({ lan, world, name, notify = () => {} }) {
     if (m.ping) pings.push({ x: m.ping.x, z: m.ping.z, at: performance.now(), team: m.team });
   }
   lan.onComms?.(show);
+  // HUD parity: lines of the game's own (gd-round-panel.js — your damage this round, CS2's chat-area report), not a
+  // player's: detail [{ cls, html }] (html already escaped there). Kept 22 s (CS2's stay till the round goes live: then
+  // 'gd-chat-clear' removes them; a player's lines stay). Never muted.
+  globalThis.addEventListener?.('gd-chat-print', e => { const L = Array.isArray(e?.detail) ? e.detail : []; for (const m of L) { const div = document.createElement('div'); div.className = 'sys ' + String(m?.cls || '').replace(/[^\w -]/g, ''); div.innerHTML = String(m?.html || '');
+    feed.append(div); lines.push({ div, at: performance.now(), ttl: 22000, sys: true }); while (feed.children.length > 7) { feed.firstChild.remove(); lines.shift(); } } });
+  globalThis.addEventListener?.('gd-chat-clear', () => { for (let i = lines.length - 1; i >= 0; i--) if (lines[i].sys) { lines[i].div.remove(); lines.splice(i, 1); } });
   form.addEventListener('submit', async e => { e.preventDefault(); const text = input.value.trim(); if (!text) { api.close(); return; }
     try { await lan.comms({ kind: 'say', team: toTeam, text }); api.close(); } catch (err) { notify(err.message); } });
   input.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); api.close(); } e.stopPropagation(); });
@@ -44,7 +50,7 @@ export function createComms({ lan, world, name, notify = () => {} }) {
     isTextMuted: n => muted.includes(key(n)),
     // Radar pings from team mates' calls (their own position), for 3 s.
     get pings() { const now = performance.now(); while (pings.length && now - pings[0].at > 3000) pings.shift(); return pings; },
-    update() { const now = performance.now(); for (const l of lines) { const o = now - l.at > 9000 ? '0' : '1'; if (l.div.style.opacity !== o) l.div.style.opacity = o; } },
+    update() { const now = performance.now(); for (const l of lines) { const o = now - l.at > (l.ttl || 9000) ? '0' : '1'; if (l.div.style.opacity !== o) l.div.style.opacity = o; } },
     clear() { feed.innerHTML = ''; lines.length = 0; pings.length = 0; this.radio(false); if (!form.hidden) this.close(); },
   };
   return api;

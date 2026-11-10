@@ -14,8 +14,11 @@
 // ×2.4) is not — and always falls to a shorter one. (Known limit: a move from 120 to exactly 60 Hz keeps 8.3 ms — the
 // schedule then still draws every 60 Hz tick, the thresholds sit ~4 ms lower than they should.) Allocation-free: one per
 // page, called on every rAF tick.
-// `auto`: the cap is the "Auto · 60" setting, not one the player chose — a display not much faster than it (≤ 1.3×) is
-// then not limited (75 Hz draws 75: a 60 schedule there would double every 5th frame — judder). A chosen cap is kept.
+// `auto`: a cap that is only a default, not one the player chose — a display not much faster than it (≤ 1.3×) is then not
+// limited (75 Hz draws 75: a 60 schedule there would double every 5th frame — judder). A chosen cap is kept. (Since the
+// 120 default there is no such setting — app.js passes false — kept for the tests' reference and the API.) The 120 cap on
+// a 144 Hz display draws 120 on average in a 1-1-1-1-2 refresh pattern (165 Hz: 1-1-2-1-1-2…): the same trade-off as
+// CS2's fps_max on a screen that is not a multiple of it; a 60 Hz screen under it draws every refresh (60).
 export function createFrameGate(size = 32) {
   const gaps = new Float32Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false;
   function tick(now) {
@@ -49,7 +52,17 @@ export function createFrameGate(size = 32) {
 // every gap pass the two tests above. Measured against the cap's slot when the display is at or near it (`cap`): the
 // refresh estimate is a minimum of jittery gaps (15.8 ms on a 60 Hz Mac in real Chrome), and 1.1× that would sit within
 // 4 % of a full 60 fps — a display slower than the cap is overloaded only below the cap, not below its own refresh.
-export function frameThresholds(I, v, out = { late: 24, slow: 18.5, mean: 18.3 }, cap = 0) { out.late = I + v * .8; out.slow = I + v / 2 + 1.85; out.mean = Math.max(I, cap > 0 ? 1000 / cap : 0) * 1.1; return out; }
+// When the slot IS the refresh (a cap above the display: 60 Hz under the 120 default, or unlimited), there is no cap's slot
+// to measure against and the jittery minimum would put "slow" at 1.1 × 15.8: the display's nominal period (the standard
+// refresh at or just above the estimate: 15.8 → 16.67) stands in — 60 Hz under 120 is judged exactly as under 60.
+const REFRESH = [240, 165, 144, 120, 100, 90, 75, 60, 50, 30].map(hz => 1000 / hz);
+const nominal = v => { for (let i = 0; i < REFRESH.length; i++) if (REFRESH[i] >= v - .05 && REFRESH[i] <= v * 1.12) return REFRESH[i]; return v; };
+// A capped schedule may skip refreshes by design: its longest gap is the last whole refresh under I + v (due() draws a
+// frame early by up to half a refresh, the next is due I after it) — under the 120 cap on 144 Hz the 1-1-1-1-2 pattern's
+// 13.9 ms gap sat right on I + .8 v (13.89) and jitter counted ~8 in 40 frames late: "overloaded", a healthy 144 Hz laptop
+// stepped its resolution down. So when the slot is well over a refresh (> 1.1 v) late is past that gap by .3 v too.
+const schedGap = (I, v) => I > v * 1.1 ? (Math.ceil((I + v) / v - 1e-6) - 1 + .3) * v : 0;
+export function frameThresholds(I, v, out = { late: 24, slow: 18.5, mean: 18.3 }, cap = 0) { out.late = Math.max(I + v * .8, schedGap(I, v)); out.slow = I + v / 2 + 1.85; out.mean = Math.max(I, cap > 0 ? 1000 / cap : 0, I === v ? nominal(v) : 0) * 1.1; return out; }
 // The dynamic resolution's decisions (app.js scaleResolution, every 0.5 s while playing at full rate), here so whole
 // matches can be played through them (tests/frame-gate.mjs). decide(x) → the pixel ratio to draw at (x.current: no
 // change); applied(now) once a change is made; quiet() while loading. x: now, gd (a Global Defensive match), median /
@@ -90,7 +103,9 @@ export function createScaler(opt = {}) {
       // Without GPU times the frames say it: a few late ones in every 40 for a second (a fanless laptop slowing down as it
       // heats: one frame in ten missed its refresh, the median still 16.7) is a step down; 20 s with none, a step up to try
       // — and if that brings late frames back soon, twice as long before the next try.
-      const slow = (gpu === null ? (median > th.slow || late >= 4 || meanSlow) : (median > th.slow || meanSlow) && gpu > budget * 1.15), fast = !meanSlow && (gpu !== null ? gpu < budget * .6 && median < 20 : (cap > 60 ? median < 15.5 : late === 0));
+      // (the "fast" frame test without GPU times follows the slot aimed at, not the cap: a 60 Hz display under the 120 cap
+      // draws 16.7 ms frames — "median under 15.5" never passed there and the resolution never stepped back up)
+      const slow = (gpu === null ? (median > th.slow || late >= 4 || meanSlow) : (median > th.slow || meanSlow) && gpu > budget * 1.15), fast = !meanSlow && (gpu !== null ? gpu < budget * .6 && median < 20 : (interval < 14 ? median < 15.5 : late === 0));
       slowChecks = slow ? slowChecks + 1 : 0; qSlow = slow && !cpuBound ? qSlow + 1 : 0; fastChecks = fast ? fastChecks + 1 : 0; let next = current;
       lateSum += late; lateN++; if (hold) { fLate += late; fN++; }
       if (gd) { if (slow) { loadSum += gpu !== null ? gpu / budget : mean / interval; loadN++; } else if (fastChecks > 20) loadSum = loadN = 0; }
@@ -118,6 +133,12 @@ export function createScaler(opt = {}) {
     }
   };
 }
+// The GPU's share of a frame (app.js scaleResolution's `budget`: GPU ms over it ×1.15 is overload, under ×.6 room to step up):
+// 85 % of the interval actually aimed at (`interval`: frameGate.interval(cap) — the cap's slot, or the refresh when that is
+// slower), at most 14 ms (a 60 fps frame's share). Not of the cap's slot: under the 120 cap on a 60 Hz display that was
+// 7.1 ms, a GPU easily holding 60 read as overloaded and the picture went down for nothing. gdTgt: GD's software-renderer
+// target (30 fps) — its own slot.
+export function gpuBudget(cap, interval, gdTgt = 0) { return gdTgt ? 1000 / gdTgt * .85 : Math.min(14, interval * .85); }
 // The step (index into steps, largest ratio first) for a frame `load`× its budget: the pixels go with the ratio², so the
 // ratio / √(load · 1.1) (10 % margin), at most `max` steps below step i.
 export function stepFor(steps, i, load, max = 1) { const want = steps[i] / Math.sqrt(Math.max(1, load) * 1.1); let j = i; while (j < steps.length - 1 && j < i + max && steps[j] > want + 1e-3) j++; return j; }

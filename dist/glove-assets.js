@@ -15,16 +15,16 @@
 // GPU one a frame only while the gate is open (freeze, buy time, warmup, menus, a loading card — never in a live round);
 // a pair not in yet when a round goes live shows the finish's fallback colour (a 1×1 picture set: the same shader).
 // Least recently used entries nobody shows are freed once over the budget, outside live rounds only.
-import { gdTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
+import { gdTexSize, gdArmsTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
-import { textureSize, anisotropy } from './texture-quality.js';
+import { textureSize, anisotropy, fpAnisotropy } from './texture-quality.js';
 import { setGloveCatalog, gloveKit, GLOVE_TYPE_ORDER } from './skins.js';
 import { skinGateOpen, skinFetchOpen, skinRenderer } from './skin-textures.js';
 
 export const GLOVE_BUDGET = 160 * 1024 * 1024;   // bytes of glove pictures (RGBA8 + mips) kept on the GPU at most
 const TIERS = { fp: 1024, tp: 512 };
-export const tierSize = t => Math.min(TIERS[t] || 512, gdTexSize(textureSize()));   /* (v53 stage 6: the GD preset's texture cap) */
+export const tierSize = t => t === 'fp' ? gdArmsTexSize(textureSize() * 2) : Math.min(TIERS[t] || 512, gdTexSize(textureSize()));   /* (v53 stage 6: the GD preset's texture cap; 3b: 'fp' as the CS2 arms it replaces — the preset's armsCap, High 2048, Medium 1024, Low / Very Low 512) */
 // CS2's rarity colours (gloves are all "Extraordinary": ancient).
 export const RARITY_COLOR = { ancient: '#eb4b4b', legendary: '#d32ce6', mythical: '#8847ff', rare: '#4b69ff', uncommon: '#5e98d9', common: '#b0c3d9', immortal: '#e4ae39' };
 export const MESH_NAMES = ['glove_L', 'glove_R', 'skin', 'world_L', 'world_R'];
@@ -152,7 +152,7 @@ async function loadTex(e) {
   e.img = { color: col, normal, ...(orm ? { orm } : {}) }; e.state = 'decoded'; uploadQ.push(e);
 }
 const texOf = (img, srgb, tier) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;   // (every UV in 0..1: the import)
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? anisotropy() : Math.min(4, anisotropy()); t.userData.shared = true; t.needsUpdate = true; return t; };
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? fpAnisotropy() : Math.min(4, anisotropy()); if (tier === 'fp') t.userData.fp = true; t.userData.shared = true; t.needsUpdate = true; return t; };
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
 // One picture to the GPU per frame, only while the gate is open (a live round waits).
 function pump() {
@@ -168,13 +168,16 @@ function pump() {
 }
 function drop(e) { for (const t of Object.values(e.tex || {})) { t.dispose(); t.image?.close?.(); } for (const i of Object.values(e.img || {})) i?.close?.(); for (const m of e.mats.values()) m.dispose?.(); e.mats.clear(); bytes -= e.bytes; e.bytes = 0; e.tex = e.img = null; e.state = 'idle'; entries.delete(e.key); }
 // Over the budget: the least recently used entries nobody shows go (only while the gate is open — never mid-round).
-export function evict(budget = GLOVE_BUDGET) {
+// (3b) At 2048 (High / Ultra: armsCap) one finish's first-person set is ~67 MB: twice the budget there, so your own and a
+// team mate's still fit.
+export const gloveBudget = () => tierSize('fp') > 1024 ? 2 * GLOVE_BUDGET : GLOVE_BUDGET;
+export function evict(budget = gloveBudget()) {
   if (bytes <= budget || !skinGateOpen()) return 0; let n = 0; const free = [...entries.values()].filter(e => e.state === 'ready' && !pinned.has(e.key)).sort((a, b) => a.used - b.used);
   for (const e of free) { if (bytes <= budget) break; drop(e); n++; stats.evicted++; } return n;
 }
 // One material per (entry, kind) — fp-view.js's first-person glove, cs2-agents.js's third-person one — made by the
 // caller once and shared by every view that shows that finish; freed with the entry.
 export function gloveMaterial(e, kind, make) { let m = e.mats.get(kind); if (!m) { m = make(e.tex); e.mats.set(kind, m); } return m; }
-export const gloveStats = () => ({ ...stats, entries: entries.size, ready: [...entries.values()].filter(e => e.state === 'ready').length, types: [...types.values()].filter(t => t.state === 'ready').length, bytes, budget: GLOVE_BUDGET, queued: fetchQ.length + uploadQ.length + inflight, version });
+export const gloveStats = () => ({ ...stats, entries: entries.size, ready: [...entries.values()].filter(e => e.state === 'ready').length, types: [...types.values()].filter(t => t.state === 'ready').length, bytes, budget: gloveBudget(), queued: fetchQ.length + uploadQ.length + inflight, version });
 export const pumpGloves = () => { if (uploadQ.length) pump(); };   // (tests: one frame of the upload pump)
 export function resetGloves() { for (const e of [...entries.values()]) drop(e); types.clear(); fallbacks.clear(); fpTypes.clear(); fetchQ.length = uploadQ.length = 0; inflight = 0; pumping = false; bytes = 0; pinned = new Set(); for (const k in stats) stats[k] = 0; manifest = null; manifestP = null; setGloveCatalog(null); }

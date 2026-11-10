@@ -36,7 +36,7 @@ arenaApply(g2, { type: 'loadout', primary: 'ak' }, 'Sam');
 // A spot 20 units from the bot with a clear line of fire (the host refuses hits through walls).
 const clearSpot = (() => { for (let a = 0; a < 6.3; a += .2) { const x = bot.x + Math.cos(a) * 20, z = bot.z + Math.sin(a) * 20; if (walkable(boxes, bounds, x, z) && segmentClear(boxes, x, 9.7, z, bot.x, 7, bot.z)) return { x, z }; } throw Error('no clear spot'); })();
 const players = [{ id: 'p1', name: 'Sam', pose: { x: clearSpot.x, y: 9.7, z: clearSpot.z } }, ...botRoster(g2)];
-const r = combatApply(g2, { type: 'hit', target: bot.id, weapon: 'ak', zone: 'chest' }, 'Sam', players, 'p1', now + 10); assert.equal(r.hp, MAX_HP - 36);
+const r = combatApply(g2, { type: 'hit', target: bot.id, weapon: 'ak', zone: 'chest' }, 'Sam', players, 'p1', now + 10); assert.equal(r.hp, MAX_HP - 35);
 assert.throws(() => combatApply(g2, { type: 'hit', target: bot.id, weapon: 'sniper' }, 'Sam', players, 'p1', now + 2000), /own/);
 const kpos = { x: bot.x + (clearSpot.x - bot.x) * .15, y: 9.7, z: bot.z + (clearSpot.z - bot.z) * .15, yaw: Math.atan2(-(bot.x - clearSpot.x), -(bot.z - clearSpot.z)) }, bp = players.find(p => p.id === bot.id);
 const k = combatApply(g2, { type: 'hit', target: bot.id, weapon: 'knife', zone: 'chest' }, 'Sam', [{ ...players[0], pose: kpos }, { ...bp, pose: { ...bp.pose, yaw: kpos.yaw + Math.PI } }], 'p1', now + 3000); assert.equal(k.dmg, 40, 'knife: light slash from the front');

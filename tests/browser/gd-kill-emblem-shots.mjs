@@ -2,7 +2,8 @@
 // feedback in the real game (2.2), muted. Defuse vs easy bots at 1280×720 (device scale 2): you kill one enemy with body
 // shots and one with a headshot, for real (lab.look puts you in a clear line to the bot, weapons.js fire() shoots, the
 // host judges). On each kill the tally's CSS animations are paused and stepped (Element.getAnimations, currentTime
-// 0 … 950 ms) and pictured — a frame sequence of the pop, shine, lightning and glow-down on the new card. Then a sheet
+// 0 … 950 ms) and pictured — a frame sequence of CS2's look (HUD parity, the default: the disc's flash, the orange beam,
+// the card cooling from white-hot, the beam gone by ~900 ms; a multi-kill's puffs and line flash) on the new card. Then a sheet
 // page (the same module, its own nodes) pictures a 5-kill round with the ace ring, the marks, CS2's extra card past 5,
 // reduce-flashes, ours vs CS2's pictures, next to the user's CS2 reference pictures; and a trace of one burst counts
 // the main thread's Layout / Paint / style work against an idle second (the animations must be the compositor's).
@@ -22,7 +23,7 @@ const CARDS = null;
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
 const errs = []; let failed = 0; const check = (name, c, d = '') => { if (!c) failed++; console.log((c ? 'PASS ' : 'FAIL ') + name + (c || d === '' ? '' : ' · ' + String(d).slice(0, 300))); };
 const report = { frames: {}, kills: [] };
-const T = [0, 30, 60, 100, 140, 200, 260, 330, 400, 500, 650, 800, 950];   // ms into the burst (spec: 140 pop, 320 shine, 250–350 lightning, 600 glow-down)
+const T = [0, 30, 60, 100, 140, 200, 260, 330, 400, 500, 650, 800, 950];   // ms into the burst (CS2's look: 35 beam up, 250 white → yellow, 700 orange-red, 700–900 the beam dissolving)
 const routeKf = async p => { if (!KF_DIR) return; await p.route('**/user-assets/icons/killfeed/**', r => { const f = path.join(KF_DIR, decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop())); if (!existsSync(f)) return r.fulfill({ status: 404, body: '' }); r.fulfill({ status: 200, body: readFileSync(f), contentType: f.endsWith('.svg') ? 'image/svg+xml' : 'application/json' }); }); };
 // Step the paused animations under `sel` (and the hit marker) to t ms each and picture the clip.
 async function frames(p, tag, clip) {
@@ -112,14 +113,14 @@ try {
   // marks, CS2's extra card past 5, reduce-flashes, ours vs CS2's pictures; then a trace of one burst. ──
   const q = await b.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }); q.on('pageerror', e => errs.push(e.message)); await routeKf(q);
   await q.goto(base + '/version.js'); await q.evaluate(async () => { document.documentElement.innerHTML = '<head></head><body style="margin:0;background:linear-gradient(#8a7a66,#5e5346)"></body>'; });
-  async function rig(label, cs2, rf, ct) { return q.evaluate(async ({ label, cs2, rf, ct }) => {
+  async function rig(label, cs2, rf, ct, fx = 'cs2') { return q.evaluate(async ({ label, cs2, rf, ct, fx }) => {
     const M = await import('/gd-kill-emblem.js'); let art = null;
     if (cs2) { const m = await fetch('/user-assets/icons/killfeed/killfeed.json').then(r => r.ok ? r.json() : null).catch(() => null); if (!m?.cards) return false; const T = { pip: m.pips, card: m.cards, logo: m.logos }; art = { url: (g, n) => T[g]?.[n] ? `/user-assets/icons/killfeed/${T[g][n]}.svg` : null }; }
     document.documentElement.style.cssText = 'height:100%;background:linear-gradient(#8a7a66,#5e5346)'; document.body.style.cssText = 'margin:0;background:transparent'; document.body.innerHTML = `<div style="position:fixed;left:0;right:0;bottom:150px;text-align:center;font:600 15px system-ui;color:#fff;text-shadow:0 1px 2px #000">${label}</div>`;
-    const e = M.createKillEmblems({ art, reduce: rf }); e.root.hidden = false; if (ct) e.update(true, { combat: { d: { teams: { me: 'ct' } } } }, 'me', 0); window.__ke = e; return true; }, { label, cs2, rf, ct }); }
+    const e = M.createKillEmblems({ art, reduce: rf, fx }); e.root.hidden = false; if (ct) e.update(true, { combat: { d: { teams: { me: 'ct' } } } }, 'me', 0); window.__ke = e; return true; }, { label, cs2, rf, ct, fx }); }
   const kill = (kind, marks) => q.evaluate(([k, m]) => window.__ke.kill(k, m), [kind, marks]);
-  const clip = { x: 540, y: 560, width: 200, height: 160 };
-  async function steps(tag, ts = [0, 60, 130, 200, 300, 450, 700]) { const f = []; await q.evaluate(() => { for (const a of document.getAnimations()) a.pause(); }); for (const t of ts) { await q.evaluate(t => { for (const a of document.getAnimations()) a.currentTime = t; }, t); await q.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); const fp = path.join(out, `${tag}-${t}.jpg`); await q.screenshot({ path: fp, type: 'jpeg', quality: 92, clip }); f.push({ t, f: fp }); } report.frames[tag] = f; }
+  const clip = { x: 520, y: 470, width: 240, height: 250 };   // (the badge and the beam above it: 3.75 badges tall)
+  async function steps(tag, ts = [0, 60, 130, 200, 300, 450, 700, 900, 1100]) { const f = []; await q.evaluate(() => { for (const a of document.getAnimations()) a.pause(); }); for (const t of ts) { await q.evaluate(t => { for (const a of document.getAnimations()) a.currentTime = t; }, t); await q.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); const fp = path.join(out, `${tag}-${t}.jpg`); await q.screenshot({ path: fp, type: 'jpeg', quality: 92, clip }); f.push({ t, f: fp }); } report.frames[tag] = f; }
   const still = async (tag, t) => { await q.waitForTimeout(1100); const fp = path.join(out, tag + '.jpg'); await q.screenshot({ path: fp, type: 'jpeg', quality: 92, clip }); (report.frames.stills ??= []).push({ t, f: fp }); };
   for (const [cs2, tag] of [[false, 'ours'], [true, 'cs2']]) {
     if (!await rig(cs2 ? "CS2's cards, pips and logo (imported)" : 'our own drawings', cs2, false, false)) continue;
@@ -129,6 +130,7 @@ try {
     await kill(0, 0); await kill(1, 0); await still(tag + '-x', '7 kills: the extra card');
   }
   if (await rig('CT side', !!KF_DIR, false, true)) { await kill(1, 0); await kill(3, 0); await kill(4, 2); await still('ct-3', 'CT · 3 kills (HE, fire)'); }
+  if (await rig('our extra look (HUD option)', false, false, false, 'extra')) { await kill(0, 0); await kill(1, 0); await steps('extra', [0, 130, 300, 700]); }
   if (await rig('reduce flashes', false, true, false)) { await kill(0, 0); await kill(1, 0); await kill(1, 0); await steps('rf', [0, 130, 300, 700]); }
   // The trace: one burst (a 3rd kill: arcs, sparks, flash, shine, spotlight) against an idle second, on the main thread.
   { await rig('trace', false, false, false); await kill(0, 0); await kill(1, 0); await q.waitForTimeout(1200);
@@ -151,7 +153,7 @@ try {
     ${row('Reference', refs)}
     ${row('Kill 1 · body kill (in game, ' + (report.kills[0]?.feed?.wid || '') + ')', report.frames.body)}${row('Kill 2 · headshot kill (in game) — the first card pulses', report.frames.head)}
     ${row('Counts 0 … 3, the extra card past 5, CT side', report.frames.stills)}
-    ${row('The ace (5th), our drawings: biggest burst + ring wave', report.frames['ours-ace'])}${row("The ace with CS2's pictures", report.frames['cs2-ace'])}${row('Reduce flashes on (3rd kill)', report.frames.rf)}
+    ${row('The ace (5th), our drawings — CS2 look: disc flash, beam, cooling card', report.frames['ours-ace'])}${row('Our extra look (HUD option emblemFx extra), 2nd kill', report.frames.extra)}${row("The ace with CS2's pictures", report.frames['cs2-ace'])}${row('Reduce flashes on (3rd kill)', report.frames.rf)}
     <p class="n">Main-thread work in one burst vs an idle second: ${JSON.stringify(report.trace || {})}</p>`);
   await s.waitForTimeout(300); const sheet = SHEET || path.join(out, 'kill-emblems.jpg'); await s.screenshot({ path: sheet, type: 'jpeg', quality: 88, fullPage: true }); await s.close(); console.log('sheet:', sheet);
 } catch (e) { failed++; console.log('FAIL run · ' + (e.stack || e).toString().slice(0, 600)); }

@@ -403,12 +403,13 @@ export function soldierDef(parts) {
 // ctx.bomb: where the bomb went off ({ x, y, z }). HE's damage radius 350 HU and C4's 1750 HU (CS2's weapons.vdata
 // hegrenade m_flRadius… are not read here: arena-nades.js / arena-defuse.js own them; these only scale the push).
 export const HE_R = 350 * HU, C4_R = 1750 * HU;
+export const HEAD_KICK = 1.6;   // (a headshot kill: × the bullet's impulse on the head — the light head took the body's share and barely snapped)
 export function applyKill(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
   const sim = rig.sim; sim.kick(vx, vy, vz);
   const w = dn?.wid, wp = w ? weaponById(w) : null;
   if (Array.isArray(dn?.rg) && dn.rg.length >= 6 && dn.rg.every(Number.isFinite) && wp) {
-    const [px, py, pz, dx, dy, dz] = dn.rg, dmg = (wp.dmg || 30) * (wp.pellets || 1), J = BULLET_IMPULSE * dmg / 36;
-    const hb = dn.head || dn.z === 'head' ? rig.head : rig.nearest(px, py, pz); sim.impulse(hb, px, py, pz, dx, dy, dz, J); return 'hit';
+    const [px, py, pz, dx, dy, dz] = dn.rg, dmg = (wp.dmg || 30) * (wp.pellets || 1), J = BULLET_IMPULSE * dmg / 36, hs = !!(dn.head || dn.z === 'head');
+    const hb = hs ? rig.head : rig.nearest(px, py, pz); sim.impulse(hb, px, py, pz, dx, dy, dz, hs ? J * HEAD_KICK : J); return 'hit';   // (a headshot: the head kicked HEAD_KICK × harder — CS2's head snaps back; the impulse is ours, not in CS2's files)
   }
   if (w === 'he' && ctx?.nades) { let best = null, bd = Infinity; const X = sim.X;
     for (const g of ctx.nades) { if (!g || g.kind !== 'he' || !Number.isFinite(g.x) || (g.phase && g.phase !== 'boom' && g.phase !== 'gone')) continue; const d = Math.hypot(g.x - X[0], g.z - X[2]) + Math.abs((g.firedAt || g.at || 0) - (dn.at || 0)) / 50; if (d < bd) { bd = d; best = g; } }
@@ -422,6 +423,7 @@ export function applyKill(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
 const ENV = { world: () => FLAT, quality: () => 'High', hostNow: () => Date.now(), game: () => null };
 const ACTIVE = [];   // rigs being simulated (≤ cap)
 export function setRagdollWorld(env) { Object.assign(ENV, env); }
+export const envGame = () => ENV.game(), envNow = () => ENV.hostNow();   // (the same game and clock for gd-flinch.js: the hit flinch on the living — no hook of its own in lab.js)
 export const ragdollCap = () => /low/i.test(String(ENV.quality() || '')) ? CAP_LOW : CAP;
 export const activeRagdolls = () => ACTIVE.length;
 // Start the rig's ragdoll for a death (dn: the host's down record; at: when, host ms; v: the body's speed then).

@@ -13,7 +13,7 @@
 import { skinKeyOf, skinOwner, touchSkin } from './skins.js';
 import { REVOLVER } from './weapons-data.js';   // (v53 GUNS8: the R8's hammer, r8Cycle)
 import { seatAmmo, reserveModeOf, cleanReserveMode, magInMinMs, weaponById, MAX_HP, RESPAWN_MS, hitDamage, damageFor, HIT_GROUPS, isFirearm, fullAmmo, defaultPistol, KNIFE, EYE, HEAD_KILL_HP, CROUCH_H, NADE_ORDER, BODY_R, accOf, shotBase, shotOffsets, offsetDir, rayBody, pelletDamage, HU, JUMP_IMPULSE, FLINCH } from './weapons-data.js';
-import { defuseDamage, defuseKill, defuseHurt, defuseAssist, pairDamage } from './arena-defuse.js';
+import { defuseDamage, defuseKill, defuseHurt, defuseAssist, pairDamage, ctlBy } from './arena-defuse.js';
 import { ARENA_MAPS, mapBoxes, segmentClear, bulletPath, BulletPath } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { smokeBlocks } from './arena-nades.js';
@@ -55,7 +55,7 @@ export function setAmmo(game, name, id, ammo) { if (!isFirearm(weaponById(id))) 
 // carry it (bot.rm: their reloads and full reserves). Returns true when it changed.
 export function applyReserveNext(game) { const A = game?.arena; if (!A || A.reserveModeNext === undefined) return false; A.reserveMode = cleanReserveMode(A.reserveModeNext); delete A.reserveModeNext; for (const b of A.bots || []) b.rm = A.reserveMode; return true; }
 // Every gun a player carries, full (spawn, new round, deathmatch respawn). Guns no longer carried are forgotten.
-export function refillAll(game, name) { const C = state(game), k = key(name), own = arenaArsenalOf(game, name), next = {}; for (const id of own) if (isFirearm(weaponById(id))) next[id] = fullAmmo(id, reserveModeOf(game)); (C.ammo ??= {})[k] = next; C.shots ??= {}; }
+export function refillAll(game, name) { const C = state(game), k = key(name), own = arenaArsenalOf(game, name), next = {}; for (const id of own) if (isFirearm(weaponById(id))) next[id] = fullAmmo(id, reserveModeOf(game)); (C.ammo ??= {})[k] = next; C.shots ??= {}; const l = game.arena?.loadout?.[k]; if (l) { delete l.zeusReady; delete l.zeusFired; } }   // (v53 ZEUS: a full Zeus — no recharge pending, nothing fired this round)
 // Shots numbered by the client: take one round for each new number (from the gun named), in order.
 // Returns the set of shot numbers that had no round (their hits are refused).
 // Match statistics (the post-match report): recorded from the host's own events while a Defuse match is live (not in
@@ -68,15 +68,19 @@ const SESSION_N = 1e6;   // (weapons.js numbers shots from 1e6 + a random start:
 // charged to the new round's fresh magazine (SHOOT-15).
 // fromPose: the pose stream's numbers — only a new shot in them ends the spawn protection (every pose used to: the
 // first pose after a deathmatch spawn took the 2 s of protection away before anyone had fired).
-export function takeShots(game, name, n, id, fromHit = false, fromPose = false) {
+export function takeShots(game, name, n, id, fromHit = false, fromPose = false, now = Date.now()) {   // (now: the host's clock — v53 ZEUS: the recharge's stamp)
   const C = state(game), k = key(name), s = (C.shots ??= {})[k] ??= { n: null, r: null, dry: [] }; n = Math.floor(+n);
   if (game.combat?.safe && (!fromPose || (s.n !== null && n > s.n && n <= s.n + 500))) delete game.combat.safe[k];   // firing ends your spawn protection
   if (!Number.isFinite(n)) return s; if (fromHit && s.n >= SESSION_N && n > s.n + 500) return s;
   if (s.n === null || n < s.n - 1e6 || n > s.n + 500) { s.n = n; return s; }   // first contact (or a client restart): sync, take nothing
   const w = weaponById(id); if (!isFirearm(w) || game.combat?.d?.round?.phase === 'freeze') { s.n = Math.max(s.n, n); return s; }
   const keepMag = game.mode === 'arena' && !!game.arena?.practice?.mag;   // (v53 S2 review: Global Defensive practice, sv_infinite_ammo 1 — the magazine never empties, no reloading)
-  while (s.n < n) { s.n++; const a = ammoOf(game, name, id); if (a[0] > 0) { if (!keepMag) a[0]--; setAmmo(game, name, id, a); if (recording(game)) statOf(game, name).shots++; } else { s.dry.push(s.n); if (s.dry.length > 24) s.dry.shift(); } }
-  if (w.kind === 'taser' && !keepMag && ammoOf(game, name, id)[0] <= 0) { const l = game.arena?.loadout?.[k]; if (l?.zeus) { l.zeus = false; l.zeusSpent = Date.now(); if (game.arena) game.arena.dirty = true; } }   // (v53 GUNS8: the Zeus x27's one charge — ITEM_FLAG_EXHAUSTIBLE: fired, it leaves your loadout)
+  let took = 0; while (s.n < n) { s.n++; const a = ammoOf(game, name, id); if (a[0] > 0) { if (!keepMag) { a[0]--; took++; } setAmmo(game, name, id, a); if (recording(game)) statOf(game, name).shots++; } else { s.dry.push(s.n); if (s.dry.length > 24) s.dry.shift(); } }
+  // (v53 ZEUS, batch 4b) The Zeus x27's one charge, spent: it stays yours (CS2 recharges it) — the host stamps when it is
+  // full again (zeusReady, the host's clock: combatTick refills it then; every page draws the on-gun meter from it) and
+  // that it was fired this round (zeusFired: no refund). Only a round really taken stamps it — a dry click (the meter
+  // not full) never restarts the 30 s. (Before: ITEM_FLAG_EXHAUSTIBLE, l.zeus = false — gone once fired.)
+  if (w.kind === 'taser' && took > 0 && ammoOf(game, name, id)[0] <= 0) { const l = game.arena?.loadout?.[k]; if (l?.zeus) { l.zeusReady = now + (w.rechargeMs ?? 30000); l.zeusFired = true; if (game.arena) game.arena.dirty = true; } }
   return s;
 }
 // A reload numbered by the client (pose shot.r): moves rounds from the reserve to the magazine, once per number — a
@@ -121,8 +125,8 @@ export function poseAmmo(game, name, shot, weapon, now = Date.now()) {
   const C = state(game), k = key(name), snap = () => JSON.stringify([C.ammo?.[k]?.[sw], C.ammo?.[k]?.[rw], C.shots?.[k]?.n, C.shots?.[k]?.r]), before = snap();
   if (Number.isInteger(shot.rs) && own.includes(weapon)) takeReloadStart(game, name, shot.rs, weapon, now);   // (v53 RELOAD: a reload begun, stamped on the host's clock)
   const rNow = Number.isInteger(shot.rs) ? now : null, s0 = C.shots?.[k], n = Math.floor(+shot.n), r = Math.floor(+shot.r);
-  if (sw === rw && own.includes(sw) && s0 && s0.n !== null && s0.r !== null && n > s0.n && n <= s0.n + 500 && r > s0.r && r <= s0.r + 50) { const cover = s0.n + ammoOf(game, name, sw)[0]; if (n > cover) { takeShots(game, name, cover, sw, false, true); takeReload(game, name, shot.r, rw, rNow); } }
-  if (own.includes(sw)) takeShots(game, name, shot.n, sw, false, true); if (own.includes(rw)) takeReload(game, name, shot.r, rw, rNow);
+  if (sw === rw && own.includes(sw) && s0 && s0.n !== null && s0.r !== null && n > s0.n && n <= s0.n + 500 && r > s0.r && r <= s0.r + 50) { const cover = s0.n + ammoOf(game, name, sw)[0]; if (n > cover) { takeShots(game, name, cover, sw, false, true, now); takeReload(game, name, shot.r, rw, rNow); } }
+  if (own.includes(sw)) takeShots(game, name, shot.n, sw, false, true, now); if (own.includes(rw)) takeReload(game, name, shot.r, rw, rNow);
   return before !== snap();
 }
 
@@ -154,7 +158,7 @@ export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = 
   if (game.mode === 'arena' && game.arena?.practice?.god?.[key(targetName)]) return { message: 'God mode', dmg: 0, hp: hpOf(game, targetName), safe: true };   // (v53 S2: Global Defensive practice, the console's god)
   if (game.combat?.d && !headKill) dmg = defuseDamage(game, shooter, targetName, wpn, dmg);   // friendly fire: reduced, not off
   else if (game.combat?.d && headKill && friendly(game, shooter, targetName)) dmg = Math.round(defuseDamage(game, shooter, targetName, wpn, damageCap(wpn)));   // a team mate's head shot is not an instant kill
-  const c = state(game), me = key(shooter), tk = key(targetName); if (isDown(game, targetName, now) || dmg <= 0) return { message: 'Already down', dmg: 0, hp: hpOf(game, targetName) };
+  const c = state(game), me = key(shooter), tk = key(targetName); if (isDown(game, targetName, now) || dmg <= 0 || (c.d?.ctl && ctlBy(c.d, tk))) return { message: 'Already down', dmg: 0, hp: hpOf(game, targetName) };   // (bot takeover: a controlled bot's body is its controller — arena-defuse.js)
   const before = hpOf(game, targetName), hp = Math.max(0, before - dmg); c.hp[tk] = hp; const nm = c.names ??= {}; nm[me] = String(shooter).slice(0, 40); nm[tk] = String(targetName).slice(0, 40);
   if (me !== tk) { const d = ((c.dmg ??= {})[tk] ??= {}); d[me] = (d[me] || 0) + Math.min(before, dmg); }
   const shown = Math.min(before, dmg);
@@ -163,12 +167,13 @@ export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = 
   if (me !== tk && recording(game) && !friendly(game, shooter, targetName)) { const st = statOf(game, shooter), util = wpn.id === 'he' || wpn.id === 'molotov' || wpn.id === 'incendiary'; st.dmg += shown; if (util) st.util += shown; else if (isFirearm(wpn)) { st.hits++; if (zone === 'head') st.hsHits++; } if (hp <= 0 && zone === 'head' && isFirearm(wpn)) st.hsKills++; }
   if (hp > 0) return { message: 'Hit ' + targetName + ' · −' + shown + ' HP', dmg: shown, hp, zone, head: zone === 'head' };
   c.down[tk] = { until: now + respawnMs(game), by: shooter, weapon: wpn.name, wid: wpn.id, head: zone === 'head', at: now };
+  const sb = c.d?.ctl?.[me]?.n, vb = c.d?.ctl?.[tk]?.n;   // (bot takeover: the bots a killer / victim controls — the feed's '<player> (BOT <name>)'; read before the death ends it)
   deathReport(game, c, me, tk, wpn);   // (v53 DEATH: dg / dt on the down record; o: the gun's owner)
   const teamKill = c.d && c.d.teams[me] && c.d.teams[me] === c.d.teams[tk];
-  if (me !== tk && !teamKill) { c.kills[me] = (c.kills[me] || 0) + 1; const sk = game.arena && skinOwner(game.arena, me, wpn.id) === me && game.arena.skins?.[me]?.[skinKeyOf(wpn.id)]; if (sk?.st) { sk.kills = (sk.kills | 0) + 1; touchSkin(game.arena, me, skinKeyOf(wpn.id)); } }   /* (StatTrak™: the weapon counts its own kills — only in its owner's hands, CS2's "does not belong to you"; the room sends the new count) */ c.deaths[tk] = (c.deaths[tk] || 0) + 1; if (c.d) defuseKill(game, shooter, targetName, wpn);
+  if (me !== tk && !teamKill) { c.kills[me] = (c.kills[me] || 0) + 1; const sk = game.arena && skinOwner(game.arena, me, wpn.id) === me && game.arena.skins?.[me]?.[skinKeyOf(wpn.id)]; if (sk?.st) { sk.kills = (sk.kills | 0) + 1; touchSkin(game.arena, me, skinKeyOf(wpn.id)); } }   /* (StatTrak™: the weapon counts its own kills — only in its owner's hands, CS2's "does not belong to you"; the room sends the new count) */ { const dk = c.d?.ctl?.[tk]?.b || tk; c.deaths[dk] = (c.deaths[dk] || 0) + 1; }   /* (a controlled body's death is the bot's: arena-defuse.js takeover) */ if (c.d) defuseKill(game, shooter, targetName, wpn, zone === 'head', how);   /* (head / how: the round's kill kinds, r.kc — CS2's kill cards and the team counter's skulls) */
   let assist = null; for (const [a, n] of Object.entries(c.dmg?.[tk] || {})) if (a !== me && a !== tk && n >= 41 && !(c.d && c.d.teams[a] === c.d.teams[tk])) { (c.assists ??= {})[a] = (c.assists[a] || 0) + 1; if (c.d) defuseAssist(game, a); assist = c.names?.[a] || a; }
   if (c.dmg) delete c.dmg[tk];
-  c.feed.unshift({ at: now, by: shooter, target: targetName, weapon: wpn.name, wid: wpn.id, head: zone === 'head', assist, ...(how ? { how } : {}) }); c.feed.length = Math.min(c.feed.length, 6);
+  c.feed.unshift({ at: now, by: shooter, target: targetName, weapon: wpn.name, wid: wpn.id, head: zone === 'head', assist, ...(how ? { how } : {}), ...(sb ? { bb: sb } : {}), ...(vb ? { tb: vb } : {}) }); c.feed.length = Math.min(c.feed.length, 6);
   return { message: 'Killed ' + targetName + (zone === 'head' ? ' · head shot' : ''), dmg: shown, hp: 0, down: true, zone, head: zone === 'head' };
 }
 // (v53 DEATH) The death panel's "Damage given / taken" (CS2's DeathPanel_DamageGiven / _DamageTaken): between the victim
@@ -300,7 +305,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   const shotN = Math.floor(+a.n), sd = sideOf(c), hk = shotN + ':' + tk;
   if (Number.isFinite(shotN)) { if ((sd.seen[me] ||= []).includes(hk)) throw Error('Already counted'); const s0 = c.shots?.[me]; if (s0 && s0.n >= SESSION_N && shotN > s0.n + 500) throw Error('Unknown shot');
     // The round for this shot: take any shots not yet counted (the hit may arrive before the pose that numbers it).
-    const s = takeShots(game, name, shotN, wpn.id, true); if (s.dry.includes(shotN)) throw Error('Out of ammo'); }
+    const s = takeShots(game, name, shotN, wpn.id, true, false, now); if (s.dry.includes(shotN)) throw Error('Out of ammo'); }
   // Fire rate (SHOOT-02): by shot numbers on the shooter's own clock (ft: when its trigger fired), never the arrival
   // times — a LAN that bunches two requests together no longer throws a real hit away. n shots apart must be at least
   // n cycles apart (less 20 % and 25 ms for the clock's grain). The same number (a second body) is the same shot.
@@ -401,6 +406,9 @@ export function combatTick(game, now = Date.now()) {
   // (v53 DEATH final) a death's details for the cam, the panel and the ragdoll (rg, z, dg, dt) are needed once, at the
   // death: dropped DEATH_DETAIL_MS after it, so they don't ride every combat frame to every guest for the rest of a round
   for (const k in c.down) { const d = c.down[k]; if (d.rg !== undefined || d.dg !== undefined) { if (now - (d.at || 0) > DEATH_DETAIL_MS) { delete d.rg; delete d.z; delete d.dg; delete d.dt; delete d.o; changed = true; } } }
+  // (v53 ZEUS, batch 4b) A Zeus whose 30 s have passed on the host's clock gets its charge back (the pages take the
+  // magazine at their next sync — weapons.js plays CS2's ChargeReady then). Only for a living holder who still has it.
+  const L = game.arena?.loadout; if (L) for (const k in L) { const l = L[k]; if (!l?.zeusReady || l.zeusReady > now) continue; delete l.zeusReady; if (l.zeus && !c.down?.[k]) { setAmmo(game, c.names?.[k] || k, 'zeus', [1, 0]); } if (game.arena) game.arena.dirty = true; changed = true; }
   for (const [k, d] of Object.entries(c.down)) if (d.until <= now) { delete c.down[k]; c.hp[k] = MAX_HP; c.respawns[k] = (c.respawns[k] || 0) + 1; (c.respawnedAt ??= {})[k] = now; if (game.mode === 'arena' && !c.d) (c.safe ??= {})[k] = now + SPAWN_SAFE_MS; if (game.mode === 'arena') refillAll(game, c.names?.[k] || k); changed = true; }
   return changed;
 }

@@ -29,7 +29,7 @@ function rig(frame, practice = true) {
 }
 let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const frames = [['built-in Dust II (no file frame)', mapFrame({ size: [400, 400] }, ARENA.cx, ARENA.cz)]];
-const MF = 'user-maps/mirage.bsp'; if (existsSync(MF) && readFileSync(MF).subarray(0, 4).toString() === 'CS2M') { useMapFile('mirage', readFileSync(MF)); frames.unshift(['Mirage (CS2 file frame)', mapFrame(ARENA_MAPS.mirage, ARENA.cx, ARENA.cz)]); } else console.log('SKIP Mirage frame: not converted on this computer');
+const MF = ((await import('./lib/maps-dir.mjs')).mapsDir() || 'user-maps') + '/mirage.bsp'; if (existsSync(MF) && readFileSync(MF).subarray(0, 4).toString() === 'CS2M') { useMapFile('mirage', readFileSync(MF)); frames.unshift(['Mirage (CS2 file frame)', mapFrame(ARENA_MAPS.mirage, ARENA.cx, ARENA.cz)]); } else console.log('SKIP Mirage frame: not converted on this computer');
 for (const [label, frame] of frames) {
   const { st, ctx } = rig(frame); let worst = 0, worstA = 0, same = 0;
   for (let i = 0; i < 300; i++) {
@@ -91,4 +91,15 @@ const T = 9.2e9, players = [{ name: 'Ann', pose: { x: ARENA.cx, y: 9.7, z: ARENA
   try { arenaApply(g, { type: 'practice-god', on: true }, 'Ann', players, T); } catch (e) { e1 = e.message; } try { arenaApply(g, { type: 'throw', kind: 'flash', x: ARENA.cx, y: 9.7, z: ARENA.cz, dx: 0, dy: 0, dz: -1, rethrow: true }, 'Ann', players, T); } catch (e) { e2 = e.message; }
   ok('a match (no practice): god refused, a "rethrow" with no grenade refused', /practice/.test(e1) && /no Flashbang/.test(e2), e1 + ' · ' + e2);
   g.arena.practice = undefined; ok('…and hurt works as before there', hurt(g, 'Bot', 'Ann', { id: 'ak', name: 'AK-47' }, 30, 'chest', T + 9000).dmg === 30); }
+{ // fps_max: any match (not practice-only), CS2's print with no value, 0 = unlimited, else 30–1000, saved in the preferences
+  const store = {}, was = globalThis.localStorage; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+  const saved = () => JSON.parse(store['infra-player-preferences'] || '{}').fpsCap, c = { practice: false };
+  const p0 = runCommand('fps_max', c).lines[0];
+  ok('fps_max with no value prints the default, outside Practice too', p0 === '"fps_max" = "120" ( def. "120" )', p0);
+  const r = [['500', 500], ['10', 30], ['0', 0], ['144', 144], ['5000', 1000]].map(([a, w]) => { const l = runCommand('fps_max ' + a, c).lines[0]; return l === 'fps_max ' + w && saved() === w; });
+  ok('fps_max 500 / 10 → 30 / 0 unlimited / 144 / 5000 → 1000: saved as said', r.every(Boolean), JSON.stringify(r));
+  ok('fps_max prints the saved value after a change', runCommand('fps_max', c).lines[0] === '"fps_max" = "144" ( def. "120" )'.replace('144', String(saved())));
+  ok('fps_max -1 / abc → an error, nothing saved', runCommand('fps_max -1', c).error && runCommand('fps_max abc', c).error && saved() === 1000);
+  ok('help lists fps_max', /fps_max/.test(runCommand('help', c).lines[0]));
+  globalThis.localStorage = was; }
 console.log((fail ? 'FAIL' : 'PASS') + `: practice console · ${pass}/${pass + fail} (getpos / setpos round trip on ${frames.length} frames, commands, the host's practice rules)`); if (fail) process.exitCode = 1;

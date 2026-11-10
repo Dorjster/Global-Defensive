@@ -79,17 +79,18 @@ export const aimed = (L, pitch, yaw) => aimOff(L, pitch, yaw) <= AIM_OK + 1e-9;
 // A pop-flash (v53 S2 review, SPEC 1.3: "the pop height above walls must blind players round the corner while not
 // blinding the thrower when they turn away"): the flash thrown as written (N: arena-nades.js — simThrow, throwPacket,
 // flashBlind, lookDir — passed in so this module stays light) pops where the thrower, still on the spot and turned away
-// (yaw + 180°, level), is blinded for at most POP_AWAY_MS in all, and a viewer round the corner — 150–500 HU from the
-// pop (16 directions × 8 distances × 4 heights), who sees the pop but not the thrower's eye — facing it is blinded for
-// at least POP_VICTIM_MS. On a CS2 map (its grenade mesh) only; null elsewhere. Used by the seed picker (the seeds'
+// (yaw + 180°, level), sees a white of over 10 % (N.flashSeenMs) for at most POP_AWAY_MS in all — CS's white-out is a
+// faint grey for a short flash from behind, so the time it lasts says little; how white it gets is what spares them —
+// and a viewer round the corner — 150–500 HU from the pop (16 directions × 8 distances × 4 heights), who sees the pop
+// but not the thrower's eye — facing it is whited out (flashBlind's dur) for at least POP_VICTIM_MS. On a CS2 map (its grenade mesh) only; null elsewhere. Used by the seed picker (the seeds'
 // pop: true) and tests/gd-lineups.mjs (each pop: true seed checked). Returns { pop, awayMs, victimMs }.
 export const POP_AWAY_MS = 250, POP_VICTIM_MS = 1000;
 export function popFlash(L, frame, boxes, bounds, N) {
   const M = boxes?.nadeMesh; if (!M || L.kind !== 'flash') return null; const T = lineupThrow(L, frame), P = N.throwPacket(T), g = N.simThrow('flash', P, boxes, bounds, 4000); if (!g.off) return { pop: false, awayMs: NaN, victimMs: 0 };
-  const ex = T.x, ey = P.y, ez = T.z, aw = N.lookDir(0, T.yaw + Math.PI), A = N.flashBlind(boxes, g.x, g.y, g.z, ex, ey, ez, aw.dx, aw.dy, aw.dz), awayMs = A.hold + A.fade; let victimMs = 0;
+  const ex = T.x, ey = P.y, ez = T.z, aw = N.lookDir(0, T.yaw + Math.PI), A = N.flashBlind(boxes, g.x, g.y, g.z, ex, ey, ez, aw.dx, aw.dy, aw.dz), awayMs = N.flashSeenMs(A); let victimMs = 0;
   for (let r = 150; r <= 500; r += 50) for (let k = 0; k < 16; k++) { const vx = g.x + Math.cos(k * Math.PI / 8) * r * HU, vz = g.z + Math.sin(k * Math.PI / 8) * r * HU;
     for (const up of [0, -64, -128, -200]) { const vy = g.y + up * HU, dx = g.x - vx, dy = g.y - vy, dz = g.z - vz, n = Math.hypot(dx, dy, dz);
-      if (M.blocked(vx, vy, vz, g.x, g.y, g.z, true) || !M.blocked(ex, ey, ez, vx, vy, vz, true)) continue; const B = N.flashBlind(boxes, g.x, g.y, g.z, vx, vy, vz, dx / n, dy / n, dz / n); victimMs = Math.max(victimMs, B.hold + B.fade); } }
+      if (M.blocked(vx, vy, vz, g.x, g.y, g.z, true) || !M.blocked(ex, ey, ez, vx, vy, vz, true)) continue; const B = N.flashBlind(boxes, g.x, g.y, g.z, vx, vy, vz, dx / n, dy / n, dz / n); victimMs = Math.max(victimMs, B.dur); } }
   return { pop: awayMs <= POP_AWAY_MS && victimMs >= POP_VICTIM_MS, awayMs, victimMs }; }
 
 // One lineup made safe to keep (a player's own, a file read back): known kinds / buttons / moves, a readable getpos

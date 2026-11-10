@@ -57,7 +57,7 @@
 // placed: flesh, armour or head — v53 HITS final; before, a bare body hit was silent to onlookers).
 // State: the newest record seen (lastI; on the first look everything already there is old news). Every frame: one walk
 // over at most 12 records, nothing allocated; a hit only switches prebuilt class / transform strings.
-import { gdHitSounds, gdHurtSound } from './gd-sounds.js';
+import { gdHitSounds, gdHurtSound, gdZeusHit } from './gd-sounds.js';
 import { createHitMarker } from './gd-crosshair.js';
 import { listenerFrame } from './spatial-audio.js';
 import { weaponById } from './weapons-data.js';
@@ -86,14 +86,16 @@ export const HIT_ARC_CSS = `
 @keyframes gd-da0{0%{opacity:0}5%{opacity:1}30%{opacity:.9}100%{opacity:0}}@keyframes gd-da1{0%{opacity:0}5%{opacity:1}30%{opacity:.9}100%{opacity:0}}`;
 const SEG_CLS = [['s0', 's0 a', 's0 b'], ['s1', 's1 a', 's1 b'], ['s2', 's2 a', 's2 b'], ['s3', 's3 a', 's3 b']];
 
-export function createHitFeedback({ parent, doc = globalThis.document, hit = gdHitSounds, hurt = gdHurtSound, frame = listenerFrame } = {}) {
+// (v53 ZEUS, batch 4b) zap(at, killed): a record of the Zeus (w 'zeus') — CS2's Weapon_Taser.Hit where it reached the body and,
+// on a kill, Player.DeathTaser — for everyone who sees it, the shooter and the victim too (gd-sounds.js gdZeusHit).
+export function createHitFeedback({ parent, doc = globalThis.document, hit = gdHitSounds, hurt = gdHurtSound, frame = listenerFrame, zap = gdZeusHit } = {}) {
   const marker = createHitMarker(parent, doc);
   if (doc.getElementById && !doc.getElementById('gd-da-css')) { const css = doc.createElement('style'); css.id = 'gd-da-css'; css.textContent = HIT_ARC_CSS; (doc.head || doc.body).append?.(css); }
   // CS2's damage indicator: one box, its four segments built once (a hit switches one segment's class: A / B restart).
   const di = doc.createElement('div'); di.className = 'gd-da'; const segs = [], segPar = new Uint8Array(4);
   for (let k = 0; k < 4; k++) { const e = doc.createElement('i'); e.className = SEG_CLS[k][0]; di.append(e); segs.push(e); } parent?.append?.(di);
   let lastI = -Infinity, primed = false, Gs = null, meS = '', mineI = -Infinity;   /* (Gs / meS: the last update's game and key — hit() reads your newest record) */ const LF = { fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0 }, AT = { x: 0, y: 0, z: 0 };
-  const stats = { hits: 0, hurt: 0, onlooker: 0, arcs: 0, seg: -1, mask: 0, armor: 0, marks: 0, lit: 0, blasts: 0 };   // (seg: the nearest segment; mask: every one the last hit lit — v53 FEEDBACK; lit: every one the last update restarted, blasts: HEs on you shown — v53 FEEDBACK final)
+  const stats = { hits: 0, hurt: 0, onlooker: 0, arcs: 0, seg: -1, mask: 0, armor: 0, marks: 0, lit: 0, blasts: 0, zaps: 0 };   // (seg: the nearest segment; mask: every one the last hit lit — v53 FEEDBACK; lit: every one the last update restarted, blasts: HEs on you shown — v53 FEEDBACK final)
   // (v53 FEEDBACK final) arc() only gathers this update's lit segments (pend); light() restarts each of them once.
   let pend = 0, hxSeen = 0, hxMe = null;   // (hxSeen: the newest HE stamp on you seen — for key hxMe)
   function arc(rx, rz) { frame(LF); const m = segmentsOf(rx, rz, LF.fx, LF.fz); pend |= m;
@@ -118,6 +120,7 @@ export function createHitFeedback({ parent, doc = globalThis.document, hit = gdH
       if (!primed) { primed = true; for (let k = 0; k < L.length; k++) if (L[k].i > lastI) lastI = L[k].i; light(); return; }
       for (let k = 0; k < L.length; k++) { const r = L[k]; if (!(r.i > lastI) && !(r.i < lastI - 6e5)) continue; lastI = r.i;   // (v53 FEEDBACK final: a record far below the last — another host — starts the count again, gd-blood.js's rule; before, joining a host whose clock is behind lit nothing)
         if (now - r.at > 1000) continue;   // (a late frame: an old hit is no news)
+        if (r.w === 'zeus' && r.p) { AT.x = r.p[0]; AT.y = r.p[1]; AT.z = r.p[2]; zap(AT, !!r.k); stats.zaps++; }
         if (r.v === me) { hurt(r.z, !!r.hm, true, null, null, !!r.k, !!r.ar); stats.hurt++; const d = r.r; if (d && Number.isFinite(d[0]) && Number.isFinite(d[2])) arc(d[0], d[2]); }
         else if (r.s !== me && r.p) { AT.x = r.p[0]; AT.y = r.p[1]; AT.z = r.p[2]; hurt(r.z === 'head' ? 'head' : r.z, !!r.hm, false, AT, r.v, !!r.k, !!r.ar); stats.onlooker++; } }   // (v53 HITS final: every hit you see — CS2's DamageBody / DeathBody .Onlooker for flesh, *BodyArmor* on kevlar, the headshot ones; capped at 2 voices each)
       light();   // (v53 FEEDBACK final: every segment this update's hits lit, restarted once)

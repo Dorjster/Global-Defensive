@@ -64,10 +64,63 @@ pl3[0].pose = at(M.siteGoals?.B || M.sites.B.slice(0, 2)); arenaApply(g3, { type
 pl3[1].pose = at([(M.siteGoals?.B || M.sites.B)[0] + 2, (M.siteGoals?.B || M.sites.B)[1]]); tick3(DEFUSE.bombMs + 100); assert.equal(g3.combat.d.round.winner, 't'); assert.equal(g3.combat.d.round.reason, 'bomb'); assert(isDown(g3, 'C1', t3), 'the CT next to it died');
 // Time runs out without a plant: CTs win. Twelve rounds, then sides swap ($800 again); first to 13 ends the match.
 const g4 = { levels: {} }; startArena(g4, { map: 'cache', kind: 'defuse', bots: 0 }, t); const pl4 = [{ name: 'P', pose: at(ARENA_MAPS.cache.t[0]) }, { name: 'Q', pose: at(ARENA_MAPS.cache.ct[0]) }];
-let t4 = t; const round4 = () => { for (let i = 0; i < (DEFUSE.freezeMs + DEFUSE.roundMs + DEFUSE.overMs + 300) / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); } };
+let t4 = t; const round4 = (x = 0) => { for (let i = 0; i < (DEFUSE.freezeMs + DEFUSE.roundMs + DEFUSE.overMs + 300 + x) / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); } };
 round4(); assert.equal(g4.combat.d.round.n ?? g4.combat.d.n, 2); assert.equal(g4.combat.d.score.ct, 1, 'time-out: CT win');
-for (let r = 1; r < 12; r++) round4(); assert.equal(teamOf(g4, 'P'), 'ct', 'sides swapped after 12 rounds'); assert.equal(g4.combat.d.money.p, 800); assert.deepEqual(g4.combat.d.score, { t: 12, ct: 0 }, 'scores follow the teams');
+// CS2's round-end gap (mp_round_restart_delay 7 s) and, before the side swap, its halftime (mp_halftime_duration 15 s):
+// the round's end publishes when the next round starts (r.nextAt: every computer's countdown) and r.half before halftime.
+assert.equal(DEFUSE.overMs, 7000); assert.equal(DEFUSE.halftimeMs, 15000);
+for (let r = 1; r < 10; r++) round4();
+{ const R = g4.combat.d.round; assert.equal(R.phase, 'freeze'); round4(-DEFUSE.overMs - 300 + 50); const E = g4.combat.d.round; assert.equal(E.phase, 'over'); assert.equal(E.nextAt, E.overAt + DEFUSE.overMs, 'an ordinary round: the next one 7 s after its end'); assert(!E.half);
+  for (let i = 0; i < (DEFUSE.overMs + 100) / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); } assert.equal(g4.combat.d.round.phase, 'freeze', 'round 12 starts 7 s after round 11 ended'); }
+round4(-DEFUSE.overMs - 300 + 50); { const E = g4.combat.d.round; assert.equal(g4.combat.d.n, 12); assert(E.phase === 'over' && E.half === true && E.nextAt === E.overAt + DEFUSE.overMs + DEFUSE.halftimeMs, 'after round 12: halftime — the next round 7 + 15 s on');
+  for (let i = 0; i < (DEFUSE.overMs + 100) / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); } assert.equal(g4.combat.d.round.phase, 'over', 'still the round\'s end 7.1 s on: the halftime pause');
+  for (let i = 0; i < DEFUSE.halftimeMs / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); } assert.equal(g4.combat.d.round.phase, 'freeze', 'the second half starts after the pause'); }
+{ const { halftimeNext } = await import('../dist/arena-defuse.js'), h = (n, rules = {}) => halftimeNext({ n, rules: { win: 13, ot: 'mr3', ...rules } });
+  assert(h(12) && !h(11) && !h(13) && !h(24), 'regulation: halftime after round 12 only (round 24 ends regulation: the overtime block starts, no pause)');
+  assert(h(27) && h(33) && !h(30) && !h(26), 'MR3 overtime: halftime after each block\'s 3rd round (27, 33), none between blocks (30)');
+  assert(!h(27, { ot: 'sudden' }) && h(4, { win: 5 }), 'no overtime halves without MR3; first to 5: after round 4'); }
+assert.equal(teamOf(g4, 'P'), 'ct', 'sides swapped after 12 rounds'); assert.equal(g4.combat.d.money.p, 800); assert.deepEqual(g4.combat.d.score, { t: 12, ct: 0 }, 'scores follow the teams');
 for (let i = 0; i < (DEFUSE.freezeMs + 100) / 50; i++) { t4 += 50; arenaTick(g4, pl4, .05, t4); }   // round 13: the Terrorists (12 points) eliminate the CT
 for (let i = 0; i < 8 && !isDown(g4, 'P', t4); i++) { applyHit(g4, 'Q', 'P', weaponById('deagle'), 'head', 10, 1, t4); t4 += 500; }
 arenaTick(g4, pl4, .05, t4 + 50); assert(g4.combat.d.matchOver && g4.combat.d.matchOver.winner === 't', 'first to 13');
-console.log('PASS: defuse · teams, buy rules ($, time, spawn), economy, plant 3.2 s / kit defuse 5 s, explosion, elimination, no respawn mid-round, friendly fire ⅓ + team-kill −$300, bomb drop (T-only pickup), time-out, halftime swap, first to 13');
+// Plant / defuse with the host's copy of the pose behind the client's (a stale pose POST, a stop's slide): the start
+// accepts the client pose within 8 units, so the tick must not cancel it at 5 (ACT_TOL — it used to: "Planting…", then
+// nothing). A real step away after the grace still cancels; a press again while held never restarts the timer; a CT a
+// floor above or below the bomb can't defuse it.
+const lagGame = () => { const G = { levels: {} }; startArena(G, { map: 'dust2', kind: 'defuse', bots: 0 }, t); const P = [{ name: 'Ann', pose: at(M.t[0]) }, { name: 'Cy', pose: at(M.ct[0]) }]; let T = t;
+  const tk = ms => { for (let i = 0; i < ms / 50; i++) { T += 50; arenaTick(G, P, .05, T); } }; tk(50); tk(DEFUSE.freezeMs); assert.equal(G.combat.d.round.phase, 'live'); return { G, P, tk, now: () => T }; };
+const siteA = at(M.siteGoals?.A || M.sites.A.slice(0, 2));
+for (const off of [6, 7.5]) { const L = lagGame(), D5 = L.G.combat.d; L.P[0].pose = { ...siteA, x: siteA.x - off };
+  assert.match(arenaApply(L.G, { type: 'plant', hold: true, x: siteA.x, y: siteA.y, z: siteA.z }, 'Ann', L.P, L.now()), /Planting/);
+  L.tk(50); assert(D5.round.plant, `a host copy ${off} units behind: the plant survives its first tick`); L.tk(200); L.P[0].pose = { ...siteA }; L.tk(DEFUSE.plantMs); assert.equal(D5.round.phase, 'planted', `… and is planted after 3.2 s (${off} units of lag)`);
+  // the defuse, with a kit, the CT's host copy `off` behind too
+  const bomb = D5.round.planted, ct = { x: bomb.x + 2, y: siteA.y, z: bomb.z }; D5.kits.cy = true; L.P[1].pose = { ...ct, x: ct.x + off };
+  assert.match(arenaApply(L.G, { type: 'defuse', hold: true, ...ct }, 'Cy', L.P, L.now()), /kit/); L.tk(50); assert(D5.round.defuse, `defuse: survives its first tick (${off} units of lag)`);
+  L.tk(200); L.P[1].pose = { ...ct }; L.tk(DEFUSE.kitMs); assert.equal(D5.round.phase, 'over'); assert.equal(D5.round.reason, 'defuse', `the kit defuse finishes in 5 s (${off} units of lag)`); }
+{ const L = lagGame(), D6 = L.G.combat.d; L.P[0].pose = { ...siteA }; arenaApply(L.G, { type: 'plant', hold: true, x: siteA.x, y: siteA.y, z: siteA.z }, 'Ann', L.P, L.now());
+  L.tk(300); const st = D6.round.plant.start; arenaApply(L.G, { type: 'plant', hold: true, x: siteA.x, y: siteA.y, z: siteA.z }, 'Ann', L.P, L.now()); assert.equal(D6.round.plant.start, st, 'a press again while planting keeps the timer (the client re-sends while held)');
+  L.tk(300); L.P[0].pose = { ...siteA, x: siteA.x + 6 }; L.tk(100); assert.equal(D6.round.plant, null, 'past the grace, a 6-unit step away cancels the plant'); assert.equal(D6.round.phase, 'live');
+  L.P[0].pose = { ...siteA }; arenaApply(L.G, { type: 'plant', hold: true, x: siteA.x, y: siteA.y, z: siteA.z }, 'Ann', L.P, L.now()); L.tk(DEFUSE.plantMs + 100); assert.equal(D6.round.phase, 'planted', 'pressed again: planted');
+  const b = D6.round.planted, near = { x: b.x + 2, z: b.z };
+  L.P[1].pose = { ...near, y: siteA.y }; arenaApply(L.G, { type: 'defuse', hold: true, ...near, y: siteA.y }, 'Cy', L.P, L.now()); assert(D6.round.defuse); L.tk(600); L.P[1].pose = { ...near, y: siteA.y, x: near.x + 6 }; L.tk(100); assert.equal(D6.round.defuse, null, 'past the grace, a 6-unit step away cancels the defuse');
+  assert.throws(() => arenaApply(L.G, { type: 'defuse', hold: true, ...near, y: (b.y || 0) + 9.7 + 20 }, 'Cy', [{ name: 'Cy', pose: { ...near, y: (b.y || 0) + 9.7 + 20 } }, L.P[0]], L.now()), /closer/, 'a CT a floor above the bomb: get closer');
+  assert.throws(() => arenaApply(L.G, { type: 'defuse', hold: true, ...near, y: (b.y || 0) - 2 }, 'Cy', [{ name: 'Cy', pose: { ...near, y: (b.y || 0) - 2 } }, L.P[0]], L.now()), /closer/, 'a CT under the bomb: get closer');
+  assert.match(arenaApply(L.G, { type: 'defuse', hold: true, ...near, y: (b.y || 0) + 9.7 - 3.5 }, 'Cy', L.P, L.now()), /Defusing/, 'crouched beside it: defusing'); }
+// HUD parity: the round's report lists every enemy (no top-3 cap) with what each did to you (f), and the round record keeps
+// each counted kill's kind (r.kc: CS2's kill cards, the team counter's skulls) — enemy kills only, never the bomb's.
+{ const AD = await import('../dist/arena-defuse.js'), KK = await import('../dist/gd-kill-kind.js');
+  const gm = { combat: { dmg: {}, d: { teams: { ann: 't', bo: 't', cy: 'ct', di: 'ct', ed: 'ct', fy: 'ct', gu: 'ct' }, money: {}, round: { id: 'h.1', phase: 'live' } } } }, ak = weaponById('ak');
+  for (const [v, n] of [['cy', 30], ['di', 25], ['ed', 20], ['fy', 15], ['gu', 10]]) AD.defuseHurt(gm, 'Ann', v, n, ak);
+  AD.defuseHurt(gm, 'Gu', 'Ann', 36, ak); AD.defuseHurt(gm, 'Gu', 'Ann', 12, ak); AD.defuseHurt(gm, 'Cy', 'Ann', 9, ak); AD.defuseHurt(gm, 'Bo', 'Ann', 5, ak);   // (Bo: a team mate — not in the report)
+  const rep = AD.roundReport(gm);
+  assert.equal(rep.ann.g.length, 5, 'all 5 victims in g (no top-3 cap)'); assert.deepEqual(rep.ann.g[4], ['gu', 10, 1]);
+  assert.deepEqual(rep.ann.f, [['gu', 48, 2], ['cy', 9, 1]], 'f: the damage each enemy did to you, with hits, most first (no team mate)');
+  assert.equal(rep.ann.t, 57); assert.deepEqual(rep.gu.g, [['ann', 48, 2]]); assert.ok(AD.REPORT_MAX >= 5);
+  const ki = (by, t, w, head = false, how = null) => AD.defuseKill(gm, by, t, weaponById(w) || { id: w }, head, how);
+  ki('Ann', 'Cy', 'ak', true, { wallbang: true }); ki('Ann', 'Di', 'knife'); ki('Ann', 'Ed', 'he'); ki('Ann', 'Bo', 'ak'); ki('Ann', 'Fy', 'c4'); ki('Gu', 'Ann', 'ak');
+  const R = gm.combat.d.round; assert.equal(R.rk.ann, 3, 'r.rk: 3 enemy kills (no team kill, no bomb kill)'); assert.equal(R.rk.gu, 1);
+  assert.equal(R.kc.ann, '11' + '20' + '30', 'r.kc: head shot + wallbang (1, mark 1), knife (2), HE (3)');
+  assert.ok(KK.kindAt(R.kc.ann, 0) === 1 && KK.marksAt(R.kc.ann, 0) === 1 && KK.kindAt(R.kc.ann, 2) === 3 && KK.kindAt(R.kc.ann, 9) === 3, 'kindAt / marksAt read it back (past the end: the newest)');
+  let s = ''; for (let i = 0; i < 40; i++) s = KK.addKill(s, i === 39 ? 4 : 0, 0); assert.equal(s.length, 2 * KK.KC_KEEP, 'kc stays ≤ 32 chars'); assert.equal(KK.kindAt(s, 39), 4, '… its last pair the newest kill');
+  gm.combat.d.round = { id: 'h.2', phase: 'warmup' }; ki('Ann', 'Cy', 'ak'); assert.equal(gm.combat.d.round.rk, undefined, 'warmup: no round tally'); }
+console.log('PASS: defuse · teams, buy rules ($, time, spawn), economy, plant 3.2 s / kit defuse 5 s, plant / defuse with a lagging host pose + a real step away + a floor apart, explosion, elimination, no respawn mid-round, friendly fire ⅓ + team-kill −$300, bomb drop (T-only pickup), time-out, round-end gap 7 s + r.nextAt, halftime swap after a 15 s pause (MR3 halves too), first to 13');

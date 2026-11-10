@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process'; import { existsSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as THREE from '../dist/three.module.js';
-import { createFireView, SYS, GRAD, K, DENSITY, FLAME_ROLES, FIRE_ROLES, MAX_FIRES, MAX_FLAMES, LIGHT, HU, ATLAS, TABLE, KW, NG, BASE, PER_FIRE } from '../dist/gd-fire-view.js';
+import { createFireView, SYS, GRAD, K, DENSITY, FLAME_ROLES, FIRE_ROLES, MAX_FIRES, MAX_FLAMES, LIGHT, HU, ATLAS, TABLE, KW, NG, BASE, PER_FIRE, OB_HDR, OB_LOW, LUT_G, FEATHER, LIFT, FLASH_L, PLUME_Z } from '../dist/gd-fire-view.js';
 import { PLAN, GRID } from '../tools/import-cs2-fire.mjs';
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const near = (a, b, t = 1e-3) => Math.abs(a - b) <= t, rng = (a, b, t = 1e-3) => near(Math.min(...a), Math.min(...b), t) && near(Math.max(...a), Math.max(...b), t);
@@ -28,6 +28,18 @@ ok(TABLE.length === KW * 4 * NG && Object.keys(SYS).every(k => K[k] < NG), 'ever
 { const row = (k, i) => TABLE.slice((K[k] * KW + i) * 4, (K[k] * KW + i) * 4 + 4); ok(near(row('center', 1)[0], 10 * .75 * HU, 1e-6) && near(row('f01', 3)[2], 150 * HU, 1e-6) && near(row('outline', 15)[3] % 1000, 80 * HU, 1e-3), 'sizes and speeds in game units (HU × ' + HU.toFixed(4) + ')'); }
 ok(ATLAS.grid === GRID && PLAN.every(([n, , , c, k]) => c + k <= GRID * GRID) && PLAN.find(p => p[0] === 'simB')[3] === ATLAS.simB[0] && PLAN.find(p => p[0] === 'incA')[3] === ATLAS.incA[0], 'the importer fills the view\'s atlas layout (16 × 16)');
 ok(PLAN.find(p => p[0] === 'simB')[4] === ATLAS.simB[1] * ATLAS.simB[2] && ATLAS.simB[2] === 16, 'flame flipbooks keep 16 frames of each sequence (v53 FIRE kept 4 of 32: the flame never showed its full body)');
+
+// ── 1d: the look's own readings (the pictures: tests/browser/gd-fire-shots.mjs) — CS2's numbers above stay the files' ──
+{ const row = (k, i) => TABLE.slice((K[k] * KW + i) * 4, (K[k] * KW + i) * 4 + 4), src = readFileSync(new URL('../dist/gd-fire-view.js', import.meta.url), 'utf8');
+  ok(Object.entries(SYS).every(([k, s]) => near(row(k, 7)[0], s.ob, 1e-6)), 'the table holds CS2\'s whole overbright (no OB_K baked in: the added parts × uOb in the shader)');
+  ok(OB_HDR > .36 && OB_HDR <= 1 && OB_LOW >= OB_HDR && OB_LOW <= 1.5, 'uOb: ' + OB_HDR + ' where the map\'s bloom runs, ' + OB_LOW + ' on Low / Very Low (no bloom — never dimmer there: its cores clipping yellow-white are all its glow)');
+  ok(/uniform float uOb/.test(src) && /o \*= uOb/.test(src) && /varying float vFloorH/.test(src) && /smoothstep\(0\.0, 1\.0, vFloorH\)/.test(src), 'the shader: the added parts × uOb, the floor feather (vFloorH) on the alpha — also through the breakup');
+  ok(/vA \* fz; \}/.test(src), 'the breakup branch keeps the floor feather');
+  ok(LUT_G > 0 && LUT_G <= 1 && FLASH_L > 0 && FLASH_L <= 1 && /mix\(0\.5, 1\.0, pow\(tx\.a, \$\{LUT_G/.test(src), 'the colour lookup\'s coordinate on the gradients\' upper half (0.5 + 0.5 a^' + LUT_G + '), the flash\'s × ' + FLASH_L);
+  ok(['center', 'iCenter', 'fancy'].every(k => SYS[k].propZ >= .4 && near(row(k, 15)[0], SYS[k].propZ)) && ['outline', 'iOutline'].every(k => SYS[k].propZ >= .2) && LIFT >= .4, 'the floor flames stand on the floor (their foot lifted by ' + LIFT + ' of their radius; the trails by half that — their tail already starts at their edge point)');
+  ok(FEATHER > 0 && ['center', 'fancy', 'outline', 'iCenter', 'iOutline', 'f01', 'flash'].every(k => near(row(k, 17)[2], FEATHER * HU)) && ['smoke1', 'smoke2', 'shard', 'surface', 'glow', 'lglow'].every(k => row(k, 17)[2] === 0), 'the floor feather: ' + FEATHER + ' HU on the standing sprites; none on the plume (its parent is not the floor), the shards lying on it, the floor-aligned parts');
+  ok(SYS.fb4.blend === 'ADD' && SYS.fb4.aScale <= .5 && SYS.smoke1.aScale > 1.25 && PLUME_Z < 60, 'the burst\'s whoosh drawn added (its AddSelf 1, as the outline\'s), at ' + SYS.fb4.aScale + ' alpha; the plume thicker (× ' + SYS.smoke1.aScale + ') and from ' + PLUME_Z + ' HU');
+  ok(/fired \+ fl\[FL_T\] \/ 1000 \+ \.5/.test(src) && /mix\(0\.11, 0\.87/.test(src), 'the scorch from 0.5 s after each flame lights, molotov_groundfire_projected\'s alpha 0.11 → 0.87 → 1'); }
 
 // ── The pools, the presets, the light count, no allocation ──
 for (const [role, list] of [['center', 'flame'], ['fancy', 'flame'], ['outline', 'flame'], ['surface', 'flame'], ['ember', 'flame'], ['glow', 'flame'], ['f01', 'fire'], ['f03', 'fire'], ['smoke1', 'fire'], ['smoke2', 'fire']]) {

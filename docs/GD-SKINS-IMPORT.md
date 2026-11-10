@@ -100,6 +100,14 @@ mint-tinted and CS2 turns the hue with the view angle, which averages to the neu
 desaturates inside the pearlescence mask (by up to 85% at scale 20). The view-angle shimmer itself, glitter and
 iridescence are not reproduced; `pearl` is in the manifest for a runtime that wants to add it.
 
+### Star-knife base maps: the equal-channel check (3b)
+`base/<knife>_orm.jpg` must carry three different maps (AO red, roughness green, metal blue). The Karambit's installed
+one was its colour picture's grey three times (R = G = B ≈ .29): the whole knife one dull plastic. `bake.py` now bakes
+such a file again whatever its marker says, and stops rather than write one; the game refuses one at run time
+(fp-view.js `knifeBase`: the set's own look stays). Fix an install: `node tools/import-cs2-skins.mjs --only karambit
+--install --add` (any edit to bake.py also re-bakes every finish on the next full run: its hash is the bake version).
+The first-person sets can carry these ORMs themselves: `tools/cs2-fp/retexture_sets.py` (docs in its header).
+
 ## Manifest `user-assets/skins/skins.json`
 ```js
 { version: 1, made: ISO date, res: 1024,

@@ -9,7 +9,7 @@ import { hpOf, isDown, arenaArsenalOf } from '../dist/combat-logic.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { MAX_HP, weaponById } from '../dist/weapons-data.js';
 import { nadeStep } from '../dist/arena-nades.js';
-import { tossFlight, flashBlind, stackFlash, flashWhite, FLASH, fireFlinch, burnTag, decoyShots, decoyBlip, DECOY, NADE_LOG, GAP_WHY, holdNades, canCarry, R as NADE_R } from '../dist/arena-nades.js';
+import { tossFlight, flashBlind, stackFlash, flashWhite, flashSeenMs, FLASH, fireFlinch, burnTag, decoyShots, decoyBlip, DECOY, NADE_LOG, GAP_WHY, holdNades, canCarry, R as NADE_R, NADE_H } from '../dist/arena-nades.js';
 import { buildNadeMesh } from '../tools/maps/nade-mesh.mjs';
 import { createNadeMesh } from '../dist/nade-mesh.js';
 let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -189,10 +189,10 @@ for (const mesh of [true, false]) { const pane = { minX: 5, maxX: 5.2, minZ: -5,
 { const HU = 2.54 / 16.5; for (const gap of [1.3, 16 * HU]) for (const strength of ['long', 'medium', 'short']) {
     const door = { minX: gap, maxX: gap + .28, minZ: -5, maxZ: 5, y0: 0, y1: 14, mat: 'door', mover: 1, off: false }, bx = meshBoxes(meshOf([flat(0)]), [door], [door]), a = { x: 0, y: 9.7, z: 0, dx: 1, dy: 0, dz: 0, strength };
     const s = throwStart(a, bx, null), g = { ...s, ...launch(a), still: 0 }; for (let t = 0; t < 3 && !g.rest; t += .05) stepNade(g, bx, null, .05);
-    assert(s.x <= gap - NADE_R + 1e-9 && g.x < gap, `a ${strength} throw ${gap.toFixed(2)} from a shut door starts and stays on this side · start ${s.x.toFixed(2)}, end ${g.x.toFixed(2)}`); }
+    assert(s.x <= gap - NADE_H + 1e-9 && g.x < gap, `a ${strength} throw ${gap.toFixed(2)} from a shut door starts and stays on this side · start ${s.x.toFixed(2)}, end ${g.x.toFixed(2)}`); }
   for (const th of [.2, 0]) { const pane = { minX: 16 * HU, maxX: 16 * HU + th, minZ: -5, maxZ: 5, y0: 0, y1: 14, mat: 'glass', mover: 7, off: false }, pb = meshBoxes(meshOf([flat(0)]), [pane], [pane]), a = { x: 0, y: 9.7, z: 0, dx: 1, dy: 0, dz: 0, strength: 'long' };   // (th 0: a map file's pane of no thickness — a plain slab test never sees it)
     const s = throwStart(a, pb, null), g = { ...s, ...launch(a), still: 0 }; for (let t = 0; t < 1 && !g.rest; t += .05) stepNade(g, pb, null, .05);
-    assert(s.x <= pane.minX - NADE_R + 1e-9 && pane.off && g.glass?.[0] === 7 && g.x > pane.maxX, `one 16 HU from a pane ${th} thick starts on this side, breaks it and goes on · start ${s.x.toFixed(2)}`); } }
+    assert(s.x <= pane.minX - NADE_H + 1e-9 && pane.off && g.glass?.[0] === 7 && g.x > pane.maxX, `one 16 HU from a pane ${th} thick starts on this side, breaks it and goes on · start ${s.x.toFixed(2)}`); } }
 // NADE-5 / BOT-FLOOR / FLASH-BOTS: bots are where their feet are (bot.y), not on the top floor of their column; a bot
 // is flashed at its own eye (feet + EYE), facing it.
 { ARENA_MAPS.__stack = { floorAt: () => 62 };   // (a column whose top floor is 62: the bot stands on the lower one)
@@ -229,15 +229,32 @@ for (const mesh of [true, false]) { const pane = { minX: 5, maxX: 5.2, minZ: -5,
   const w = { levels: {}, combat: { nades: [{ id: 'fb', kind: 'flash', phase: 'air', x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1620, still: 1, rest: true }], hp: {}, down: {} }, arena: { bots: [{ name: 'Bot', x: 20, z: 0, y: 0, yaw: Math.PI / 2 }] } };
   const pl = flashAmount(bx, 0, 1, 0, 20, 9.7, 0, -1, 0, 0); nadesTick(w, [], .05, T, { boxes: bx }); const ms = (w.arena.bots[0].blindUntil || 0) - T;
   assert(pl > .2 && pl < .5 && ms > 600, `a bot behind a short wall, facing the flash: blind ${ms | 0} ms (a player there gets ${pl.toFixed(2)} of it)`); }
-// FLASH-FACING: where you look sets how long, not how white (CS: full white in the first three tiers, 200/255 behind).
-{ const B = (dx, dz) => ({ ...flashBlind([], 10, 9, 0, 0, 9, 0, dx, 0, dz) }), head = B(1, 0), side = B(.5, .866), behind = B(-1, 0), long = h => h.hold + h.fade;
-  assert(head.peak === 1 && side.peak === 1 && Math.abs(behind.peak - 200 / 255) < 1e-9, 'white: full facing it and 60° off, 200/255 from behind');
-  assert(Math.abs(long(side) / long(head) - (.64 * FLASH.hold + .7 * FLASH.fade) / (FLASH.hold + FLASH.fade)) < .01 && long(behind) < long(head) * .25, `how long: ${long(head) | 0} / ${long(side) | 0} / ${long(behind) | 0} ms`); }
+// FLASH-FACING: where you look sets how long (CS:GO's fade figure 2.5 / 1.75 / 1 / .5 → 1 / .7 / .4 / .2) and the tier's
+// white (full in the first three, 200/255 behind) — but how white it really gets depends on how long: under CS's 3 s a
+// flash never goes solid (white = peak × (left / 3 s)²), so a side-on flash starts grey and one from behind barely shows.
+{ const B = (dx, dz) => ({ ...flashBlind([], 10, 9, 0, 0, 9, 0, dx, 0, dz) }), head = B(1, 0), side = B(.5, .866), ninety = B(0, 1), behind = B(-1, 0), w0 = (b, t = 0) => flashWhite(stackFlash({ peak: 0, holdUntil: 0, fadeEnd: 0 }, b, 0), t);
+  assert(head.peak === 1 && side.peak === 1 && ninety.peak === 1 && Math.abs(behind.peak - 200 / 255) < 1e-9, 'tier white: full facing it, 60° and 90° off, 200/255 from behind');
+  assert(Math.abs(side.dur / head.dur - .7) < 1e-9 && Math.abs(ninety.dur / head.dur - .4) < 1e-9 && Math.abs(behind.dur / head.dur - .2) < 1e-9, `how long: ${head.dur | 0} / ${side.dur | 0} / ${ninety.dur | 0} / ${behind.dur | 0} ms`);
+  assert(head.hold + head.fade === head.dur && side.hold + side.fade === side.dur && behind.hold === 0 && behind.fade === behind.dur, 'hold + fade = dur (the solid part, then the last 3 s)');
+  const sideSolid = side.dur - FLASH.sure;
+  assert(w0(head) === 1 && w0(side) === 1 && w0(side, sideSolid - 1) === 1 && w0(side, sideSolid + 50) < 1 && w0(ninety) <= .45 && w0(behind) <= .1, `white at the pop: facing ${w0(head)} · 60° ${w0(side)} (solid ${sideSolid | 0} ms) · 90° ${w0(ninety).toFixed(2)} · behind ${w0(behind).toFixed(3)}`); }
 // FLASH-STACK: a weaker second flash never shortens or dims a stronger one; a stronger one lengthens a weak one.
-{ const strong = { s: 1, peak: 1, hold: 2200, fade: 1800 }, weak = { s: .1, peak: 1, hold: 140, fade: 126 }, a = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(a, strong, 0); stackFlash(a, weak, 500);
-  assert(flashWhite(a, 2100) === 1 && Math.abs(flashWhite(a, 3100) - .5) < .02 && flashWhite(a, 4001) === 0, 'a weak flash after a strong one: still the strong one\'s white-out');
-  const b = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(b, weak, 0); stackFlash(b, strong, 100); assert(flashWhite(b, 2250) === 1 && flashWhite(b, 4000) > 0, 'a strong flash after a weak one: its full length');
-  const c = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(c, strong, 0); const before = flashWhite(c, 3000); stackFlash(c, { s: .3, peak: 200 / 255, hold: 100, fade: 100 }, 3000); assert(flashWhite(c, 3000) >= before - 1e-9 && flashWhite(c, 3150) >= flashWhite({ peak: 1, holdUntil: 2200, fadeEnd: 4000 }, 3150) - 1e-9, 'never dimmer than before'); }
+{ const strong = { peak: 1, dur: 4870 }, weak = { peak: 1, dur: 300 }, a = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(a, strong, 0); stackFlash(a, weak, 500);
+  assert(flashWhite(a, 1870) === 1 && Math.abs(flashWhite(a, 3370) - .25) < 1e-9 && flashWhite(a, 4871) === 0, 'a weak flash after a strong one: still the strong one\'s white-out (solid to 1.87 s, a quarter at 1.5 s left, out at 4.87 s)');
+  const b = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(b, weak, 0); stackFlash(b, strong, 100); assert(flashWhite(b, 1950) === 1 && flashWhite(b, 4900) > 0, 'a strong flash after a weak one: its full length');
+  const c = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(c, strong, 0); const before = flashWhite(c, 3000); stackFlash(c, { peak: 200 / 255, dur: 300 }, 3000); assert(flashWhite(c, 3000) >= before - 1e-9 && flashWhite(c, 3150) >= flashWhite({ peak: 1, fadeEnd: 4870 }, 3150) - 1e-9, 'never dimmer than before');
+  const d = { peak: 0, holdUntil: 0, fadeEnd: 0 }; stackFlash(d, strong, 0); stackFlash(d, { peak: 200 / 255, dur: 900 }, 6000); assert(flashWhite(d, 6000) < .1, 'a flash from behind long after a full one: its own faint white, not the old one\'s peak · ' + flashWhite(d, 6000).toFixed(3)); }
+// FLASH-CS2-CURVE: point blank in the face: the longest white-out, FLASH.max (no close-by boost past it), blind for all
+// of it (hold + half the fade = the whole of it in the first tier); the white only ever falls after the pop; a frontal
+// flash 1500 HU off is shorter and never solid; the time over 10 % white (flashSeenMs) is none from behind.
+{ const HU = 2.54 / 16.5, near = { ...flashBlind([], 1, 9, 0, 0, 9, 0, 1, 0, 0) }, far = { ...flashBlind([], 1500 * HU, 9, 0, 0, 9, 0, 1, 0, 0) }, side = { ...flashBlind([], 10, 9, 0, 0, 9, 0, .5, 0, .866) }, behind = { ...flashBlind([], 10, 9, 0, 0, 9, 0, -1, 0, 0) };
+  assert(FLASH.max === 4870 && near.dur <= FLASH.max && near.dur > FLASH.max * .99 && Math.abs(near.blindMs - near.dur) < 1e-6, `point blank: ${near.dur.toFixed(0)} ms white, ${near.blindMs.toFixed(0)} ms blind`);
+  assert(Math.abs(side.blindMs - side.dur * (.8 / 1.75 + .5)) < 1e-6, 'side-on: blind for CS:GO\'s hold .8 + half its fade 1.75 (of the white-out)');
+  const st = stackFlash({ peak: 0, holdUntil: 0, fadeEnd: 0 }, near, 0); let prev = 2, mono = true; for (let t = 0; t <= 5000; t += 10) { const w = flashWhite(st, t); if (w > prev + 1e-12) mono = false; prev = w; }
+  assert(mono && prev === 0, 'the white never rises after the pop and is gone by 5 s');
+  const fw = flashWhite(stackFlash({ peak: 0, holdUntil: 0, fadeEnd: 0 }, far, 0), 0);
+  assert(far.dur > 0 && far.dur < near.dur * .5 && fw < 1, `1500 HU off, facing it: ${far.dur.toFixed(0)} ms, starts at ${fw.toFixed(2)} white`);
+  assert(flashSeenMs(behind) === 0 && Math.abs(flashSeenMs(near) - (near.dur - FLASH.sure * Math.sqrt(.1))) < 1e-6, `over 10 % white: ${flashSeenMs(near).toFixed(0)} ms in the face, ${flashSeenMs(behind)} from behind`); }
 // FIRE-TICK: the burn keeps its 200 ms beat whatever the host's tick (40–60 ms, jittered): 40 a second after the ramp.
 { const T = 8e9, gf = { levels: {}, combat: { nades: [{ id: 'f', kind: 'molotov', phase: 'fire', x: 0, y: 0, z: 0, firedAt: T, at: T }], hp: {}, down: {} }, arena: { bots: [] } }, pl = [{ name: 'Cy', pose: { x: 0, y: 9.7, z: 0, yaw: 0 } }];
   let t = T, k = 7, dmg = 0; const jit = () => 40 + (k = (k * 16807) % 2147483647) % 21;

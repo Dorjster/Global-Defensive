@@ -13,7 +13,9 @@ import { weaponModel, MUZZLE, VARIANTS, modelFromFile, registerModel, KNIFE_SKIN
 import { weaponById, CS_UNITS_PER_UNIT, vmVfov } from './weapons-data.js';   // (vmVfov: v53 GUNS G1)
 import { isStarKnife, NEW_KNIVES, INSPECT_DRAW_S, DRAW_RARE } from './gd-knives.js';   // (v53 KNIVES)
 import { userAssets, userAssetURL } from './user-assets.js';
-import { anisotropy } from './texture-quality.js';
+import { anisotropy, fpAnisotropy, decodeImage } from './texture-quality.js';
+import { SH_PARS, SH_UNIFORMS, shStep, vmProbeTick } from './gd-vm-probes.js';   // (3b C: the view model lit by the map's probes)
+import { gdFpTexSize, gdArmsTexSize, onGdPreset } from './gd-preset.js'; import { skinGateOpen, skinFetchOpen } from './skin-textures.js';   // (3b B: first-person texture residency)
 import { FP_LIGHT } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
 
 const U = 1 / .165;   // metres → game units
@@ -134,10 +136,12 @@ export function fpSetsReady() { return drained ??= (() => { const p = loadAuthor
 const sent = new WeakMap();   // texture → its version when sent to the GPU
 function pump() {
   if (busy || !queue.length || !ctx) return; if (held()) { setTimeout(pump, 400); return; } busy = true; const [id, v] = queue.shift();
-  gltfLoader().loadAsync(userAssetURL(ctx.ua, v.file)).then(async g => { const set = buildAuthored(g, ctx.glove, id, ctx.arms, await knifeBase(id)), I = globalThis.__infra;
+  gltfLoader().loadAsync(userAssetURL(ctx.ua, v.file)).then(async g => { const set = buildAuthored(g, ctx.glove, id, ctx.arms, await knifeBase(id), v), I = globalThis.__infra;   /* (v: its manifest entry — v53 INSPECT: its CS2 variants) */
+      await gunOrm(id, set, g, ctx.ua); await residency(id, set, g, userAssetURL(ctx.ua, v.file));   // (3b: its world model's ORM when it has none; its own pictures at standby — or full when carried — before any upload)
       await fitTextures([...set.textures], gdTexSize(1 << 15));   // (v53 stage 6: the gun's own 2048 pictures under the GD preset's cap — Low 1024, Very Low 512; none on Medium and up, as before)
       await I?.gfx?.compileFor(set.root).catch(() => {});   // (its shaders built off the frame, for where a frame draws: graphics.js; in a match's own lights by the arena's warm-up, lab.js)
       for (const t of set.textures) { if (sent.get(t) === t.version) continue; while (held()) await new Promise(r => setTimeout(r, 400)); I?.renderer?.initTexture(t); if (I?.renderer) sent.set(t, t.version); if (!behindCard()) await new Promise(r => setTimeout(r, 16)); }   // (its textures on the GPU, one per frame, between plays; the shared ones — CS2 arms, glove — once, not a frame's wait per set: V)
+      if (typeof set.hold === 'function') { const h = set.hold; set.hold = function (...a) { fpHeld(id); return h.apply(this, a); }; }   // (3b: whoever holds it — you, or the player you spectate — it is promoted)
       authored.set(id, set); for (const fn of readyFns) fn(id); })   // only now ready: its first showing costs nothing
     .catch(e => console.warn('first-person set', id, e?.message)).finally(() => { busy = false; setTimeout(pump, behindCard() ? 0 : 150); });
 }
@@ -167,8 +171,98 @@ function knifeBase(id) {
   if (kbases.has(id)) return kbases.get(id);
   const one = (rel, data) => fetch(skinFileURL(rel)).then(r => r.ok ? r.blob() : Promise.reject(Error(r.status + ' ' + rel))).then(b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: data ? 'none' : 'default' }))
     .then(img => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = data ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = anisotropy(); t.userData.shared = true; t.needsUpdate = true; return t; });
-  const p = loadSkinManifest().then(man => { const b = man?.base?.[id]; return b?.color && b.orm ? Promise.all([one(b.color, false), one(b.orm, true)]).then(([color, orm]) => ({ color, orm })) : null; }).catch(e => { console.warn('knife base', id, e?.message); return null; });
+  const p = loadSkinManifest().then(man => { const b = man?.base?.[id]; return b?.color && b.orm ? Promise.all([one(b.color, false), one(b.orm, true)]).then(([color, orm]) => {
+      // (3b) A broken bake's ORM (the karambit's: R = G = B ≈ .29 — one grey for AO, roughness and metal, tools/cs2-skins/
+      // bake.py before its fix) made the whole knife a dull grey plastic: then the set's own picture and gloss stay.
+      if (flatImage(orm.image)) { console.warn('knife base', id, 'ORM has equal channels (re-run tools/import-cs2-skins.mjs): the set\'s own look kept'); color.dispose(); orm.dispose(); return null; }
+      const src = (rel, data) => size => fetch(skinFileURL(rel)).then(r => r.ok ? r.blob() : Promise.reject(Error(r.status + ' ' + rel))).then(bl => decodeImage(bl, data ? DATA_IMG : COLOR_IMG, size));
+      color.userData.fpSrc = src(b.color, false); orm.userData.fpSrc = src(b.orm, true); return { color, orm }; }) : null; }).catch(e => { console.warn('knife base', id, e?.message); return null; });
   kbases.set(id, p); return p;
+}
+// RGBA bytes whose three colour channels agree (on average within 3 / 255 — a JPEG's chroma noise puts single texels
+// far apart): a data map carrying one value thrice.
+export function flatChannels(d) { let a = 0, b = 0, n = 0; for (let i = 0; i + 2 < d.length; i += 4) { a += Math.abs(d[i] - d[i + 1]); b += Math.abs(d[i + 1] - d[i + 2]); n++; } return n > 0 && a / n <= 3 && b / n <= 3; }
+function flatImage(img) { if (!img?.width) return false; try { const S = 16, cv = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(S, S) : document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d', { willReadFrequently: true }); if (!x) return false; x.drawImage(img, 0, 0, S, S); return flatChannels(x.getImageData(0, 0, S, S).data); } catch { return false; } }
+const DATA_IMG = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }, COLOR_IMG = { premultiplyAlpha: 'none' };   // (as GLTFLoader decodes a set's pictures: no flip — glTF's UV origin)
+
+// ── 3b: first-person texture quality and residency ──
+// Your own view model is the closest thing on screen; CS2 draws it at 2048 with its ORM map. Before 3b every gun set
+// read one constant metal .3 / rough .5 (no ORM: grips, steel and paint alike), and all 53 sets sat on the GPU at 2048
+// (~1.8 GB on Medium and up: over a 2 GB laptop's whole card). Now:
+//  · gunOrm: a set without an ORM borrows its world model's (user-assets/weapons/<id>-main-orm.jpg — the same CS2
+//    texture set on the same UV0: the set's colour picture is byte-identical to the world model's base, which is how a
+//    match is told: the base file's size equals the set's picture's), decoded without a flip (glTF's UV origin). Sets
+//    made since 3b carry their own ORM (tools/cs2-fp/build_set.py, retexture_sets.py) and skip this.
+//  · residency: every set's OWN pictures (its gun or knife colour, normal, ORM — not the shared CS2 arms and glove) sit at
+//    the preset's fpStandby (256–512 px) until you carry the weapon, then at fpCap (Low 1024, Medium and up 2048 —
+//    gd-preset.js gdFpTexSize; one step over Settings' texture quality): promoteFP, from weapons.js on every view change
+//    (what you carry and what you hold). The pictures are decoded off the main thread (a set's glb fetched again — local
+//    or the host's — its picture cut out of the binary chunk), then sent to the GPU one texture a frame and only while
+//    the skin gate is open (freeze, buy time, warmup, a loading card — never in a live round: a gun picked up mid-round
+//    shows its standby pictures until the round ends). A set no longer carried goes back to standby the same way.
+//    Estimate with the CS2 arms (pessimistic: 53 sets × 3 own pictures, 8 carried): Low ≈ 200 MB, Medium ≈ 650 MB, High
+//    ≈ 1.1 GB, against ~1.85 GB before (tests/gd-vm-textures.mjs; docs/GD-PERFORMANCE.md).
+const RES = new Map();   // set id → { id, items: [{ t: [textures], data, src(size, memo) → Promise<image>, native }], size }
+let carried = new Set(), resQ = [], resBusy = false;
+export const fpBigSize = () => gdFpTexSize(textureSize() * 2), fpStandbySize = () => gdFpTexSize(textureSize() * 2, true);
+const wantSize = id => carried.has(id) ? fpBigSize() : fpStandbySize();
+const longSide = img => Math.max(img?.width || 0, img?.height || 0);
+// A texture's picture inside its glb (GLTFLoader's associations): the binary chunk's slice, or null (a URI, a compressed view).
+export function glbRef(gltf, t) { const ti = gltf?.parser?.associations?.get(t)?.textures, J = gltf?.parser?.json; if (ti === undefined || !J) return null; const im = J.images?.[J.textures?.[ti]?.source], bv = J.bufferViews?.[im?.bufferView];
+  return bv && !(bv.buffer > 0) && !bv.extensions && bv.byteLength > 0 ? { off: bv.byteOffset || 0, len: bv.byteLength, mime: im.mimeType || 'image/jpeg' } : null; }
+export function glbSlice(buf, ref) { const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x46546c67) throw Error('not a glb'); const jl = dv.getUint32(12, true), at = 20 + jl; if (dv.getUint32(at + 4, true) !== 0x004e4942) throw Error('no BIN chunk');
+  return new Blob([new Uint8Array(buf, at + 8 + ref.off, ref.len)], { type: ref.mime }); }
+// The set's own pictures registered (before its first compile and upload) and fitted to the size it should have now.
+async function residency(id, set, gltf, url) {
+  const e = { id, items: [], size: 0 }, seen = new Set(), glb = memo => memo.glb ??= fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status + ' ' + url)));
+  for (const m of set.weaponMats) for (const k of ['map', 'normalMap', 'roughnessMap']) { const t = m[k]; if (!t?.isTexture || seen.has(t)) continue; seen.add(t);
+    const data = k !== 'map', ref = t.userData.fpSrc ? null : glbRef(gltf, t), src = t.userData.fpSrc || (ref && url ? (size, memo) => glb(memo).then(b => decodeImage(glbSlice(b, ref), data ? DATA_IMG : COLOR_IMG, size)) : null);
+    t.userData.fp = true; t.anisotropy = fpAnisotropy(); const same = e.items.find(i => i.t[0].source === t.source); if (same) { same.t.push(t); continue; }
+    e.items.push({ t: [t], data, src, native: (!t.userData.fpSrc && longSide(t.image)) || Infinity }); }   // (a picture decoded from its own file — a world ORM, a knife base — may have come in small: its file's size is learnt on its first decode)
+  await resize(e, wantSize(id), true); RES.set(id, e); if (e.size !== wantSize(id)) queueRes(id); return e;   // (listed only once fitted: a promotion never works on it at the same time)
+}
+// Every picture of an entry to `size` (never above its file's own): smaller from the picture in hand, larger decoded
+// again from its file. now: at load (no upload pacing — its upload follows in pump); else one per frame, gate open.
+async function resize(e, size, now = false) {
+  const memo = {}, r = globalThis.__infra?.renderer;
+  for (const it of e.items) {
+    const img = it.t[0].image, cur = longSide(img), want = Math.min(size, it.native); if (!cur || cur === want) continue; let next = null;
+    try { if (want < cur) next = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.round(img.width * want / cur)), resizeHeight: Math.max(1, Math.round(img.height * want / cur)), resizeQuality: 'high', ...(it.data ? DATA_IMG : COLOR_IMG) });
+      else if (it.src) { if (!now) while (!(skinFetchOpen() && skinGateOpen()) && held()) await new Promise(res => setTimeout(res, 250));   // (larger means its file again — the glb, 2–6 MB: fetched only when the room's fetch gate is open (a guest on Wi-Fi fetches nothing mid-round), as skin-textures.js / glove-assets.js; usually a cache hit, never relied on)
+        next = await it.src(want, memo); if (longSide(next) < want) it.native = longSide(next); if (longSide(next) <= cur) { next.close?.(); continue; } } }
+    catch (err) { console.warn('first-person picture', e.id, err?.message); continue; }
+    if (!next) continue;
+    if (!now) while (!skinGateOpen() && held()) await new Promise(res => setTimeout(res, 250));   // (the skin gate's quiet moments — freeze, buy time, warmup — or not playing at all: dead and spectating, a menu, a loading card (lab.js held), as the sets themselves load)
+    for (const t of it.t) t.dispose(); it.t[0].image = next; for (const t of it.t) t.needsUpdate = true; img?.close?.();   // (its GPU copy freed first: the new size is a new allocation)
+    if (!now && r) { for (const t of it.t) r.initTexture(t); await new Promise(res => setTimeout(res, 16)); } }
+  e.size = size;
+}
+// What you carry (weapons.js: set ids — a chosen knife as its own); the set in hand is always among them.
+// Promote sources (channels), kept as a union: 'own' — weapons.js, resent twice a second, replacing only its own list;
+// 'view' — the set last held by ANYONE (fpHeld, from each authored set's hold(): spectate-view.js draws the spectated
+// player's weapon with these same sets, so a team mate's AK in first person is at fpCap too, no hook there). At most one
+// set more than you carry; the last one stays until another is held.
+const chans = new Map();
+export function promoteFP(ids, channel = 'own') { chans.set(channel, (ids || []).filter(Boolean)); const next = new Set([].concat(...chans.values())); if (next.size === carried.size && [...next].every(i => carried.has(i))) return; carried = next; for (const id of RES.keys()) queueRes(id); }
+const fpHeld = id => { const v = chans.get('view'); if (!(v?.length === 1 && v[0] === id)) promoteFP([id], 'view'); };
+function queueRes(id) { if (!resQ.includes(id)) resQ.push(id); resPump(); }
+onGdPreset(() => { for (const id of RES.keys()) queueRes(id); });   // (another preset: its caps — each set checked, only a changed size does any work)
+function resPump() { if (resBusy || !resQ.length) return; resBusy = true; const e = RES.get(resQ.shift());
+  (e && e.size !== wantSize(e.id) ? resize(e, wantSize(e.id)) : Promise.resolve()).catch(err => console.warn('first-person residency', err?.message)).finally(() => { resBusy = false; resPump(); }); }
+export const fpRegister = (id, set, gltf, url) => residency(id, set, gltf, url), fpGunOrm = (id, set, gltf, ua) => gunOrm(id, set, gltf, ua);   // (tests/gd-vm-textures.mjs)
+export const fpResidencyIdle = () => !resBusy && !resQ.length;
+// The pictures' footprint on the GPU (RGBA8 with mips: × 4 / 3): per set and all — tests, the perf overlay.
+export function fpTexBytes() { let all = 0; const per = {}; for (const [id, e] of RES) { let b = 0; for (const it of e.items) { const i = it.t[0].image; b += (i?.width || 0) * (i?.height || 0) * 4 * 4 / 3; } per[id] = Math.round(b); all += b; } return { all: Math.round(all), per, carried: [...carried] }; }
+// A gun set without an ORM: its world model's (see above) → the texture, bound to its 'cs2_weapon' material, or null.
+async function gunOrm(id, set, gltf, ua) {
+  const w = ua?.models?.weapons?.[id], m = set.weaponMats.find(x => x.name === 'cs2_weapon' && x.map && !x.roughnessMap); if (!m || !w?.maps?.includes('orm') || typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
+  const ref = glbRef(gltf, m.map), url = n => userAssetURL(ua, 'weapons/' + id + '-main-' + n + '.jpg'); if (!ref) return null;
+  try { const r = await fetch(url('base')); if (!r.ok) return null; const n = +r.headers?.get?.('content-length') || 0, len = n > 0 ? n : (await r.blob()).size; if (n > 0) r.body?.cancel?.().catch?.(() => {});
+    if (len !== ref.len) return null;   // (another picture — the P250's world model is the P2000's: not this set's UVs)
+    const src = size => fetch(url('orm')).then(q => q.ok ? q.blob() : Promise.reject(Error(q.status + ' orm'))).then(b => decodeImage(b, DATA_IMG, size));
+    const t = new THREE.Texture(await src(wantSize(id))); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT; t.anisotropy = fpAnisotropy(); t.userData.fpSrc = src; t.needsUpdate = true;
+    m.roughnessMap = m.metalnessMap = m.aoMap = t; m.roughness = m.metalness = 1; m.aoMapIntensity = 1; m.needsUpdate = true; set.textures.push(t); return t; }   // (glTF's ORM: AO red, roughness green, metal blue — three.js reads them so)
+  catch (err) { console.warn('first-person ORM', id, err?.message); return null; }
 }
 let fpEnvTex;
 export function fpEnv() {
@@ -213,11 +307,42 @@ export function bladeMask(o) {
   for (let s = 1; s < N - 1; s++) if (!blade[s] && blade[s - 1] && blade[s + 1]) blade[s] = true;   // (a lone fat slice inside the blade — a thumb notch, the spine's swage — is blade)
   const col = new Float32Array(n * 3); for (let i = 0; i < n; i++) col.fill(blade[slice(i)] ? 1 : 0, i * 3, i * 3 + 3); o.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
   for (const m of [].concat(o.material)) { m.vertexColors = true; m.userData.skinMask = true; m.needsUpdate = true; } return blade; }
-export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null) {   // (exported for tests/gd-fp-sets.mjs, gd-fp-gloves.mjs)
+// v53 INSPECT (item 2c): CS2's draw and inspect VARIANTS. CS2 picks one of several clips — a weighted random, re-rolled
+// on every inspect and every deploy (its view-model graphs' Parameterized Clip Selectors) — and tools/cs2-fp/
+// export_missing.py bakes every one, named by weight (draw, draw2…; inspect, inspect2, inspect3; inspectdraw<N> beside
+// inspect<N>: played while the draw's WPN_INSPECT_USE_DRAW_VERSION window is on), with the numbers in the manifest:
+// models.viewmodels.cs2_<id>.variants = { draw: [weights], inspect: [weights], t: { <clip>: { block: [[s, e]…] (CS2's
+// WPN_BLOCK_INSPECT: a press inside is ignored), loop: [s, e] (WPN_INSPECT_LOOP → WPN_INSPECT_OUTRO: F held goes back
+// there), useDraw: [s, e] } } }, seconds. Checked here (numbers only; a clip the set lacks is dropped). A set made before
+// (no variants): its old rule — a knife's rare draw 1 in 9 (DRAW_RARE), lookat02 1 in 3, gd-knives.js INSPECT_DRAW_S —
+// and no windows: F restarts at any time, a held F plays the inspect once.
+export const pickW = (w, r = Math.random()) => { let s = 0; for (const x of w) s += x; let x = r * s; for (let i = 0; i < w.length; i++) if ((x -= w[i]) < 0) return i; return w.length - 1; };
+const okN = x => typeof x === 'number' && Number.isFinite(x) && x >= 0, okSpan = a => Array.isArray(a) && a.length === 2 && okN(a[0]) && okN(a[1]) && a[1] > a[0];
+export function inspectVariants(v, has, id = '') {
+  const t = {}, src = v?.t && typeof v.t === 'object' ? v.t : {};
+  for (const k of Object.keys(src).slice(0, 64)) { const x = src[k]; if (!has(k) || !x || typeof x !== 'object') continue; const o = {}, b = Array.isArray(x.block) ? x.block.filter(okSpan).slice(0, 16) : [];
+    if (b.length) o.block = b; if (okSpan(x.loop)) o.loop = x.loop; if (okSpan(x.useDraw)) o.useDraw = x.useDraw; if (o.block || o.loop || o.useDraw) t[k] = o; }
+  const list = (base, w) => Array.isArray(w) && w.length <= 8 && w.every(okN) ? w.map((x, i) => [i ? base + (i + 1) : base, x]).filter(([n, x]) => x > 0 && has(n)) : [];
+  let draw = list('draw', v?.draw), inspect = list('inspect', v?.inspect); const cs2 = !!v && (inspect.length > 0 || Object.keys(t).length > 0);
+  if (!draw.length) draw = has('drawrare') ? [['drawrare', DRAW_RARE], ['draw', 9 - DRAW_RARE]] : [['draw', 1]];   // (the old sets' rule: the rare one first, as drawPick had it)
+  if (!inspect.length) inspect = has('inspect2') ? [['inspect', 2], ['inspect2', 1]] : [['inspect', 1]];
+  return { cs2, draw, inspect, drawW: draw.map(d => d[1]), inspW: inspect.map(d => d[1]), t, legacyDrawS: INSPECT_DRAW_S[id] || 0 };
+}
+export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, meta = null) {   // (exported for tests/gd-fp-sets.mjs, gd-fp-gloves.mjs; meta: its manifest entry — v53 INSPECT)
   const sc = gltf.scene, root = new THREE.Group(), fix = new THREE.Group(); root.add(fix); fix.add(sc); fix.matrixAutoUpdate = false;
   let cam = null, muzzle = null, hand = null; const sleeves = {}, textures = [], weaponMats = [];   // (weaponMats: the gun's or knife's own materials — a skin paints them, skin-render.js)
+  // (v53 ZEUS, batch 4b) The Zeus x27's on-gun charge meter — CS2 has no recharge clip: its material
+  // weapon_pist_taser_chargemeter (csgo_unlitgeneric, additive, its numerals strip taser_numerals_color 128 × 32, clamped)
+  // slides that strip by DynamicParams: g_vTexCoordOffset = $ent_ammo ? (.9, 0) : (floor($taser_charge × 99) / 128, 0) and
+  // g_vColorTint = $ent_ammo || .7 + frac(time × 6) × .3 (a flicker while it charges). build_set.py names it
+  // 'cs2_taser_meter' (the user's own install: export_missing.py zeus). setCharge(f, ready) below — a write only when the
+  // step or the flicker changes; a set built before has no such material and the call does nothing.
+  let meter = null, meterStep = -1, meterTint = -1;
+  const meterOf = m => { meter = m; m.userData.shared = true; m.transparent = true; m.depthWrite = false; m.blending = THREE.AdditiveBlending; m.toneMapped = false; m.fog = false;
+    if (m.map) { m.map.wrapS = m.map.wrapT = THREE.ClampToEdgeWrapping; m.map.needsUpdate = true; } m.needsUpdate = true; };
   sc.traverse(o => { if (o.isCamera && !cam) cam = o; if (o.name === 'muzzle') muzzle = o; if (o.isBone && /^hand_[rR]$/.test(o.name)) hand = o; if (/^sleeve_ctm/.test(o.name)) sleeves.ct = o; if (/^sleeve_tm/.test(o.name)) sleeves.t = o;
     if (o.isMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = false; if (glove && o.material?.name === 'cs2_glove') { o.material.dispose(); o.material = leftHanded(o.geometry) ? leftGlove(glove.material) : glove.material; } else if (o.material?.name === 'cs2_sleeve') { o.material.dispose(); o.material = shirt(PACKS.cs2rifle.sleeve.from); }   // (the forearms in the black camo sleeve every other first-person view wears)
+      if (o.material?.name === 'cs2_taser_meter') { meterOf(o.material); return; }   // (v53 ZEUS: CS2's chargemeter — its own unlit numerals, never a skin's or the residency's: setCharge)
       for (const m of [].concat(o.material)) { m.userData.shared = true; if (m !== glove?.material && m !== leftGloveMat && m !== shirts.get(PACKS.cs2rifle.sleeve.from) && m.map && !/glove|sleeve|arm|hand/i.test(m.name || '') && !weaponMats.includes(m)) weaponMats.push(m); if (m !== glove?.material && m !== leftGloveMat && m !== shirts.get(PACKS.cs2rifle.sleeve.from)) m.envMapIntensity = .35; for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t && !textures.includes(t)) textures.push(t); } } });
   // The authoring camera becomes ours: its frame → the view's, inches (metres: sets built from CS2's own data, its
   // view-model offset in the camera's place) → game units; such sets also carry CS2's view-model field of view.
@@ -235,7 +360,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null) {
   if (id === 'knife' || id === 'knife-t') sc.traverse(o => { if (o.isMesh && [].concat(o.material)[0]?.name === 'cs2_weapon' && !o.geometry.attributes.color) bladeMask(o); });   // (the default knives: a skin on the blade only — SKIN-1)
   if (KNIFE_SKINS[id] || id === 'karambit') { const k = bakeKnife(sc, mixer, clip('idle'), id); if (k) registerModel(id, k); }   // (the chosen star knife in other players' hands: TP-3)
   const worn = dressArms(sc, arms, textures);   // (CS2's own arms for each side, on this set's bones: V)
-  { const an = anisotropy(); for (const t of textures) if (t.anisotropy !== an) { t.anisotropy = an; t.needsUpdate = true; } }   // (the shared glove's once)   // (Settings' texture filtering: the gun up close in the view, at a grazing angle, was sampled without it)
+  { const an = fpAnisotropy(); for (const t of textures) { t.userData.fp = true; if (t.anisotropy !== an) { t.anisotropy = an; t.needsUpdate = true; } } }   // (3b: the view model's own filtering, texture-quality.js fpAnisotropy — 8× Low, 16× Medium and up)   // (the shared glove's once)   // (Settings' texture filtering: the gun up close in the view, at a grazing angle, was sampled without it)
   // The muzzle: no set has a 'muzzle' node (all 37: the gun's bones are weapon, weapon_offset, slide / bolt, clip…), so
   // flashes and tracers started at the right wrist. For a gun: at load, in the idle pose, the centre of the gun mesh's
   // front end (its vertices within 1 cm of the one furthest along the view's −z, ≤ 4000 sampled), kept in the 'weapon'
@@ -254,15 +379,23 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null) {
   // replaced by scene.environmentIntensity anyway): chrome, Doppler and Fade read as metal. Set now, never in play.
   { const idle = clip('idle'), a = idle && mixer.clipAction(idle); if (a) { a.play(); mixer.update(0); } root.updateMatrixWorld(true); const env = fpEnv();
     for (const m of weaponMats) { let best = null; sc.traverse(o => { if (o.isMesh && [].concat(o.material).includes(m) && (!best || o.geometry.attributes.position.count > best.geometry.attributes.position.count)) best = o; });
-      if (kbase && m.name === 'cs2_weapon') { const old = m.map; m.map = kbase.color; m.roughnessMap = m.metalnessMap = m.aoMap = kbase.orm; m.roughness = m.metalness = 1; m.aoMapIntensity = 1; m.needsUpdate = true;   // (a star knife's CS2 base: its steel, rough and metal per texel — the handle matte, not the old pale picture at one gloss)
-        const i = textures.indexOf(old); if (i >= 0) textures.splice(i, 1); textures.push(kbase.color, kbase.orm); }
+      if (kbase && m.name === 'cs2_weapon') { const old = m.map, oldOrm = m.roughnessMap; m.map = kbase.color; m.roughnessMap = m.metalnessMap = m.aoMap = kbase.orm; m.roughness = m.metalness = 1; m.aoMapIntensity = 1; m.needsUpdate = true;   // (a star knife's CS2 base: its steel, rough and metal per texel — the handle matte, not the old pale picture at one gloss)
+        for (const t of [old, oldOrm]) { const i = textures.indexOf(t); if (i >= 0) textures.splice(i, 1); } textures.push(kbase.color, kbase.orm); }   // (3b: a set's own ORM too — retexture_sets.py — never uploaded unused)
       prepareSkins([m], { model: id, uv: 'cs2', tier: 'fp', M: best ? fitSkinned(best, root) : undefined, hasUv: !!best?.geometry.attributes.uv }); if (env) { m.envMap = env; m.envMapIntensity = 1; } }
     if (a) a.stop(); }
   const reloading = () => !!cur && (cur === mixer.existingAction(clip('reload')) || (!!clip('reloadempty') && cur === mixer.existingAction(clip('reloadempty'))));   // (v53 GUNS: either reload clip)
   const idleName = o => o.empty && clip('idleempty') ? 'idleempty' : 'idle';
-  let cur = null, until = 0, bobT = 0, bobA = 0, breathT = 0, drawnAt = -Infinity; const hm = new THREE.Matrix4(), drawWin = (INSPECT_DRAW_S[id] || 0) * 1000;
+  let cur = null, until = 0, bobT = 0, bobA = 0, breathT = 0, drawnAt = -Infinity; const hm = new THREE.Matrix4();
+  // (v53 INSPECT) Its CS2 variants (inspectVariants above), the draw that played (its USE_DRAW_VERSION window), F held
+  // (weapons.js inspectHeld → inspectHold: the loop), the loops gone round (weapons.js: the sounds from the loop's mark).
+  const V = inspectVariants(meta?.variants, n => !!clip(n), id), isInsp = n => !!n && n.startsWith('inspect'), twins = new Map();
+  const blocked = (n, t) => { const b = V.t[n]?.block; if (b) for (let i = 0; i < b.length; i++) if (t >= b[i][0] && t < b[i][1]) return true; return false; };
+  // (a re-press that rolls the clip already playing: three.js cannot fade an action into itself, so a twin of the clip —
+  // the same tracks, shared, its own action — takes the 0.3 s blend, as CS2's ForceRestart blends)
+  const twin = c => { let t = twins.get(c); if (!t) { t = new THREE.AnimationClip(c.name, c.duration, c.tracks, c.blendMode); twins.set(c, t); twins.set(t, c); } return t; };
+  let drawName = 'draw', inspHold = false, loops = 0, loopS = 0, loopAt = 0;
   const shellPlan = { a: null, t0: 0, intro: 0, loop: 0, n: 0, dur: 0 };   // (v53 GUNS8 final: a shotgun's shell-by-shell reload clip, looped per shell — reload(), update(); one object, reused)
-  const play = (n, { once = false, fade = .12, ms = 0 } = {}) => { const c = clip(n); if (!c) return 0; const a = mixer.clipAction(c); a.reset(); a.enabled = true; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.timeScale = ms ? c.duration * 1000 / ms : 1;
+  const play = (n, { once = false, fade = .12, ms = 0, again = false } = {}) => { let c = clip(n); if (!c) return 0; if (again && cur && cur.getClip().name === n && fade > 0) c = cur.getClip() === c ? twin(c) : c; const a = mixer.clipAction(c);   /* (again: v53 INSPECT — the twin) */ a.reset(); a.enabled = true; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.timeScale = ms ? c.duration * 1000 / ms : 1;
     if (cur && cur !== a && fade > 0) a.crossFadeFrom(cur, fade, false); else if (cur && cur !== a) cur.stop(); a.play(); cur = a; return c.duration * 1000 / a.timeScale; };
   return {
     root, authored: true, get vfov() { return cs2Cam ? vmVfov() : rawVfov; }, rawVfov, textures, worn,   // (v53 GUNS G1: vfov — vertical degrees, the preset's live value in Global Defensive; rawVfov the file's, for the other modes: weapons.js fitHand)
@@ -271,12 +404,17 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null) {
     setGloves(gloves, team = 'ct') { return wearSide(worn, team, gloves || null); },
     // (v53 KNIVES final: drawClip — the draw CS2 picked, drawPick(): a knife with a draw2 (the Skeleton, the Nomad) plays
     // its rare draw_<k> 1 time in 9 — viewmodel_knife.vnmgraph DeployOptions, weights [1, 8, 1] over draw, draw2, none)
-    drawPick() { return clip('drawrare') && Math.random() * 9 < DRAW_RARE ? 'drawrare' : 'draw'; },
-    hold(id, { draw = true, team = 'ct', gloves = null, drawClip = 'draw' } = {}) { if (sleeves.ct) sleeves.ct.visible = team !== 't'; if (sleeves.t) sleeves.t.visible = team === 't'; wearSide(worn, team, gloves); const dn = clip(drawClip) ? drawClip : 'draw'; drawnAt = draw ? now() : -Infinity; until = draw && clip(dn) ? now() + play(dn, { once: true, fade: 0 }) : (play(idleName(this), { fade: 0 }), 0); },   // (v53 GUNS: held open when empty)
+    // (v53 INSPECT: every CS2 draw, by its weight — CS2 re-rolls it on each deploy; a set from before: as above)
+    drawPick() { return V.draw[pickW(V.drawW)][0]; },
+    hold(id, { draw = true, team = 'ct', gloves = null, drawClip = 'draw' } = {}) { if (sleeves.ct) sleeves.ct.visible = team !== 't'; if (sleeves.t) sleeves.t.visible = team === 't'; wearSide(worn, team, gloves); const dn = clip(drawClip) ? drawClip : 'draw'; drawnAt = draw ? now() : -Infinity; drawName = dn; until = draw && clip(dn) ? now() + play(dn, { once: true, fade: 0 }) : (play(idleName(this), { fade: 0 }), 0); },   // (v53 GUNS: held open when empty)
     // v53 GUNS (G7, open-B#12): CS2's empty magazine — the last shot plays fireempty (shoot_empty_*: the slide locks back),
     // the set then idles in idleempty (idle_slide_back_*) while the magazine is empty (weapons.js setEmpty, each frame),
     // and a reload from 0 plays reloadempty (reload_empty_*: weapons.js picks it, its own sounds too). A set without them
     // (no CS2 empty clips: every rifle, a set built before v53 GUNS) plays fire / idle / reload as before.
+    get meter() { return meter; },   // (v53 ZEUS: tests)
+    setCharge(f, ready = f >= 1) { if (!meter) return false; const st = ready ? 99.9 : Math.floor(Math.min(1, Math.max(0, +f || 0)) * 99), tint = ready ? 1 : Math.round((.7 + ((now() / 1000 * 6) % 1) * .3) * 50) / 50;
+      if (st !== meterStep) { meterStep = st; if (meter.map) meter.map.offset.x = ready ? .9 : st / 128; }   // (offset only: the texture's matrix follows by itself — no upload)
+      if (tint !== meterTint) { meterTint = tint; meter.color.setScalar(tint); } return true; },
     empty: false, setEmpty(v) { v = !!v; if (v === this.empty) return; this.empty = v; if (!until && cur && (cur === mixer.existingAction(clip('idle')) || cur === mixer.existingAction(clip('idleempty')))) play(idleName(this), { fade: .12 }); },
     hasClip: n => !!clip(n), get clipNow() { return cur ? cur.getClip().name : null; }, get clipTime() { return cur ? cur.time : 0; },   /* (clipTime: tests — v53 GUNS8 final, the shotgun's per-shell loop) */   // (tests: the clip playing now)
     // (v53 GUNS8) The Dual Berettas (CS2's elites graph): right barrel then left — shoot_right1 / shoot_left1, the *last
@@ -310,13 +448,33 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null) {
     inspectClip: 'inspect',
     // (v53 KNIVES final: the Bayonet and the Flip inspect while drawing — CS2's inspects graph 'Draw' state, lookat01_draw,
     // while their draw clip's WPN_INSPECT_USE_DRAW_VERSION event is on: gd-knives.js INSPECT_DRAW_S)
-    canInspectDraw() { return !!clip('inspectdraw') && now() - drawnAt < drawWin; },
-    inspect() { const dr = this.canInspectDraw(); if (!dr && now() < until && cur !== mixer.existingAction(clip('fire'))) return 0; const n = dr ? 'inspectdraw' : clip('inspect2') && Math.random() * 3 >= 2 ? 'inspect2' : 'inspect'; this.inspectClip = n; const ms = play(n, { once: true, fade: dr ? .05 : .15 }); until = now() + ms; return ms; },
+    // (v53 INSPECT: every set with a draw version — the AK, AUG, PP-Bizon, Galil, M9 too — inside the window of the draw
+    // that played: its variants' useDraw, else gd-knives.js INSPECT_DRAW_S from its start)
+    canInspectDraw() { if (!V.inspect.some(d => clip(d[0].replace('inspect', 'inspectdraw')))) return false; const e = (now() - drawnAt) / 1000, u = V.t[drawName]?.useDraw; return u ? e >= u[0] && e < u[1] : e < V.legacyDrawS; },
+    // (v53 INSPECT: with CS2's windows the draw is no bar — CS2 lets F interrupt a deploy outside its WPN_BLOCK_INSPECT
+    // windows, which is why its draws carry them; a set from before keeps the old rule: only into a draw version)
+    inspectWhileDrawing() { return V.cs2 || this.canInspectDraw(); },
+    get cs2Windows() { return V.cs2; },
+    // F: CS2's pick, re-rolled on every press. Ignored inside a WPN_BLOCK_INSPECT window of the clip playing (a swing's
+    // start, a shot, a flourish inside an inspect); pressed again mid-inspect it starts over with a new roll and a 0.3 s
+    // blend (the inspects graph's ForceRestart, InOutQuad 0.3 s; into an inspect 0.2 s, its global transition) — before,
+    // a second F was refused and weapons.js laid a procedural tilt over the clip and cut its sounds after 2.4 s.
+    inspect() { const cn = cur ? cur.getClip().name : '', again = isInsp(cn) && now() < until; if (cur && blocked(cn, cur.time)) return 0;
+      const dr = this.canInspectDraw(); if (!dr && !again && now() < until && !cn.startsWith('fire') && !(V.cs2 && cn.startsWith('draw'))) return 0;
+      let n = V.inspect[pickW(V.inspW)][0];
+      if (dr) { const D = V.inspect.filter(d => clip(d[0].replace('inspect', 'inspectdraw'))); n = D[pickW(D.map(d => d[1]))][0].replace('inspect', 'inspectdraw'); }   // (CS2's 'Draw' state: the same weights over the versions it has)
+      this.inspectClip = n; loops = 0; const ms = play(n, { once: true, fade: again ? .3 : .2, again }); until = now() + ms; return ms; },
+    // F held (weapons.js inspectHeld): at the clip's WPN_INSPECT_OUTRO mark it goes back to its WPN_INSPECT_LOOP mark
+    // (update) — CS2's 'Loop' transition, on inspect_should_loop (medium confidence that this is the held key); let go,
+    // the outro plays out. A set without the windows plays its inspect once, as before.
+    inspectHold(on) { inspHold = !!on; },
+    get inspectLoops() { return loops; }, get inspectLoopS() { return loopS; }, get inspectLoopAt() { return loopAt; },
     twirl() {},
     update(dt, speed = 0) {
       if (until && now() >= until) { until = 0; play(idleName(this), { fade: .18 }); }   // (v53 GUNS: idleempty while the magazine is empty)
+      if (inspHold && until && cur) { const n = cur.getClip().name, L = isInsp(n) ? V.t[n]?.loop : null; if (L && cur.time < L[1] && cur.time + dt * cur.timeScale >= L[1]) { cur.time -= L[1] - L[0]; until += (L[1] - L[0]) * 1000; loops++; loopS = L[1] - L[0]; loopAt = L[0]; } }   // (v53 INSPECT: F held — round the loop, no blend: CS2's MatchSyncEventID, 0 s)
       if (shellPlan.a) { if (cur !== shellPlan.a) shellPlan.a = null; else { const P = shellPlan, e = (now() - P.t0) / 1000; P.a.time = e < P.intro ? e : e < P.intro + P.n * P.loop ? P.intro + (e - P.intro) % P.loop : Math.min(P.dur, e - (P.n - 1) * P.loop); } }   // (v53 GUNS8 final: intro, the loop once per shell, outro — at the clip's own speed)
-      mixer.update(dt); if (twists.length) forearmTwist(twists); fpLightTick(dt, root);   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
+      mixer.update(dt); if (twists.length) forearmTwist(twists); fpLightTick(dt, root); vmProbeTick(dt, root);   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
       // Restrained layers on top: a walking bob, and breathing.
       bobT += dt * Math.min(1, speed / 15) * 9; bobA += (Math.min(1, speed / 15) - bobA) * Math.min(1, dt * 8); breathT += dt;
       root.position.set(Math.sin(bobT) * .012 * bobA, -Math.abs(Math.cos(bobT)) * .01 * bobA + Math.sin(breathT * 1.6) * .0025, 0); root.updateMatrixWorld(true);
@@ -346,7 +504,7 @@ function loadGlove() {
     // (CS2's gloves are textured one hand; the other's UVs run from 0 to −1 — mirrored: both hands read the picture the
     // same way; with plain repeat one hand read the picture's empty half — the Sport Gloves' right hand plain grey)
     return gltfLoader().loadAsync(userAssetURL(ua, v.file)).then(g => { let m = null; g.scene.traverse(o => { if (!m && o.isSkinnedMesh) m = o; }); g.scene.updateMatrixWorld(true);
-      for (const t of [m?.material?.map, m?.material?.normalMap]) if (t) { t.wrapS = THREE.MirroredRepeatWrapping; t.needsUpdate = true; } return fitTextures([m?.material?.map, m?.material?.normalMap]).then(() => m); }); }).catch(e => { console.warn('gloves', e?.message); return null; });   // (at Settings' texture size, as the CS2 arms: 2 × 2048² uploaded with every set)
+      for (const t of [m?.material?.map, m?.material?.normalMap]) if (t) { t.wrapS = THREE.MirroredRepeatWrapping; t.needsUpdate = true; } return fitTextures([m?.material?.map, m?.material?.normalMap], gdArmsTexSize(textureSize() * 2)).then(() => m); }); }).catch(e => { console.warn('gloves', e?.message); return null; });   // (at Settings' texture size, as the CS2 arms: 2 × 2048² uploaded with every set)
 }
 // CS2's own first-person arms for each side (V; user-assets/fp-gloves/arms-*.glb from tools/export-fp-gloves.py, made
 // on this computer from the CS2 install, never shipped): what CS2 draws for an agent without glove skins — CT (SAS) the
@@ -368,10 +526,10 @@ function loadGlove() {
 // CS2 shades it with a diffuse warp and subsurface scattering and tone-maps with a roll-off — a sunlit forearm stays
 // tan; here Lambert under linear tone mapping, bare_arm_133's light albedo clipped pale in Dust II's sun).
 export const ARM_LOOK = { glove: { env: .5, albedo: 1 }, sleeve: { env: .4, albedo: 1 }, skin: { env: .45, albedo: .78 } };
-const ARM_LIGHT = '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight; reflectedLight.indirectSpecular *= uArmLight;';
+const ARM_LIGHT = shStep('uArmLight') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight; reflectedLight.indirectSpecular *= uArmLight;';
 const ARM_GRADE = '\tif (uGrade > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>';
-export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + 'uniform float uArmLight;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
+export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + 'uniform float uArmLight;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
 const armsKey = () => 'cs2arms1';
 function armsEnv(arms) { if (!arms || arms.env) return; const e = fpEnv(); if (!e) return; arms.env = e; for (const m of arms.materials) { m.envMap = e; m.needsUpdate = true; } }   // (before the first set's compile: a set's warm-up builds it with its reflections)
 // Pictures at Settings → Texture quality (low 512, medium 1024, high 2048 — CS2's 2048² gloves were 148 MB with mips at
@@ -385,11 +543,11 @@ async function fitTextures(ts, size = gdTexSize(textureSize())) {   /* (v53 stag
 }
 let armsLoading = null;
 function loadArms() {
-  return armsLoading ??= userAssets().then(ua => { const v = ua.models.fpGloves; if (!v) return null; return gltfLoader().loadAsync(userAssetURL(ua, v.file)).then(armsFrom).then(a => a && agentSleeves(ua, a)).then(a => a && fitTextures(a.textures).then(() => a)); })   // (v53 AGENTS: each side's agent's own sleeve, before any set is dressed)
+  return armsLoading ??= userAssets().then(ua => { const v = ua.models.fpGloves; if (!v) return null; return gltfLoader().loadAsync(userAssetURL(ua, v.file)).then(armsFrom).then(a => a && agentSleeves(ua, a)).then(a => a && fitTextures(a.textures, gdArmsTexSize(textureSize() * 2)).then(() => a)); })   /* (3b: the preset's armsCap — High 2048, Medium 1024) */   // (v53 AGENTS: each side's agent's own sleeve, before any set is dressed)
     .catch(e => { console.warn('first-person arms (CS2)', e?.message); return null; });
 }
 export function armsFrom(gltf) {   // (exported for tests/gd-fp-gloves.mjs)
-  const out = { ct: [], t: [], bones: null, inverses: null, textures: [], materials: [] }, an = anisotropy();
+  const out = { ct: [], t: [], bones: null, inverses: null, textures: [], materials: [] }, an = fpAnisotropy();
   gltf.scene.traverse(o => { if (!o.isSkinnedMesh) return; let q = o; while (q && !/^(arms|sleeves)_(ct|t)$/.test(q.name)) q = q.parent; if (!q) return; const side = q.name.split('_')[1];
     if (!out.bones) { out.bones = o.skeleton.bones.map(b => b.name); out.inverses = o.skeleton.boneInverses; }
     o.name = q.name + '/' + (o.material.name || ''); o.geometry.userData.shared = true; out[side].push(o);
@@ -398,7 +556,7 @@ export function armsFrom(gltf) {   // (exported for tests/gd-fp-gloves.mjs)
 }
 // One CS2 arm material made ready (once): its part's look (ARM_LOOK), the arms' one shader and program key, its pictures listed.
 function armMat(m, out, an) { if (out.materials.includes(m)) return; out.materials.push(m); m.userData.shared = true; const L = ARM_LOOK[m.userData.part] || ARM_LOOK.glove; m.envMapIntensity = L.env; m.color.multiplyScalar(L.albedo); m.metalness = m.roughness = 1; m.onBeforeCompile = armsShader; m.customProgramCacheKey = armsKey;
-  if (out.env) { m.envMap = out.env; m.needsUpdate = true; } for (const t of [m.map, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap]) if (t && !out.textures.includes(t)) { out.textures.push(t); t.anisotropy = an; } }
+  if (out.env) { m.envMap = out.env; m.needsUpdate = true; } for (const t of [m.map, m.normalMap, m.aoMap, m.roughnessMap, m.metalnessMap]) if (t && !out.textures.includes(t)) { out.textures.push(t); t.anisotropy = an; t.userData.fp = true; } }
 // ── v53 AGENTS: the agent's own first-person sleeve (CS2 draws each agent model's `firstperson_sleeves` over the arms) ──
 // tools/import-cs2-sleeves.mjs (local only) converts it per agent into user-assets/sleeves/<agent>-<sha8>.glb on the arms
 // glb's own 52 bones and binds, listed in models.sleeves. Each side wears the sleeve of the agent it is drawn as (models.
@@ -414,7 +572,7 @@ export function pickSleeve(list, agent, side) {   // → [agent key, entry] | nu
   const f = familyOf(agent), k = Object.keys(A).find(x => familyOf(x) === f && A[x].side === side); return k ? [k, A[k]] : null;
 }
 export function sleevesFrom(gltf, side, arms) {   // (exported for tests/gd-agent-sleeves.mjs) → the sleeve's meshes for `side`, made ready, or null
-  const ms = [], an = anisotropy(); let ok = true;
+  const ms = [], an = fpAnisotropy(); let ok = true;
   gltf.scene.traverse(o => { if (!o.isSkinnedMesh) return; let q = o; while (q && q.name !== 'sleeves_' + side) q = q.parent; if (!q) return;
     if (o.skeleton.bones.length !== arms.bones.length || o.skeleton.bones.some((b, i) => b.name !== arms.bones[i])) { ok = false; return; }   // (another rig: not worn)
     const same = arms.materials.find(m => m.name && m.name === o.material.name && String(m.userData.size) === String(o.material.userData.size)); if (same) { o.material.dispose(); o.material = same; } else armMat(o.material, arms, an);   // (Phoenix's bare forearm: the arms' own bare_arm_133, one picture set)
@@ -852,4 +1010,5 @@ function build(name, gltf, glove) {
 }
 // The arms for a weapon id, if its pack has loaded (else null: the caller shows the plain gun meanwhile).
 export const hasFP = id => authored.has(id);   // (a CS2 set loaded for it)
+export const setAuthoredForTest = (id, set) => { if (set) authored.set(id, set); else authored.delete(id); };   // (tests: a set of their own in the map weapons.js reads — tests/gd-fp-inspect.mjs)
 export function fpFor(id, model) { if (model && authored.has(model)) return authored.get(model); if (authored.has(id)) return authored.get(id); if (id === 'karambit' && karambitRig) return karambitRig; const f = fpInfo(id); return f ? ready.get(f.pack) || null : null; }

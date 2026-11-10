@@ -18,6 +18,22 @@ def layers(m):
     return w / np.maximum(w.sum(-1, keepdims=True), 1e-4)
 
 
+# (3b) A layer's tiled textile normal, unbiased. The v2 finishes' baked normals leaned one way over the whole glove: the
+# encoded x and y averaged 145-177 instead of 128 (v1's: 126-128), so every v2 glove was lit as if tilted toward one
+# corner. The volatile_02 textiles (leather_full_grain_normal, suede_normal…) are 4-channel DXT5nm-style maps: x in
+# ALPHA, y in green, red = blue another value (means .45-.88 — suede_damage_normal .88); hemi() read that red as x, a
+# slope of up to 40° everywhere. So a map with red = blue is decoded from (A, G) as a plain tangent normal, any other as
+# CS2's hemi-octahedral RG (the 2-channel stitches / carbon maps, centred at .5); then the texture's mean slope (over the
+# whole texture, before tiling: a tiling height field's slopes average zero) is taken out, and it is sampled.
+def textile_normal(a, uv):
+    if a.ndim == 3 and a.shape[2] >= 4 and float(np.abs(a[..., 0] - a[..., 2]).max()) < 0.02:
+        x = a[..., 3] * 2 - 1; y = a[..., 1] * 2 - 1; n = np.stack([x, y, np.sqrt(np.clip(1 - x * x - y * y, 0, 1))], -1)
+    else: n = hemi(a)
+    s = n[..., :2] / np.maximum(n[..., 2:3], 0.05); s = s - s.reshape(-1, 2).mean(0)
+    n = np.concatenate([s, np.ones_like(s[..., :1])], -1); n = n / np.linalg.norm(n, axis=-1, keepdims=True)
+    return sample(n * 0.5 + 0.5, *uv) * 2 - 1   # (sampled as a picture, decoded back: bilinear between texels as before)
+
+
 def bake_v2(C, f):
     t = f['tex']; R = C.R
     W = layers(C.uvmap(t['g_tLayerId']))
@@ -41,7 +57,7 @@ def bake_v2(C, f):
         col += w[..., None] * np.clip(c, 0, 1)
         r0 = vec(f, f'TextureSurfaceRoughness{i}', (0.6, 0.6, 0.6, 0))[0] if f'TextureSurfaceRoughness{i}' in f['params'] else 0.6
         rough += w * r0; metal += w * (vec(f, f'TextureSurfaceMetalness{i}', (0, 0, 0, 0))[0] if f'TextureSurfaceMetalness{i}' in f['params'] else 0)
-        if not default_tex(t.get(f'g_tSurfaceNormal{i}')): dnx += w[..., None] * hemi(sample(T.load(C.V, t[f'g_tSurfaceNormal{i}']), *uv))
+        if not default_tex(t.get(f'g_tSurfaceNormal{i}')): dnx += w[..., None] * textile_normal(T.load(C.V, t[f'g_tSurfaceNormal{i}']), uv)
         else: dnx += w[..., None] * np.array([0, 0, 1], np.float32)
     if int(P(f, 'F_TINT_ID', 0)):
         ids = np.array([vec(f, f'g_vId{i}Color') for i in range(1, 9)], np.float32); ic = srgb2lin(ids[:, :3]); ia = ids[:, 3]

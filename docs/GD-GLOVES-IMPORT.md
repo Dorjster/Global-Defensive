@@ -68,6 +68,16 @@ keep the agent's own gloves (package V).
 curvature first) and the manifest's `wearLook` (how worn texels change: brightness and saturation offsets, roughness
 factor — CS2's per-layer damage parameters averaged over the glove) so the runtime can approximate worn gloves.
 
+### v2 textile normals (3b)
+The volatile_02 textiles (`leather_full_grain_normal`, `suede_normal`…) are 4-channel DXT5nm-style maps: x in alpha, y
+in green, red = blue another value (.45–.88). Read as CS2's hemi-octahedral RG, that red became a constant slope: the
+v2 finishes' normals averaged 145–177 in x and y instead of 128, every glove lit as if tilted. `bake_v2.py`
+`textile_normal` decodes red = blue maps from (A, G), the rest as hemi-octahedral, and takes out each texture's mean
+slope; the result averages ~127 (tests/gd-vm-textures.mjs, and checked on the install's suede and leather maps). The
+installed v2 finishes keep the old normals until the gloves are imported again (`node tools/import-cs2-gloves.mjs`
+with your usual options). In the game the first-person tier follows the preset's `armsCap` (High / Ultra 2048,
+Medium 1024, Low / Very Low 512) with the budget doubled at 2048.
+
 ## Meshes and the skeleton
 
 `tools/cs2-gloves/export_mesh.py` writes `meshes/glove-<type>.glb`: the 52 bones in the order and with the inverse

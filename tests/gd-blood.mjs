@@ -39,7 +39,7 @@ const fresh = (prim = 'ak', t0 = 3e9) => { const g = { levels: {} }; startArena(
 const shotRec = (wpn, a, b, nn, ft, h = 7.9, extra = {}) => ({ type: 'hit', target: 'b', weapon: wpn, n: nn, ft, eye: [a.x, a.y, a.z], look: [pitchTo(a, b.x, h, b.z), yawTo(a, b.x, b.z)], pu: [0, 0], ia: weaponById(wpn).acc.stand, zone: 'chest', ...extra });
 { const { g, P, a, b } = fresh(); const t = 3e9 + 5000;
   const r = combatApply(g, shotRec('ak', a, b, 1001, 100), 'Ann', P, 'a', t), L = g.combat.bl || [], q = L[0];
-  check('a traced chest shot leaves one blood record (victim, zone, damage, rising number, host time)', r.dmg === 36 && L.length === 1 && q.v === 'bo' && q.z === 'chest' && q.d === 36 && q.i >= t && q.at === t && !q.k, JSON.stringify(q));
+  check('a traced chest shot leaves one blood record (victim, zone, damage, rising number, host time)', r.dmg === 35 && L.length === 1 && q.v === 'bo' && q.z === 'chest' && q.d === 35 && q.i >= t && q.at === t && !q.k, JSON.stringify(q));
   check('…at the bullet\'s entry on the body (the near side, at chest height), along the bullet', q && near(q.p[0], b.x - 1.5, .35) && near(q.p[1], 7.9, .4) && near(q.p[2], b.z, .2) && q.r[0] > .99, JSON.stringify(q));
   const T2 = traceShot(g, weaponById('ak'), shotRec('ak', a, b, 1002, 200), 1002, a, b); check('traceShot reports the nearest bullet\'s entry point and direction', T2.at.length === 3 && near(Math.hypot(...T2.dir), 1, 1e-9) && near(T2.at[0], a.x + T2.dir[0] * T2.dist, 1e-9));
   const r2 = combatApply(g, shotRec('ak', a, b, 1002, 200, 10.2), 'Ann', P, 'a', t + 200), q2 = g.combat.bl.at(-1);

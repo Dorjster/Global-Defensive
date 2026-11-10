@@ -14,6 +14,7 @@ import { want, ready, bufferOf, setSoundRoute, roomSoundNames, sameSource, FX } 
 import { userAssets } from './user-assets.js';
 import { WEAPONS, isFirearm, GD_ONLY_GUNS } from './weapons-data.js';   // (GD_ONLY_GUNS: v53 GUNS8)
 import { REF } from './gd-sounds-ref.js';
+import { loadPreferences } from './player-preferences.js';   // (musicKit: your music kit — Settings → Audio)
 import { RELOAD_REF, RELOAD_SND } from './gd-reload-ref.js';   // (v53 RELOAD: CS2's reload sound events, the silent reload)
 export const HU = HU_UNITS;
 const take = (n, k = FX[n] || 1) => Array.from({ length: k }, (_, i) => `fx-${n}-${i}`), steps = s => [0, 1, 2, 3, 4].map(i => `step-${s}-${i}`);
@@ -35,15 +36,18 @@ const FAMILY = [[/^(SolidMetal|Metal|MetalVehicle|MetalBarrel|MetalGrate|ChainLi
 export const impactFamily = mat => { if (IMPACT_OF[mat]) return IMPACT_OF[mat]; const ev = surfaceOf(mat).sound || ''; for (const [re, f] of FAMILY) if (re.test(ev)) return f; return 'concrete'; };
 // Voice categories ("mix"): how many may sound at once, and the whole bank's cap. Full: the quietest of the lowest
 // priority goes (faded over CS2's 0.1 s fadetime), or the new one is dropped if everything sounding outranks it.
-export const MIX = { gun: 14, far: 6, step: 8, impact: 6, foley: 8, boom: 6, bomb: 3, ui: 4, loop: 4, music: 1, radio: 2 };   // (music: one at a time — CS2's stop_music)
+// (bomb: 6, was 3 — a beep is two voices (A + B layer) and the last 10 s's layers start .05 / .07 s late, so at 0.15 s
+// apart two beeps overlap: 4 voices; the 10 s call, the trip and the warning land on a beep, and a defuse's disarm holds
+// one the whole time. At 3 the B layers and the one-shots were cut. The one-shots are pr 4 below: a beep never takes theirs.)
+export const MIX = { gun: 14, far: 6, step: 8, impact: 6, foley: 8, boom: 6, bomb: 6, ui: 4, loop: 4, music: 2, radio: 2 };   // (music: one track at a time — CS2's stop_music; 2 voices so the last fades out under the new one: musicStart)
 export const VOICES = 40;
 // v53 stage 6: the voices in use at once on the GD preset (gd-preset.js voices: Low / Very Low 24 of the pool's 40 — the
 // pool stays VOICES long; past the cap a new sound takes the lowest-priority, quietest voice as a full mix does). setVoiceCap
 // (lab / app) — tests read voiceCap.
 export let voiceCap = VOICES; export const setVoiceCap = n => { voiceCap = Math.max(1, Math.min(VOICES, +n || VOICES)); };
 // (v53 S3) Our own synthesized hit / headshot stand-ins (synthSamples below): the event's `syn` when no file is there.
-export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor'];   // (hit.armor: v53 HITS — the kevlar tick)
-// The events. cs: CS2's event (game_sounds_*.vsndevts); f: shipped placeholders; cat; mix; pr: priority (0 … 3);
+export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor', 'c4.beep', 'c4.beep10', 'c4.key', 'c4.trip', 'c4.warn2', 'zeus.charge', 'zeus.hit', 'zeus.ready', 'zeus.notready', 'nearmiss'];   // (zeus.* / nearmiss: v53 batch 4b)   // (hit.armor: v53 HITS — the kevlar tick; c4.*: the bomb's, when CS2's files aren't imported)
+// The events. cs: CS2's event (game_sounds_*.vsndevts); f: shipped placeholders; cat; mix; pr: priority (0 … 3; 4: the bomb's one-shots);
 // pv / prate: the placeholder's own level and rate (never applied to a CS2 file); clip: CS2's first-person clip that
 // carries it (fp-sounds.js: models.fpSounds — CS2's clip events at their moments); far: the distant layer played with it;
 // syn: a synthesized stand-in when neither file is there.
@@ -62,7 +66,24 @@ E('gun.dry.rifle', 'Default.ClipEmpty_Rifle', take('dry'), { pv: .7 }); E('gun.d
 E('gun.scope', 'Weapon_AWP.Zoom', take('scope'), { pv: .5, prate: 1.2 });
 // ── v53 GUNS8 (G9–G11 and the Zeus x27) ──
 // The Zeus x27: Weapon_Taser.Single (no SingleDistant in the file), Weapon_Taser.Draw; it never reloads.
-E('gun.zeus.fire', 'Weapon_Taser.Single', ['shot-pistol', 'shot-pistol-b', 'shot-pistol-c'], { mix: 'gun', pr: 2, pv: .6, prate: 1.6, wet: 1 }); E('gun.zeus.draw', 'Weapon_Taser.Draw', take('draw'), { clip: 'draw', pv: .7 }); E('gun.zeus.inspect', null, [], { clip: 'inspect' });
+E('gun.zeus.fire', 'Weapon_Taser.Single', ['shot-pistol', 'shot-pistol-b', 'shot-pistol-c'], { mix: 'gun', pr: 2, pv: .6, prate: 1.6, wet: 1, with: 'gun.zeus.charging' });
+// (v53 ZEUS, batch 4b) The Zeus's other CS2 events (game_sounds_weapons / _player.vsndevts in the user's install, read
+// 2026-11-11): Weapon_Taser.Single's own child Weapon_Taser.Charging (vol .2, delay .25 s — the capacitor whining back up:
+// with the shot, everyone near hears it); Weapon_Taser.Hit (vol .6, Foley — at the body it reached); ChargeReady (vol .3)
+// with its child ChargeReady_Zap — the meter full again, 'localplayeronly': yours alone (weapons.js sync); ChargeNotReady
+// (vol .5, pitch 2, zap1–3) with ChargeNotReady_Empty (taser_empty) — the trigger pulled while it charges, yours alone
+// (weapons.js, the dry click's route); Player.DeathTaser (vol .5, PlayerDamage) — a Zeus kill's death cry, where the body
+// falls (gd-hit-feedback.js). Our synthesized stand-ins (syn) where no CS2 file is imported; pd: a stand-in's delay
+// (CS2's own delay comes with its file).
+E('gun.zeus.charging', 'Weapon_Taser.Charging', [], { mix: 'gun', pr: 1, syn: 'zeus.charge', pd: .25 });
+E('gun.zeus.hit', 'Weapon_Taser.Hit', [], { pr: 2, syn: 'zeus.hit', wet: .5 });
+E('gun.zeus.ready', 'Weapon_Taser.ChargeReady', [], { cat: 'own', pr: 2, syn: 'zeus.ready', with: 'gun.zeus.ready.zap' }); E('gun.zeus.ready.zap', 'Weapon_Taser.ChargeReady_Zap', [], { cat: 'own', pr: 1 });
+E('gun.zeus.notready', 'Weapon_Taser.ChargeNotReady', [], { cat: 'own', pr: 2, syn: 'zeus.notready', with: 'gun.zeus.notready.empty' }); E('gun.zeus.notready.empty', 'Weapon_Taser.ChargeNotReady_Empty', take('dry'), { cat: 'own', pr: 1, pv: .6 });
+E('player.death.taser', 'Player.DeathTaser', take('death'), { pr: 2, pv: .7 });
+// (v53 batch 4b) The bullet crack: an enemy's bullet past your head (gd-nearmiss.js decides, lab.js plays it at the
+// bullet's nearest point) — CS2's BulletBy.Supersonic.Crack (vol 1, pitch 1.5, PlayerDamage, a flat curve to 1000 HU) and
+// its child BulletBy.Supersonic.TailM; our synthesized crack where it is not imported.
+E('bullet.nearmiss', 'BulletBy.Supersonic.Crack', [], { mix: 'impact', pr: 3, syn: 'nearmiss', with: 'bullet.nearmiss.tail' }); E('bullet.nearmiss.tail', 'BulletBy.Supersonic.TailM', [], { mix: 'impact', pr: 1 }); E('gun.zeus.draw', 'Weapon_Taser.Draw', take('draw'), { clip: 'draw', pv: .7 }); E('gun.zeus.inspect', null, [], { clip: 'inspect' });
 // G9 — each scoped gun's own zoom sounds (weapons.vdata m_aShootSounds WEAPON_SOUND_ZOOM_IN / _OUT): the AUG ZoomIn /
 // ZoomOut, the SG 553 the same (Weapon_sg556.*), the AWP Zoom / ZoomOut, the SSG 08 Zoom both ways, the SCAR-20 Zoom both
 // ways, the G3SG1 Zoom / ZoomOut. In: a step to a deeper zoom; out: back to no scope (gdZoom).
@@ -97,7 +118,11 @@ E('nade.flash.ring', 'Flashbang.Ring.Long', [], { cat: 'own', mix: 'ui', pr: 3, 
 // Long to 4.18 s, Medium 3 s, Short 2 s): which one CS2's code picks is not in the files — ours, by how long you are
 // blinded (FLASH_RING below). Played through the Effects input after the duck (ring), so the limiter and the glue hold it.
 E('nade.flash.ring.medium', 'Flashbang.Ring.Medium', [], { cat: 'own', mix: 'ui', pr: 3, syn: 'ring' }); E('nade.flash.ring.short', 'Flashbang.Ring.Short', [], { cat: 'own', mix: 'ui', pr: 3, syn: 'ring' });
-export const FLASH_RING = { long: 3500, medium: 2500 };   // (ms blinded — hold + fade: ≥ 3.5 s Long, ≥ 2.5 s Medium, else Short; ours)
+// (ms blinded — the flash's whole white-out, arena-nades.js flashBlind dur, 0 … FLASH.max 4.87 s since the CS2 flash curve:
+// was hold + fade on the old ≤ 4 s scale, where 3.5 / 2.5 put a side-on flash on Long. Now the ring whose own length is
+// nearest: Short 2 s, Medium 3 s, Long 4.18 s — the midpoints 2.5 and 3.6 s. A full-on flash (tier 0, ≥ 74 % strength)
+// rings Long, a side-on one (tier 1, ≤ 3.4 s) Medium at most; ours, CS2's choice is game code)
+export const FLASH_RING = { long: 3600, medium: 2500 };
 export const flashRingEvent = ms => ms >= FLASH_RING.long ? 'nade.flash.ring' : ms >= FLASH_RING.medium ? 'nade.flash.ring.medium' : 'nade.flash.ring.short';
 const RING_O = { ring: true, src: 'me' };
 export function gdFlashRing(ms) { return gdPlay(flashRingEvent(ms), RING_O); }   // (arena-nades-view.js: false — not imported — plays its own sine)
@@ -119,15 +144,19 @@ for (const [m, cs] of Object.entries({ concrete: 'Concrete', wood: 'Wood', metal
 E('impact.ricochet', 'FX_RicochetSound.Ricochet', [], { mix: 'impact', pr: 0 });
 E('item.drop', 'weapon.Rifle.Impact', take('bounce'), { mix: 'impact', pv: .5, prate: .7 }); E('item.drop.pistol', 'weapon.Pistol.Impact', take('bounce'), { mix: 'impact', pv: .45, prate: .8 });
 E('item.pickup', 'Player.PickupWeapon', take('pickup'), { pv: .6 }); E('item.pickup.c4', 'Player.PickupC4', take('pickup'), { pv: .6 });
-E('c4.initiate', 'c4.initiate', [], { mix: 'bomb', pr: 3, syn: 'beep' }); E('c4.key', 'c4.keypressquiet', [], { mix: 'bomb', pr: 3, syn: 'key' });
-E('c4.beep', 'C4.PlantSound', [], { mix: 'bomb', pr: 3, syn: 'beep', with: 'c4.beep.b' }); E('c4.warn', 'C4.10Seconds', [], { mix: 'bomb', pr: 3 });
+// (bomb fix: syn — our own stand-ins, synthSamples c4.*, when CS2's files aren't imported: the syn 'beep' / 'key' named
+// here before were never made (not SYNTH_KINDS), so without the import only arena-ui.js's plain sine beeped and the 10 s
+// call, the trip and the warning were silent. pr 4: the one-shots — the 10 s call, the trip, the warning, the disarm —
+// outrank the beeps (pr 3), so a beep never steals their voice.)
+E('c4.initiate', 'c4.initiate', [], { mix: 'bomb', pr: 3, syn: 'c4.key', pv: .7 }); E('c4.key', 'c4.keypressquiet', [], { mix: 'bomb', pr: 3, syn: 'c4.key', pv: .35 });
+E('c4.beep', 'C4.PlantSound', [], { mix: 'bomb', pr: 3, syn: 'c4.beep', pv: .6, with: 'c4.beep.b' }); E('c4.warn', 'C4.10Seconds', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .6 });
 // (v53 DETAILS: the planted bomb's beep in CS2's files is two layers — C4.PlantSound c4_beep2 vol .9 + C4.PlantSoundB c4_beep3
 // vol .5 pitch .9, the same 1300 HU curve — and in the last 10 s their own _10sec files, C4.PlantSound_10sec (delay .05)
 // + C4.PlantSoundB_10sec (vol .6, delay .07): game_sounds_weapons.vsndevts 24304 / 24368 / 34856 / 34921. Playing the B
 // layer with the A one is our reading of the matched curves and the 20 ms delay step; which plays when is game code.
 // c4.flash: the dropped bomb's chirp, C4.LightFlash (c4_beep2 vol .3, to silence at 500 HU), played by its
 // c4_timer_light_dropped particle — gd-c4-back.js createBombLights.)
-E('c4.beep.b', 'C4.PlantSoundB', [], { mix: 'bomb', pr: 3, layer: 1 }); E('c4.beep.10', 'C4.PlantSound_10sec', [], { mix: 'bomb', pr: 3, syn: 'beep', with: 'c4.beep.b10' }); E('c4.beep.b10', 'C4.PlantSoundB_10sec', [], { mix: 'bomb', pr: 3, layer: 1 });
+E('c4.beep.b', 'C4.PlantSoundB', [], { mix: 'bomb', pr: 3, layer: 1 }); E('c4.beep.10', 'C4.PlantSound_10sec', [], { mix: 'bomb', pr: 3, syn: 'c4.beep10', pv: .6, with: 'c4.beep.b10' }); E('c4.beep.b10', 'C4.PlantSoundB_10sec', [], { mix: 'bomb', pr: 3, layer: 1 });
 E('c4.flash', 'C4.LightFlash', [], { mix: 'bomb', pr: 1, tvol: [[0, 0], [1, 1]] });
 // (v53 DETAILS final: C4.LightFlash has use_time_volume_mapping_curve = true, time_volume_mapping_curve (0 s, 0) → (1 s, 1)
 // (game_sounds_weapons.vsndevts 32656): tvol. What the curve's input time is, the files don't say (the sound stack's code
@@ -138,8 +167,8 @@ E('c4.flash', 'C4.LightFlash', [], { mix: 'bomb', pr: 1, tvol: [[0, 0], [1, 1]] 
 // UNVERIFIED (an in-game comparison would settle it). The bomb's last-second sounds: C4.ExplodeTriggerTrip (items/nvg_on.vsnd, vol 1, 3000 HU to 0.61)
 // and C4.ExplodeWarning (ui/arm_bomb.vsnd, vol .8, 3000 HU to 0.71, block_duration .5) — vsndevts 24493 / 24432; WHEN
 // they play is game code (arena-defuse.js C4_END, UNVERIFIED).)
-E('c4.trip', 'C4.ExplodeTriggerTrip', [], { mix: 'bomb', pr: 3 }); E('c4.explodewarn', 'C4.ExplodeWarning', [], { mix: 'bomb', pr: 3 });
-E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', pr: 3 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', pr: 3 });
+E('c4.trip', 'C4.ExplodeTriggerTrip', [], { mix: 'bomb', pr: 4, syn: 'c4.trip', pv: .7 }); E('c4.explodewarn', 'C4.ExplodeWarning', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .7 });
+E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', pr: 4 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', pr: 4 });
 E('c4.explode', 'c4.explode', take('bomb'), { mix: 'boom', pr: 3, pv: 2, with: 'c4.explode.close', wet: 1.2, syn: 'blast' }); E('c4.explode.close', 'c4.explode.close', take('bomblow'), { mix: 'boom', pr: 3, pv: 2, layer: 1 });
 E('c4.drop', 'weapon.C4.Impact', take('bounce'), { mix: 'impact', pv: .5, prate: .7 });
 E('player.death', 'Player.Death', take('death'), { pr: 2, pv: .7 }); E('hurt.fall', 'Player.DamageFall', take('land'), { pr: 2, pv: .6 }); E('hurt.burn', 'Player.BurnDamage', [], { pr: 1 });
@@ -203,8 +232,24 @@ E('world.door.open', 'Door.wood_full_open', [], { pr: 1 }); E('world.door.close'
 // The round's end: CS2's default music kit (soundevents/music/valve_cs2_01/game_sounds_music: Music.WonRound / LostRound —
 // volume 1, snd_roundend_volume, priority 4, test_mvp_block; Music.MVPAnthem — volume .9, snd_mvp_volume, priority 5,
 // block_won_lost, stop_music). 2D on the Music bus (Settings → Audio → Music). Which one: roundEndEvent below.
-E('music.won', 'Music.WonRound.valve_cs2_01', [], { cat: 'music', mix: 'music', pr: 3 }); E('music.lost', 'Music.LostRound.valve_cs2_01', [], { cat: 'music', mix: 'music', pr: 3 });
-E('music.mvp', 'Music.MVPAnthem.valve_cs2_01', [], { cat: 'music', mix: 'music', pr: 3 });
+// The rest of a kit's round (the same file, the user's install — every kit names them Music.<Role>.<kit>): StartRound in
+// the freeze (priority 2, stop_music, a loop between startpoint_01 and endpoint_01, gain 1 → .5 from 4 to 12 s, fade-out
+// 1.5 s), StartAction when the freeze ends (priority 2, stop_start_round, stop_at_time 10, gain 1 → .2 from 4 to 12 s,
+// fade-out 3 s), TenSecCount at 10 s left (priority 3, stop_start_round, fade-out .5), BombPlanted at the plant (priority
+// 3, stop_start_round, stop_tensec_count, gain 1 → .3 from 1 to 6 s), BombTenSecCount at 10 s to the blast (priority 3,
+// stop_bomb_planted, fade-out .5), DeathCam when you die (stop_start_round, stop_won_mvp). mp: CS2's priority (4 won /
+// lost, 5 the anthem); pr stays ≤ 3, so on a full voice pool a song never takes a bomb one-shot's voice (pr 4).
+// Each kit's own copy: the import's music.<role>@<kit> ids (rebuild below), the default kit's under these plain ids.
+// Their loop points, stop time and fades come with the import (models.gdSounds: pts, loop, stopAt, fadeIn, fadeOut).
+const MU = { cat: 'music', mix: 'music' };
+E('music.won', 'Music.WonRound.valve_cs2_01', [], { ...MU, pr: 3, mp: 4 }); E('music.lost', 'Music.LostRound.valve_cs2_01', [], { ...MU, pr: 3, mp: 4 });
+E('music.mvp', 'Music.MVPAnthem.valve_cs2_01', [], { ...MU, pr: 3, mp: 5 });
+E('music.start', 'Music.StartRound.valve_cs2_01', [], { ...MU, pr: 2, mp: 2 }); E('music.action', 'Music.StartAction.valve_cs2_01', [], { ...MU, pr: 2, mp: 2 });
+E('music.ten', 'Music.TenSecCount.valve_cs2_01', [], { ...MU, pr: 3, mp: 3 }); E('music.bomb', 'Music.BombPlanted.valve_cs2_01', [], { ...MU, pr: 3, mp: 3 });
+E('music.bomb10', 'Music.BombTenSecCount.valve_cs2_01', [], { ...MU, pr: 3, mp: 3 }); E('music.death', 'Music.DeathCam.valve_cs2_01', [], { ...MU, pr: 2, mp: 2 });
+// A kit's roles → CS2's event name (tools/import-cs2-sounds.mjs MUSIC_ROLES is the same table).
+export const MUSIC_ROLES = { won: 'WonRound', lost: 'LostRound', mvp: 'MVPAnthem', start: 'StartRound', action: 'StartAction', ten: 'TenSecCount', bomb: 'BombPlanted', bomb10: 'BombTenSecCount', death: 'DeathCam' };
+export const DEFAULT_KIT = 'valve_cs2_01';
 // The round's start: CS2's round start radio in a voice (talker: scripts/talker/<voice>.vrr, the lines of its four round
 // start concepts — tools/import-cs2-sounds.mjs reads them from the install), 2D on the Interface bus, your team only.
 // CS2's agents → their voice: items_game's vo_prefix where an agent has one, else the agent's own set (its model folder);
@@ -253,6 +298,7 @@ const GROUP_OF_MIX = { gun: 'Weapons', far: 'WeaponsDistant', step: 'Footsteps',
 export function mixGroupOf(e) { const id = e.id;
   if (/^hurt\./.test(id) || id === 'impact.flesh') return e.cat === 'own' ? 'PlayerVictim' : 'PlayerDamage';
   if (/^ui\.(hit|kill)/.test(id)) return 'PlayerAttackerFeedback';
+  if (/^bullet\.nearmiss/.test(id)) return 'PlayerDamage';   // (v53 batch 4b: BulletBy.Supersonic.* — CS2's own mixgroup)
   if (/^(gun\.casing|item\.drop|c4\.drop|world\.(glass\.)?break|nade\.decoy\.bounce|nade\.smoke\.clear)/.test(id)) return 'Physics';
   if (/^nade\.\w+\.bounce$/.test(id)) return 'Foley';
   if (/^world\.door/.test(id)) return 'World';
@@ -260,21 +306,28 @@ export function mixGroupOf(e) { const id = e.id;
   if (e.mix === 'boom' && e.layer && /\.far$/.test(id)) return 'ExplosionsDistant';
   return e.cat === 'radio' ? 'VO' : GROUP_OF_MIX[e.mix] || 'Foley'; }
 const groupVol = e => MIXGROUP_VOL[mixGroupOf(e)] ?? 1;
-function resolve(id) { const e = EVENTS[id], o = OV[id], R = e.cs ? REF[e.cs] : null, cs2 = !!o?.files?.length, pr = e.prate || 1;
+function resolve(id, e = EVENTS[id]) { const o = OV[id], R = e.cs ? REF[e.cs] : null, cs2 = !!o?.files?.length, pr = e.prate || 1;
   return { id, e, cs2, files: cs2 ? o.files : e.f, vol: (cs2 ? (Number.isFinite(+o.vol) ? +o.vol : 1) * (CAT_LEVEL[e.cat] ?? 1) : (e.pv ?? 1)) * groupVol(e), silent: !!e.silent, curve: (cs2 && o.curve?.length ? o.curve : R?.[1]) || null,
     limit: (cs2 ? o.limit : null) ?? R?.[2] ?? 0, occl: (cs2 ? o.occl : null) ?? R?.[3] ?? .5, plo: cs2 ? (o.pitch?.[0] ?? 1) : pr * .97, phi: cs2 ? (o.pitch?.[1] ?? 1) : pr * 1.03,
-    delay: cs2 ? (+o.delay || 0) : 0, mi: MIX_I[e.mix], pr: e.pr, cat: e.cat, flat: e.cat === 'ui' || e.cat === 'music' || e.cat === 'radio', sets: cs2 && Array.isArray(o.sets) ? o.sets : null,
+    delay: cs2 ? (+o.delay || 0) : +e.pd || 0, mi: MIX_I[e.mix],   /* (pd: a stand-in's own delay — v53 ZEUS) */ pr: e.pr, cat: e.cat, flat: e.cat === 'ui' || e.cat === 'music' || e.cat === 'radio', sets: cs2 && Array.isArray(o.sets) ? o.sets : null,
     far: e.far || null, with: e.with || null, wet: e.wet || 0, dm: e.dm ?? (e.layer && e.mix !== 'step' ? 0 : DMIX[e.mix] ?? .5),
-    cap: e.cap || 0, syn: e.syn && SYNTH_KINDS.includes(e.syn) ? e.syn : null, tvol: e.tvol || null }; }   // (tvol: v53 DETAILS — CS2's time_volume_mapping_curve [[s, gain]…], the voice's gain over its elapsed time)   // (v53 S3: cap — voices of this event at once; syn — our synthesized stand-in, only the kinds synthSamples makes)
+    cap: e.cap || 0, syn: e.syn && SYNTH_KINDS.includes(e.syn) ? e.syn : null, tvol: e.tvol || null, mus: cs2 && e.cat === 'music' ? musicOf(o) : null }; }
+// A kit track's play rules from the import (CS2's csgo_music fields): pts — per file [startpoint, endpoint] (s; the start
+// offset, and the loop's end when loop_track and endpoint > startpoint), stopAt (stop_at_time), fadeIn (volume_fade_initial
+// [in min s, in max s, gain at min, gain at max]), fadeOut (volume_fade_out_input_max s: every stop of it fades this long).
+const musicOf = o => ({ pts: Array.isArray(o.pts) ? o.pts : null, loop: !!o.loop, stopAt: +o.stopAt > 0 ? +o.stopAt : 0, fadeIn: Array.isArray(o.fadeIn) && o.fadeIn.length === 4 && o.fadeIn.every(Number.isFinite) ? o.fadeIn : null, fadeOut: +o.fadeOut > 0 ? +o.fadeOut : 1.6 });   // (tvol: v53 DETAILS — CS2's time_volume_mapping_curve [[s, gain]…], the voice's gain over its elapsed time)   // (v53 S3: cap — voices of this event at once; syn — our synthesized stand-in, only the kinds synthSamples makes)
 // CS2's distance_effect_mix (how much of its distance filtering an event takes): a gun's Single 1.0, its SingleDistant 0
 // (the far layer is already the distant sound), BaseGrenade.Explode 0, bounces / clip-outs .5, footsteps 1.0, landings .6.
 const DMIX = { gun: 1, far: 0, step: 1, impact: .5, foley: .5, boom: 0, bomb: .5, loop: 0 };
-function rebuild(ov) { OV = ov || {}; for (const id in EVENTS) RES[id] = resolve(id); }
+// Every kit's own copy (music.<role>@<kit>, the import's --kits): resolved from its role's event, with that kit's files.
+const KIT_ID = /^music\.(\w+)@([\w.-]+)$/;
+function rebuild(ov) { OV = ov || {}; for (const id in RES) if (!EVENTS[id]) delete RES[id]; for (const id in EVENTS) RES[id] = resolve(id);
+  for (const id in OV) { const m = KIT_ID.exec(id), e = m && EVENTS['music.' + m[1]]; if (e && OV[id]?.files?.length) RES[id] = resolve(id, { ...e, id, cs: 'Music.' + (MUSIC_ROLES[m[1]] || m[1]) + '.' + m[2] }); } }
 rebuild({});
 export const gdEvent = id => RES[id] || null;
 export const setGdOverrides = ov => rebuild(ov);   // (tests; the room's models.gdSounds otherwise)
 let ovLoad = null;
-export const loadGdOverrides = () => ovLoad ??= (typeof fetch === 'function' ? userAssets().catch(() => null) : Promise.resolve(null)).then(ua => { rebuild(ua?.models?.gdSounds || {}); setAgentVoices(ua?.models?.agents); return roomSoundNames().catch(() => null); });
+export const loadGdOverrides = () => ovLoad ??= (typeof fetch === 'function' ? userAssets().catch(() => null) : Promise.resolve(null)).then(ua => { rebuild(ua?.models?.gdSounds || {}); setAgentVoices(ua?.models?.agents); setMusicKits(ua?.models?.musicKits, ua?.models?.musicKitNames); return roomSoundNames().catch(() => null); });
 // The voice each side's radio speaks in: the room's agent for that side (cs2-agents.js draws it), else the side's default.
 const SIDE_NOW = { ...SIDE_VOICE };
 export function setAgentVoices(agents) { for (const s of ['ct', 't']) SIDE_NOW[s] = voiceOfModel(agents?.[s]?.from) || SIDE_VOICE[s]; }
@@ -398,7 +451,8 @@ export function gdPlay(id, o = NO) {
     voiceStats.started++; voiceStats.nodes += nodes; let live = 0; for (const x of SLOTS) if (x.busy) live++; voiceStats.live = live; if (live > voiceStats.peak) voiceStats.peak = live;
     if (o.loop) { s.loop = true; v.end = t + o.loop + .1; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .4); g.gain.setValueAtTime(gain, t + Math.max(.5, o.loop - 1)); g.gain.linearRampToValueAtTime(0, t + o.loop); s.start(t, Math.random() * buf.duration * .5); s.stop(t + o.loop + .05);
       layers(r, o); return { stop() { try { const n = c.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + .35); s.stop(n + .4); v.end = n + .4; } catch {} } }; }
-    v.end = t + dur + .02; s.start(t); if (r.cat === 'music') { musicV = v; voiceStats.music++; } else if (r.cat === 'radio') voiceStats.radio++;
+    if (r.cat === 'music') { musicStart(r, v, s, g, name, buf, gain, t, dur); voiceStats.music++; }
+    else { v.end = t + dur + .02; s.start(t); if (r.cat === 'radio') voiceStats.radio++; }
   } catch { return false; }
   layers(r, o); return true; }
 // CS2 starts an event's child events with it: the distant layer (its own curve: silent close by, so never rolled off
@@ -421,8 +475,14 @@ export function synthWhoosh(at = null) { try { const c = ctx ??= audioCtx(), t =
 //                   faint 5.23 kHz), 20–55 ms decays, a 2 ms tick in front (260 ms);
 //   hs.kill         a headshot kill — a ding (1.87 / 2.81 / 3.74 kHz bell partials) over a low punch (110 → 48 Hz) (450 ms);
 //   hs.kill.helmet  the same with the helmet's ping in front.
+//   c4.beep         the planted bomb's chirp: a 3 kHz tone with its 3rd harmonic (squarish), 2 ms in, ~40 ms decay (120 ms);
+//   c4.beep10       the last 10 s's: the same, ×1.2 brighter (3.6 kHz);
+//   c4.key          a keypad tick: a 2 ms click on a 1.9 kHz blip (40 ms) — the plant's keys and its start;
+//   c4.trip         the trigger's click: a 3 ms click, a 1.2 kHz knock and a short thud (60 ms);
+//   c4.warn2        the warning (the 10 s call, the last second): two falling 0.2 s tones, 1.5 then 1 kHz (450 ms).
+// Ours, not CS2's recordings (CS2's come only from the user's install: tools/import-cs2-sounds.mjs).
 export function synthSamples(kind, sr = 48000) {
-  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12 }[kind]; if (!len) return null;
+  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12, 'c4.beep': .12, 'c4.beep10': .12, 'c4.key': .04, 'c4.trip': .06, 'c4.warn2': .45, 'zeus.charge': .6, 'zeus.hit': .35, 'zeus.ready': .3, 'zeus.notready': .16, nearmiss: .14 }[kind]; if (!len) return null;
   const n = Math.ceil(sr * len), d = new Float32Array(n); let seed = 0x2545f491; const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648 - 1);
   const TAU = 2 * Math.PI, part = (f, a, tau, t0 = 0) => { for (let i = Math.floor(t0 * sr); i < n; i++) { const t = i / sr - t0; d[i] += a * Math.sin(TAU * f * t) * Math.exp(-t / tau); } };
   const sweep = (f0, f1, a, tau, att = .003) => { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = f1 + (f0 - f1) * Math.exp(-t / .05); ph += TAU * f / sr; d[i] += a * Math.sin(ph) * Math.min(1, t / att) * Math.exp(-t / tau); } };
@@ -430,11 +490,22 @@ export function synthSamples(kind, sr = 48000) {
   const band = (fc, a, tau) => { const k1 = 1 - Math.exp(-2 * Math.PI * fc * 1.4 / sr), k2 = 1 - Math.exp(-2 * Math.PI * fc / 1.4 / sr); let y1 = 0, y2 = 0; for (let i = 0; i < n; i++) { const x = noise(); y1 += k1 * (x - y1); y2 += k2 * (x - y2); d[i] += a * 3 * (y1 - y2) * Math.exp(-i / sr / tau); } };   // (two one-pole lowpasses apart: a band of noise)
   const click = (ms, a) => { let prev = 0; for (let i = 0; i < Math.min(n, Math.ceil(sr * ms / 1000)); i++) { const x = noise(); d[i] += a * (x - prev) * .5; prev = x; } };   // (a differenced noise burst: bright)
   const ping = a => { for (const [f, g, tau] of [[2480, 1, .055], [3130, .7, .045], [3710, .55, .038], [3990, .35, .03], [5230, .15, .02]]) part(f, a * g, tau); click(2, a * .5); };
+  const tone = (f, a, t0, dur) => { const i0 = Math.floor(t0 * sr), i1 = Math.min(n, Math.floor((t0 + dur) * sr)); for (let i = i0; i < i1; i++) { const t = (i - i0) / sr, e = Math.min(1, t / .005, (i1 - i) / sr / .02); d[i] += a * e * (Math.sin(TAU * f * t) + .3 * Math.sin(TAU * 3 * f * t)); } };   // (a gated tone: 5 ms in, 20 ms out)
+  const chirp = f => { for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / .002) * Math.exp(-t / .04); d[i] += e * (Math.sin(TAU * f * t) + .33 * Math.sin(TAU * 3 * f * t)); } };
   const ding = a => { for (const [f, g, tau] of [[1870, .6, .16], [2805, .45, .12], [3740, .25, .08]]) part(f, a * g, tau); };
   if (kind === 'hit.body') { dull(500, .6, .02); part(170, .35, .03); part(1300, .15, .008); }
   else if (kind === 'hit.armor') { click(3, .9); band(2600, .7, .018); part(900, .3, .015); dull(400, .35, .02); }   // (v53 HITS: our kevlar tick — a dry, papery slap: a 3 ms click, noise round 2.6 kHz dying in ~20 ms, a 900 Hz knock, a soft thud)
   else if (kind === 'hs.flesh') { click(1.5, .7); sweep(140, 70, .7, .045); dull(350, .5, .03); }
   else if (kind === 'hs.helmet') ping(1);
+  else if (kind === 'c4.beep' || kind === 'c4.beep10') chirp(kind === 'c4.beep' ? 3000 : 3600);
+  else if (kind === 'c4.key') { click(2, .6); part(1900, .8, .008); }
+  else if (kind === 'c4.trip') { click(3, .9); part(1200, .5, .01); dull(600, .4, .015); }
+  else if (kind === 'c4.warn2') { tone(1500, .8, 0, .2); tone(1000, .8, .22, .2); }
+  else if (kind === 'zeus.charge') { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = 220 + 1700 * t / len, e = Math.min(1, t / .04, (len - t) / .1); ph += TAU * f / sr; d[i] += e * .5 * (Math.sin(ph) > 0 ? 1 : -1) * (.6 + .4 * Math.sin(TAU * 60 * t)); } band(3000, .25, len); }   // (a capacitor whine rising 220 → 1.9 kHz, buzzing at 60 Hz)
+  else if (kind === 'zeus.hit') { for (let k = 0; k < 9; k++) { const t0 = k * .033 + (k % 3) * .006, i0 = Math.floor(t0 * sr), i1 = Math.min(n, i0 + Math.floor(sr * .012)); for (let i = i0; i < i1; i++) d[i] += (noise()) * (1 - (i - i0) / (i1 - i0)) * (1 - t0 / len); } band(4200, .5, .12); part(120, .4, .08); }   // (crackling arcs: bursts every ~33 ms over a buzz and a low thump)
+  else if (kind === 'zeus.ready') { sweep(2600, 900, .6, .12); click(3, .7); band(5000, .4, .05); }   // (a short bright zap up to ready)
+  else if (kind === 'zeus.notready') { click(2, .8); band(3500, .6, .04); part(1800, .3, .02); }   // (a dry spark: not charged)
+  else if (kind === 'nearmiss') { const i0 = Math.floor(sr * .004); for (let i = 0; i < n; i++) { const t = i / sr; d[i] += (i < i0 ? 1 : i < 2 * i0 ? -1 : 0) * .9 * Math.exp(-t / .006); } band(2500, .55, .03); dull(900, .25, .05); }   // (a supersonic crack: an N-wave's two halves, 4 ms each, then the whiz of air)
   else { if (kind === 'hs.kill.helmet') ping(.8); ding(1); sweep(110, 48, .9, .07); dull(200, .3, .04); }
   let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i])); if (pk > 0) for (let i = 0; i < n; i++) d[i] *= .9 / pk;
   for (let i = Math.max(0, n - Math.ceil(sr * .006)); i < n; i++) d[i] *= (n - i) / (sr * .006);   // (a 6 ms fade at the end: no click)
@@ -449,6 +520,9 @@ export function gdSynthWarm() { let c; try { c = ctx ??= audioCtx(); } catch { r
 // in order; returns how many. CS2's own headshot death event (imported) already layers its flesh and dink (child
 // events .Flesh, .Dink): played alone. Ours: the kill confirm under the headshot kill, both ducked (UI_DUCK) so the two
 // never sum past the bus's headroom.
+// (v53 ZEUS) A Zeus hit someone (gd-hit-feedback.js, from the host's blood record): CS2's Weapon_Taser.Hit at the body,
+// Player.DeathTaser too when it killed. at: reused by the caller (gdPlay reads it at once).
+const ZO = { at: null }; export function gdZeusHit(at, killed = false) { ZO.at = at; const a = gdPlay('gun.zeus.hit', ZO); if (killed) gdPlay('player.death.taser', ZO); ZO.at = null; return a; }
 export const HIT_OUT = [null, null];
 export const UI_DUCK = .7;
 // (v53 HITS) armor: the host's record says the bullet met body armour (ar) — the BodyArmor events; knife: a knife's hit —
@@ -591,20 +665,23 @@ let on = false; export const gdOn = () => on;
 // Web Audio's 'inverse' floor heard everywhere.
 export const GD_RANGE = { step: ['linear', 116.6 * HU, 1, 1100 * HU], handling: ['linear', 50.3 * HU, 1, 1100 * HU], gun: ['linear', 175.7 * HU, 1, 2500 * HU], effect: ['linear', 28.3 * HU, 1, 1700 * HU], explosion: ['linear', 231.4 * HU, 1, 2700 * HU], beep: ['linear', 10, 1, 320], plant: ['linear', 8, 1, 330], defuse: ['linear', 5, 1, 140] };
 export function gdAudio(v) { v = !!v; if (v === on) return; on = v; setSoundRoute(on ? ROUTE : null); setRanges(on ? GD_RANGE : null); try { gdFinalStage(on, on ? (ctx ??= audioCtx()) : ctx); } catch {}   /* (v53 HITS: CS2's FinalMixGlue as the last stage while a match is on — spatial-audio.js) */ if (on) { loadGdOverrides().then(() => { if (on) gdPrewarm(); }); } else { gdStopMusic(.3); roundSounds.reset(); } }   // (leaving the match: its music stops, its round memory goes)
-const PREWARM = /^(nade|c4|step|land|impact|item|ui|hurt|player|world|knife|music|radio|gun\.(dry|scope|casing))/;   // (music, radio: only what this computer imported — a couple of voices)
-export function gdPrewarm() { const names = []; for (const id in RES) if (PREWARM.test(id)) names.push(...RES[id].files); for (const g of GD_ONLY_GUNS) names.push('shot-' + g, 'shot-' + g + '-b', 'shot-' + g + '-c', 'shot-' + g + '-far');   /* (v53 GUNS8: Global Defensive's own guns' shipped shots — sound-bank leaves them out of the other modes' start) */ try { reverb(ctx ??= audioCtx()); } catch {} gdSynthWarm(); return want(names); }   // (the shared reverb built now, at the match's load: steps send to it from the first one — never its impulse made mid-round)
+const PREWARM = /^(nade|c4|step|land|impact|item|ui|hurt|player|world|knife|radio|bullet|gun\.(dry|scope|casing|zeus\.(charging|hit|ready|notready)))/;   // (bullet / gun.zeus.*: v53 batch 4b — the crack and the Zeus's hit, meter and charge sounds, anyone's at any moment)   // (radio: only what this computer imported — a couple of voices)
+// (music: only YOUR kit's, and only the tracks the round's end and the next freeze need (wantKit) — a kit decoded is about
+// 60 MB of samples (StartRound 36 s, two StartActions 25 s, BombPlanted 39 s …) and every kit of an import (--kits all,
+// ~100) would be gigabytes; the round's other tracks are asked for at the freeze, long before they play: createRoundSounds.)
+export function gdPrewarm() { const names = []; for (const id in RES) if (PREWARM.test(id)) names.push(...RES[id].files); wantKit(KIT_EARLY); for (const g of GD_ONLY_GUNS) names.push('shot-' + g, 'shot-' + g + '-b', 'shot-' + g + '-c', 'shot-' + g + '-far');   /* (v53 GUNS8: Global Defensive's own guns' shipped shots — sound-bank leaves them out of the other modes' start) */ try { reverb(ctx ??= audioCtx()); } catch {} gdSynthWarm(); return want(names); }   // (the shared reverb built now, at the match's load: steps send to it from the first one — never its impulse made mid-round)
 const gunsWanted = new Set();
 export function gdWantGun(id) { if (!id || gunsWanted.has(id)) return; gunsWanted.add(id); loadGdOverrides().then(() => { const n = []; for (const k of ['fire', 'far', 'reload', 'action']) if (RES[`gun.${id}.${k}`]) n.push(...RES[`gun.${id}.${k}`].files); want(n); }); }
 // A flash (GD-AUD-10): CS2's ring (or the caller's tone) on the Effects bus after the duck, and the world dulled.
 export function gdFlashed(amount, secs) { duck(amount, secs); return gdPlay('nade.flash.ring', { ring: true, gain: Math.min(1, amount), key: null }); }
 export { sameSource };
 
-// ── The round's sounds: CS2's round start radio and its round-end music (arena-ui.js calls gdRoundSounds with the
-// host's round state and clock on every HUD update — a string compare when nothing changed). ──
+// ── The round's sounds: CS2's round start radio and its music kit's round (arena-ui.js calls gdRoundSounds with the
+// host's round state and clock on every HUD update — a few compares when nothing is due). ──
 // The round's end (CS2's music kit events, game_sounds_music): the MVP's anthem when the round has an MVP — heard by
 // everyone, both sides (Music.MVPAnthem: priority 5, block_won_lost, stop_music) — else WonRound to the winners and
-// LostRound to the losers (test_mvp_block: skipped under an anthem). Spectators: the anthem only. Every player here
-// has CS2's default kit (valve_cs2_01), so its anthem is the MVP's. The MVP: the host's (arena-defuse.js roundMvp).
+// LostRound to the losers (test_mvp_block: skipped under an anthem). Spectators: the anthem only. The MVP: the host's
+// (arena-defuse.js roundMvp). The role's id; the kit's own copy of it: kitEvent.
 export const roundEndEvent = (winner, team, mvp) => mvp ? 'music.mvp' : team !== 't' && team !== 'ct' ? null : team === winner ? 'music.won' : 'music.lost';
 // A string → a 32-bit seed (FNV-1a): the round and side pick the same radio line on every computer of that team.
 export const seedOf = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -613,36 +690,99 @@ export const seedOf = s => { let h = 2166136261; for (let i = 0; i < s.length; i
 // sets lack, e.g. leet_epic's radio.letsgo) are skipped. -1: none.
 export function radioLine(files, sets, seed) { const n = files?.length || 0; if (!n) return -1; let k = 0; if (sets) for (const s of sets) if (s?.length) k++; if (!k) return seed % n;
   let c = seed % k; for (const s of sets) { if (!s?.length) continue; if (c-- === 0) { const i = s[Math.floor(seed / 4) % s.length]; return i >= 0 && i < n ? i : seed % n; } } return seed % n; }
-// The round-end music sounding (one at a time). Stopped faded over CS2's fade-out (its volume_fade_out_input_max, 1.6 s):
-// at the next freeze (CS2's round start music stops the music), a new match, leaving the match.
+
+// ── Music kits. CS2's are per player: each hears their own kit's round. Here each player picks theirs — Settings → Audio →
+// Music kit (player-preferences musicKit: this computer only, never the host's business: cosmetic) — from the kits
+// imported on this computer (tools/import-cs2-sounds.mjs --kits: models.musicKits, their names models.musicKitNames).
+// The MVP's anthem plays from YOUR kit too (CS2: the MVP's kit) — the MVP's choice is not sent over the LAN yet, and a
+// kit only the MVP's computer has could not play here anyway. 'random': one of the imported kits, picked once per launch
+// (decoded music is kept — sound-bank has no eviction — so a new kit every match would add ~60 MB a match on Low).
+let KITS = [], KIT_NAMES = {}, kitPref = null; const SESSION = String(Math.random() * 1e9 | 0);
+export function setMusicKits(list, names) { KITS = Array.isArray(list) ? [...new Set(list.filter(k => typeof k === 'string' && /^[\w.-]+$/.test(k)))] : [];
+  if (!KITS.length && RES['music.won']?.cs2) KITS = [DEFAULT_KIT];   // (an import from before --kits: the default kit under the plain ids)
+  KIT_NAMES = names && typeof names === 'object' ? names : {}; }
+export const musicKits = () => KITS;
+export const kitName = k => k === 'random' ? 'Random' : typeof KIT_NAMES[k] === 'string' ? KIT_NAMES[k] : k === DEFAULT_KIT ? 'Valve, Counter-Strike 2' : String(k).replace(/_0*(\d+)$/, ' $1').replace(/_/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+// The kit a preference plays: that kit when it is imported, 'random' one of them (per seed: per launch), else CS2's default
+// kit, else the first imported. null: none imported.
+export function kitFor(pref, kits = KITS, seed = SESSION) { if (!kits?.length) return null; if (pref === 'random') return kits[seedOf('kit:' + seed) % kits.length]; return kits.includes(pref) ? pref : kits.includes(DEFAULT_KIT) ? DEFAULT_KIT : kits[0]; }
+export const setMusicKitPref = p => { kitPref = typeof p === 'string' && p ? p : null; };
+const prefKit = () => { if (kitPref === null) { try { kitPref = loadPreferences().musicKit || DEFAULT_KIT; } catch { kitPref = DEFAULT_KIT; } } return kitPref; };
+globalThis.addEventListener?.('infra-preferences', e => { const k = e?.detail?.musicKit; if (typeof k === 'string' && k !== kitPref) { setMusicKitPref(k); if (on) wantKit(KIT_EARLY); } });   // (Settings: the next track is the new kit's)
+export const myKit = () => kitFor(prefKit());
+// A role's event in a kit: its own copy when imported (music.<role>@<kit>), else the plain id (the default kit's).
+export const kitEvent = (role, kit = myKit()) => { const id = 'music.' + role + '@' + kit; return kit && RES[id]?.files.length ? id : 'music.' + role; };
+const KIT_EARLY = ['won', 'lost', 'mvp', 'start', 'action'], KIT_LATE = ['ten', 'bomb', 'bomb10'];   // (decoded at the match's start · at each freeze, for the live round)
+export function wantKit(roles, kit = myKit()) { const n = []; for (const ro of roles) { const r = RES[kitEvent(ro, kit)]; if (r?.cs2) n.push(...r.files); } return n.length ? want(n) : Promise.resolve(0); }
+
+// ── The music sounding: one track at a time (CS2's stop_music — a new track fades the last over that one's own fade-out,
+// volume_fade_out_input_max; MIX.music holds 2 so the fading track and the new one overlap, not a 0.1 s steal). ──
 let musicV = null;
-export function gdStopMusic(fade = 1.6) { const v = musicV; musicV = null; if (!v || !v.busy || !v.s || !ctx || !String(v.id).startsWith('music.')) return false; const t = ctx.currentTime;
-  try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.linearRampToValueAtTime(0, t + fade); v.s.stop(t + fade + .02); } catch {} v.end = t + fade + .02; return true; }
-// The round sounds' memory: each round's start radio and end sound once (per computer: its own team's radio), timed by
-// the host's round state (phase changes, its clock: hostNow) — never this computer's prediction, so no second copy.
-// The epoch tag is the round id (match.seq, arena-defuse.js): a late frame of an earlier round or match is refused, and
-// a cue more than `fresh` ms after its moment (a page that stalled, a frame queued behind a reconnect) is not played.
-// Without this computer's import of an event nothing plays (no placeholder of Valve's lines is shipped); the round end
-// falls back to CS2's round-report cue (ui.round.won / lost — the win panel itself plays only its graph sounds) when
-// the music is not imported. One sound per round end, never two.
-export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.length || 0) > 0, event = gdEvent, stop = gdStopMusic, voice = teamVoice, fresh = 2500 } = {}) {
-  let rid = null, phase = null, match = null, seq = -1, endFor = null, radioFor = null; const past = [], stats = { end: 0, radio: 0, stale: 0, stops: 0, last: null };
+// A track's initial fade (volume_fade_initial) at `sec` into it: its full gain to `in min`, then to `map max` by `in max`.
+export const fadeGain = (fi, sec) => !fi || sec < fi[0] ? 1 : sec >= fi[1] ? fi[3] : fi[2] + (fi[3] - fi[2]) * (sec - fi[0]) / ((fi[1] - fi[0]) || 1);
+// Starting a music voice (gdPlay): its file's start point, its loop (loop_track: startpoint → endpoint, until stopped —
+// StartRound for the whole freeze), its initial fade, its stop_at_time (StartAction: faded out from 10 s).
+function musicStart(r, v, s, g, name, buf, gain, t, dur) { const m = r.mus, prev = musicV; if (prev && prev !== v) stopVoice(prev);
+  const fi = m ? Math.max(0, r.files.indexOf(name)) : 0, pt = m?.pts?.[fi], off = pt && pt[0] > 0 && pt[0] < buf.duration ? pt[0] : 0, rate = s.playbackRate.value || 1;
+  const loop = !!(m?.loop && pt && pt[1] > off + .1 && pt[1] <= buf.duration + .05); let end = loop ? t + 3600 : t + dur - off / rate + .02;
+  if (loop) { s.loop = true; s.loopStart = off; s.loopEnd = Math.min(pt[1], buf.duration); }
+  if (m?.fadeIn) { const [a, b, m0, m1] = m.fadeIn; g.gain.setValueAtTime(gain, t); g.gain.setValueAtTime(gain * m0, t + a); g.gain.linearRampToValueAtTime(gain * m1, t + b); }
+  if (m?.stopAt > 0 && t + m.stopAt < end) { const at = t + m.stopAt; g.gain.setValueAtTime(gain * fadeGain(m.fadeIn, m.stopAt), at); g.gain.linearRampToValueAtTime(0, at + m.fadeOut); end = at + m.fadeOut + .02; s.stop(end); }
+  v.end = end; v.fo = m?.fadeOut ?? 1.6; s.start(t, off); musicV = v; }
+function stopVoice(v, fade = v?.fo ?? 1.6) { if (!v || !v.busy || !v.s || !ctx || !String(v.id).startsWith('music.')) return false; const t = ctx.currentTime; if (v.end <= t) return false;
+  try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.linearRampToValueAtTime(0, t + fade); v.s.stop(t + fade + .02); } catch {} v.end = Math.min(v.end, t + fade + .02); return true; }
+// Stop the music, faded over the track's own fade-out (or `fade` s: leaving the match, .3).
+export function gdStopMusic(fade) { const v = musicV; musicV = null; return stopVoice(v, fade ?? v?.fo ?? 1.6); }
+// The role sounding now ('won', 'start' …), or null.
+export const musicNow = () => { const v = musicV; return v && v.busy && ctx && v.end > ctx.currentTime && String(v.id).startsWith('music.') ? String(v.id).slice(6).replace(/@.*$/, '') : null; };
+
+// The round's memory: each cue once, timed by the host's round state (phase changes, its clock: hostNow) — never this
+// computer's prediction, so no second copy. The epoch tag is the round id (match.seq, arena-defuse.js): a late frame of an
+// earlier round or match is refused, and a cue more than `fresh` ms after its moment (a page that stalled, a frame queued
+// behind a reconnect) is not played late. Your kit's round, in CS2's order:
+//  · the round's end — WonRound / LostRound, or the anthem (all else stopped: stop_music_except_mvp / stop_music);
+//  · the next freeze — the round's song plays on to its end (the user's rule: heard through the freeze, where CS2's
+//    StartRound cuts it — stop_music), then StartRound, looping, while LOOP_MIN of the freeze is left; anything else
+//    still sounding (the bomb's track of a stale end) stops;
+//  · the freeze's end — every track fades over its own fade-out, StartAction (stop_start_round; it ends itself at 10 s),
+//    and your team's round start radio line;
+//  · 10 s of the round left, no bomb — TenSecCount; the plant — BombPlanted (stop_tensec_count); 10 s to the blast —
+//    BombTenSecCount (stop_bomb_planted).
+// Without this computer's import of a track nothing plays (no placeholder of Valve's music is shipped); the round end
+// falls back to CS2's round-report cue (ui.round.won / lost) when the music is not imported. One end sound, never two.
+const LOOP_MIN = 1500;
+export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.length || 0) > 0, event = gdEvent, stop = gdStopMusic, voice = teamVoice, fresh = 2500, kit = role => kitEvent(role), playing = musicNow, prefetch = wantKit } = {}) {
+  let rid = null, phase = null, match = null, seq = -1, endFor = null, radioFor = null, startFor = null, actionFor = null, tenFor = null, bombFor = null, bomb10For = null; const past = [], stats = { end: 0, radio: 0, music: 0, stale: 0, stops: 0, last: null };
   const first = (a, b, c) => has(a) ? a : b && has(b) ? b : c && has(c) ? c : null;
+  const track = role => { const id = kit(role); return id && has(id) ? id : has('music.' + role) ? 'music.' + role : null; };   // (your kit's, else the default kit's)
+  const cue = (role, key) => { const id = track(role); if (!id) return null; play(id, { key }); stats.music++; return stats.last = id; };
+  const halt = () => { if (stop()) stats.stops++; };
   function update(d, team, now) { const r = d?.round; if (!r || typeof r.id !== 'string') return null;
-    if (r.id === rid && r.phase === phase) return null;   // (nothing new: the every-frame case)
+    let turn = r.phase !== phase;   // (a new phase — or a new round in the same one: a rematch's freeze after a freeze)
     if (r.id !== rid) { const i = r.id.lastIndexOf('.'), m = i < 0 ? r.id : r.id.slice(0, i), s = i < 0 ? 0 : +r.id.slice(i + 1) || 0;
       if ((m === match && s < seq) || past.includes(m)) { stats.stale++; return null; }   // (a late frame of an earlier round or match: never heard again)
-      if (m !== match) { if (match !== null) { past.push(match); if (past.length > 4) past.shift(); } match = m; } seq = s; rid = r.id; }
+      if (m !== match) { if (match !== null) { past.push(match); if (past.length > 4) past.shift(); } match = m; } seq = s; rid = r.id; turn = true; }
     phase = r.phase;
-    if (r.phase === 'freeze' || r.phase === 'warmup') { if (stop()) stats.stops++; return null; }
-    if (r.phase === 'live' && radioFor !== r.id && (team === 't' || team === 'ct') && now - (r.freezeUntil ?? now) < fresh) { radioFor = r.id;
-      const ev = first('radio.start.' + voice(team), 'radio.start.' + SIDE_VOICE[team]), R = ev && event(ev), i = R ? radioLine(R.files, R.sets, seedOf(r.id + ':' + team)) : -1; if (i < 0) return null;
-      play(ev, { name: R.files[i], key: 'radio:' + r.id + ':' + team }); stats.radio++; return stats.last = ev; }
-    if (r.phase === 'over' && endFor !== r.id && now - (r.overAt ?? now) < fresh) { endFor = r.id; const mine = team === 't' || team === 'ct', won = mine && team === r.winner;
-      const ev = first(roundEndEvent(r.winner, team, r.mvp), r.mvp && mine ? (won ? 'music.won' : 'music.lost') : null, mine ? (won ? 'ui.round.won' : 'ui.round.lost') : null); if (!ev) return null;
-      play(ev, { key: 'round:' + r.id }); stats.end++; return stats.last = ev; }
+    if (r.phase === 'warmup') { if (turn) halt(); return null; }
+    if (r.phase === 'freeze') { if (turn) { const p = playing(); if (p && p !== 'won' && p !== 'lost' && p !== 'mvp') halt(); prefetch(KIT_LATE); }
+      if (startFor !== r.id && r.freezeUntil - now > LOOP_MIN && !playing()) { startFor = r.id; return cue('start', 'mstart:' + r.id); }
+      return null; }
+    if (r.phase === 'live') { let out = null;
+      if (turn) { halt(); if (actionFor !== r.id && now - (r.freezeUntil ?? now) < fresh) { actionFor = r.id; out = cue('action', 'maction:' + r.id); } }   // (the freeze's music ends with it, played late or not)
+      if (radioFor !== r.id && (team === 't' || team === 'ct') && now - (r.freezeUntil ?? now) < fresh) { radioFor = r.id;
+        const ev = first('radio.start.' + voice(team), 'radio.start.' + SIDE_VOICE[team]), R = ev && event(ev), i = R ? radioLine(R.files, R.sets, seedOf(r.id + ':' + team)) : -1;
+        if (i >= 0) { play(ev, { name: R.files[i], key: 'radio:' + r.id + ':' + team }); stats.radio++; out = stats.last = ev; } }
+      const left = r.endsAt - now; if (tenFor !== r.id && left <= 10000 && left > 10000 - fresh) { tenFor = r.id; halt(); out = cue('ten', 'mten:' + r.id) || out; }
+      return out; }
+    if (r.phase === 'planted') { const P = r.planted; if (!P) return null; let out = null;
+      if (bombFor !== r.id && now - P.at < fresh) { bombFor = r.id; halt(); out = cue('bomb', 'mbomb:' + r.id); }
+      const left = P.explodeAt - now; if (bomb10For !== r.id && left <= 10000 && left > 10000 - fresh) { bomb10For = r.id; halt(); out = cue('bomb10', 'mbomb10:' + r.id) || out; }
+      return out; }
+    if (r.phase === 'over' && endFor !== r.id && now - (r.overAt ?? now) < fresh) { endFor = r.id; const mine = team === 't' || team === 'ct', won = mine && team === r.winner, re = roundEndEvent(r.winner, team, r.mvp);
+      const ev = (re && track(re.slice(6))) || (r.mvp && mine ? track(won ? 'won' : 'lost') : null) || (mine ? first(won ? 'ui.round.won' : 'ui.round.lost') : null); if (!ev) return null;
+      halt(); play(ev, { key: 'round:' + r.id }); stats.end++; return stats.last = ev; }
     return null; }
-  return { update, stats, reset() { rid = phase = match = endFor = radioFor = null; seq = -1; past.length = 0; } };
+  return { update, stats, reset() { rid = phase = match = endFor = radioFor = startFor = actionFor = tenFor = bombFor = bomb10For = null; seq = -1; past.length = 0; } };
 }
 export const roundSounds = createRoundSounds();
 export const gdRoundSounds = (d, team, now) => roundSounds.update(d, team, now);

@@ -94,6 +94,17 @@ const D = await import('../dist/arena-defuse.js');
 { const src = readFileSync(new URL('../dist/arena-defuse.js', import.meta.url), 'utf8');
   check('the host\'s planted record carries the planter\'s yaw (2 decimals, only when known)', /r\.planted = \{[^}]*by: r\.plant\.by, \.\.\.\(Number\.isFinite\(p\.yaw\) \? \{ yaw: Math\.round\(p\.yaw \* 100\) \/ 100 \}/.test(src)); }
 
+// ── (bomb fix) planting / defusing on the client: freeze at once, keep the hold with the host, the bar every frame, Esc ──
+{ const lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');
+  const fz = (lab.match(/frozen=\(!!dz&&[^;]*;/) || [''])[0];
+  check('lab.js: a planter on a site freezes the moment the button goes down (frozen asks canPlantHere), not a host round trip later', /planting&&pistol\.current\?\.id==='c4'&&!!arenaUI\?\.canPlantHere\?\.\(\)/.test(fz) && /defusing/.test(fz));
+  check('…lab.js tells arena-ui what is held every frame (setHeld), and a press refused off a site no longer lets go of the hold', /arenaUI\?\.setHeld\?\.\(planting&&pistol\.current\?\.id==='c4',defusing\)/.test(lab) && !/planting=false;\}\);return;\}/.test(lab));
+  const up = ui.slice(ui.indexOf('    update(dt) {'), ui.indexOf('// v53 S2: a practice round'));
+  check('arena-ui.js: the plant / defuse bar is drawn every frame (progBar in update), not in the 5 Hz hud()', /if \(D\(\)\) \{ progBar\(\); holdSync\(\); \}/.test(up) && !/ar-prog'\)\.lastElementChild/.test(ui.slice(ui.indexOf('function defuseHud'), ui.indexOf('function bombView'))));
+  const hs = ui.slice(ui.indexOf('function holdSync'), ui.indexOf('function nearBomb'));
+  check('…a held plant / defuse is pressed again (or a release sent again) at most every 250 ms, only while held / only while the host still has yours', /performance\.now\(\) - heldAt < 250\) return/.test(hs) && /held\.plant \? r\.phase === 'live' && r\.plant\?\.by !== m && canPlantHere\(\) : r\.plant\?\.by === m/.test(hs) && /held\.defuse \? r\.phase === 'planted' && !r\.defuse && nearBomb\(\) : r\.defuse\?\.by === m/.test(hs) && /hold: held\[a\]/.test(hs));
+  check('lab.js: Esc with the M team menu open closes it (menus audit B1: the buy branch took Esc first)', /else\{if\(arenaUI\.teamOpen\)arenaUI\.teamMenu\(false\);arenaUI\.buy\(false\);\}return;\}/.test(lab)); }
+
 // ── the sound events (CS2's soundevent names) and the in-eye spectator's clip sounds ──
 const S = await import('../dist/gd-sounds.js');
 { const E = S.EVENTS; check('C4 events: C4.PlantSound (+B layer), C4.PlantSound_10sec (+B), C4.LightFlash, C4.10Seconds', E['c4.beep']?.cs === 'C4.PlantSound' && E['c4.beep'].with === 'c4.beep.b' && E['c4.beep.b']?.cs === 'C4.PlantSoundB' && E['c4.beep.10']?.cs === 'C4.PlantSound_10sec' && E['c4.beep.10'].with === 'c4.beep.b10' && E['c4.beep.b10']?.cs === 'C4.PlantSoundB_10sec' && E['c4.flash']?.cs === 'C4.LightFlash' && E['c4.warn']?.cs === 'C4.10Seconds');
@@ -170,4 +181,4 @@ const S = await import('../dist/gd-sounds.js');
   check('…graphics.js adds it only to a Global Defensive composer, warms it with the composer and syncs it per frame', /if \(gdLast\) composer\.addPass\(gdDeathPass \?\?= new DeathContrastPass\(\)\)/.test(gsrc) && /if \(gdLast\) gdDeathPass\?\.warm\(renderer, composer\.renderTarget2\)/.test(gsrc) && /gdDeathPass\?\.sync\(!!gdLast\)/.test(gsrc));
   pass.dispose(); }
 
-console.log(`${ok}/${n}`); console.log((ok === n ? 'PASS' : 'FAIL') + ': gd-details · ' + n + ' checks (C4 planted / dropped lights and beeps, spectator clip sounds, Overpass snag, impact wall traces, shot eye, death-cam contrast)'); process.exit(ok === n ? 0 : 1);
+console.log(`${ok}/${n}`); console.log((ok === n ? 'PASS' : 'FAIL') + ': gd-details · ' + n + ' checks (C4 planted / dropped lights and beeps, plant / defuse hold + bar + Esc, spectator clip sounds, Overpass snag, impact wall traces, shot eye, death-cam contrast)'); process.exit(ok === n ? 0 : 1);

@@ -69,12 +69,14 @@ export function createTexCounter() {
 export function textureBytes(scene) { return scene ? createTexCounter().step(scene, Infinity) : 0; }
 const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
 // What holds the frame rate back (package W: the overlay line 1 says it, so a player on a Windows laptop knows which setting
-// helps): '' when frames come at the 60 fps slot (mean within 8 %); 'GPU' when the GPU's time (if the browser reports it)
+// helps): '' when frames come at the slot aimed at (mean within 8 %; `slot`: createPerfOverlay's slot() — the cap's interval,
+// or the refresh when slower: 8.3 ms on a 120 Hz screen under the 120 cap, where 60 fps is a limit, not on time); 'GPU' when the GPU's time (if the browser reports it)
 // fills its share, or the main thread has time to spare (the wait is the GPU: lower Resolution scale / the preset);
 // 'CPU' when the main thread's own work (script + the draw submit) fills > 85 % of the slot (a smaller picture won't help:
 // plug in, Windows power mode "Best performance", close other apps, fewer bots).
 export function limitOf(frameMean, cpuP50, gpuMs = null, slot = 1000 / 60) { if (!(frameMean > slot * 1.08)) return ''; if (gpuMs !== null && gpuMs !== undefined && gpuMs > slot * .85) return 'GPU'; return cpuP50 > slot * .85 ? 'CPU' : 'GPU'; }
-export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => null, net = () => null, preset = null, scene = null }) {
+// slot(): the frame interval aimed at (ms; app.js: frameGate.interval(frameCap())); cap(): the frame rate limit (0 / Infinity: none)
+export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => null, net = () => null, preset = null, scene = null, slot = () => 1000 / 60, cap = () => 0 }) {
   const frames = createRing(240), cpu = createRing(240), texCount = createTexCounter(); let el = null, nodes = [], on = false, textAt = 0, long33 = 0, long50 = 0, total = 0, desktopGpu = null, texAt = -1e9, texMB = 0;
   const gpu = (() => { try { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return String(e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch { return 'unknown'; } })();
   const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && renderer.getContext() instanceof WebGL2RenderingContext;
@@ -92,7 +94,7 @@ export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => nu
   function text() {
     const r = renderer, info = r.info.render, pr = r.getPixelRatio(), n = frames.count, mean = frames.mean(), g = gpuMs(), N = net(), mem = globalThis.performance?.memory;
     const hw = desktopGpu ? (String(desktopGpu.webgl2 || desktopGpu.webgl || '').startsWith('enabled') ? 'hardware' : 'SOFTWARE ' + (desktopGpu.webgl2 || desktopGpu.webgl)) : SOFTWARE.test(gpu) ? 'SOFTWARE' : 'hardware';
-    put(0, (n ? Math.round(1000 / Math.max(1, mean)) : 0) + ' FPS · frame p50 ' + f1(frames.quantile(.5)) + ' · p95 ' + f1(frames.quantile(.95)) + ' · p99 ' + f1(frames.quantile(.99)) + ' · max ' + f1(frames.quantile(1)) + ' ms · CPU ' + f1(cpu.quantile(.5)) + '/' + f1(cpu.quantile(.95)) + ' ms' + ((L => L ? ' · limit: ' + L : '')(n ? limitOf(mean, cpu.quantile(.5), g) : '')));
+    put(0, (n ? Math.round(1000 / Math.max(1, mean)) : 0) + ' FPS · frame p50 ' + f1(frames.quantile(.5)) + ' · p95 ' + f1(frames.quantile(.95)) + ' · p99 ' + f1(frames.quantile(.99)) + ' · max ' + f1(frames.quantile(1)) + ' ms · CPU ' + f1(cpu.quantile(.5)) + '/' + f1(cpu.quantile(.95)) + ' ms' + ((L => L ? ' · limit: ' + L : '')(n ? limitOf(mean, cpu.quantile(.5), g, slot()) : '')) + (C => ' · cap ' + (C > 0 && C < 1e4 ? C : 'none'))(cap()));
     put(1, 'long frames: last ' + n + ' → ' + frames.over(33.4) + ' >33 ms, ' + frames.over(50) + ' >50 ms · match ' + long33 + ' / ' + long50 + ' of ' + total);
     put(2, info.calls + ' draws · ' + (info.triangles >= 1e6 ? f1(info.triangles / 1e6) + 'M' : Math.round(info.triangles / 1e3) + 'k') + ' tris · ' + (r.info.programs?.length || 0) + ' programs · ' + (r.domElement ? r.domElement.width + '×' + r.domElement.height : Math.round(innerWidth * pr) + '×' + Math.round(innerHeight * pr)) + ' (ratio ' + pr.toFixed(2) + ', DPR ' + (+devicePixelRatio).toFixed(2) + ') · ' + (preset ? preset() : preferences.graphics || '') + (scene ? ' · tex ' + Math.round(texMB) + ' MB (' + (r.info.memory?.textures || 0) + ')' : '') + (g !== null && g !== undefined ? ' · GPU ' + f1(g) + ' ms' : ''));
     put(3, (globalThis.__gdEmulation ? 'EMULATION: ' + String(globalThis.__gdEmulation).toUpperCase() + ' — not a Windows measurement · ' : '') + gpu.slice(0, 90) + ' · WebGL' + (webgl2 ? '2' : '1') + ' · ' + hw + (desktopGpu ? ' · rasterization ' + (desktopGpu.rasterization || '?') + ' · compositing ' + (desktopGpu.gpu_compositing || '?') : ''));

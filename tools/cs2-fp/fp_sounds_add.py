@@ -1,4 +1,4 @@
-# fp_sounds_add.py [ids…] [--assets <user-assets>] (v53 KNIVES): CS2's own clip sounds for the first-person sets that
+# fp_sounds_add.py [ids…] [--assets <user-assets>] [--plan] (v53 KNIVES): CS2's own clip sounds for the first-person sets that
 # export_missing.py made (the five new knives: bayonet, skeleton, talon, flip, nomad), ADDED to the manifest's
 # models.fpSounds beside the 38 sets ~/CS2-extract/build/fp_sounds.py made from build_all.py (which knows only its own
 # sets and writes models.fpSounds whole). The same reading as fp_sounds.py: each clip's sound events (CNmSoundEvent: a
@@ -7,6 +7,10 @@
 #   models.fpSounds[id] = { clip: { dur, ev: [[seconds, [sound names], volume, pitch, pitch random]] } }
 # for every clip the set carries (export_missing.py clip_list: idle, draw(rare), light(2), light hits, backstabs, heavy,
 # its hit and backstab, inspect(2) and the Bayonet's / Flip's inspect while drawing).
+# v53 INSPECT: every id export_missing.py knows — the sets build_all.py made too, once rebuilt with CS2's variants
+# (fp_sounds_add.py ak butterfly c4 …) — and every variant's clip: draw2, inspect2 / inspect3, inspectdraw(2), as
+# clip_list names them. A set's clips are MERGED into its entry (a clip fp_sounds.py had that this run has no events for
+# keeps its old ones while the set still has it; a name the set no longer has — the old 'drawrare' — is dropped).
 # The back-up rule: the manifest is copied to <assets>/manifest.bak-sounds-<stamp>.json (and the work folder) first; a sound file already
 # there is never written over (the same CS2 file decodes to the same name). Valve's: stays on this computer.
 import json, os, re, shutil, subprocess, sys, hashlib, time
@@ -60,6 +64,7 @@ for gid in ids:
             out.append([round(frac * dur, 4), names, round(vol, 3), round(pitch, 3), round(pr, 3)])
         if dur and out: FP.setdefault(gid, {})[name] = {'dur': round(dur, 4), 'ev': out}
 print(len(FP), 'sets ·', sum(len(c['ev']) for s in FP.values() for c in s.values()), 'sound events ·', len(need), 'sounds · unresolved', len(unknown), sorted(unknown)[:8])
+if '--plan' in argv: print(json.dumps({g: {c: len(v['ev']) for c, v in cl.items()} for g, cl in FP.items()})); sys.exit(0)   # (v53 INSPECT: which clips get sounds — nothing written)
 out_dir = os.path.join(ASSETS, 'sounds'); os.makedirs(out_dir, exist_ok=True); snd = {}; missing = []; made = 0
 for base, path in sorted(need.items()):
     tmp = os.path.join(SND, path.replace('/', '__') + '.snd'); dst = os.path.join(out_dir, base + '.ogg')
@@ -73,6 +78,7 @@ for s in FP.values():
 mp = os.path.join(ASSETS, 'manifest.json'); os.makedirs(WORK, exist_ok=True); st = time.strftime('%Y%m%d-%H%M%S'); bak = os.path.join(ASSETS, f'manifest.bak-sounds-{st}.json')   # (the back-up rule: next to the manifest, left out of the pack; and in the work folder)
 if os.path.exists(bak): sys.exit(f'{bak} exists')
 shutil.copyfile(mp, bak); shutil.copyfile(mp, os.path.join(WORK, f'manifest.before-sounds-{st}.json'))
-man = json.load(open(mp)); man['models'].setdefault('sounds', {}).update(snd); man['models'].setdefault('fpSounds', {}).update(FP)
+man = json.load(open(mp)); man['models'].setdefault('sounds', {}).update(snd); fs = man['models'].setdefault('fpSounds', {})
+for gid, cl in FP.items(): names = {n for n, _ in clip_list(gid)}; fs[gid] = {**{c: v for c, v in fs.get(gid, {}).items() if c in names}, **cl}   # (v53 INSPECT: merged per clip — an old entry kept only for a clip the set still has: a rebuilt set's 'drawrare' is its 'draw2' now)
 man['hash'] = hashlib.sha1((man.get('hash', '') + str(time.time())).encode()).hexdigest()[:12]; json.dump(man, open(mp, 'w'), indent=1)
 print('added', ', '.join(FP), '·', len(snd), 'clip sounds (', made, 'new files, missing', len(missing), ') · manifest kept as', bak, '· hash', man['hash'])

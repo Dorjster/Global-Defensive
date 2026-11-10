@@ -27,7 +27,9 @@ check('the same phase again: nothing', alertFor('planted', D('planted')) === nul
 const AL = createHudAlerts(), el = ids['gd-alert'];
 const G = { combat: { d: D('live') }, arena: {} }; let t = 1e6;
 AL.update(true, G, t); check('live: hidden', el.className === '' && AL.text === '');
-G.combat.d = D('planted'); AL.update(true, G, t += 16); check('planted: the bar opens with the text', el.className === 'on' && AL.text === ALERT_TEXT.planted);
+G.combat.d = D('planted'); AL.update(true, G, t += 16); check('planted: the bar opens with CS2\'s two lines (the bomb\'s 40 s)', el.className === 'on' && AL.text === 'The bomb has been planted\n40 seconds till detonation', AL.text);
+check('…the second line from the planted bomb\'s own timer', A.alertText('planted', D('planted', { r: { planted: { at: 1000, explodeAt: 36000 } } })) === 'The bomb has been planted\n35 seconds till detonation' && A.alertText('draw', D('over')) === 'Round Draw');
+check('the text keeps its line break, never wraps (white-space: pre)', /#gd-alert b\{[^}]*white-space:pre\}/.test(ALERTS_CSS));
 const w = el.b.writes; for (let i = 0; i < 50; i++) AL.update(true, G, t += 16); check('frames with nothing new write nothing', el.b.writes === w);
 AL.update(true, G, t += SHOW_MS); check(`gone after ${SHOW_MS / 1000} s`, el.className === '');
 G.combat.d = D('warmup'); G.arena.lobby = { until: t + 65000 }; AL.update(true, G, t += 16); check('warmup: "WARMUP 1:05"', AL.text === 'WARMUP 1:05', AL.text);

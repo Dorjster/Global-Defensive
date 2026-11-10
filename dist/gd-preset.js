@@ -29,7 +29,8 @@
 //   hudBlur    the HUD's backdrop blur (CS2's hudWorldBlur gaussian(2,2,2) behind the kill tally, alerts, round banner):
 //              Medium and up; Low / Very Low a flat rgba(0,0,0,.627) fill (= brightness .373) — batch B measured the
 //              always-on blur at ~4 fps at 4× CPU
-//   texCap     the largest model texture (CS2 guns, agents, gloves; map textures are imported at ≤ 1024 already), mip-mapped
+//   texCap     the largest model texture (CS2 guns, agents, gloves — and the CS2 look's own pictures, imported at up to 2048
+//              since GD 1.1: cs2-render.js mapTexCap), mip-mapped
 //   lodM       metres past which remote agents animate at half rate (gd-anim-lod.js); 0 = v52's rule (160 units). Only
 //              the animation rate: no simpler material or mesh exists yet past it (UPDATE-v53.0.md, partial)
 //   decals     bullet-hole decals kept (gd-impacts.js pool DECAL_N = 128; a cap below it reuses the ring sooner)
@@ -39,6 +40,24 @@
 //   draws      the draw-call budget of a full 10-player fight (tests/gd-low-preset.mjs; < 400 on Low)
 //   bloom      (v53 LOOK) the map's own CS2 bloom (its .vpost CBloomLayer, gd-exposure.js / graphics.js): Medium and up
 //   ssao       (v53 LOOK) screen-space ambient occlusion at half resolution (gd-ssao.js): High and Ultra only (spec §4.1)
+//   lightCap   (GD 1.1 maps) the CS2 look's baked light map and sun mask, px (cs2-render.js capMapTextures; 0 = as imported,
+//              8192 — CS2's own): Low 4096 (a quarter of the memory: Dust II's 341 MB light map → ~85 MB, the sun mask 64 → 16
+//              MB — integrated GPUs share that bandwidth with everything else), Very Low 2048; Medium 8192 (= as imported)
+//   mapLow     (GD 1.1 maps) the look's light geometry (models.maps.<id>.low: ~500k triangles, 512 px, no normal maps —
+//              tools/maps/cs2-look/look_all.sh) when the import has it: Low and Very Low; Medium and up draw the full one
+//   fpCap      (3b) your own first-person sets' pictures (gun, knife, its CS2 ORM) for what you carry, px: Ultra / High /
+//              Medium 2048 (CS2's own), Low 1024, Very Low 512 — fp-view.js promoteFP, one texture a frame under the skin
+//              gate; the CS2 arms and gloves the same (they are always in view)
+//   fpStandby  (3b) every other set's pictures until you carry it (all 53 sets at 2048 were ~1.8 GB of VRAM — over a 2 GB
+//              laptop's whole card): Ultra / High 512, Medium and below 256; promoted when bought or picked up, demoted
+//              when dropped (outside live rounds)
+//   armsCap    (3b) the CS2 arms', sleeves' and gloves' pictures (always in view, but 15+ of them — both sides' gloves,
+//              sleeves and bare arms, one shader for both): Ultra / High 2048, Medium 1024, Low / Very Low 512 — as
+//              before 3b on Medium and below (15 at 2048 are ~340 MB with mips on their own: more than every carried gun
+//              together on Medium; Low stays where it was)
+//   tiles      (GD 1.1 maps) the look's map-wide merged world meshes cut into at most this many ~40 m squares
+//              (cs2-render.js tileMesh) so the frustum skips what is behind the camera: Medium and up 9; Low / Very Low 0 —
+//              kept whole: Low is held by its draw calls (< 400, tests/gd-low-preset.mjs §7) and draws the light geometry
 // (CS2's auto exposure, gd-exposure.js, runs on every preset with a composer — all GPU presets; not on a software renderer.)
 //
 // RUNTIME: app.js calls setGdPresetNow(name) whenever the preset or the match changes; modules read gdPresetNow() (a
@@ -47,11 +66,11 @@
 export const PRESET_NAMES = Object.freeze(['Ultra', 'High', 'Medium', 'Low', 'Very Low']);
 const row = o => Object.freeze(o);
 export const GD_PRESETS = Object.freeze({
-  Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true }),
-  High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true }),
-  Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false }),
-  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false }),
-  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false }),
+  Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
+  High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
+  Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
+  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 0, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
+  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 0, fpCap: 512, fpStandby: 256, armsCap: 512 }),
 });
 // The render scale is of the screen's own pixels, but never more than a 1080p screen's (a Retina laptop on Low would
 // otherwise draw 2.6 Mpx × 0.8): Low on a 1920×1080 display at 150 % Windows scaling draws 1536 × 864. And never more
@@ -151,6 +170,10 @@ export const gdPresetActive = () => active;
 // A GD model texture's size under the preset's cap (texCap: Low 1024, Very Low 512; 0 = none) — CS2 agents, first-person arms,
 // gloves and skins (cs2-agents.js, fp-view.js, glove-assets.js, skin-textures.js: GD-only content).
 export const gdTexSize = size => { const c = now.texCap; return c > 0 ? Math.min(size, c) : size; };
+// (3b) A first-person set's picture size: `size` asked (fp-view.js: one step over Settings' texture quality) under the
+// preset's fpCap, or its fpStandby for a set you do not carry. Outside a GD match the Medium row's (2048 / 256).
+export const gdArmsTexSize = size => Math.max(1, Math.min(size, now.armsCap || 1024));   // (3b: the CS2 arms and gloves)
+export const gdFpTexSize = (size, standby = false) => Math.max(1, Math.min(size, standby ? now.fpStandby || 256 : now.fpCap || 2048));
 export function onGdPreset(f) { listeners.add(f); return () => listeners.delete(f); }
 // name: the preset; on: a GD match is being drawn (body.gd-lo only then); software: the software renderer's row.
 export function setGdPresetNow(name, on = active, software = false) {

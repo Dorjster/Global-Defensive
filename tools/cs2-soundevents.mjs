@@ -21,6 +21,9 @@ export function parseKV3(text) {
 // Every event of several files in one table (later files win a name clash; CS2's own order doesn't clash in practice).
 export const mergeEvents = (...tables) => Object.assign({}, ...tables);
 const lower = new WeakMap();
+// (rawEvent: the event's own fields as decompiled — the importer reads the csgo_music ones resolveEvent leaves out:
+// startpoint_0N / endpoint_0N, loop_track, stop_at_time, volume_fade_initial_*, volume_fade_out_input_max)
+export const rawEvent = (EV, name) => find(EV, name);
 const find = (EV, name) => { if (EV[name]) return EV[name]; let L = lower.get(EV); if (!L) { L = new Map(Object.keys(EV).map(k => [k.toLowerCase(), k])); lower.set(EV, L); } const k = L.get(String(name).toLowerCase()); return k ? EV[k] : null; };
 // One event, as the game needs it: its files (every vsnd_files_track_*), volume, pitch and its random range, the distance
 // curve [[HU, gain]…] (CS2 draws a smooth curve through these points with the listed slopes; the game interpolates

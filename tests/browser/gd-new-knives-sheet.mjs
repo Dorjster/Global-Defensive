@@ -52,11 +52,11 @@ const holdKnife = knife => p.evaluate(async want => { const P = __infra.lab.pist
 const fileURL = f => { try { return 'data:image/jpeg;base64,' + readFileSync(f).toString('base64'); } catch { return null; } };
 const iconURL = rel => rel ? base + '/user-assets/skins/' + rel : null;
 const cells = {}, modes = [], held = {};
-const inspect2 = async on => p.evaluate(o => { globalThis.__rnd ??= Math.random; Math.random = o ? () => .95 : () => .1; }, on);   // (CS2 picks lookat02 one time in three: forced here for its column)
+const inspect2 = async on => p.evaluate(o => { globalThis.__rnd ??= Math.random; Math.random = o ? () => .95 : () => .1; }, on);   // (CS2's rarer inspect — lookat02 one time in three, or by the set's own weights once rebuilt with its variants (v53 INSPECT): the last one, forced here for its column)
 for (const knife of NEW_KNIVES) {
   console.log(knife, await act({ type: 'knife', knife })); held[knife] = await holdKnife(knife); check(knife + ': its own CS2 first-person set held (CS2 arms, its clips)', held[knife]);
   await inspect2(false); const idle = await shoot(null, 'idle', 900), ins = await shoot(null, 'inspect', 1500);
-  let ins2 = null; if (STAR_KNIVES[knife].inspects === 2) { await inspect2(true); delete bestT[ins.set + '|inspect']; ins2 = await shoot(null, 'inspect', 1500); delete bestT[ins.set + '|inspect']; await inspect2(false); }
+  let ins2 = null; if (STAR_KNIVES[knife].inspects >= 2) { await inspect2(true); delete bestT[ins.set + '|inspect']; ins2 = await shoot(null, 'inspect', 1500); delete bestT[ins.set + '|inspect']; await inspect2(false); }
   cells[knife] = { idle, ins, ins2, fins: [] };
   for (const [fam, label] of FIN) { const c = await shoot({ finish: 'cs2k:' + fam, fb: man.knives[fam].fbId, wear: .02, seed: 400, stickers: [] }, 'inspect', 1500); modes.push([knife, fam, !!man.knives[fam].models[knife], c.mode]);
     cells[knife].fins.push({ label, now: c.img, t: c.t, icon: iconURL(man.knives[fam].icon?.[knife]) }); } }
@@ -83,6 +83,6 @@ async function sheet(title, rows, cols, file) {
 const eqIcon = k => kf?.weapons?.['knife:' + k] ? base + '/user-assets/icons/killfeed/' + kf.weapons['knife:' + k] + '.svg' : null;
 const cols = ['CS2 icon (equipment)', 'idle · no skin', 'inspect · no skin', 'inspect 2 (lookat02)', ...FIN.flatMap(([, l]) => [l + ' · in game', l + ' · CS2 icon'])];
 const rows = NEW_KNIVES.map(k => { const c = cells[k]; return { label: '★ ' + STAR_KNIVES[k].name + ' · ' + k, cells: [{ src: eqIcon(k), fit: 'contain', cap: 'panorama/…/equipment/' + STAR_KNIVES[k].icon, empty: 'no icon' }, { src: c.idle.img, cap: 'idle, CS2 steel' }, { src: c.ins.img, cap: `lookat01, ${((c.ins.t || 0) / 1000).toFixed(1)} s` },
-  c.ins2 ? { src: c.ins2.img, cap: `lookat02, ${((c.ins2.t || 0) / 1000).toFixed(1)} s (CS2: 1 in 3)` } : { empty: 'CS2 has one inspect', cap: '' }, ...c.fins.flatMap(f => [{ src: f.now, cap: `inspect ${((f.t || 0) / 1000).toFixed(1)} s, Factory New` }, { src: f.icon, fit: 'contain', cap: 'CS2 econ icon (local install)', empty: 'no icon' }])] }; });
+  c.ins2 ? { src: c.ins2.img, cap: `lookat02, ${((c.ins2.t || 0) / 1000).toFixed(1)} s (CS2's rarer one)` } : { empty: 'CS2 has one inspect', cap: '' }, ...c.fins.flatMap(f => [{ src: f.now, cap: `inspect ${((f.t || 0) / 1000).toFixed(1)} s, Factory New` }, { src: f.icon, fit: 'contain', cap: 'CS2 econ icon (local install)', empty: 'no icon' }])] }; });
 await sheet(`GD v53 new knives in first person: idle, inspects, three CS2 finishes vs CS2's icons · ${opt.map || 'mirage'} · Retina, High · muted`, rows, cols, 'GD-v53-new-knives.jpg');
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: new knives sheet · ${ok}/${n}`); await b.close(); process.exit(ok === n ? 0 : 1);

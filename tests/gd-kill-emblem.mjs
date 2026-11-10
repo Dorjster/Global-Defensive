@@ -59,7 +59,12 @@ const has = (el, c) => el.matches(c);
 // The game the module reads: the host's feed (newest first), the round, the down list, teams.
 const me = 'ann'; let T = 1e9;
 const G = { combat: { feed: [], down: {}, d: { round: { id: 'r1', phase: 'live' }, teams: { ann: 't', bo: 't', cy: 'ct', di: 'ct', ed: 'ct', fy: 'ct', gu: 'ct' } } } };
-const feed = (by, target, o = {}) => { T += 37; G.combat.feed.unshift({ at: o.at ?? T, by, target, weapon: 'AK-47', wid: o.wid || 'ak', head: !!o.head, assist: null, ...(o.how ? { how: o.how } : {}) }); G.combat.feed.length = Math.min(G.combat.feed.length, 6); };
+// (HUD parity) the host's own round record too, as arena-defuse.js roundTally keeps it (enemy kills only): r.rk / r.kc —
+// what a Defuse round's cards are drawn from (the feed: deathmatch and warmup).
+const KK = await import('../dist/gd-kill-kind.js');
+const tally = (G0, by, target, o) => { const d = G0.combat.d, r = d?.round, k = by.toLowerCase(), tk = target.toLowerCase(); if (!r || r.phase === 'warmup' || k === tk || !d.teams[k] || d.teams[k] === d.teams[tk]) return;
+  (r.rk ??= {})[k] = (r.rk[k] || 0) + 1; (r.kc ??= {})[k] = KK.addKill(r.kc[k], KK.pipKind(o.wid || 'ak', !!o.head), KK.markBits(o.how)); };
+const feed = (by, target, o = {}) => { T += 37; G.combat.feed.unshift({ at: o.at ?? T, by, target, weapon: 'AK-47', wid: o.wid || 'ak', head: !!o.head, assist: null, ...(o.how ? { how: o.how } : {}) }); G.combat.feed.length = Math.min(G.combat.feed.length, 6); tally(G, by, target, o); };
 const frame = () => E.update(true, G, me, T);
 
 ok(createKillEmblems && flags().length === FLAGS && FLAGS === 6, 'one node set: 5 kill cards + the extra card, built once');
@@ -67,9 +72,20 @@ ok(E.root.querySelector('.ke-bd') && E.root.querySelectorAll('.ke-ln').length ==
 frame(); ok(!E.root.hidden && shownN() === 0, 'alive, 0 kills: the badge and line, no card');
 ok(has(E.root, 't') && !has(E.root, 'ct'), "the team's logo: T"); 
 ok(/translate3d\([\d.]+px,[\d.]+px,0\) scale\([\d.]+\)/.test(E.root.style.transform || ''), 'fitted to the screen (1080 p pixels scaled): ' + E.root.style.transform);
-// first look: a kill already in the feed before this player looked is not news
-feed('Ann', 'Cy'); { const E2 = createKillEmblems(); E2.update(true, G, me, T); E2.update(true, G, me, T); ok(E2.count === 0, 'a feed line older than the first look is no card'); }
-G.combat.feed.length = 0; frame();
+// first look (deathmatch, the feed): a kill already in the feed before this player looked is not news
+{ const DM0 = { combat: { feed: [{ at: T, by: 'Ann', target: 'Cy', wid: 'ak' }], down: {} } }, E2 = createKillEmblems(); E2.update(true, DM0, me, T); E2.update(true, DM0, me, T); ok(E2.count === 0, 'deathmatch: a feed line older than the first look is no card'); }
+// (HUD parity) first look in a Defuse round (a late joiner, a reconnect): the round record's 3 kills drawn at once, no burst
+{ const G0 = { combat: { feed: [], down: {}, d: { round: { id: 'j1', phase: 'live', rk: { ann: 3 }, kc: { ann: KK.addKill(KK.addKill(KK.addKill('', 0, 0), 1, 1), 2, 0) } }, teams: { ann: 't', cy: 'ct' } } } }, E2 = createKillEmblems(); E2.update(true, G0, me, T);
+  const cl = i => E2.root.querySelectorAll('.ke-f')[i].querySelector('.ke-c');
+  ok(E2.count === 3 && /\bn3\b/.test(E2.root.className) && [0, 1, 2].every(i => !has(cl(i), 'nA') && !has(cl(i), 'nB')), 'a late first look: the round record\'s 3 kills as 3 cards, no burst');
+  ok(has(cl(1), 'k1') && has(cl(1), 'mw') && has(cl(2), 'k2'), '… each with its kind from r.kc (2nd a wallbang head shot, 3rd a knife)');
+  G0.combat.d.round.rk.ann = 4; G0.combat.d.round.kc.ann = KK.addKill(G0.combat.d.round.kc.ann, 3, 0); E2.update(true, G0, me, T + 1);
+  ok(E2.count === 4 && (has(cl(3), 'nA') || has(cl(3), 'nB')) && has(cl(3), 'k3'), 'an rk increment: the new card bursts (an HE kill: the blast pip)');
+  // dead, watching a team mate: his tally, not hidden; watching nobody: hidden
+  G0.combat.d.teams.bo = 't'; G0.combat.d.round.rk.bo = 2; G0.combat.d.round.kc.bo = KK.addKill(KK.addKill('', 1, 0), 1, 0); G0.combat.down = { ann: { until: T + 9000, at: T } };
+  E2.update(true, G0, me, T + 2, 'bo'); ok(!E2.root.hidden && E2.count === 2 && has(cl(0), 'k1') && !has(cl(1), 'nA') && !has(cl(1), 'nB'), "dead, watching Bo: Bo's 2 head-shot kills, shown at once (CS2's spectator HUD)");
+  E2.update(true, G0, me, T + 3, null); ok(E2.root.hidden, 'dead, watching nobody: hidden');
+  delete G0.combat.down.ann; E2.update(true, G0, me, T + 4); ok(!E2.root.hidden && E2.count === 4, 'alive again: your own 4'); }
 feed('Ann', 'Cy'); frame();
 ok(E.count === 1 && shownN() === 1, 'a kill: one card (n1)');
 ok(has(emblem(0), 'k0') && !has(emblem(0), 'h'), 'a body kill: the default pip');
@@ -127,7 +143,7 @@ E.update(false, G, me, T); ok(E.root.hidden, 'out of the match: hidden');
 // the pure helpers
 ok(pipKind('ak', true) === KIND.head && pipKind('knife', false) === KIND.slash && pipKind('knife:butterfly', false) === KIND.slash && pipKind('he', false) === KIND.blast && pipKind('molotov', false) === KIND.burn && pipKind('incendiary', false) === KIND.burn && pipKind('taser', false) === KIND.shock && pipKind('awp', false) === KIND.body && pipKind('decoy', false) === KIND.body, 'pip kinds: head, slash, blast, burn, shock, default (CS2 .HUD--KillN--<kind>)');
 ok(markBits({ wallbang: true, noscope: true, smoke: true, blind: true }) === 15 && markBits(null) === 0 && markBits({ air: true, far: 30 }) === 0, 'mark bits (in-air / distance have no mark)');
-ok(EMBLEM_CLASS.length === 6 * 16 * 5 && new Set(EMBLEM_CLASS).size === EMBLEM_CLASS.length && ROOT_CLASS.length === 28 && new Set(ROOT_CLASS).size === 28, 'every card look and every root state is one prebuilt class string (' + EMBLEM_CLASS.length + ' + ' + ROOT_CLASS.length + ')');
+ok(EMBLEM_CLASS.length === 6 * 16 * 5 && new Set(EMBLEM_CLASS).size === EMBLEM_CLASS.length && ROOT_CLASS.length === 56 && new Set(ROOT_CLASS).size === 56, 'every card look and every root state is one prebuilt class string (' + EMBLEM_CLASS.length + ' + ' + ROOT_CLASS.length + ')');
 // reduce flashes
 { const E4 = createKillEmblems({ reduce: true }); ok(has(E4.root, 'rf'), 'reduce flashes: the lightning toned down (root .rf)'); E4.setReduce(false); ok(!has(E4.root, 'rf'), '… and back');
   ok(reduceFlashesNow({ reduceFlashes: true }) === true && reduceFlashesNow({}) === false, 'the preference reduceFlashes'); }
@@ -197,10 +213,15 @@ ok(JSON.stringify(E.root.innerHTML.match(/>\d<\/text>/g)) === JSON.stringify(['>
   const df = Math.min(fr(), fr(), fr()); ok(df < 64 * 1024, 'no allocation per frame: 200 000 updates grow the heap ' + (df / 1024).toFixed(1) + ' KB');
   // the game's own path: update() reading a NEW feed line of yours every frame (names → keys cached), a clear every 4
   const E6 = createKillEmblems(), ENT = []; for (let i = 0; i < 8; i++) ENT.push({ at: 0, by: 'Ann', target: 'Bot' + i, wid: i & 1 ? 'ak' : 'knife', head: !!(i & 2), how: i & 4 ? { wallbang: true } : null });
-  const G6 = { combat: { feed: [ENT[0]], down: {}, d: { round: { id: 'q1' }, teams: {} } } }; let t6 = 2e9; E6.update(true, G6, me, t6);
+  const G6 = { combat: { feed: [ENT[0]], down: {} } }; let t6 = 2e9; E6.update(true, G6, me, t6);   // (deathmatch: the feed's path)
   let kills = 0; const path = N => { for (let i = 0; i < N; i++) { t6 += 1; const e = ENT[i & 7]; e.at = t6; G6.combat.feed[0] = e; E6.update(true, G6, me, t6); if ((i & 3) === 3) { kills += E6.count; E6.clear(); } } };
   path(20000); kills = 0; const pr = () => { gc(); gc(); const h0 = process.memoryUsage().heapUsed; path(200000); return process.memoryUsage().heapUsed - h0; };
-  const dp = Math.min(pr(), pr(), pr()); ok(kills > 0 && dp < 64 * 1024, 'no allocation in the game path: 200 000 new feed lines read by update() grow the heap ' + (dp / 1024).toFixed(1) + ' KB (' + kills + ' kills)'); }
+  const dp = Math.min(pr(), pr(), pr()); ok(kills > 0 && dp < 64 * 1024, 'no allocation in the game path: 200 000 new feed lines read by update() grow the heap ' + (dp / 1024).toFixed(1) + ' KB (' + kills + ' kills)');
+  // (HUD parity) a Defuse round's path: update() reading the round record's count rising every frame, a reset every 4
+  const E7 = createKillEmblems(), KCS = KK.addKill(KK.addKill(KK.addKill(KK.addKill('', 1, 1), 0, 0), 2, 4), 3, 0), R7 = { id: 'z1', phase: 'live', rk: { ann: 0 }, kc: { ann: KCS } }, G7 = { combat: { feed: [], down: {}, d: { round: R7, teams: { ann: 't' } } } }; let t7 = 1e9;   // (a small integer: a clock past 2^31 would box a number per step in the test itself)
+  const rpath = N => { for (let i = 0; i < N; i++) { t7 += 1; R7.rk.ann = (i & 3) + 1; if ((i & 3) === 0) E7.set(0, null); E7.update(true, G7, me, t7); } };
+  rpath(20000); const rr = () => { gc(); gc(); const h0 = process.memoryUsage().heapUsed; rpath(200000); return process.memoryUsage().heapUsed - h0; };
+  const dr = Math.min(rr(), rr(), rr()); ok(E7.count >= 1 && dr < 64 * 1024, 'no allocation in the round-record path: 200 000 updates with new kills grow the heap ' + (dr / 1024).toFixed(1) + ' KB'); }
 
 // ── The death panel ──
 { const art = { gun: (id) => `<img class="kw" src="/i/${id}.svg">`, mark: (k, ours) => `<img class="km" data-k="${k}">`, hs: '<svg></svg>' };
@@ -215,6 +236,22 @@ ok(JSON.stringify(E.root.innerHTML.match(/>\d<\/text>/g)) === JSON.stringify(['>
   G3.combat.down[me] = { until: 99999, by: '<b>x</b>', weapon: 'x', wid: 'ak', at: 9500 }; P.update(true, G3, me, 9501); ok(!P.el.innerHTML.includes('<b>x</b>'), "the killer's name is escaped");
   delete G3.combat.down[me]; P.update(true, G3, me, 9600); ok(P.el.hidden, 'back: hidden'); }
 
+// (HUD parity) CS2's animation — the default (root class cs2), measured from the user's CS2 recording (gd-kill-emblem.js top)
+{ const css = KE.KILL_EMBLEM_CSS, C = KE.CS2_FX, E8 = createKillEmblems();
+  ok(has(E8.root, 'cs2') && E8.fx === 'cs2', 'the default: CS2\'s animation (root class cs2)');
+  ok(css.includes('.gd-ke.cs2 .ke-sh,.gd-ke.cs2 .ke-bx,.gd-ke.cs2 .ke-gl,.gd-ke.cs2 .ke-spot{display:none}') && css.includes('.gd-ke.cs2 .nA,.gd-ke.cs2 .nB,.gd-ke.cs2 .pA,.gd-ke.cs2 .pB{animation:none}'), 'CS2 look: our shine, lightning / sparks / ring, glow and spotlight off, no pop-in or pulse');
+  ok(new RegExp(`\\.gd-ke\\.cs2 \\.nA~\\.ke-bm\\{animation:ke-bm0 ${C.beamMs}ms linear both\\}`).test(css) && /@keyframes ke-bm0\{0%\{opacity:0;transform:scaleY\(\.2\)\}3\.9%\{opacity:1;transform:scaleY\(1\)\}[^@]*77\.8%\{opacity:1;transform:scaleY\(1\)\}100%\{opacity:0;transform:scaleY\(\.5\)\}\}/.test(css), 'the beam: up in ~35 ms, held (flickering) to 700 ms, dissolved top first by 900 ms');
+  ok(/@keyframes ke-bf0\{0%\{opacity:\.92\}7\.1%\{opacity:\.92\}57\.1%\{opacity:\.12\}100%\{opacity:0\}\}/.test(css), 'the disc flashes almost white, mostly gone by 400 ms, normal by 700');
+  ok(/@keyframes ke-cw0\{0%\{opacity:1\}7\.1%\{opacity:1\}35\.7%\{opacity:0\}/.test(css) && /@keyframes ke-hy0\{0%\{opacity:1\}26\.3%\{opacity:1\}73\.7%\{opacity:0\}/.test(css) && /\.ke-ht\{background:#d8452a;opacity:0?\.72\}\.ke-hy\{background:#ffe27a\}/.test(css), 'the card: white-hot (to 250 ms) → pale yellow #ffe27a (to 250, cooling by 700) → orange-red #d8452a, resting at .72');
+  ok(css.includes('.gd-ke.cs2.n2 .ke-f1 .ke-ht') && css.includes('.gd-ke.cs2.nx .ke-f5 .ke-ht') && !css.includes('.gd-ke.cs2.n2 .ke-f2 .ke-ht'), 'older cards darker (.5), the newest not');
+  ok(/\.gd-ke\.cs2:not\(\.n1\) \.ke-bm\{[^}]*width:/.test(css) && /\.ke-fx\.A\.m \.ke-pf\{animation:ke-pf0 420ms 80ms/.test(css) && /\.ke-fx\.A\.m \.ke-lf\.g\{animation:ke-lg0 800ms/.test(css) && /ke-lg0\{0%\{opacity:1;transform:scaleX\(\.15\)\}18\.8%\{opacity:1;transform:scaleX\(1\)\}/.test(css), 'a multi-kill: a wider beam, flame puffs, the line flashing green (150 ms) then orange (to ~350) out from the disc');
+  ok(flags().every(f => f.querySelector('.ke-bm')?.tagName === 'i' && f.querySelector('.ke-ht') && f.querySelector('.ke-hy')) && E8.root.querySelectorAll('.ke-pf').length === 4 && E8.root.querySelector('.ke-bf'), 'pooled: one beam and heat layers per card, 4 puffs, one disc flash — built once');
+  // the triggers: a kill flips the disc's and the fx layer's names; the 2nd kill is a multi-kill
+  const bd = E8.root.querySelector('.ke-bd'), fx = E8.root.querySelector('.ke-fx'); E8.kill(0, 0); const b1 = bd.className, f1 = fx.className; E8.kill(1, 0);
+  ok(/^ke-bd [AB]$/.test(b1) && bd.className !== b1 && !/ m$/.test(f1) && / m$/.test(fx.className), 'each kill restarts the disc flash; from the 2nd the puffs and line flash: ' + f1 + ' → ' + fx.className);
+  E8.setFx('extra'); ok(!has(E8.root, 'cs2') && E8.fx === 'extra', "the HUD option 'extra': our older look"); E8.setFx('cs2'); ok(has(E8.root, 'cs2'), '… and back');
+  ok(css.includes('.gd-ke:not(.cs2) .ke-bm') && css.includes('.rf .ke-pf,.rf .ke-lf{display:none}'), 'extra look: no beam / heat; reduce flashes: no puffs or line flash');
+  const HP = await import('../dist/gd-hud-prefs.js'); ok(HP.cleanHudPrefs({}).emblemFx === 'cs2' && HP.cleanHudPrefs({ emblemFx: true }).emblemFx === 'extra' && HP.cleanHudPrefs({ emblemFx: 'x' }).emblemFx === 'cs2' && HP.hudEditorHTML(HP.HUD_DEFAULT).includes('data-hd="emblemFx"'), 'the HUD option emblemFx (default cs2; Settings: "Extra kill card effects")'); }
 // v53 stage 4 — the colours (the user's two pictures with csgostyles.vcss): cards = the HUD colour (cl_hud_color, default
 // Team Color), ring = your player colour (your place in your side's join order), logo = your team's colour.
 { const HP = await import('../dist/gd-hud-prefs.js'), E2 = createKillEmblems(), G4 = { combat: { feed: [], down: {}, d: { round: { id: 'c1', phase: 'live' }, teams: { zed: 'ct', ann: 't', bo: 't' } } } };

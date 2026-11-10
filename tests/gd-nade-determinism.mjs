@@ -1,6 +1,6 @@
 // Grenade flights are deterministic (v53, SPEC 1.2.1 / 1.4): the same throw lands in the same place, at the same moment,
 // whatever the host's tick and the client's frame rate — CS2's fixed 64 Hz grenade tick, one stepper for all three:
-//   · 200 random throws (spawn spots of the built-in maps, plus Mirage when it is converted on this computer: user-maps/
+//   · 200 random throws (spawn spots of the built-in maps, plus Mirage when it is converted on this computer: tests/lib/maps-dir.mjs finds
 //     mirage.bsp; every kind, every strength, standing / walking / running / crouched / jump-throws / run-jumps, any aim,
 //     any sub-tick fraction), each made into the client's throw message (arena-nades.js throwPacket);
 //   · the preview (predictThrow / simThrow: the flight's own 1/64 s steps) is the reference;
@@ -29,7 +29,8 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / HU;  
 // The maps: two built in (boxes), and Mirage's own triangles when converted here.
 const maps = [];
 for (const id of ['dust2', 'yard']) { const M = ARENA_MAPS[id]; if (M && !M.fromFile) maps.push({ id, M, file: false }); }
-if (existsSync('user-maps/mirage.bsp')) { const buf = readFileSync('user-maps/mirage.bsp'); if (buf.subarray(0, 4).toString() === 'CS2M') { useMapFile('mirage', buf); maps.push({ id: 'mirage', M: ARENA_MAPS.mirage, file: true }); } }
+const MIR = ((await import('./lib/maps-dir.mjs')).mapsDir() || 'user-maps') + '/mirage.bsp';   // (v53 LINEUPS A: tests/lib/maps-dir.mjs)
+if (existsSync(MIR)) { const buf = readFileSync(MIR); if (buf.subarray(0, 4).toString() === 'CS2M') { useMapFile('mirage', buf); maps.push({ id: 'mirage', M: ARENA_MAPS.mirage, file: true }); } }
 if (!maps.some(m => m.file)) console.log('  (Mirage is not converted on this computer: the built-in maps only)');
 let worstHost = 0, worstHostT = 0, worstCli = 0, worstCliT = 0, worstMine = 0, worstJump = 0, cliFrames = 0, throws = 0; const byType = {};
 for (const [mi, { id, M, file }] of maps.entries()) {

@@ -117,4 +117,9 @@ function facingWall(M, from, d) { const [sw, sd] = M.size, boxes = mapBoxes(M, c
   const g = groundRest('ak'), m = weaponModel('ak', 1); m.rotation.set(g.x, 0, g.z, 'YXZ'); m.updateMatrixWorld(true); box.setFromObject(m, true); const s = box.getSize(new THREE.Vector3());
   ok('a rifle lies on its side (its lowest extent up: the thin one)', s.y < s.x && s.y < s.z, s.toArray().map(v => v.toFixed(2)).join(' × '));
 }
+// ── The client's G / E / walk-over use arena-logic's slotOf (item → primary / secondary / nades / bomb). 1.0.0 shadowed it
+// inside createArenaUI with the buy menu's loadout-slot lookup (id, team) → 's0'…: called with one argument it returned
+// null, so G always said "You can't drop the knife" and E / walking over never found a gun. ──
+{ const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');
+  ok('arena-ui never redeclares slotOf (G drop, E pickup and walk-over need the imported one)', !/\b(const|let|var|function)\s+slotOf\b/.test(src) && /import \{[^}]*\bslotOf\b[^}]*\} from '\.\/arena-logic\.js'/.test(src)); }
 console.log(`${fail ? 'FAIL' : 'PASS'}: dropped weapons · ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

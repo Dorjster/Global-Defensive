@@ -61,4 +61,11 @@ const close = (a, b) => Math.abs(a - b) < 1e-3;
   check('no EMULATION label without a test setting __gdEmulation', !/EMULATION/.test(lines()[3]), lines()[3]);
   globalThis.__gdEmulation = 'CPU ×4 (emulated)'; for (let i = 0; i < 30; i++) o.frame(9000 + i * 16.7, 16.7, 4);
   check('EMULATION label first on the GPU line when a test sets __gdEmulation', /^EMULATION: CPU ×4 \(EMULATED\) — not a Windows measurement · ANGLE/.test(lines()[3]), lines()[3]); delete globalThis.__gdEmulation; }
+// the limit is judged against the slot aimed at (slot(): the cap's interval, or the refresh): 60 fps on a 120 Hz screen
+// under the 120 cap is a limit, at 60 Hz under it (slot 16.7) it is not; the cap shows on line 1
+{ check('limitOf with the slot: 16.7 ms frames vs an 8.3 ms slot → a limit; vs a 16.7 ms slot → none', limitOf(16.7, 9, null, 1000 / 120) !== '' && limitOf(16.7, 9, null, 1000 / 60) === '' && limitOf(16.7, 9, 3, 1000 / 120) === 'CPU');
+  const body = globalThis.document.body, renderer = { info: { render: { calls: 1, triangles: 1 }, programs: [] }, getPixelRatio: () => 1, getContext: () => ({ getExtension: () => null, getParameter: () => 'ANGLE', RENDERER: 0 }) };
+  const mk = (slot, cap) => { body.kids.length = 0; const o = createPerfOverlay({ renderer, slot, cap }); o.set(true); for (let i = 0; i < 30; i++) o.frame(20000 + i * 16.7, 16.7, 9); return body.kids.at(-1).kids.filter(k => typeof k.data === 'string')[0].data; };
+  const a = mk(() => 1000 / 120, () => 120), b = mk(() => 1000 / 60, () => Infinity);
+  check('overlay: 60 fps under a 120 slot says the limit and "cap 120"; under a 60 slot no limit, unlimited says "cap none"', /limit: (CPU|GPU)/.test(a) && /cap 120/.test(a) && !/limit:/.test(b) && /cap none/.test(b), a.slice(0, 160) + ' | ' + b.slice(0, 160)); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

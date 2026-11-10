@@ -33,10 +33,10 @@ export const FLASH_MAX = 64, SHELL_MAX = 32;
 const S = (count, life, radius, along, alpha, c0, c1, ob, fade, speed, tex) => ({ count, life, radius, along, alpha, c0, c1, overbright: ob, fade, speedMin: speed ? [speed[0], 0, 0] : null, speedMax: speed ? [speed[1], 0, 0] : null, texture: tex, roll: [0, 360] });
 export const REF = {
   guns: { pistol: 'pistol', usps: 'pistol', p250: 'pistol', fiveseven: 'pistol', cz75: 'pistol', tec9: 'pistol', deagle: 'pistol', cannon: 'pistol', mac10: 'smg', mp9: 'smg', mp7: 'smg', smg: 'silenced', bizon: 'smg', ump45: 'smg', p90: 'smg',
-    shotgun: 'shotgun', xm1014: 'shotgun', galil: 'rifle', famas: 'rifle', ak: 'rifle', m4: 'rifle', m4s: 'silenced', sg553: 'rifle', aug: 'rifle', ssg08: 'hunting', sniper: 'hunting', lmg: 'para', negev: 'para' },
+    shotgun: 'shotgun', xm1014: 'shotgun', galil: 'rifle', famas: 'rifle', ak: 'rifle', m4: 'rifle', m4s: 'silenced', sg553: 'rifle', aug: 'rifle', ssg08: 'hunting', sniper: 'hunting', lmg: 'para', negev: 'para', zeus: 'taser' },   // (zeus: v53 ZEUS — its own blue glow, no shell)
   // other players' shots: muzzle_flash_effect_3rd_person's family (the same file as above where items_game names it)
   guns3: { pistol: 'pistol3', usps: 'pistol3', p250: 'pistol3', fiveseven: 'pistol3', cz75: 'pistol3', tec9: 'pistol3', deagle: 'pistol3', cannon: 'pistol3', mac10: 'smg3', mp9: 'smg3', mp7: 'smg3', smg: 'silenced', bizon: 'smg3', ump45: 'smg3', p90: 'smg3',
-    shotgun: 'shotgun', xm1014: 'shotgun', galil: 'rifle3', famas: 'rifle3', ak: 'rifle3', m4: 'rifle3', m4s: 'silenced', sg553: 'rifle3', aug: 'rifle3', ssg08: 'hunting', sniper: 'hunting', lmg: 'para', negev: 'para' },
+    shotgun: 'shotgun', xm1014: 'shotgun', galil: 'rifle3', famas: 'rifle3', ak: 'rifle3', m4: 'rifle3', m4s: 'silenced', sg553: 'rifle3', aug: 'rifle3', ssg08: 'hunting', sniper: 'hunting', lmg: 'para', negev: 'para', zeus: 'taser' },
   muzzle: {
     pistol3: [S(4, [.025, .025], [5, 5], null, null, null, null, 4, [.015, .015], [80, 500], 'effects/muzzleflash4')],                                       // weapon_muzzle_flash_pistol → _pistol_main
     smg3: [S(8, [.05, .07], [5, 7], null, [.705882, .784314], [136, 96, 50], [200, 177, 140], 2, [.025, .05], null, 'effects/muzzleflash2')],                   // weapon_muzzle_flash_smg → _smg_glow
@@ -51,6 +51,9 @@ export const REF = {
     hunting: [S(4, [.024, .024], [6, 22], [0, 25], [0, 1], [234, 174, 115], [240, 135, 61], 1, null, null, 'particle/particle_glow_04')],                    // _huntingrifle_fp / _awp → _huntingrifle_glow
     para: [S(4, [.024, .024], [6, 22], [0, 25], [0, 1], [234, 174, 115], [240, 135, 61], 1, null, null, 'particle/particle_glow_04'),                        // _para_fp → _para_glow
       S(9, [.1, .1], [5, 5], [-2, -2], [1, 1], null, null, 1, [.5, .5], [30, 100], 'particle/muzzleflashcloud'), S(8, [.1, .1], [5, 5], [-1, 7], [1, 1], null, null, 4, [.5, .5], null, 'particle/muzzleflashcloud')],   //   _para_b, _para_flash (no radius: CS2's default 5)
+    // (v53 ZEUS, ours — not an imported effect: CS2's taser fires no muzzle flash file the import reads) a blue spark at
+    // the prongs, CS2's (89, 105, 255) muzzle light colour, short and added, both views; shellOf has no 'taser': no case.
+    taser: [S(3, [.05, .07], [2, 4], [0, 2], [.8, .9], [89, 105, 255], [150, 190, 255], 4, [.03, .04], null, 'particle/particle_glow_04')],
   },
   // weapon_shell_casing_*: speed in the port's frame [out, forward, up] min / max (HU/s), gravity (HU/s²), life (s)
   shell: { '9mm': { speedMin: [150, 15, 50], speedMax: [200, -5, 75], gravity: [0, 0, -600], life: [2, 2], len: .75 }, rifle: { speedMin: [200, 15, 50], speedMax: [250, -5, 75], gravity: [0, 0, -600], life: [3, 3], len: 1.5 },
@@ -72,6 +75,7 @@ export function fxOf(id) {
   const g = DATA?.guns?.[id], eff = n => n && Array.isArray(DATA.muzzle[n]) && DATA.muzzle[n].length ? DATA.muzzle[n] : null;
   if (g) { flash = eff(g.muzzle) || flash; flash3 = eff(g.muzzle3) || (g.muzzle3 === undefined ? flash : flash3); }   // (an import made before muzzle3 existed: its first-person one)
   if (g && 'shell' in g) { const s = g.shell && DATA.shell?.[g.shell]; shell = s ? { ...s, len: REF.shell[REF.shellOf[fam]]?.len || 1 } : shell; }
+  if (fam === 'taser') shell = null;   // (v53 ZEUS: the Zeus ejects nothing, whatever an import says)
   o = { flash, flash3, shell, family: fam }; CACHE.set(id, o); return o; }
 
 // Our own pictures (the fallback atlas, 2 cells): a soft round glow and a four-pointed cross.

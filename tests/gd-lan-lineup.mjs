@@ -9,7 +9,7 @@
 // carrying its 64 Hz clock (n, acc). The client's map (collision and grenade mesh) is built in a SEPARATE module instance
 // of arena-maps.js from the bytes the room serves (GET /api/user-maps, /user-maps/<id>.bsp: user-maps.js's path) and
 // must answer as the host's own. Dust II always (the room's map file when it has one, else built in, on both); Mirage's window smoke from cart (CS2's own getpos line) when
-// Mirage is converted on this computer (user-maps/mirage.bsp).
+// Mirage is converted on this computer (tests/lib/maps-dir.mjs: user-maps/ → $GD_MAPS → the desktop app's maps/).
 //   node tests/gd-lan-lineup.mjs
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -17,11 +17,16 @@ import { startRoom } from '../lan/room.mjs';
 import { startArena } from '../dist/arena-logic.js';
 import { ARENA_MAPS, useMapFile, mapBoxes, floorTop } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
-import { throwPacket, simThrow, NADE_MS } from '../dist/arena-nades.js';
+import { throwPacket, simThrow, NADE_MS, NADE_BOX } from '../dist/arena-nades.js';
 import { HU, createMoveState, createMoveClock, moveTicks, pressThrow, pressJump } from '../dist/arena-move.js';
-const CL = await import('../dist/arena-maps.js?client');   // (the guest's own copy of the map module: what its page builds, apart from the host's)
+const CL = await import('../dist/arena-maps.js?client');
+// (v53 LINEUPS A: the room serves the SAME maps folder the host's checks below read — the test used to read user-maps/ while
+// the room, given its own data folder, served <repo>/user-maps: once the player's real maps were found elsewhere the host
+// had a CS2 Mirage and the room, so the guest, the built-in one, and every 'same answer' check failed. No folder: an empty
+// one, both sides built in.)
+const { mapsDir } = await import('./lib/maps-dir.mjs'), MAPS = mapsDir() || mkdtempSync(path.join(os.tmpdir(), 'gdll-maps-'));   // (the guest's own copy of the map module: what its page builds, apart from the host's)
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); if (process.env.VERBOSE) console.log('  ok ' + name); };
-const room = await startRoom({ port: 0, bind: '127.0.0.1', savePath: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdll-')), 's.json'), roomCode: 'LINE01', hostKey: 'k', keepAliveTimeout: 60000, log: () => {}, error: () => {} });
+const room = await startRoom({ port: 0, bind: '127.0.0.1', savePath: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdll-')), 's.json'), roomCode: 'LINE01', hostKey: 'k', mapsDir: MAPS, keepAliveTimeout: 60000, log: () => {}, error: () => {} });
 const base = 'http://127.0.0.1:' + room.port, wait = ms => new Promise(r => setTimeout(r, ms));
 const post = (route, body, token) => fetch(base + '/api/' + route, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Player-Token': token } : {}) }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
 const join = async (name, hostKey) => (await post('join', { code: 'LINE01', name, ...(hostKey ? { hostKey } : {}) })).body;
@@ -49,7 +54,7 @@ async function guestMap(id) { if (served.has(id)) return; served.add(id); const 
   // every answer the grenade code asks of the mesh — first crossing (where, how far), sight, contact — along 3000 lines
   // and points spread over the whole map, the same to the last bit
   const fp = Me => { const [W, D] = M.size, t = new Float64Array(4), o = []; for (let i = 0; i < 3000; i++) { const x = cx - W / 2 + (i * 7919 % 1000) / 1000 * W, z = cz - D / 2 + (i * 104729 % 1000) / 1000 * D, y = (i * 31 % 60) - 10, k = i % 3;
-      const r = k === 0 ? Me.first(x, y + 40, z, x, y - 40, z, false, t) : k === 1 ? Me.first(x, y, z, x + 30, y - 5, z - 20, false, t) : Me.blocked(x, y, z, x - 25, y + 3, z + 25, true); o.push(r, t[0], t[1], t[2]); if (Me.contact) { Me.contact(x, y, z, .5, t); o.push(t[0], t[1], t[2], t[3]); } } return o; };
+      const r = k === 0 ? Me.first(x, y + 40, z, x, y - 40, z, false, t) : k === 1 ? Me.first(x, y, z, x + 30, y - 5, z - 20, false, t) : Me.blocked(x, y, z, x - 25, y + 3, z + 25, true); o.push(r, t[0], t[1], t[2]); if (Me.contact) { Me.contact(x, y, z, .5, t); o.push(t[0], t[1], t[2], t[3]); Me.contact(x, y, z, -NADE_BOX, t); o.push(t[0], t[1], t[2], t[3]); } } return o; };   // (v53 LINEUPS: and the grenade's own box hull — contact with r < 0, nade-mesh.js boxAt)
   const fa = A && fp(A), fb = B && fp(B), diff = fa && fb ? fa.findIndex((v, i) => !Object.is(v, fb[i])) : 0;
   ok(`${tag}: the guest's grenade mesh answers as the host's (3000 queries, bit for bit)`, A && B && A !== B && A.tris === B.tris && fa.length === fb.length && diff < 0, JSON.stringify([A?.tris, B?.tris, diff, fa?.[diff], fb?.[diff]])); }
 // A lineup: [name, map, feet (game units), pitch / yaw (radians, the game's raw look), strength, kind]
@@ -60,8 +65,8 @@ const settle = (M, x, z, y0) => { const bx = mapBoxes(M, cx, cz), W = { boxes: b
 { const M = ARENA_MAPS.dust2, s = M.t[0], F = settle(M, cx + s[0], cz + s[1], floorTop(mapBoxes(M, cx, cz), cx + s[0], cz + s[1]));   // (T spawn: the host's own feet there — the old nav guess was 6 HU under its floor)
   lineups.push({ name: 'Dust II: a lob from T spawn', map: 'dust2', x: F.x, y: F.y, z: F.z, pitch: .61, yaw: 2.3, strength: 'long', kind: 'smoke' });
   lineups.push({ name: 'Dust II: a medium flash from T spawn', map: 'dust2', x: F.x, y: F.y, z: F.z, pitch: .9, yaw: -.4, strength: 'medium', kind: 'flash' }); }
-if (existsSync('user-maps/mirage.bsp') && readFileSync('user-maps/mirage.bsp').subarray(0, 4).toString() === 'CS2M') {
-  const buf = readFileSync('user-maps/mirage.bsp'); useMapFile('mirage', buf); const M = ARENA_MAPS.mirage, H = M.hammer, U = H.U;
+if (existsSync(MAPS + '/mirage.bsp') && readFileSync(MAPS + '/mirage.bsp').subarray(0, 4).toString() === 'CS2M') {
+  const buf = readFileSync(MAPS + '/mirage.bsp'); useMapFile('mirage', buf); const M = ARENA_MAPS.mirage, H = M.hammer, U = H.U;
   const toGame = (x, y, z) => [cx + (x - H.x0) * U - H.W / 2, (z - H.zLow) * U, cz + (H.y1 - y) * U - H.D / 2];
   // CS2's getpos: setpos 360.075439 -691.968750 -100.067307;setang -37.951241 176.761139 (the eye; pitch down positive)
   const [ex, ey, ez] = toGame(360.075439, -691.96875, -100.067307), yaw = (176.761139 - 90) * Math.PI / 180, pitch = 37.951241 * Math.PI / 180;

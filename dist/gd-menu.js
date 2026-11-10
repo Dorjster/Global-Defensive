@@ -11,7 +11,15 @@ import { userMapList, refreshUserMaps } from './user-maps.js';
 import { APP_VERSION } from './version.js';
 import {CONTEXTS, actionsIn, labelOf, rebind, unbind, resetContext, resetAll, exportBindings, importBindings} from './input.js';
 import {notify} from './hud.js';
-import {savePreferences} from './player-preferences.js';
+import {savePreferences, FPS_CHOICES, FPS_DEFAULT, fpsCapOf} from './player-preferences.js';
+import { musicKits, kitName, loadGdOverrides, DEFAULT_KIT } from './gd-sounds.js';   // (Settings → Audio → Music kit: the kits this computer imported)
+// Your music kit (CS2's, from your own install: tools/import-cs2-sounds.mjs --kits all): every kit imported, plus Random
+// (one per launch). The list comes with the room's import (loadGdOverrides, once); until it has, one redraw follows.
+let kitsAsked = false;
+export function musicKitHTML(p, kits = musicKits(), redraw = null) {
+  if (!kits.length && !kitsAsked && redraw) { kitsAsked = true; loadGdOverrides().then(() => { if (musicKits().length) redraw(); }).catch(() => {}); }
+  const cur = p.musicKit || DEFAULT_KIT, opts = kits.length ? ['random', ...kits] : [];
+  return `<label title="Your CS2 music kit: the round's end, the MVP anthem, the freeze, the bomb and the last 10 seconds. Only you hear your choice">Music kit<select data-set="musicKit" ${opts.length ? '' : 'disabled'}>${opts.length ? opts.map(k => `<option value="${esc(k)}" ${cur === k || (k === DEFAULT_KIT && !kits.includes(cur) && cur !== 'random') ? 'selected' : ''}>${esc(kitName(k))}</option>`).join('') : '<option>None imported (tools/import-cs2-sounds.mjs --kits all)</option>'}</select></label>`; }
 import { loadCrosshair, saveCrosshair, crosshairEditorHTML, crosshairHTML, CROSSHAIR_DEFAULT, crosshairCode as gdXhCode, crosshairFromCode as gdXhFromCode } from './gd-crosshair.js';   // (v53 GD HUD: + CS2's crosshair code)
 import { radarEditorHTML, wireRadarEditor } from './gd-radar-prefs.js';   // (Global Defensive's radar options: CS2's five, live)
 import { hudEditorHTML, wireHudEditor } from './gd-hud-prefs.js';   // (v53 stage 4: Global Defensive's HUD options — scale, colour, letters, reduce flashes)
@@ -68,14 +76,21 @@ export function createCampaignUI(ctx) {
 
   document.body.insertAdjacentHTML('beforeend', `
 <section id="start-screen" aria-label="Start">
+ <div class="ss-bg" aria-hidden="true"><i class="ss-bg-img"></i><i class="ss-bg-grad"></i><i class="ss-bg-lines"></i><i class="ss-bg-vig"></i></div>
  <div class="ss-wrap">
-  <div class="ss-brand"><span>◆</span> GLOBAL DEFENSIVE <small id="ss-version">v${APP_VERSION}</small></div>
-  <h1>Deathmatch and Defuse, with bots or friends on your LAN.</h1>
-  <p class="ss-lead">CS2's guns, grenades, maps and movement, on this computer · up to 12 players on your network.</p>
-  <div class="ss-grid" id="ss-grid"></div>
-  <div id="ss-sub" class="ss-sub" hidden></div>
-  <div class="ss-foot"><button data-start="settings">Settings & controls</button><button data-start="credits">Credits</button>${desktop?.quit ? '<button data-start="quit">Quit</button>' : ''}</div>
-  <p class="ss-credit">Created by <strong>Darja</strong></p>
+  <div class="ss-rail">
+   <div class="ss-brand"><span>◆</span> GLOBAL DEFENSIVE <small id="ss-version">v${APP_VERSION}</small></div>
+   <div class="ss-grid" id="ss-grid" role="navigation" aria-label="Main menu"></div>
+   <div class="ss-foot"><button data-start="settings">Settings & controls</button><button data-start="credits">Credits</button>${desktop?.quit ? '<button data-start="quit">Quit</button>' : ''}</div>
+   <p class="ss-credit">Created by <strong>Darja</strong></p>
+  </div>
+  <div class="ss-stage">
+   <div class="ss-hero"><svg class="ss-mark" viewBox="0 0 120 120" aria-hidden="true"><path d="M60 6 114 60 60 114 6 60Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M60 26 94 60 60 94 26 60Z" fill="currentColor" fill-opacity=".14"/><path d="M60 40v14M60 66v14M40 60h14M66 60h14" stroke="currentColor" stroke-width="3" stroke-linecap="square"/></svg>
+    <h1>Deathmatch and Defuse, with bots or friends on your LAN.</h1>
+    <p class="ss-lead">CS2's guns, grenades, maps and movement, on this computer · up to 12 players on your network.</p>
+    <p class="ss-keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>1</kbd>–<kbd>4</kbd> open · <kbd>Esc</kbd> back</p></div>
+   <div id="ss-sub" class="ss-sub" hidden></div>
+  </div>
  </div>
 </section>
 <div id="resume-hint" hidden>Click to look around · Esc for the menu</div>
@@ -102,13 +117,17 @@ export function createCampaignUI(ctx) {
     inviteBar.innerHTML = `<span style="color:#7fe3f2;font-size:11px;letter-spacing:.12em">HOSTING · FRIENDS JOIN WITH</span><span>${invite.addrs.length ? invite.addrs.map(a => `<code style="font-size:15px">${esc(a)}</code>`).join(' or ') : '<em>this computer\'s address</em>'}</span><span>passcode <code style="font-size:15px">${esc(invite.code)}</code></span>`;
   }
   async function roomInfo() { try { const r = await fetch('/api/room'); if (!r.ok || !r.headers.get('content-type')?.includes('json')) return null; const d = await r.json(); return d.protocol === ROOM_PROTOCOL ? d : null; } catch { return null; } }
-  function showStart(yes = true) { startOpen = yes; $('start-screen').hidden = !yes; document.body.classList.toggle('at-start', yes); if (yes) { fromStart = false; close(); $('ss-sub').hidden = true; renderStart(); if (document.pointerLockElement) document.exitPointerLock(); } }
+  // ss-lo: the Low presets' start screen (body.gd-lo comes only once a GD match is drawn, so the first start screen on a
+  // weak laptop would keep the glass blur and the title shine): from the saved preset, or the one this GPU was detected as.
+  function showStart(yes = true) { startOpen = yes; $('start-screen').hidden = !yes; document.body.classList.toggle('at-start', yes); if (yes) { fromStart = false; close(); $('ss-sub').hidden = true; $('start-screen').classList.remove('ss-has-sub'); { const lp = GD_PRESET_NAMES.includes(settings?.gdPreset) ? settings.gdPreset : gdAutoPreset(loadGdDevice()); $('start-screen').classList.toggle('ss-lo', lp === 'Low' || lp === 'Very Low'); } renderStart(); if (document.pointerLockElement) document.exitPointerLock(); requestAnimationFrame(() => { if (startOpen && !open && !document.activeElement?.closest?.('#start-screen')) $('start-screen').querySelector('[data-start=arena]')?.focus({ preventScroll: true }); }); } }   // (the menu takes the keyboard at once: ↑ ↓ and Enter)
   function begin() { showStart(false); close(); document.body.classList.add('in-game'); enter(); render(); }
-  function subPanel(html, bind) { sub = html; const el = $('ss-sub'); el.hidden = false; el.innerHTML = html; bind?.(el); el.scrollIntoView?.({ block: 'nearest' }); }
+  function subPanel(html, bind) { sub = html; const el = $('ss-sub'); el.hidden = false; el.innerHTML = html; $('start-screen').classList.add('ss-has-sub'); el.classList.remove('ss-in'); void el.offsetWidth; el.classList.add('ss-in'); bind?.(el); el.scrollIntoView?.({ block: 'nearest' }); }   // (ss-in: its entrance again for each panel — a reflow once per click, not per frame)
+  // Back from a panel to the menu (Esc on the start screen): the hero again, focus on the card that opened it.
+  function closeSub() { $('ss-sub').hidden = true; $('start-screen').classList.remove('ss-has-sub'); const a = $('start-screen').querySelector('.ss-card.active') || $('start-screen').querySelector('[data-start=arena]'); $('start-screen').querySelectorAll('.ss-card').forEach(x => { x.classList.remove('active'); x.removeAttribute('aria-current'); }); a?.focus({ preventScroll: true }); }
   // The main menu: Play (Deathmatch / Defuse), Practice and Host open the match form (Practice preselected, or the
   // Host button focused); Join the game list and passcode; Settings, Credits and (desktop app) Quit below.
   function renderStart() {
-    const card = (k, title, text, cls = '', tag = '') => `<button data-start="${k}" class="ss-card ${cls}">${tag ? `<em>${tag}</em>` : ''}<strong>${title}</strong><span>${text}</span></button>`;
+    let i = 0; const card = (k, title, text, cls = '', tag = '') => `<button data-start="${k}" class="ss-card ${cls}" style="--i:${i}"><kbd>${++i}</kbd>${tag ? `<em>${tag}</em>` : ''}<strong>${title}</strong><span>${text}</span></button>`;   // (kbd: its number key; --i: its place in the entrance)
     $('ss-grid').innerHTML = card('arena', 'Play', 'Deathmatch or Defuse with bots · solo, or host for friends', 'ss-primary')
       + card('practice', 'Practice', 'Any map, your own rules: still or moving bots, infinite ammo, impacts and grenade paths')
       + card('host', 'Host a LAN game', 'Friends on your network join your match · up to 12 players')
@@ -122,7 +141,7 @@ export function createCampaignUI(ctx) {
     subPanel(`<h2>${asPractice ? 'Practice' : asHost ? 'Host a LAN game' : 'Play'}</h2>
      <div class="ss-form"><label>Your name<input id="ss-ar-name" maxlength="20" autocomplete="nickname" placeholder="Player" value="${esc((() => { try { const n = localStorage.getItem('infra-name'); return n && n !== 'Engineer' ? n : ''; } catch { return ''; } })())}"></label><label>Mode<select id="ss-ar-kind"><option value="dm">Deathmatch</option><option value="defuse">Defuse (T vs CT, bomb)</option><option value="practice">Practice (any map, helpers)</option></select></label><label>Map<select id="ss-ar-map"></select></label><label>Bots<select id="ss-ar-bots">${[0, 1, 2, 3, 4, 5, 7, 9, 11].map(n => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
      <div id="ss-ar-practice" class="ss-form gd-practice" hidden><label>Bots<select id="ss-pr-bots"><option value="stand">Stand still (targets)</option><option value="move">Move, don't shoot</option><option value="fight">Fight back</option></select></label>${[['ammo', 'Infinite ammo'], ['impacts', 'Show bullet impacts'], /* GD practice, v53 HITS final: the recoil-dots toggle went with its panel (CS2 has none, open-B #9) */ ['paths', 'Show grenade paths']].map(([k, t]) => `<label class="chk"><input type="checkbox" id="ss-pr-${k}" checked> ${t}</label>`).join('')}</div>
-     <details class="gd-more"><summary>More options</summary><div class="ss-form"><label>Bot difficulty<select id="ss-ar-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label><label>Warmup (s)<input id="ss-ar-warm" type="number" min="0" max="600" step="5" value="120" title="LAN lobby before the match · 0 starts at once"></label><label>Freeze time (s)<input id="ss-ar-freeze" type="number" min="0" max="60" step="1" value="15" title="Buy time at the start of every round · 0–60"></label>${canHost && desktop ? '<label>LAN passcode<input id="ss-ar-pass" maxlength="12" autocomplete="off" placeholder="optional"></label>' : ''}</div></details>
+     <details class="gd-more"><summary>More options</summary><div class="ss-form"><label>Bot difficulty<select id="ss-ar-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label><label>Warmup (s)<input id="ss-ar-warm" type="number" min="0" max="600" step="5" value="120" title="LAN lobby before the match · 0 starts at once"></label><label>Freeze time (s)<input id="ss-ar-freeze" type="number" min="0" max="15" step="1" value="15" title="Frozen at the start of every round (CS2's mp_freezetime) · 0–15, the host's choice"></label>${canHost && desktop ? '<label>LAN passcode<input id="ss-ar-pass" maxlength="12" autocomplete="off" placeholder="optional"></label>' : ''}</div></details>
      <div class="gd-go"><button id="ss-ar-solo" class="primary">Play solo<small>you and the bots</small></button>${canHost ? '<button id="ss-ar-host">Host LAN game<small>friends on your network join you</small></button>' : ''}<button id="ss-ar-join">Join LAN game<small>play in a friend's game</small></button></div>
      <p id="ss-ar-status" class="ss-note" hidden role="status"></p>
      <p class="ss-note"><b>Deathmatch</b>: everyone against everyone, every gun free (B). <b>Defuse</b>: Terrorists vs Counter-Terrorists, plant (5) or defuse (E) the bomb, first to 13. Esc in a match: settings, or leave.</p>`, el => {
@@ -144,7 +163,7 @@ export function createCampaignUI(ctx) {
         if (!(await joinLocalRoom())) return fail('The arena runs on this computer’s room · start the game from the desktop app or the room server');
         if (host && !desktop) await setInvite(null);   // (the web room, `npm start`: the GD lobby shows the address friends type and the passcode — the invite bar is hidden in GD)
         if (!(await lan.whenReady(8000))) return fail('Not connected to the room yet');
-        let out; try { out = await send({ type: 'mode', mode: 'arena', kind, map, bots, practice, difficulty: el.querySelector('#ss-ar-diff')?.value || 'normal', lobby: !!host && !practice, warmup: +(el.querySelector('#ss-ar-warm')?.value ?? 120), freeze: +(el.querySelector('#ss-ar-freeze')?.value ?? 15) }); /* hosting: a 2-minute lobby for friends to join */ } catch (e) { return fail(e.message); }
+        let out; try { out = await send({ type: 'mode', mode: 'arena', kind, map, bots, practice, teamSelect: true /* (CS2's team select: people pick their side in the M menu, nobody is put on one — arena-logic startArena) */, difficulty: el.querySelector('#ss-ar-diff')?.value || 'normal', lobby: !!host && !practice, warmup: +(el.querySelector('#ss-ar-warm')?.value ?? 120), freeze: +(el.querySelector('#ss-ar-freeze')?.value ?? 15) }); /* hosting: a 2-minute lobby for friends to join */ } catch (e) { return fail(e.message); }
         // Confirmed by the room's own state (the reply carries the new world): mode, kind and map must all match.
         const okNow = () => g().mode === 'arena' && g().arena?.kind === want && g().arena?.map === map && (want !== 'defuse' || g().combat?.d) && (!practice || g().arena?.practice);
         const t0 = performance.now(); while (performance.now() - t0 < 4000 && !okNow()) await new Promise(r => setTimeout(r, 50));
@@ -210,13 +229,22 @@ export function createCampaignUI(ctx) {
   }
   $('start-screen').addEventListener('click', e => {
     const b = e.target.closest('[data-start]'); if (!b) return;
-    const k = b.dataset.start; $('start-screen').querySelectorAll('.ss-card').forEach(x => x.classList.toggle('active', x === b));
+    const k = b.dataset.start; $('start-screen').querySelectorAll('.ss-card').forEach(x => { x.classList.toggle('active', x === b); if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     if (k === 'arena') startArena(); else if (k === 'practice') startArena({ practice: true }); else if (k === 'host') startArena({ host: true });
     else if (k === 'join') startJoin({ gd: true });
     else if (k === 'settings') { showStart(false); fromStart = true; panel('settings'); }   // (closing it comes back here)
     else if (k === 'credits') subPanel(creditsHTML());
     else if (k === 'quit') desktop?.quit?.();
   });
+  // The start screen's keys (lab.js leaves the keyboard alone while it is open): ↑ ↓ through the menu (cards, then
+  // Settings · Credits · Quit), 1–4 open a card, Esc closes the open panel back to the menu. Typing in a field is left alone
+  // (Esc there leaves the field first: blur, then the next Esc closes the panel).
+  addEventListener('keydown', e => { if (!startOpen || open || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return; const t = e.target, typing = /^(INPUT|SELECT|TEXTAREA)$/.test(t?.tagName || '');
+    const S = $('start-screen'), items = [...S.querySelectorAll('.ss-rail [data-start]')];
+    if (e.key === 'Escape') { if (typing) { e.preventDefault(); t.blur(); return; } if (!$('ss-sub').hidden) { e.preventDefault(); closeSub(); } return; }
+    if (typing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = items.indexOf(document.activeElement), n = items.length; items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]?.focus({ preventScroll: true }); return; }
+    if (/^[1-4]$/.test(e.key) && !e.repeat) { const c = S.querySelectorAll('.ss-card')[+e.key - 1]; if (c) { e.preventDefault(); c.focus({ preventScroll: true }); c.click(); } } });
 
   // ---- Panel ---------------------------------------------------------------------------------------------
   // Global Defensive's own menu (Esc in a match): Resume, Settings, and one way out that says what it does —
@@ -227,9 +255,16 @@ export function createCampaignUI(ctx) {
   const gdMenuOpen = () => !document.getElementById('gd-menu')?.hidden && !!document.getElementById('gd-menu');
   const humansIn = () => (lan.players || []).filter(p => !p.bot && p.role !== 'bot').length;
   const gdRole = () => lan.connected && !lan.canManageWorld ? 'guest' : (inviteText() || humansIn() > 1) ? 'host' : 'solo';
+  // The start screen's backdrop: the last match's view, blurred and dimmed behind the menu (a picture of this session's
+  // own frame, kept in memory only — never written anywhere). Drawn and read in one task: the canvas keeps no drawing
+  // buffer after it is shown. One frame, once per leave: no cost while the menu is open.
+  let lastBg = null;
+  function grabBackdrop() { try { const R = globalThis.__infra?.renderer, cv = R?.domElement; if (!R || !cv?.toBlob || !ctx.scene || !ctx.camera || g().mode !== 'arena') return; R.render(ctx.scene, ctx.camera);
+    cv.toBlob(b => { if (!b) return; if (lastBg) URL.revokeObjectURL(lastBg); lastBg = URL.createObjectURL(b); const S = $('start-screen'); S.style.setProperty('--ss-backdrop', `url("${lastBg}")`); S.querySelector('.ss-bg')?.classList.add('has-img'); }, 'image/jpeg', .7); } catch {} }
   async function gdLeave(role) {
-    if (role === 'guest') { lan.leave?.(); showStart(true); return; }
+    if (role === 'guest') { grabBackdrop(); lan.leave?.(); showStart(true); return; }
     if (role === 'host' && humansIn() > 1 && !confirm('Stop hosting? The match ends for everyone in it.')) return;
+    grabBackdrop();
     await send({ type: 'mode', mode: 'free' }).catch(() => null);   // ('free': no match — gd-world.js)
     if (role === 'host') { await desktop?.stopHosting?.().catch(() => null); invite = null; renderInvite(); }
     showStart(true);
@@ -292,7 +327,7 @@ export function createCampaignUI(ctx) {
          `<label>Brightness · ${Math.round((+p.brightness || 1) * 100)} %<input data-set="brightness" type="range" min="0.6" max="1.6" step="0.05" value="${+p.brightness || 1}"></label>`,
          `<label title="How strong the sun shines on a CS2 map: sunlit walls and floors brighter or dimmer, the shade as it is">Sun light · ${Math.round((+p.sunLight || 1) * 100)} %<input data-set="sunLight" type="range" min="0.3" max="1.5" step="0.05" value="${+p.sunLight || 1}"></label>`].join('\n     '); })()}
      <label>Resolution scale<select data-set="resolutionScale">${[[1, '100 %'], [.85, '85 %'], [.7, '70 % (fastest)']].map(([v, t]) => `<option value="${v}" ${+(p.resolutionScale ?? 1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-     <label>Frame rate limit<select data-set="fpsCap">${[[0, 'Auto · 60, 30 in menus'], [120, '120 FPS'], [60, '60 FPS'], [30, '30 FPS (battery)']].map(([v, t]) => `<option value="${v}" ${+(p.fpsCap || 0) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+     <label title="Your screen's refresh is the most it can show: a 60 Hz laptop draws 60 under any higher cap. Lower saves battery and heat">Frame rate limit<select data-set="fpsCap">${(c => [...FPS_CHOICES, ...(FPS_CHOICES.includes(c) ? [] : [c])].map(v => `<option value="${v}" ${c === v ? 'selected' : ''}>${v === 0 ? 'Unlimited (every refresh)' : v + ' FPS' + (v === FPS_DEFAULT ? ' (default)' : v === 30 ? ' (battery)' : '')}</option>`).join(''))(fpsCapOf(p.fpsCap))}</select></label>
      ${['invertY', 'showFPS', 'showControls'].map(k => `<label class="chk"><input type="checkbox" data-set="${k}" ${p[k] ? 'checked' : ''}> ${({ invertY: 'Invert mouse Y', showFPS: 'Show FPS', showControls: 'Show control hints' })[k]}</label>`).join('')}</div>
      <h3>Controls</h3>
      <input id="ctl-search" class="ctl-search" placeholder="Search controls…" value="${esc(ctlFilter)}"><table class="ctl"><tbody><tr><td><kbd>Mouse</kbd></td><td>Look</td><td></td></tr>${actionsIn(ctlCtx).filter(a => !ctlFilter || a.label.toLowerCase().includes(ctlFilter.toLowerCase())).map(a => `<tr><td><button class="ctl-key${capturing === a.id ? ' wait' : ''}" data-rebind="${a.id}">${capturing === a.id ? 'Press a key… (Esc cancels)' : esc(labelOf(ctlCtx, a.id))}</button></td><td>${esc(a.label)}</td><td><button class="ctl-x" data-unbind="${a.id}" title="Unbind">×</button></td></tr>`).join('')}<tr><td><kbd>Esc</kbd></td><td>Menu (fixed)</td><td></td></tr></tbody></table>
@@ -305,7 +340,7 @@ export function createCampaignUI(ctx) {
      <h3>Arena characters</h3><div class="cp-row"><button data-csimp="t">Import Terrorist models…</button><button data-csimp="ct">Import Counter-Terrorist models…</button><button data-csimp="clear">Remove imported</button></div><p class="cp-muted">Counter-Strike 1.6 player models (.mdl, or a .zip with .mdl files inside) from your own computer. They stay on this computer only. Imported now: ${(ctx.characters?.counts?.() || { t: 0, ct: 0 }).t} Terrorist · ${(ctx.characters?.counts?.() || { t: 0, ct: 0 }).ct} Counter-Terrorist. The desktop app also finds them by itself in a Steam install of CS 1.6. Without them the arena uses the built-in Terrorist / Counter-Terrorist gear.</p>
      <h3>Models and maps</h3><div class="cp-row"><button data-pack="import">Import asset pack (.zip)…</button></div><p class="cp-muted">Counter-Strike 2 agents, guns, knives and the maps from one asset pack — “Global Defensive Assets.zip” (or an older “Infra Simulator Assets.zip”), made by tools/import-cs2-models.mjs on the computer they were downloaded on. Or the Global Defensive assets folder (“Global Defensive Assets …”, or an older “Infra Simulator Assets …”) zipped whole: Finder → Compress. Installed for this room: everyone who joins sees them. They stay on this computer; the game never ships them.</p>${desktop?.importInfra ? `
      <div class="cp-row"><button data-go="import-infra">Copy models and maps from Infra Simulator…</button></div><p class="cp-muted">Infra Simulator's models and maps (and your gun skins) copied into Global Defensive's own folder, as File → Copy models and maps from Infra Simulator… does. Infra Simulator's folder is never changed. Leave the match first: the game room restarts.</p>` : ''}
-     <h3>Audio</h3><div class="set-grid">${(() => { const v = getVolumes(); return [['master', 'Master'], ['effects', 'Game effects'], ['voice', 'Team voice'], ['music', 'Music'], ['ui', 'Interface']].map(([k, l]) => `<label>${l} · ${Math.round(v[k] * 100)}%<input type="range" data-vol="${k}" id="vol-${k}" min="0" max="1" step=".05" value="${v[k]}"></label>`).join(''); })()}</div>
+     <h3>Audio</h3><div class="set-grid">${(() => { const v = getVolumes(); return [['master', 'Master'], ['effects', 'Game effects'], ['voice', 'Team voice'], ['music', 'Music'], ['ui', 'Interface']].map(([k, l]) => `<label>${l} · ${Math.round(v[k] * 100)}%<input type="range" data-vol="${k}" id="vol-${k}" min="0" max="1" step=".05" value="${v[k]}"></label>`).join(''); })()}${musicKitHTML(p, undefined, () => { if (open) render(); })}</div>
      ${voiceHTML()}
      <div class="cp-row"><button data-go="diagnostics">Copy performance diagnostics</button></div><p class="cp-muted">Diagnostics contain the graphics hardware, settings, frame times and mode, never names, passwords, room codes or saves. Turn on “Show FPS” for the live overlay.</p>`;
   }

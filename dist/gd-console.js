@@ -16,13 +16,16 @@
 //                                  (the button / move as said, else your last throw's — v53 S2 review)
 //   lineups / clear / help / echo
 //   sensitivity [v]             → CS2's mouse sensitivity (v53 GUNS: any match; gd-display.js; no value prints it)
+//   fps_max [v]                 → the frame rate limit (any match; Settings' "Frame rate limit", saved): 0 unlimited, else
+//                                  30–1000; no value prints it, CS2's way (CS2's own default is 400 — here 120: laptops)
 // Practice-only commands answer "practice only" outside a Practice session (CS2: sv_cheats). Nothing per frame: the
 // console does work only on a key or a command. No per-frame allocation, no shader (plain DOM).
 import { formatPos, parsePos, fromLook, toLook, EYE_HU } from './gd-lineups.js';
 import { gdSens, setSensitivity, SENS_DEFAULT } from './gd-display.js';   // (v53 GUNS: CS2's sensitivity)
+import { loadPreferences, setFpsCap, FPS_DEFAULT } from './player-preferences.js';   // (fps_max: the frame rate limit — a client's own, never the host's: drawing only)
 
 const PRACTICE_ONLY = new Set(['setpos', 'setpos_exact', 'setang', 'setang_exact', 'noclip', 'god', 'sv_infinite_ammo', 'bot_kick', 'mp_roundtime', 'mp_freezetime', 'sv_rethrow_last_grenade', 'lineup_save']);
-export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2)
+export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity', 'fps_max'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2; fps_max neither)
 const LIMITS = { mp_roundtime: [0, 60], mp_freezetime: [0, 60] };   // (minutes / seconds; CS2's own ranges are wider — a practice clock needs no more)
 
 // The player's getpos, CS2's numbers: ctx.me() = { x, y (feet), z, duck (0…1), pitch, yaw (game radians) } and
@@ -54,9 +57,10 @@ export function runCommand(line, ctx) {
     case 'lineups': return { lines: ctx.lineups?.() || [] };
     // (v53 GUNS) sensitivity [v]: CS2's mouse sensitivity (the view turns v × 0.022° a count — gd-display.js); no value: the current one, CS2's way
     case 'sensitivity': { if (!args.length) return { lines: [`"sensitivity" = "${gdSens.v}" ( def. "${SENS_DEFAULT}" )`] }; const v = +args[0]; if (!Number.isFinite(v) || v <= 0) return err('sensitivity: a number above 0'); return { lines: [`sensitivity ${setSensitivity(v)}`] }; }
+    case 'fps_max': { if (!args.length) return { lines: [`"fps_max" = "${loadPreferences().fpsCap}" ( def. "${FPS_DEFAULT}" )`] }; const v = +args[0]; if (!Number.isFinite(v) || v < 0) return err('fps_max: 0 (unlimited) or 30–1000'); return { lines: [`fps_max ${setFpsCap(v)}`] }; }
     case 'echo': return { lines: [args.join(' ')] };
     case 'clear': return { lines: [], clear: true };
-    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v]'] };
+    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v]'] };
   }
   return err('?');
 }

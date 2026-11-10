@@ -193,9 +193,18 @@ if KNIFE and job.get('base'):   # CS2's own knife base maps (replacing the pale 
     # (CS2's own knife material uses the flat default normal map, so there is no base normal map to bake)
     b = job['base']; bdir = os.path.join(job['root'], 'base'); os.makedirs(bdir, exist_ok=True)
     pc_, po_ = os.path.join(bdir, f"{job['model']}_color.jpg"), os.path.join(bdir, f"{job['model']}_orm.jpg")
-    if job.get('force') or job.get('base_force') or not (os.path.exists(pc_) and os.path.exists(po_)):
+    # (3b) An ORM whose three channels agree everywhere is no ORM: the Karambit's installed base_orm.jpg was its colour
+    # picture's grey three times (R = G = B ≈ .29 — fp-view.js now refuses such a map and keeps the set's own look). Its
+    # CS2 inputs are right (g_tMetalness = karam_rough: R rough .57, G metal .27; AO G .76), so such a file is baked again
+    # however its marker reads, and a bake that would write one stops instead of installing it.
+    def flat3(a, tol=2 / 255): return a.ndim == 3 and a.shape[2] >= 3 and float(np.abs(a[..., 0] - a[..., 1]).mean()) <= tol and float(np.abs(a[..., 1] - a[..., 2]).mean()) <= tol   # (on average: a JPEG's chroma noise puts single texels far apart)
+    stale = os.path.exists(po_) and flat3(load(po_)[..., :3])
+    if stale: print(f"{job['model']}: base ORM has equal channels: baked again", flush=True)
+    if job.get('force') or job.get('base_force') or stale or not (os.path.exists(pc_) and os.path.exists(po_)):
         col = rgb(tex(b['color'], RES)); mt = tex(b['metal'], RES)   # metal texture: R roughness, G metalness
+        if b.get('metal') == b.get('color') or mt.shape[2] < 2: raise SystemExit(f"{job['model']}: g_tMetalness is not a rough / metal map ({b.get('metal')}, {mt.shape[2]} channels)")
         orm = np.stack([hd.occ, chan(mt, 0, 0.5), chan(mt, 1, 0.0)], -1)
+        if flat3(orm, 1e-4): raise SystemExit(f"{job['model']}: the base ORM came out with three equal channels — not written")
         c2, _ = dilate(np.concatenate([col, orm], 2), hd.island, 8)
         save(pc_ + '.tmp.jpg', c2[..., :3]); os.replace(pc_ + '.tmp.jpg', pc_); save(po_ + '.tmp.jpg', c2[..., 3:6]); os.replace(po_ + '.tmp.jpg', po_)
         open(os.path.join(bdir, f".{job['model']}.v"), 'w').write(BAKE_V)

@@ -83,8 +83,8 @@ ok(/setBadgeBlur\(!down, BB\.x, BB\.y, BB\.r, BB\.s\)/.test(ke) && /BB\.r = BADG
   // (v53 PERF4X review) the kill cards' world blur: each card's shape in HUD_BLUR.q where the page's CSS puts the card —
   // at rest (FAN), and mid-move (200 ms ease-in-out from where it was, the pop 1.35 → 1 / the pulse) — and the shader's
   // test true inside each card and false 0.4 px past its edge
-  const E = KE2.createKillEmblems(), Q = HB.HUD_BLUR.q, FE = []; const G3 = { combat: { feed: FE, down: {}, d: { round: { id: 'r2', phase: 'live' }, teams: { me: 'ct' } } } };
-  let t = 1e6; E.update(true, G3, 'me', t); const kill = () => { t += 1; FE.unshift({ at: t, by: 'Me', target: 'Bot' + FE.length, wid: 'ak', head: false }); E.update(true, G3, 'me', t); };
+  const E = KE2.createKillEmblems({ fx: 'extra' }), Q = HB.HUD_BLUR.q, FE = []; const G3 = { combat: { feed: FE, down: {}, d: { round: { id: 'r2', phase: 'live' }, teams: { me: 'ct' } } } };
+  let t = 1e6; E.update(true, G3, 'me', t); const kill = () => { t += 1; { const r = G3.combat.d.round; (r.rk ??= {}).me = (r.rk.me || 0) + 1; } FE.unshift({ at: t, by: 'Me', target: 'Bot' + FE.length, wid: 'ak', head: false }); E.update(true, G3, 'me', t); };
   kill(); kill(); kill(); t += 400; E.update(true, G3, 'me', t);
   const k = 956 / 1080, bx = 735, by = +(956 - 53 * k).toFixed(1), C = [0, 0], shape = (tx, ty, deg, sc) => { KE2.cardCentre(tx, ty, deg, C); return [bx + k * C[0], by + k * C[1], Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), k * sc * KE2.CARD.w / 2, k * sc * KE2.CARD.h / 2, k * sc * KE2.CARD_RAD]; };
   const near = (i, want) => want.every((v, j) => Math.abs(Q[i * 8 + j] - v) < 2e-3 * Math.max(1, Math.abs(v))) && Q[i * 8 + 7] === 1;
@@ -97,7 +97,7 @@ ok(/setBadgeBlur\(!down, BB\.x, BB\.y, BB\.r, BB\.s\)/.test(ke) && /BB\.r = BADG
   ok(edges, 'blur pass: each card\'s turned rounded rect — inside at its centre and 0.4 px in from its top and side, outside 0.4 px past them');
   G3.combat.down.me = { until: t + 1e6 }; E.update(true, G3, 'me', t + 1); ok(![0, 1, 2, 3].some(i => Q[i * 8 + 7]) && !HB.HUD_BLUR.want, 'kill cards: dead (the emblem hidden) — no card, no disc');
   delete G3.combat.down.me; E.update(true, G3, 'me', t + 2); ok([0, 1, 2, 3].every(i => Q[i * 8 + 7]), '… and back alive: the cards again');
-  G3.combat.d.round.id = 'r3'; E.update(true, G3, 'me', t + 3); ok(![0, 1, 2, 3, 4, 5].some(i => Q[i * 8 + 7]), 'kill cards: a new round (the tally cleared) — no card');
+  G3.combat.d.round = { id: 'r3', phase: 'live', rk: {} }; E.update(true, G3, 'me', t + 3); ok(![0, 1, 2, 3, 4, 5].some(i => Q[i * 8 + 7]), 'kill cards: a new round (the tally cleared) — no card');
   E.update(false); }
 // the page side of the cards: their own backdrop filter off while the pass draws them; each card's art masked where the
 // badge and the cards above it lie (21 alpha masks: counts 1 … 5 and 6+, card by card), made once

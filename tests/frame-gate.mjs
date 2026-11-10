@@ -2,7 +2,7 @@
 // old "1000/cap − 2 ms since the last drawn frame" test gave 48 on 144 Hz, 37.5 on 75 Hz, 50 on 100 Hz, 55 on 165 Hz —
 // a display at most 1.25× the cap is not limited (75 Hz draws 75), stalls never cause a burst of catch-up frames, and the
 // dynamic resolution's late / slow thresholds don't read the schedule's 2-3-2-3 refresh gaps on 144 Hz as overload.
-import { createFrameGate, frameThresholds, createScaler, stepFor, gdPresetFromBench } from '../dist/frame-gate.js';
+import { createFrameGate, frameThresholds, createScaler, stepFor, gdPresetFromBench, gpuBudget } from '../dist/frame-gate.js';
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 // rAF ticks on a display of `hz` (timestamps with ±0.05 ms noise), `secs` long; returns drawn frame times
 function run(hz, cap, secs = 10, gate = createFrameGate(), jitter = .05, stallAt = -1, auto = true) {
@@ -135,4 +135,23 @@ for (const timer of [false, true]) { // a weak GPU (Iris Xe ≈ 0.5× the M3: 26
   // set it to Performance); Intel UHD ≈ half of Iris Xe → 24–28 at freeze → Low
   const iris = [12, 13, 14].map(ms => gdPresetFromBench(ms, true)), uhd = [24, 26, 28].map(ms => gdPresetFromBench(ms, true));
   check('first-run preset, GPU timer: emulated Iris Xe at freeze (12–14 ms) → Medium, emulated Intel UHD (24–28 ms) → Low', iris.every(p => p === 'Medium') && uhd.every(p => p === 'Low'), 'Iris ' + iris.join(' ') + ' · UHD ' + uhd.join(' ')); }
+// The 120 default (player-preferences.js fpsCap, no "Auto" any more: auto = false): 144 / 165 / 240 Hz draw 120 and are not
+// overloaded; a 120 Hz display draws every tick; a 60 Hz one draws 60 with the slot = the refresh and the dynamic
+// resolution's thresholds exactly the plain 60 Hz ones; unlimited (cap Infinity / 0) draws every refresh.
+for (const hz of [144, 165, 240]) { const fps = run(hz, 120, 10, createFrameGate(), .05, -1, false).length / 10, g = createFrameGate(); busy(hz, 120, () => 1, 1, g, false); const gaps = busy(hz, 120, () => 2, 6, g, false, 1000), th = frameThresholds(g.interval(120), g.vsync, undefined, 120), s = stats(gaps.slice(-40), th);
+  check(`${hz} Hz, cap 120 → 120 fps, not overloaded`, Math.abs(fps - 120) <= 1.5 && !overloaded(gaps, th), `${fps.toFixed(1)} fps, mean ${s.mean.toFixed(2)} vs ${th.mean.toFixed(2)}`); }
+{ const g = createFrameGate(), d = run(120, 120, 10, g, .05, -1, false).length; check('120 Hz, cap 120: every tick drawn', d >= 1199, d + ' of 1200'); }
+{ const g = createFrameGate(), fps = run(60, 120, 10, g, .05, -1, false).length / 10, th = frameThresholds(g.interval(120), g.vsync, undefined, 120), th0 = frameThresholds(g.vsync, g.vsync, undefined, 60);
+  check('60 Hz, cap 120: 60 fps, slot = the refresh, thresholds = the 60 Hz ones', Math.abs(fps - 60) <= 1 && g.interval(120) === g.vsync && Math.abs(th.late - th0.late) < 1e-9 && Math.abs(th.slow - th0.slow) < 1e-9 && Math.abs(th.mean - th0.mean) < .01, `${fps.toFixed(1)} fps · ${JSON.stringify(th)} vs ${JSON.stringify(th0)}`); }
+for (const hz of [60, 144]) { const fps = run(hz, Infinity, 10, createFrameGate(), .05, -1, false).length / 10; check(`${hz} Hz, unlimited (cap Infinity) → every refresh`, Math.abs(fps - hz) <= 1.5, fps.toFixed(1)); }
+// the GPU's budget follows the interval aimed at, not the cap: a 60 Hz display under the 120 cap keeps a 60 fps frame's
+// 14 ms (it was 7.1: a GPU holding 60 read as overloaded, the picture lowered for nothing); 144 Hz under it 120's 7.1
+{ const g60 = createFrameGate(); run(60, 120, 2, g60, .05, -1, false); const g144 = createFrameGate(); run(144, 120, 2, g144, .05, -1, false);
+  const b60 = gpuBudget(120, g60.interval(120)), b144 = gpuBudget(120, g144.interval(120)), b60c = gpuBudget(60, g60.interval(60)), bU = gpuBudget(Infinity, g60.interval(Infinity));
+  check('GPU budget: 60 Hz under the 120 cap ≈ 14 ms, 144 Hz ≈ 7.1, 60 under 60 = 14, unlimited on 60 Hz 14, software 30 fps 28.3', Math.abs(b60 - 14) < .01 && Math.abs(b144 - 7.08) < .05 && Math.abs(b60c - 14) < .01 && Math.abs(bU - 14) < .01 && Math.abs(gpuBudget(60, 16.7, 30) - 28.33) < .01, [b60, b144, b60c, bU].map(x => x.toFixed(2)).join(' ')); }
+// the scaler's step-up test without GPU times follows the slot too: a 60 Hz display under the 120 cap (16.7 ms frames, no
+// late one) steps back up as under the 60 cap (the old "cap > 60 → median under 15.5" never passed there)
+{ const steps = [1, .85, .72, .6, .5], th = frameThresholds(1000 / 60, 1000 / 60, undefined, 120), sc = createScaler(); let r = .72, t = 0;
+  for (let k = 0; k < 200 && r === .72; k++) { t += 500; const nx = sc.decide({ now: t, gd: true, median: 16.7, mean: 16.7, late: 0, th, interval: 1000 / 60, gpu: null, budget: gpuBudget(120, 1000 / 60), cap: 120, current: r, ceiling: 1, steps, hold: false, cpu: 4 }); if (nx !== r) { r = nx; sc.applied(t); } }
+  check('60 Hz under the 120 cap, clean 16.7 ms frames: the resolution steps back up', r > .72, 'ratio ' + r + ' after ' + (t / 1000) + ' s'); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

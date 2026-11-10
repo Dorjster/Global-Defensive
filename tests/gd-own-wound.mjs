@@ -60,9 +60,11 @@ const DIRS = { front: [0, 0, 1], side: [-1, 0, 0], rear: [0, 0, -1], frontRight:
   savePreferences({ ...prev, blood: true }); check('Blood back on (default on)', live.blood === true);
   // no allocation per frame (a record about you arriving, the lists unchanged after)
   G.combat = { ...G.combat, bl: [rec(++q, DIRS.front, 60, { at: hostT, k: 1 })] }; bl.update();
-  for (let i = 0; i < 2000; i++) { T += 16; bl.update(); } globalThis.gc(); const h0 = process.memoryUsage().heapUsed;
-  for (let i = 0; i < 20000; i++) { T += 16; bl.update(); } globalThis.gc(); const h1 = process.memoryUsage().heapUsed;
-  check(`update() allocates nothing (heap ${((h1 - h0) / 1024).toFixed(0)} KB over 20 000 frames)`, h1 - h0 < 256 * 1024, h1 - h0);
+  // (the least of 3 samples, after a yield that lets V8's background optimiser install its code: one sample alone read
+  // ±260 KB of heap noise and failed ~1 run in 12, on HEAD too — a real per-frame allocation shows in every sample)
+  for (let i = 0; i < 2000; i++) { T += 16; bl.update(); } await new Promise(res => setTimeout(res, 30)); let dh = Infinity;
+  for (let s = 0; s < 3; s++) { globalThis.gc(); const h0 = process.memoryUsage().heapUsed; for (let i = 0; i < 20000; i++) { T += 16; bl.update(); } globalThis.gc(); dh = Math.min(dh, process.memoryUsage().heapUsed - h0); }
+  check(`update() allocates nothing (heap ${(dh / 1024).toFixed(0)} KB over 20 000 frames, the least of 3)`, dh < 256 * 1024, dh);
   bl.dispose(); }
 
 // ── 2 · CS2's damage indicator: the only thing on your screen ───────────────────────────────────────────────────────

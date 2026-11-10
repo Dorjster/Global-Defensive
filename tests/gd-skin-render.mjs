@@ -69,7 +69,7 @@ const texGun = () => { const g = new THREE.Group(), m = new THREE.MeshStandardMa
 // ── applySkin allocates nothing ──
 { v8.setFlagsFromString('--expose_gc'); const gc = vm.runInNewContext('gc'), m = [new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), new THREE.MeshStandardMaterial()]; prepareSkins(m, { model: 'ak', tier: 'fp', M: new THREE.Matrix4() });
   const sk = [fade, { finish: 'casehardened', wear: .3, seed: 661, stickers: [{ id: 'gg', slot: 0, x: .2, y: .3, scale: 1, rot: 10, wear: .1 }] }, null, { finish: 'web', wear: .9, seed: 2 }];
-  for (let i = 0; i < 20000; i++) applySkin(m, sk[i & 3], false);   // (warm: looks parsed once, optimised code — the interpreter boxes every double it computes)
+  for (let r = 0; r < 3; r++) { for (let i = 0; i < 20000; i++) applySkin(m, sk[i & 3], false); await new Promise(res => setTimeout(res, 30)); }   // (warm: looks parsed once, optimised code — the interpreter boxes every double it computes; the yields let V8's background optimiser finish and install the code: without them ~1 run in 8 measured the unoptimised ~177 B a call, on HEAD too)
   const run = f => { gc(); const h0 = process.memoryUsage().heapUsed; f(); return process.memoryUsage().heapUsed - h0; }, least = f => Math.min(...Array.from({ length: 6 }, () => run(f)));
   const used = least(() => { for (let i = 0; i < 1000; i++) applySkin(m, sk[i & 3], false); }), junk = run(() => { const k = []; for (let i = 0; i < 1000; i++) k.push(new THREE.Color(), new THREE.Vector4()); globalThis.__k = k; });
   // every Color / Vector / Matrix made counted (a prototype setter catches the constructor's first write of its own field)

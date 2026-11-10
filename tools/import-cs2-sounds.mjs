@@ -10,6 +10,13 @@
 //   node tools/import-cs2-sounds.mjs --dry           list what it would do
 //   node tools/import-cs2-sounds.mjs --ref [dir]     rewrite dist/gd-sounds-ref.js (CS2's reference values per event)
 //   node tools/import-cs2-sounds.mjs --doc           rewrite docs/GD-SOUNDS.md (events, CS2 sources, local coverage)
+// --kits all|none|<kit,kit…>: CS2's music kits (soundevents/music/<kit>/game_sounds_music — 102 in a 2026 install), each
+//   kit's round tracks (WonRound, LostRound, MVPAnthem, StartRound, StartAction, TenSecCount, BombPlanted,
+//   BombTenSecCount, DeathCam) as models.gdSounds 'music.<role>@<kit>' (CS2's default kit, valve_cs2_01, under the plain
+//   'music.<role>'), with their loop points, stop time and fades; models.musicKits lists the kits that came with their
+//   round's end, models.musicKitNames their names (items_game + csgo_english). Each player picks one in Settings → Audio.
+//   Default: all on a full import (~9 tracks a kit at 96k Opus: some 200–300 MB for every kit), none with --only unless
+//   --only names music (e.g. --only music: every kit's tracks alone; give --kits valve_cs2_01,halo_01 for a few).
 // --only <id,id…>: import just those GD events (e.g. c4.beep,c4.disarm.start), keeping the other events as they are.
 //   The round sounds: --only music.won,music.lost,music.mvp,radio.start (radio.start: the round start radio of the
 //   voices of this computer's agents — models.agents — and of the sides' defaults, gd-sounds.js roundStartVoices).
@@ -24,7 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseKV3, mergeEvents, resolveEvent } from './cs2-soundevents.mjs';
+import { parseKV3, mergeEvents, resolveEvent, rawEvent } from './cs2-soundevents.mjs';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const EVENT_FILES = ['weapons', 'footsteps', 'player', 'physics', 'world', 'ui', 'music/valve_cs2_01/game_sounds_music'];   // (the last: CS2's default music kit — its round-end events)
 export const MAX_TAKES = 8;   // (CS2 has up to 17 takes of a footstep; 8 keep the variety at half the memory)
@@ -34,6 +41,10 @@ export const MAX_LINES = 40;  // (a voice's round start radio: every line of CS2
 export const ROUND_START_CONCEPTS = ['radio.go', 'radio.letsgo', 'radio.locknload', 'radio.moveout'];
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : d; };
 const has = k => process.argv.includes(k);
+// A kit's roles → CS2's event names, Music.<Role>.<kit> (dist/gd-sounds.js MUSIC_ROLES: the same table — tests check).
+export const MUSIC_ROLES = { won: 'WonRound', lost: 'LostRound', mvp: 'MVPAnthem', start: 'StartRound', action: 'StartAction', ten: 'TenSecCount', bomb: 'BombPlanted', bomb10: 'BombTenSecCount', death: 'DeathCam' };
+export const DEFAULT_KIT = 'valve_cs2_01';
+const S2V = cs2 => join(cs2, 'tools/s2v/Source2Viewer-CLI'), VPK = cs2 => join(cs2, 'game/game/csgo/pak01_dir.vpk');
 const relOf = f => f.includes('/') ? `soundevents/${f}.vsndevts` : `soundevents/game_sounds_${f}.vsndevts`;
 // One decompiled file (a path inside the depot, e.g. soundevents/vo/agents/game_sounds_sas.vsndevts): from a folder of
 // decompiled files (at its depot path, without the leading soundevents/, or flat by name), or decompiled now from the
@@ -61,6 +72,47 @@ export function loadTalker(voice, { dir = null, cs2 = join(homedir(), 'CS2-extra
   const EV = parseKV3(readFileSync(ep, 'utf8')), per = talkerLines(parseKV3(readFileSync(vp, 'utf8'))), files = []; let first = null;
   const sets = per.map(evs => { const s = []; for (const n of evs) { const r = resolveEvent(EV, n); if (!r?.files?.length) continue; first ??= r; let i = files.indexOf(r.files[0]); if (i < 0 && files.length < MAX_LINES) { files.push(r.files[0]); i = files.length - 1; } if (i >= 0 && !s.includes(i)) s.push(i); } return s; });
   return first ? { voice, concepts: ROUND_START_CONCEPTS, files, sets, r: first } : null; }
+// ── Music kits ──
+// The kits in a depot listing (Source2Viewer-CLI -l -f soundevents/music/: 'soundevents/music/<kit>/game_sounds_music.vsndevts_c CRC:… size:…').
+export const parseKitList = text => [...new Set([...String(text).matchAll(/soundevents\/music\/([\w.-]+)\/game_sounds_music\.vsndevts(?:_c)?\b/g)].map(m => m[1]))].sort();
+// Every kit of the install: from a folder of decompiled files (<dir>/soundevents/music/<kit>/, or <dir>/music/<kit>/), or
+// the depot's listing.
+export function listKits({ dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) {
+  if (dir) { for (const d of [join(dir, 'soundevents', 'music'), join(dir, 'music')]) if (existsSync(d)) return readdirSync(d).filter(k => existsSync(join(d, k, 'game_sounds_music.vsndevts'))).sort(); return []; }
+  try { return parseKitList(execFileSync(S2V(cs2), ['-i', VPK(cs2), '-l', '-f', 'soundevents/music/'], { encoding: 'utf8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return []; } }
+// One kit's events (decompiled, cached like the rest), or null.
+export function loadKit(kit, { dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) { const p = eventFile(relOf('music/' + kit + '/game_sounds_music'), { dir, cs2 }); return p ? parseKV3(readFileSync(p, 'utf8')) : null; }
+const truthy = v => v === true || v === 'true' || v === 1;
+// A kit track's csgo_music play rules (gd-sounds.js musicStart): pts — per file [startpoint_0N, endpoint_0N] (s); loop —
+// loop_track; stopAt — stop_at_time; fadeIn — [volume_fade_initial_input_min, _max, _map_min, _map_max]; fadeOut —
+// volume_fade_out_input_max. Numbers and flags only.
+export function musicFields(raw, n = 1) { const num = k => Number.isFinite(+raw?.[k]) && raw[k] !== '' && raw[k] !== undefined ? +raw[k] : 0, out = {};
+  const pts = Array.from({ length: n }, (_, i) => { const k = String(i + 1).padStart(2, '0'); return [r3(num('startpoint_' + k)), r3(num('endpoint_' + k))]; }); if (pts.some(([a, b]) => a > 0 || b > 0)) out.pts = pts;
+  if (truthy(raw?.loop_track)) out.loop = true; if (num('stop_at_time') > 0) out.stopAt = r3(num('stop_at_time'));
+  if (raw && ['min', 'max', 'map_min', 'map_max'].every(k => raw['volume_fade_initial_input_' + k] !== undefined)) out.fadeIn = ['min', 'max', 'map_min', 'map_max'].map(k => r3(num('volume_fade_initial_input_' + k)));
+  if (num('volume_fade_out_input_max') > 0) out.fadeOut = r3(num('volume_fade_out_input_max')); return out; }
+// What one kit needs: per role, its event's files (all of them, at most MAX_TAKES: StartAction has two) and tuning, with
+// its play rules. Keys: 'music.<role>@<kit>' — the default kit's 'music.<role>' (the plain events of dist/gd-sounds.js).
+export function kitPlan(kit, EVk) { const out = {};
+  for (const [role, R] of Object.entries(MUSIC_ROLES)) { const id = kit === DEFAULT_KIT ? 'music.' + role : 'music.' + role + '@' + kit, name = `Music.${R}.${kit}`, r = EVk && resolveEvent(EVk, name);
+    if (!r || !r.files.length) { out[id] = { cs2: name, files: [], missing: r ? 'no files in the event' : 'event not in this kit' }; continue; }
+    const files = r.files.slice(0, MAX_TAKES); out[id] = { cs2: name, files, ...tuning(r), ...musicFields(rawEvent(EVk, name), files.length) }; }
+  return out; }
+// The kits' names (CS2's own, English): items_game's music_definitions (name → loc_name) and csgo_english's tokens.
+// Short UI strings, kept in the user's own manifest only.
+export function kitNamesOf(itemsGame, english) { const tok = {}, out = {};
+  for (const m of String(english || '').matchAll(/"(musickit_[^"]+)"\s+"([^"]*)"/gi)) tok[m[1].toLowerCase()] = m[2];
+  for (const m of String(itemsGame || '').matchAll(/"name"\s+"([\w.-]+)"\s+"loc_name"\s+"#(musickit_[^"]+)"/gi)) { const n = tok[m[2].toLowerCase()]; if (n && !out[m[1]]) out[m[1]] = n; }
+  return out; }
+// A plain file of the depot (no decompiling: items_game.txt, csgo_english.txt), cached; from <dir> by its path or name.
+export function depotText(rel, { dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) {
+  if (dir) { for (const p of [join(dir, rel), join(dir, rel.split('/').pop())]) if (existsSync(p)) return readFileSync(p, 'utf8'); return null; }
+  const src = join(cs2, 'export', 'depot-txt'), out = join(src, rel); if (!existsSync(out)) { mkdirSync(src, { recursive: true }); try { execFileSync(S2V(cs2), ['-i', VPK(cs2), '-f', rel, '-o', src], { stdio: 'ignore' }); } catch {} }
+  return existsSync(out) ? readFileSync(out, 'utf8') : null; }
+export const kitNames = o => kitNamesOf(depotText('scripts/items/items_game.txt', o), depotText('resource/csgo_english.txt', o));
+// The --kits list: 'all' (every kit of the install), 'none', or named kits (unknown ones dropped, the default kit always
+// with any: its tracks carry the plain ids' loop points).
+export function kitsWanted(arg, all) { if (!arg || arg === 'none') return []; const want = arg === 'all' ? all : arg.split(',').map(k => k.trim()).filter(k => all.includes(k)); return [...new Set([...(all.includes(DEFAULT_KIT) ? [DEFAULT_KIT] : []), ...want])]; }
 const r3 = v => Math.round(v * 1000) / 1000, r1 = v => Math.round(v * 10) / 10;
 // CS2's tuning of one event as the game stores it.
 export const tuning = r => ({ vol: r3(r.volume), curve: (r.curve || []).map(p => [r1(p[0]), r3(p[1])]), limit: r.limit, occl: r3(r.occl), pitch: [r3(r.pitch + r.pitchRand[0]), r3(r.pitch + r.pitchRand[1])], delay: r3(r.delay) });
@@ -89,9 +141,12 @@ function extract(path, cs2, assets, cache = join(cs2, 'export', 'sounds')) { con
   if (!existsSync(dst) || statSync(dst).mtimeMs < statSync(tmp).mtimeMs) { mkdirSync(dirname(dst), { recursive: true }); execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', tmp, '-c:a', 'libopus', '-b:a', /weapons\/[^/]+\/[^/]*(_0\d|-1|distant)/.test(path) ? '112k' : '96k', dst]); }
   return true; }
 // cache: where the decoded CS2 files are kept between runs (default ~/CS2-extract/export/sounds); talk: loadTalker.
-export function importSounds({ EV, EVENTS, assets, cs2, dry = false, only = null, log = console.log, cache = undefined, talk = null }) {
+// kits: { <kit>: its events (loadKit) } — every role of each merged into the plan (kitPlan); names: models.musicKitNames.
+export function importSounds({ EV, EVENTS, assets, cs2, dry = false, only = null, log = console.log, cache = undefined, talk = null, kits = null, names = null }) {
   const manP = join(assets, 'manifest.json'); if (!existsSync(manP)) throw new Error('no ' + manP + ' (import the CS2 models first: tools/import-cs2-models.mjs)');
   const man = JSON.parse(readFileSync(manP, 'utf8')); man.models ??= {}; const snd = man.models.sounds ??= {}, P = plan(EV, only ? Object.fromEntries(Object.entries(EVENTS).filter(([id]) => only.includes(id))) : EVENTS, talk);   // (--only: just those events; the rest of models.gdSounds is kept)
+  for (const [kit, EVk] of Object.entries(kits || {})) Object.assign(P, kitPlan(kit, EVk));   // (--kits: every kit's round — the default kit's replaces its plain ids' entries, with the loop points)
+  if (kits) log(`${Object.keys(kits).length} music kits`);
   const byFrom = new Map(Object.entries(snd).map(([n, s]) => [String(s.from || '').replace(/^CS2: /, ''), n]));   // (a file already imported under another name: reused, not copied again)
   const paths = [...new Set(Object.values(P).flatMap(p => p.files))]; log(`${Object.keys(P).length} GD events with a CS2 event · ${paths.length} CS2 files (${paths.filter(p => byFrom.has(p)).length} already imported)`);
   if (dry) return { plan: P, paths };
@@ -103,7 +158,11 @@ export function importSounds({ EV, EVENTS, assets, cs2, dry = false, only = null
   for (const [id, p] of Object.entries(P)) { const files = p.files.map(f => done.get(f)).filter(Boolean); if (!files.length) { missing[id] = { cs2: p.cs2, need: p.files, why: p.missing || 'not decoded' }; continue; } const { files: _, missing: __, ...t } = p;
     if (p.sets) { const at = []; let j = 0; for (const f of p.files) at.push(done.get(f) ? j++ : -1); t.sets = p.sets.map(s => s.map(i => at[i]).filter(i => i >= 0)); }   // (a radio line that failed to decode: its concept keeps the others)
     gd[id] = { ...t, files }; }
-  man.models.gdSounds = only ? { ...(man.models.gdSounds || {}), ...gd } : gd; man.hash = (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 12);
+  man.models.gdSounds = only ? { ...(man.models.gdSounds || {}), ...gd } : gd;
+  if (kits) { const G = man.models.gdSounds, got = Object.keys(kits).filter(k => ['won', 'lost', 'mvp'].every(ro => G[k === DEFAULT_KIT ? 'music.' + ro : 'music.' + ro + '@' + k]?.files?.length));   // (a kit that came with its round's end; the menu lists these)
+    man.models.musicKits = [...new Set([...(only ? man.models.musicKits || [] : []), ...got])].sort((a, b) => (b === DEFAULT_KIT) - (a === DEFAULT_KIT) || a.localeCompare(b));
+    if (names) man.models.musicKitNames = { ...(man.models.musicKitNames || {}), ...names }; log(`music kits: ${man.models.musicKits.length}`); }
+  man.hash = (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 12);
   writeFileSync(manP, JSON.stringify(man, null, 1)); log(`installed ${Object.keys(gd).length} GD events · ${Object.keys(missing).length} without files · manifest hash ${man.hash}`);
   return { gd, missing }; }
 // docs/GD-SOUNDS.md: every event, CS2's event and file(s), whether this computer's import covers it, and what is missing.
@@ -114,18 +173,22 @@ export function docText(EV, EVENTS, gd = {}) { const rows = [], miss = [];
     const status = !e.cs ? 'no CS2 event' : !r ? 'CS2 event not found' : have ? `yes (${have})` : 'missing';
     if (e.cs && !have) miss.push(`- \`${e.id}\` — ${e.cs}: ${files.length ? files.slice(0, MAX_TAKES).map(f => '`' + f + '.vsnd_c`').join(', ') : '(no files in the event)'}`);
     rows.push(`| \`${e.id}\` | ${cat(e)} | ${e.cs || '—'} | ${files.length ? '`' + files[0] + '`' + (files.length > 1 ? ` +${files.length - 1}` : '') : '—'} | ${e.f.length ? '`' + e.f[0] + '`' + (e.f.length > 1 ? ` +${e.f.length - 1}` : '') : e.syn ? 'synth: ' + e.syn : 'silent'} | ${e.clip ? 'clip `' + e.clip + '`' : ''} | ${status} |`); }
-  return { rows, miss }; }
+  const kits = {}; for (const [id, e] of Object.entries(gd)) { const m = /^music\.(\w+)@([\w.-]+)$/.exec(id); if (m && e?.files?.length) (kits[m[2]] ??= []).push(m[1]); }   // (one summary row per imported kit)
+  return { rows, miss, kits: Object.entries(kits).sort(([a], [b]) => a.localeCompare(b)).map(([k, ro]) => `| \`${k}\` | ${ro.length} | ${ro.join(', ')} |`) }; }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const cs2 = arg('--cs2', join(homedir(), 'CS2-extract')), assets = arg('--assets', join(REPO, 'user-assets'));
   const { EVENTS } = await import('../dist/gd-sounds.js');
   if (has('--ref')) { const EV = loadEvents({ dir: arg('--ref', null) || arg('--events', null), cs2 }), { text, miss } = refModule(EV, EVENTS); writeFileSync(join(REPO, 'dist/gd-sounds-ref.js'), text); console.log('dist/gd-sounds-ref.js written', miss.length ? 'missing: ' + miss.join(', ') : ''); }
   else if (has('--doc')) { const EV = loadEvents({ dir: arg('--events', null), cs2 }), man = existsSync(join(assets, 'manifest.json')) ? JSON.parse(readFileSync(join(assets, 'manifest.json'), 'utf8')) : {}, { rows, miss } = docText(EV, EVENTS, man.models?.gdSounds || {});
-    const p = join(REPO, 'docs/GD-SOUNDS.md'), old = existsSync(p) ? readFileSync(p, 'utf8') : '', head = old.includes('<!-- table -->') ? old.slice(0, old.indexOf('<!-- table -->')) : '# Global Defensive sounds\n\n';
-    writeFileSync(p, head + '<!-- table -->\n| Event | Category | CS2 event | CS2 file | Shipped placeholder | Tied to | Local CS2 copy |\n|---|---|---|---|---|---|---|\n' + rows.join('\n') + `\n\n## Missing on this computer (${new Date().toISOString().slice(0, 10)})\n\nEach is a \`.vsnd_c\` in \`game/csgo/pak01_dir.vpk\`; the import decodes it with Source 2 Viewer (WAV or MP3 inside) and stores Ogg Opus (96–112 kbps, the file's own channels) in \`user-assets/sounds/cs2/\`.\n\n` + (miss.join('\n') || '- none') + '\n');
+    const p = join(REPO, 'docs/GD-SOUNDS.md'), old = existsSync(p) ? readFileSync(p, 'utf8') : '', head = old.includes('<!-- table -->') ? old.slice(0, old.indexOf('<!-- table -->')) : '# Global Defensive sounds\n\n', kitRows = docText(EV, EVENTS, man.models?.gdSounds || {}).kits;
+    writeFileSync(p, head + '<!-- table -->\n| Event | Category | CS2 event | CS2 file | Shipped placeholder | Tied to | Local CS2 copy |\n|---|---|---|---|---|---|---|\n' + rows.join('\n') + `\n\n## Missing on this computer (${new Date().toISOString().slice(0, 10)})\n\nEach is a \`.vsnd_c\` in \`game/csgo/pak01_dir.vpk\`; the import decodes it with Source 2 Viewer (WAV or MP3 inside) and stores Ogg Opus (96–112 kbps, the file's own channels) in \`user-assets/sounds/cs2/\`.\n\n` + (miss.join('\n') || '- none') + '\n' + (kitRows.length ? `\n## Music kits on this computer (besides ${DEFAULT_KIT}, under the plain music.* ids)\n\n| Kit | Tracks | Roles |\n|---|---|---|\n${kitRows.join('\n')}\n` : ''));
     console.log('docs/GD-SOUNDS.md written:', rows.length, 'events,', miss.length, 'missing'); }
   else { const dir = arg('--events', null), EV = loadEvents({ dir, cs2 }), { roundStartVoices } = await import('../dist/gd-sounds.js');
     const man = existsSync(join(assets, 'manifest.json')) ? JSON.parse(readFileSync(join(assets, 'manifest.json'), 'utf8')) : {};
     const voices = roundStartVoices(man.models?.agents), only = arg('--only', null)?.split(',').flatMap(id => id === 'radio.start' ? voices.map(v => 'radio.start.' + v) : [id]) || null;   // (radio.start: the voices of this computer's agents and the sides' defaults)
     const events = only ? EVENTS : Object.fromEntries(Object.entries(EVENTS).filter(([, e]) => !e.talker || voices.includes(e.talker)));   // (a full import: those voices only, not all of CS2's)
-    importSounds({ EV, EVENTS: events, assets, cs2, dry: has('--dry'), only, cache: arg('--cache', undefined), talk: v => loadTalker(v, { dir, cs2 }) }); }
+    const kitArg = arg('--kits', only ? (only.some(id => id === 'music' || id.startsWith('music.')) ? 'all' : 'none') : 'all'), kitIds = kitsWanted(kitArg, kitArg === 'none' ? [] : listKits({ dir, cs2 }));   // (--kits: all on a full import — the user's own install, every kit)
+    const kits = kitIds.length ? Object.fromEntries(kitIds.map(k => [k, loadKit(k, { dir, cs2 })]).filter(([, e]) => e)) : null, names = kits ? kitNames({ dir, cs2 }) : null;
+    const onlyIds = only?.filter(id => id !== 'music') || null;   // ('music' alone: the kits' tracks, no other event)
+    importSounds({ EV, EVENTS: events, assets, cs2, dry: has('--dry'), only: onlyIds, cache: arg('--cache', undefined), talk: v => loadTalker(v, { dir, cs2 }), kits, names }); }
 }

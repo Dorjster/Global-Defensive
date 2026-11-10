@@ -5,7 +5,8 @@
 // player's hands when they chose it. Every weapon and grenade the game offers has its CS2 set — the AUG, the decoy and
 // the incendiary too (they fell back to the old pack's rigs: the AUG oversized and low, the left hand leaving it in the
 // reload; the cans recoloured smoke grenades) — and CS2's own world model for other players' hands, the grenade in
-// flight, landed and dropped (tools/cs2-fp/export_missing.py). Skipped without the sets.
+// flight, landed and dropped (tools/cs2-fp/export_missing.py); a set made with CS2's draw / inspect variants names only
+// clips it has (v53 INSPECT). Skipped without the sets.
 //   node tests/gd-fp-sets.mjs
 import { readFileSync, existsSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 const FP = 'user-assets/fp/';
@@ -54,6 +55,15 @@ if (baked.butterfly && existsSync('user-assets/agents/cs2_ct.glb')) { const { us
 const D = await import('../dist/weapons-data.js'), man = JSON.parse(readFileSync('user-assets/manifest.json', 'utf8')), VM = man.models.viewmodels || {};
 { const want = [...new Set([...D.WEAPON_IDS, ...D.GRENADES.map(g => g.id), ...D.KNIVES.map(k => k.id), 'knife-t', 'c4', ...Object.keys(W.KNIFE_SKINS)])], missing = want.filter(id => !VM['cs2_' + id] || !existsSync('user-assets/' + VM['cs2_' + id].file));
   check(`a CS2 first-person set for every item the game offers (${want.length})`, !missing.length, missing.length ? 'missing: ' + missing.join(', ') : ''); }
+// 4b. v53 INSPECT: a set made with CS2's variants (export_missing.py: models.viewmodels.cs2_<id>.variants) names only clips
+// it has — each draw / inspect weight a clip (draw, draw2…; inspect, inspect2…), each window's clip there — and is built
+// with them (fp-view.js inspectVariants keeps them all: CS2's windows on). A set from before plays the old rule (counted).
+{ const withV = [], bad = [], old = [];
+  for (const [k, v] of Object.entries(VM)) { if (!/^cs2_/.test(k) || !existsSync('user-assets/' + v.file)) continue; if (!v.variants) { old.push(k.slice(4)); continue; }
+    const names = new Set(v.clips || []), V = v.variants, okW = (base, w) => !w || (Array.isArray(w) && w.every((x, i) => typeof x === 'number' && names.has(i ? base + (i + 1) : base)));
+    const iv = F.inspectVariants(V, n => names.has(n), k.slice(4));
+    if (!okW('draw', V.draw) || !okW('inspect', V.inspect) || Object.keys(V.t || {}).some(n => !names.has(n)) || !iv.cs2 || (V.inspect && iv.inspect.length !== V.inspect.filter(x => x > 0).length)) bad.push(k.slice(4)); else withV.push(k.slice(4)); }
+  check(`(v53 INSPECT) every set made with CS2's variants names only clips it has (${withV.length} with variants, ${old.length} from before: export_missing.py <ids> --install --replace)`, !bad.length, 'bad: ' + bad.join(',')); }
 // 5. The AUG, the decoy and the incendiary: CS2's own model in CS2's arms, with CS2's clips — and the AUG its true size,
 // held where the other CS2 rifles are, the left hand on it through the reload (the pack's AUG: big, low, hand off it).
 const NEW = { aug: ['weapon_rif_aug', ['idle', 'draw', 'fire', 'reload', 'inspect']], decoy: ['weapon_decoy', ['idle', 'draw', 'prime', 'throw', 'throwlow', 'inspect']], incendiary: ['weapon_incendiarygrenade', ['idle', 'draw', 'prime', 'throw', 'throwlow', 'inspect']] };

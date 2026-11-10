@@ -5,7 +5,7 @@
 // arc under gravity is the exact parabola whatever the step.
 import { buildNadeMesh } from '../tools/maps/nade-mesh.mjs';
 import { createNadeMesh } from '../dist/nade-mesh.js';
-import { stepNade, GRAVITY, BOUNCE } from '../dist/arena-nades.js';
+import { stepNade, GRAVITY, BOUNCE, NADE_H } from '../dist/arena-nades.js';
 let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 // Quads (two triangles each) → a mesh as the game reads it from a map file (the same arrays, the same views).
@@ -46,8 +46,29 @@ check('anyIn: a box round the wall has triangles; one in open air has none; by t
   const w = T.first(200, 40, 0, 240, 40, 0, false, o); check('first: an entry and an exit at one point are a tie (out[3] 1)', near(w, .25, 1e-3) && o[3] === 1, w.toFixed(5) + ' ' + Array.from(o).join(','));
   const r = T.first(220, 40, 0, 200, 40, 0, false, o); check('…from the other side too', near(r, .5, 1e-3) && o[3] === 1, r.toFixed(5));
   const v = T.first(215, 40, 0, 240, 40, 0, false, o); check('…a lone face is no tie, its own normal', near(v, .6, 1e-3) && o[3] === 0 && near(o[0], 1, 1e-6), v.toFixed(5) + ' ' + Array.from(o).join(',')); }
+// v53 LINEUPS (phase C) — the grenade's box (contact with r < 0, contactBox): Source's ±2-unit hull. Against one random
+// triangle at a time, 4000 times: the separating-axis answer agrees with a brute-force look (any of 2000 points spread
+// over the triangle inside the box ⇒ it must touch; well apart by the triangle's bounds ⇒ it must not), and its way
+// out frees the box from that triangle (moved along out by the depth and a hair, no touch; by a little less, still
+// touching — the answer is no deeper than needed along it); on a face its answer is the face's own normal.
+{ let seed = 12345; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, o = new Float64Array(4);
+  let wrong = 0, notFree = 0, tooDeep = 0, touched = 0, ex = '';
+  for (let k = 0; k < 4000; k++) { const P = () => [rnd() * 8 - 4, rnd() * 8 - 4, rnd() * 8 - 4], a = P(), b = P(), c = P(), h = .5 + rnd() * 1.5, Tm = meshOf([{ p: [a, b, c, c] }]);
+    const px = rnd() * 4 - 2, py = rnd() * 4 - 2, pz = rnd() * 4 - 2, hit = Tm.contactBox(px, py, pz, h, o);
+    let inside = false; for (let i = 0; i < 2000 && !inside; i++) { let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const q = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * u + (c[j] - a[j]) * v); inside = Math.abs(q[0] - px) < h - .02 && Math.abs(q[1] - py) < h - .02 && Math.abs(q[2] - pz) < h - .02; }
+    const apart = [0, 1, 2].some(j => Math.min(a[j], b[j], c[j]) > [px, py, pz][j] + h + .02 || Math.max(a[j], b[j], c[j]) < [px, py, pz][j] - h - .02);
+    if (inside && !hit || apart && hit) { wrong++; if (!ex) ex = JSON.stringify({ a, b, c, p: [px, py, pz], h, hit, inside }); }
+    if (hit) { touched++; const d = o[3], n = [o[0], o[1], o[2]];
+      if (Tm.contactBox(px + n[0] * (d + .03), py + n[1] * (d + .03), pz + n[2] * (d + .03), h, o)) notFree++;
+      if (d > .06 && !Tm.contactBox(px + n[0] * (d - .03), py + n[1] * (d - .03), pz + n[2] * (d - .03), h, o)) tooDeep++; } }
+  check('the box: the separating-axis test agrees with a brute-force look (4000 random box / triangle pairs)', !wrong && touched > 400, `${wrong} wrong · ${touched} touching${ex ? ' · ' + ex : ''}`);
+  check('…its way out frees it, no further than needed along it', !notFree && !tooDeep, `${notFree} still touching after it, ${tooDeep} already free before it`);
+  const q = new Float64Array(4), b2 = M.contactBox(0, .2, 0, .3079, q), s2 = M.contact(0, .2, 0, -.3079, q.slice());
+  check('…over a floor: the face\'s own normal, its depth; contactBox(h) is contact(−h)', b2 && near(q[1], 1, 1e-9) && near(q[3], .1079, .02) && s2, Array.from(q).map(v => v.toFixed(4)).join(','));
+  const e = new Float64Array(4); M.contactBox(101.2, 300.25, 0, .3079, e);
+  check('…half over the wall\'s top edge: up (the box\'s flat bottom on the top), not a rounded direction', near(e[1], 1, 1e-6) && near(e[0], 0, 1e-6), Array.from(e).map(v => v.toFixed(3)).join(',')); }
 // Grenades on it: the world's surfaces by the mesh, no doors, a big bound.
-const boxes = { nadeMesh: M, movers: [] }, bounds = { minX: -F, maxX: F, minZ: -F, maxZ: F }, R = .35;
+const boxes = { nadeMesh: M, movers: [] }, bounds = { minX: -F, maxX: F, minZ: -F, maxZ: F }, R = NADE_H;   // (the shipped hull's reach — arena-nades.js NADE_HULL: the ball, .35; it rests that far over a floor)
 const fly = (g, s, dt = 1 / 64) => { for (let i = 0; i < s && !g.rest; i++) stepNade(g, boxes, bounds, dt); return g; };
 // A wall hit at 45° (no gravity: the reflection alone): out at 45° the other way, 45 % of the speed.
 { const g = fly({ x: 60, y: 150, z: 0, vx: 40, vy: 0, vz: 40, grav: 1e-9, still: 0 }, 128), sp = Math.hypot(40, 40);

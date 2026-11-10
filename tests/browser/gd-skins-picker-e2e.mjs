@@ -4,8 +4,9 @@
 // keeps its focus while it filters and typing in it never moves the player; closing it leaves nothing behind (Esc in play: lab.js, unchanged — this window never
 // entered play, so it is closed by the menu's own call here). No page errors.
 //   node tests/browser/gd-skins-picker-e2e.mjs <repo-root> <out-dir>
-import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
+const { SKIN_SLOTS } = await import(pathToFileURL(path.resolve(root, 'dist/skins.js')).href);   // the picker's own list: the knife + every gun in WEAPONS
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'SKPK01', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'sk-')), 's.json') }, stdio: ['ignore', 'pipe', 'inherit'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
@@ -25,7 +26,7 @@ await openSkins(); await p.waitForTimeout(400);
 const f1 = await fit(); check('1280×720: the panel inside the window, three columns, no sideways scroll', f1.inside && f1.cols.every(w => w > 150) && !f1.hscroll && !f1.panelH && f1.thumbs > 0, JSON.stringify(f1));
 await p.screenshot({ path: path.join(out, 'picker-1280.jpg'), type: 'jpeg', quality: 80 });
 const cats = await p.evaluate(async () => { const o = {}; for (const b of document.querySelectorAll('#ar-team [data-sk-cat]')) { const c = b.dataset.skCat; document.querySelector(`#ar-team [data-sk-cat=${c}]`).click(); await new Promise(r => setTimeout(r, 60)); o[c] = [...document.querySelectorAll('#sk-list [data-sk-w]')].map(x => x.dataset.skW); } return o; });
-const total = Object.values(cats).flat(); check('categories list the knife and every gun once (27 guns)', cats.knives.join() === 'knife' && total.length === 28 && new Set(total).size === 28 && cats.rifle.includes('ak') && cats.pistol.includes('usps'), JSON.stringify(cats));
+const total = Object.values(cats).flat(); check(`categories list the knife and every gun once (${SKIN_SLOTS.length - 1} guns)`, cats.knives.join() === 'knife' && total.length === SKIN_SLOTS.length && new Set(total).size === SKIN_SLOTS.length && SKIN_SLOTS.every(id => total.includes(id)) && cats.rifle.includes('ak') && cats.pistol.includes('usps'), JSON.stringify(cats));
 // The AK: CS2's first finish when the host has them, else the Fade; equipped (warmup: at once).
 const pick = await p.evaluate(async () => { document.querySelector('#ar-team [data-sk-cat=rifle]').click(); await new Promise(r => setTimeout(r, 50)); document.querySelector('#sk-list [data-sk-w=ak]').click(); await new Promise(r => setTimeout(r, 50));
   const b = [...document.querySelectorAll('#sk-grid [data-sk-finish]')].find(x => x.dataset.skFinish !== 'none' && (x.dataset.skFinish.startsWith('cs2:') || !document.querySelector('[data-sk-src=cs2]'))) || document.querySelector('#sk-grid [data-sk-finish=fade]'); b.click(); await new Promise(r => setTimeout(r, 50));

@@ -3,7 +3,7 @@
 //     stepped at 16 ms … 250 ms never end behind / under them, and no committed piece of a flight crosses them; the
 //     built-in maps (boxes): throws from the spawns in every direction at host ticks of 16 / 50 / 100 ms never enter a
 //     box, never sink under the ground, never leave the map's bounds.
-//   · On this computer's CS2 maps (user-maps/*.bsp; skipped without them), for every map: a few hundred grenades of each
+//   · On this computer's CS2 maps (tests/lib/maps-dir.mjs: user-maps/ → $GD_MAPS → the app's maps/; skipped without them), for every map: a few hundred grenades of each
 //     kind (HE, flash, smoke, decoy, molotov, incendiary) from walkable spots, in every direction and strength (running
 //     too), flown by the host's own nadesTick at 16 / 50 / 100 ms ticks, plus client copies catching up 100 ms late:
 //       – no committed piece of any flight crosses one of CS2's triangles (setNadeProbe: every substep);
@@ -20,11 +20,11 @@ import { ARENA_MAPS, useMapFile, mapBoxes } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { FILE_MAP_IDS } from '../dist/cs-maps/themes.js';
 import { EYE } from '../dist/weapons-data.js';
-import { stepNade, throwStart, launch, nadesTick, setNadeProbe, fireCells, NADE_LOG, GAP_WHY, R, NADES } from '../dist/arena-nades.js';
+import { stepNade, throwStart, launch, nadesTick, setNadeProbe, fireCells, NADE_LOG, GAP_WHY, R, NADE_H, NADE_HR, NADES } from '../dist/arena-nades.js';   // (v53 LINEUPS: the hull in use on CS2's triangles — NADE_H its reach, NADE_HR what nadeMesh.contact is handed: arena-nades.js NADE_HULL)
 import { buildNadeMesh } from '../tools/maps/nade-mesh.mjs';
 import { createNadeMesh } from '../dist/nade-mesh.js';
 const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv.splice(i, 2)[1] : null; };
-const dir = opt('--files') || 'user-maps', THROWS = +(opt('--throws') || 200), only = argv;
+const dir = opt('--files') || (await import('./lib/maps-dir.mjs')).mapsDir() || 'user-maps', THROWS = +(opt('--throws') || 200), only = argv;
 let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 let seed = 20261029; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const cx = ARENA.cx, cz = ARENA.cz, KINDS = ['he', 'flash', 'smoke', 'decoy', 'molotov', 'incendiary'], DTS = [.016, .05, .1];
@@ -51,7 +51,7 @@ for (const id of ['yard', 'dust2', 'inferno', 'nuke', 'cache', 'anubis', 'ancien
   setNadeProbe(null); check(`${id} (built in): ${n} throws at 16 / 50 / 100 ms — never inside a box, under the ground or off the map`, !entered && !sunk && !out, `inside ${entered} · under ${sunk} · off ${out}`); }
 // ── CS2 map files ──
 const files = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.bsp') && FILE_MAP_IDS.includes(f.replace(/\.bsp$/i, '')) && (!only.length || only.includes(f.replace(/\.bsp$/i, '')))).sort() : [];
-if (!files.length) console.log('SKIP: no converted CS2 maps in ' + dir + ' (the CS2-map sweep runs on a computer that has them)');
+if (!files.length) (await import('./lib/maps-dir.mjs')).skipLoud('gd-nade-sweep: no converted CS2 maps in ' + dir + ' (the CS2-map sweep runs on a computer that has them)');
 for (const f of files) { const id = f.replace(/\.bsp$/i, ''), buf = readFileSync(dir + '/' + f); if (buf.subarray(0, 4).toString() !== 'CS2M') continue;
   useMapFile(id, buf); const M = ARENA_MAPS[id], boxes = mapBoxes(M, cx, cz), NM = boxes.nadeMesh; if (!NM) { console.log('SKIP ' + id + ': no grenade mesh (convert it again)'); continue; }
   const [W, D] = M.size, bounds = { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 }, G = M.grid, t0 = Date.now(), OFF0 = boxes.movers.map(b => b.off), reset = () => boxes.movers.forEach((b, i) => { b.off = OFF0[i]; });
@@ -77,7 +77,7 @@ for (const f of files) { const id = f.replace(/\.bsp$/i, ''), buf = readFileSync
       if (last[1] - g.y > .02 && NM.blocked(last[0], last[1], last[2], g.x, g.y + .05, g.z)) { st.wrongFloor++; if (bad.length < 8) bad.push({ why: 'a floor between the canister and its ' + g.phase, kind, lay: last.map(v => +v.toFixed(2)), at: +g.y.toFixed(2) }); }
       if (g.phase === 'fire' && !fireCells(boxes, g.x, g.z, g.y).length) { st.noFlames++; if (bad.length < 8) bad.push({ why: 'fire without flames', kind, at: [g.x, g.y, g.z].map(v => +v.toFixed(2)) }); } }
     if (g.phase === 'out' && g.airburst) st.airburst++;
-    if (g.phase === 'decoy' && !(NM.contact(g.x, g.y - R * .6, g.z, R, tmp) || boxes.movers.some(b => !b.off && g.x > b.minX - R && g.x < b.maxX + R && g.z > b.minZ - R && g.z < b.maxZ + R && Math.abs(b.y1 + R - g.y) < .2) || NM.contact(g.x, g.y, g.z, R * 1.05, tmp))) st.decoyFloat++; }
+    if (g.phase === 'decoy' && !(NM.contact(g.x, g.y - NADE_H * .6, g.z, NADE_HR, tmp) || boxes.movers.some(b => !b.off && g.x > b.minX - NADE_H && g.x < b.maxX + NADE_H && g.z > b.minZ - NADE_H && g.z < b.maxZ + NADE_H && Math.abs(b.y1 + NADE_H - g.y) < .2) || NM.contact(g.x, g.y, g.z, NADE_HR * 1.05, tmp))) st.decoyFloat++; }   // (resting on something: the box a little lower touches it — a box resting half over a ledge too, where a ball under its middle finds nothing)
   // Client copies (arena-nades-view.js): the host's state copied each 50 ms update, stepped 100 ms late, then 60 fps frames.
   for (let k = 0; k < THROWS; k++) { reset(); const [x, y, z] = spots[(rnd() * spots.length) | 0], yaw = rnd() * Math.PI * 2, pit = (rnd() * 150 - 70) * Math.PI / 180, a = { x, y, z, dx: Math.cos(pit) * Math.sin(yaw), dy: Math.sin(pit), dz: Math.cos(pit) * Math.cos(yaw), strength: ['long', 'medium', 'short'][k % 3] };
     const host = { ...throwStart(a, boxes, bounds), ...launch(a), still: 0 }; cur = { kind: 'client copy', from: [x, y, z].map(v => +v.toFixed(1)) }; st.client++;
@@ -102,7 +102,7 @@ for (const f of files) { const id = f.replace(/\.bsp$/i, ''), buf = readFileSync
       for (const side of [-1, 1]) for (const strength of ['long', 'medium', 'short']) { reset(); D0 = d; const x = thinX ? (side < 0 ? d.minX - gap : d.maxX + gap) : mx, z = thinX ? mz : (side < 0 ? d.minZ - gap : d.maxZ + gap);
         const a = { x, y, z, dx: thinX ? -side : 0, dy: 0, dz: thinX ? 0 : -side, strength }, s = throwStart(a, boxes, bounds), g = { ...s, ...launch(a), still: 0 }, dt = DTS[n++ % 3];
         const hy = y + { long: 0, medium: -6, short: -12 }[strength] * 2.54 / 16.5, onDrop = s.x === x && s.z === z;   // (the hand: 12 − 12 × power HU under the eye — arena-nades.js throwStart; the start on the drop: something was between)
-        if ((onDrop ? seg(d, x, y, z, s.x, s.y, s.z) : seg(d, x, y, z, x, hy, z) || seg(d, x, hy, z, s.x, s.y, s.z)) || off(d, s) < R - 1e-6) { startBehind++; if (exD.length < 2) exD.push({ startBehind: d.mover, mat: d.mat, eye: [x, y, z].map(v => +v.toFixed(2)), start: [s.x, s.y, s.z].map(v => +v.toFixed(2)) }); }
+        if ((onDrop ? seg(d, x, y, z, s.x, s.y, s.z) : seg(d, x, y, z, x, hy, z) || seg(d, x, hy, z, s.x, s.y, s.z)) || off(d, s) < NADE_H - 1e-6) { startBehind++; if (exD.length < 2) exD.push({ startBehind: d.mover, mat: d.mat, eye: [x, y, z].map(v => +v.toFixed(2)), start: [s.x, s.y, s.z].map(v => +v.toFixed(2)) }); }
         for (let t = 0; t < 2 && !g.rest && !g.void && !g.bad; t += dt) stepNade(g, boxes, bounds, dt); } }
     D0 = null; setNadeProbe(null); reset();
     check(`${id}: ${n} throws from 16 HU in front of its ${movers} shut doors, crates and panes start on the thrower's side and never pass through a shut one`, !startBehind && !through, `started behind ${startBehind} · through ${through}` + (exD.length ? ' · ' + JSON.stringify(exD) : '')); }

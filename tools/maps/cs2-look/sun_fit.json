@@ -1,0 +1,45 @@
+{
+ "mirage": {
+  "yaw": 25,
+  "elev": 33,
+  "iou": 0.769,
+  "note": "game axes (x = Hammer x, z = -Hammer y): yaw from +x toward +z; fitted to CS2's baked sun mask on floors (sunfit.mjs / sungrid.mjs)"
+ },
+ "dust2": {
+  "yaw": 330,
+  "elev": 43,
+  "iou": 0.667
+ },
+ "inferno": {
+  "yaw": 175,
+  "elev": 34,
+  "iou": 0.607
+ },
+ "nuke": {
+  "yaw": 300,
+  "elev": 40,
+  "iou": 0.53
+ },
+ "cache": {
+  "yaw": 230,
+  "elev": 24,
+  "iou": 0.778
+ },
+ "anubis": {
+  "yaw": 300,
+  "elev": 24,
+  "iou": 0.79
+ },
+ "ancient": {
+  "yaw": 220,
+  "elev": 30,
+  "iou": 0.455,
+  "note": "22 spots"
+ },
+ "overpass": {
+  "yaw": 300,
+  "elev": 30,
+  "iou": 0.46,
+  "note": "17 spots: yaw 260-330 equally good at 30 deg up; the middle"
+ }
+}

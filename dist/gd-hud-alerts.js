@@ -7,8 +7,9 @@
 // (world-blur). It opens from a white line: scale3d(0, 1, 1) → 1 over 0.25 s ease-in while the white fades to clear in
 // 0.15 s (.AlertVisible), and closes the same way back to scale 0 (.AlertHidden, the text fading in 0.25 s). Sizes in
 // CS2's 1080 p pixels on the HUD unit --gd-u (gd-hud.js); it sits above the crosshair (top 120 of 1080), never over it.
-// TEXT (the user's resource/csgo_english.txt): "The bomb has been planted" (Cstrike_TitlesTXT_Bomb_Planted, its first
-// line), "The bomb has been defused" (SFUI_Notice_Bomb_Defused), "Round Draw" (SFUI_Notice_Round_Draw), "MATCH POINT"
+// TEXT (the user's resource/csgo_english.txt): "The bomb has been planted" over "40 seconds till detonation"
+// (Cstrike_TitlesTXT_Bomb_Planted, both its lines — "…\n%s1 seconds till detonation", %s1 the bomb's timer, mp_c4timer;
+// the first line alone before), "The bomb has been defused" (SFUI_Notice_Bomb_Defused), "Round Draw" (SFUI_Notice_Round_Draw), "MATCH POINT"
 // (SFUI_Notice_Alert_Match_Point), "LAST ROUND OF FIRST HALF" (…_Last_Round_Half), "FINAL ROUND" (…_Final_Round),
 // "MATCH START" (…_Match_Start), "WARMUP m:ss" (…_Warmup_Period "WARMUP %s1").
 // STATE MACHINE (from the host's round, d.round, on every computer): HIDDEN --(an event: the plant, the defuse, a draw;
@@ -20,12 +21,12 @@
 // COST: one node set, built once; a frame compares the phase, the round number and the warmup second — DOM written only
 // when the message changes (text from a fixed table; the warmup clock a string once a second).
 export const SHOW_MS = 3000;
-export const ALERT_TEXT = Object.freeze({ planted: 'The bomb has been planted', defused: 'The bomb has been defused', draw: 'Round Draw', matchPoint: 'MATCH POINT', lastHalf: 'LAST ROUND OF FIRST HALF', final: 'FINAL ROUND', start: 'MATCH START' });
+export const ALERT_TEXT = Object.freeze({ planted: 'The bomb has been planted', plantedSub: '%s1 seconds till detonation', defused: 'The bomb has been defused', draw: 'Round Draw', matchPoint: 'MATCH POINT', lastHalf: 'LAST ROUND OF FIRST HALF', final: 'FINAL ROUND', start: 'MATCH START' });
 export const ALERTS_CSS = `
 #gd-alert{position:fixed;left:calc(var(--gd-view-left,0px) + var(--gd-view-w,100vw) / 2 - 150 * var(--gd-u,1px));top:calc(var(--gd-view-top,0px) + 120 * var(--gd-u,1px));width:calc(300 * var(--gd-u,1px));z-index:40;pointer-events:none;border-radius:3px;transform:scaleX(0);transition:transform .25s ease-in;overflow:hidden}
 #gd-alert .bg{position:absolute;inset:0;background:#00000080;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}#gd-alert .wh{position:absolute;inset:0;background:#fff;opacity:1;transition:opacity .15s ease-in}
 #gd-alert .sd{position:absolute;top:0;bottom:0;width:2px;background:#fff}#gd-alert .sd.l{left:0}#gd-alert .sd.r{right:0}
-#gd-alert b{position:relative;display:block;padding:calc(8 * var(--gd-u,1px)) calc(24 * var(--gd-u,1px));text-align:center;font:600 calc(18 * var(--gd-u,1px))/1.25 'GD HUD','Barlow Semi Condensed',system-ui,sans-serif;color:#fff;text-shadow:1px 1px 2px #000000d2;opacity:0;transition:opacity .25s ease-in;white-space:nowrap}
+#gd-alert b{position:relative;display:block;padding:calc(8 * var(--gd-u,1px)) calc(24 * var(--gd-u,1px));text-align:center;font:600 calc(18 * var(--gd-u,1px))/1.25 'GD HUD','Barlow Semi Condensed',system-ui,sans-serif;color:#fff;text-shadow:1px 1px 2px #000000d2;opacity:0;transition:opacity .25s ease-in;white-space:pre}
 #gd-alert.on{transform:scaleX(1)}#gd-alert.on .wh{opacity:0;transition-delay:.25s}#gd-alert.on b{opacity:1;transition-delay:.25s}`;
 
 // MATCH POINT (v53 HITS, ui-ot-match-point): a side one round from winning. In regulation that is win − 1 (12 of MR12)
@@ -47,6 +48,9 @@ export function alertFor(prev, d) {
     if (n === half) return 'lastHalf'; if (n === 2 * half) return 'final'; }
   return null; }
 
+// The text shown for an alert: the plant's two lines with the planted bomb's own timer (the host's explodeAt − at: 40 s).
+export function alertText(k, d) { if (k !== 'planted') return ALERT_TEXT[k] || ''; const P = d?.round?.planted, s = P && Number.isFinite(P.explodeAt - P.at) ? Math.round((P.explodeAt - P.at) / 1000) : 40;
+  return ALERT_TEXT.planted + '\n' + ALERT_TEXT.plantedSub.replace('%s1', s); }
 export function createHudAlerts({ doc = globalThis.document } = {}) {
   if (!doc?.body) return { update() {}, get text() { return ''; } };
   if (!doc.getElementById('gd-alert-css')) { const st = doc.createElement('style'); st.id = 'gd-alert-css'; st.textContent = ALERTS_CSS; (doc.head || doc.body).append(st); }
@@ -62,7 +66,7 @@ export function createHudAlerts({ doc = globalThis.document } = {}) {
       if (r.phase === 'warmup') { const L = G.arena?.lobby, s = L && !L.started && L.until ? Math.max(0, Math.ceil((L.until - now) / 1000)) : -1;   // (the lobby's countdown, as arena-ui.js: none — just WARMUP)
         if (s !== wsec || !on) { wsec = s; show(s < 0 ? 'WARMUP' : 'WARMUP ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')); } prev = r.phase; until = 0; return; }
       wsec = -1;
-      if (r !== round || r.phase !== prev) { round = r; const k = alertFor(prev, d); prev = r.phase; if (k) { show(ALERT_TEXT[k]); until = now + SHOW_MS; } else if (!until) hide(); }
+      if (r !== round || r.phase !== prev) { round = r; const k = alertFor(prev, d); prev = r.phase; if (k) { show(alertText(k, d)); until = now + SHOW_MS; } else if (!until) hide(); }
       if (until && now > until) { until = 0; hide(); }
     },
   };

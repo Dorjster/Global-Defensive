@@ -46,4 +46,10 @@ applySkin([knife], null, false); check('skin off: the knife\'s reference release
 check('memory accounted (RGBA + mips) and within the 128 MiB budget', st0.bytes > 0 && st0.bytes <= T.SKIN_BUDGET && T.SKIN_BUDGET === 128 * 1024 * 1024, `${(st0.bytes / 1048576).toFixed(1)} MiB`);
 // no manifest (CI, a host without the import): nothing at all to fetch
 T.resetSkinTextures(); await T.loadSkinManifest(false, null); check('no manifest: no entries, CS2 finishes fall back (texEntry null)', T.texEntry('ak', 'cs2:cu_ak47_cobra') === null && T.skinManifest() === null);
+// (3b) an --fp2k bake (paint2k / mrw2k) at 2048 in your own view where the preset's first-person cap reaches it; 1024 on Low
+{ const P = await import('../dist/gd-preset.js'), M2 = JSON.parse(JSON.stringify(MAN)); Object.assign(M2.knives.aa_fade.models.karambit, { paint2k: 'karambit/f_paint2k.jpg', mrw2k: 'karambit/f_mrw2k.png' });
+  const run = async preset => { T.resetSkinTextures(); fetched.length = 0; P.setGdPresetNow(preset, true); T.setSkinGate(() => true); await T.loadSkinManifest(false, M2); T.texEntry('karambit', 'cs2k:aa_fade', 'fp'); T.acquire?.(T.texEntry('karambit', 'cs2k:aa_fade', 'fp')); T.want?.(T.texEntry('karambit', 'cs2k:aa_fade', 'fp'));
+    for (let i = 0; i < 20 && fetched.length < 2; i++) await tick(10); return fetched.map(f => [f.url.replace(/\?.*/, ''), f.size]); };
+  const hi = await run('High'), lo = await run('Low'); P.setGdPresetNow('Medium', false);
+  check('your own knife\'s --fp2k bake: 2048 on High (its paint2k / mrw2k), 1024 files on Low', hi.length === 2 && hi.every(([u, s]) => /2k\./.test(u) && s === 2048) && lo.length === 2 && lo.every(([u, s]) => !/2k\./.test(u) && s <= 1024), JSON.stringify(hi) + ' · ' + JSON.stringify(lo)); }
 console.log(`${bad ? 'FAIL' : 'PASS'}: skin textures · ${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

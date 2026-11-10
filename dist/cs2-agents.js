@@ -33,6 +33,7 @@ import { deathFall, DEATH_FALL_S } from './phys-smooth.js';
 import { gloveLook, gloveMaterial, gloveVersion } from './glove-assets.js';   // (the death fall's curve: package P)
 import { agentRig, startRagdoll, updateRagdoll, stopRagdoll, deathOf, deathCtx, loadCs2Ragdolls, trackVy } from './gd-ragdoll.js';   // (v53 DEATH: the death ragdoll — CS2's own when imported)
 import { useHitboxes } from './gd-hitboxes.js';   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
+import { flinchOf, flinchBuf, flinchTurn, FH, FS3, FS2, FS1, FS0, FP } from './gd-flinch.js';   // (2d: the hit flinch on the living — visual only, the hit boxes keep their pose)
 
 const templates = {}; let loading = null;
 // Load the imported agents (once): resolves to the sides that have one.
@@ -169,7 +170,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   body.traverse(o => { if (o.isMesh) o.layers.enable(CASTER); });   // (casts its shadow on a baked CS2 map: sun-shadows.js)
   const B = {}; body.traverse(o => { const n = o.name.toLowerCase(); if (o.isBone && POSED.includes(n) && !B[n]) B[n] = o; });
   const own = [], rim = { value: rimFor(1) }; if (lightAt) body.traverse(o => { if (o.isMesh) { o.material = [].concat(o.material).map(m => { const c = readable(m.clone()); c.userData = { rim }; own.push(c); return c; }); if (o.material.length === 1) o.material = o.material[0]; } });
-  let shade = 1, shadeAt = 0; const feetW = new THREE.Vector3();
+  let shade = 1, shadeAt = 0; const feetW = new THREE.Vector3(), FL = flinchBuf();   // (FL: this body's flinch, gd-flinch.js — filled each update while a hit is fresh)
   // (CS2 gloves: see setGloves below)
   let glRec = null, glV = -1, glMat = null, glSrc = null, glTint = false; const glTintC = new THREE.Color(), glMeshes = new Map();
   const dgMesh = (() => { let d = null; body.traverse(o => { if (!d && isDefaultGloves(o)) d = o; }); return d; })(), dgTpl = (() => { let d = null; T.scene.traverse(o => { if (!d && isDefaultGloves(o)) d = o; }); return d; })();
@@ -218,7 +219,9 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     if (ragOn) { if (gun) gun.visible = false; if (updateRagdoll(rag)) for (let i = 0; i < ragSkels.length; i++) bonesMoved(ragSkels[i]); if (fallG.visible === rag.catching) fallG.visible = !rag.catching; return; }   // (v53 DEATH final: not drawn while a late body catches up; its bones re-posed only when it moved — a sleeping body costs nothing)
     if (s.dead) { deadT = fallNew ? DEATH_FALL_S : deadT + dt; fall = deathFall(deadT); } else { deadT = 0; fall *= Math.exp(-dt * 7); } fallNew = false;
     fallG.rotation.x = -fall * Math.PI / 2; fallG.position.y = fall * 1.3;
-    if (A) { A.update(dt, s, g); return; }   // (the clips pose it)
+    // (2d) The hit flinch (gd-flinch.js: the host's blood records, ≤ 0.3 s): not on a falling body, nor while a plant / defuse moves the whole body.
+    const fl = !s.dead && fall < .05 && s.act !== 'plant' && s.act !== 'defuse' && flinchOf(p?.name, FL, g) ? FL : null;
+    if (A) { A.update(dt, s, g, fl); return; }   // (the clips pose it)
     for (let i = 0; i < skels.length; i++) bonesMoved(skels[i]);   // (the world matrices walked below are newer than the last pose: the sun's pass poses this body itself)
     const P = T.P, vm = st.speed / T.k, moving = Math.min(1, vm / 2), cr = st.crouch;   // vm: metres a second
     phase = (phase + dt * Math.PI * 2 * vm / 2.6) % (Math.PI * 2);
@@ -234,6 +237,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     dirW(1, 0, 0, rightW); dirW(0, 1, 0, upW); const lean = .05 + moving * .08 + cr * .28 + stance * .06, twist = sd * stance * (.24 + rifle * .24);
     turn(B.spine_0, rightW, lean * .5); turn(B.spine_2, rightW, lean * .5); turn(B.spine_1, upW, twist * .5); turn(B.spine_3, upW, twist * .5);
     turn(B.head_0, upW, -twist); turn(B.head_0, rightW, -lean * .8 + stance * rifle * .12); dirW(0, 0, 1, fwdW); turn(B.head_0, fwdW, -sd * stance * rifle * .14);   // rifles: the cheek down on the stock
+    if (fl) { flinchTurn(B.pelvis, fl, FP); flinchTurn(B.spine_0, fl, FS0); flinchTurn(B.spine_1, fl, FS1); flinchTurn(B.spine_2, fl, FS2, 1, .5); flinchTurn(B.spine_3, fl, FS3, 1, .5); flinchTurn(B.neck_0, fl, FH, B.neck_0 ? .4 : 0); flinchTurn(B.head_0, fl, FH, B.neck_0 ? .6 : 1); B.pelvis.updateMatrixWorld(true); }   // (2d: the flinch on the stance — parent before child; the legs' IK and the hands below follow it)
     // Legs: feet on the ground; the stance spreads them (left ahead, right back), walking strides; knees bend forward.
     const stride = Math.min(.42, vm * .075), lift = Math.min(.14, vm * .03); dirW(0, 0, 1, fwdW);
     for (const [s2, ph] of [['l', phase], ['r', phase + Math.PI]]) { const a = P['ankle_' + s2], right = s2 === 'r', spread = stance * (1 - cr);
@@ -447,6 +451,8 @@ function animator(body, T) {
   const holdBase = new THREE.Quaternion(), holdBaseC = new THREE.Quaternion(), s1clip = new THREE.Quaternion(); let baseOn = false, s1Kept = false;
   const spineUp = [spine, body.getObjectByName('spine_2'), body.getObjectByName('spine_3')].filter(Boolean), upKept = spineUp.slice(1).map(b => [b, b.quaternion.clone()]);   // (aim pitch: below)
   const armL = ['arm_upper_L', 'arm_lower_L', 'hand_L'].map(n => body.getObjectByName(n)), armOk = armL.every(Boolean); if (armOk) for (const b of armL) upKept.push([b, b.quaternion.clone()]);   // (the left hand's IK onto a stand-in gun: its clip values put back before each mixer pass too)
+  const boneOf = n => { let r = null; body.traverse(o => { if (!r && o.isBone && o.name.toLowerCase() === n) r = o; }); return r; }, neckB = boneOf('neck_0'), headB = boneOf('head_0'), s2B = boneOf('spine_2'), s3B = boneOf('spine_3');
+  for (const b of [pelvis, spine0, neckB, headB]) if (b && !upKept.some(u => u[0] === b)) upKept.push([b, b.quaternion.clone()]);   // (2d: the flinch turns these after the mixer — their clip values put back before each pass, or a still pose kept last frame's flinch and it built up)
   // The gun in the right hand. CS2's weapon bone (wpnPivot → wpn) hangs off the root, put by the clips where the hold's
   // own hips and chest put the hands; under the walk and run clips' hips (they lean, bob and sway) and the chest set as
   // above, the hands moved off it — other players saw the gun float beside the hands (5 units off at a run). So the pivot
@@ -483,7 +489,7 @@ function animator(body, T) {
     else if (offOn && wpn && wpn.parent === pivot) { fk(CLIPS.get(h + '/hold').full, [wpn], gm); gp.copy(T.hands.r.d).multiplyScalar(T.hands.r.palm * .5).applyMatrix4(hm.copy(offP).invert()).applyMatrix4(gm.invert()); carry.position.set(gp.x, 0, gp.z); } }
   function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0;
     if (oneFull) oneFull.setEffectiveWeight(0); oneFull = full ? get(name, 'lower') : null; if (oneFull) { oneFull.reset(); oneFull.setLoop(THREE.LoopOnce, 1); oneFull.clampWhenFinished = true; oneFull.timeScale = 1; } }
-  function update(dt, s, g) {
+  function update(dt, s, g, fl = null) {   // (fl: the hit flinch, gd-flinch.js — null without one)
     // Moving which way, relative to where the agent faces (−z in g)?
     const sp = s.speed || 0; g.getWorldQuaternion(fq); fv.set(0, 0, -1).applyQuaternion(fq);
     const fwd = (s.vx || 0) * fv.x + (s.vz || 0) * fv.z, right = -(s.vx || 0) * fv.z + (s.vz || 0) * fv.x, dirA = Math.atan2(right, fwd);
@@ -519,6 +525,8 @@ function animator(body, T) {
     pitch += (Math.max(-1.2, Math.min(1.2, s.pitch || 0)) * (s.dead ? 0 : 1) - pitch) * Math.min(1, dt * 12);
     if (spine && spine0 && pelvis && Math.abs(pitch) > 1e-3 && fw < .5) { aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
       for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pitch / 3)); aq.multiply(b.quaternion); } }
+    // (2d) The hit flinch (gd-flinch.js): over the pose and the aim, under the gun — the pivot below rides the hand, so the gun goes with the chest.
+    if (fl && !s.dead && fw < .5) { flinchTurn(pelvis, fl, FP); flinchTurn(spine0, fl, FS0); flinchTurn(spine, fl, FS1); flinchTurn(s2B, fl, FS2, 1, .5); flinchTurn(s3B, fl, FS3, 1, .5); flinchTurn(neckB, fl, FH, neckB ? .4 : 0); flinchTurn(headB, fl, FH, neckB ? .6 : 1); }
     if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); hm.multiply(cr > .5 ? offPC : offP).decompose(pivot.position, pivot.quaternion, pivot.scale); }   // the gun in the right hand
     // A stand-in gun (fitStandIn): the left wrist moved by the gap between CS2's grip and this gun's surface (in wpn's frame:
     // it follows the gun walking, aiming), two-bone IK with the elbow bent as the clip has it, the hand turned as the clip

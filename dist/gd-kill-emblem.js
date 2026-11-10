@@ -44,7 +44,30 @@
 // STATE MACHINE, per round: EMPTY (0 kills: the badge and line only, no card) --kill--> N = 1 … 5 (cards 1 … N in the
 // N-kill fan) --6th kill--> EXTRA (the 5-kill fan plus the extra card with the count) --a new round id (the next
 // freeze time starts; deathmatch: you respawn)--> EMPTY. Dead (spectating): all hidden; back alive: shown again.
-// On each kill the NEW card (card N, or the extra card) plays, on HTML elements, transform / opacity only:
+// HUD parity (the round's own tally): in a Defuse round (not warmup) the count and kinds come from the host's round
+// record — r.rk[key] kills and r.kc[key] their kinds (arena-defuse.js roundTally, gd-kill-kind.js) — not the 6-line kill
+// feed, so a page that joins or reconnects mid-round draws the cards it should (silently: no burst for kills it did not
+// see happen), and while you are dead and watch a team mate (update()'s watchedKey) the tally is HIS, as CS2's
+// spectator HUD shows it (nobody watched: hidden). A new kill in that record bursts as before. Deathmatch and warmup
+// keep reading the feed.
+// CS2's ANIMATION (the default, HUD option emblemFx 'cs2'; root class cs2) — measured frame by frame from the user's own
+// CS2 screen recording (60 fps; a motion reference only, nothing of it is in the repo), D = the disc's diameter:
+//   0          the badge's disc flashes almost white (.ke-bf), back to normal by ~400 ms (gone at 700);
+//   0–35 ms    an orange beam (#ff5a1f, ~1.1× the card wide — .55 D — and ~3.75 D tall, soft sides, its top fading)
+//              grows up from the disc behind the new card, turned with it in the fan (.ke-bm, a child of the card's flag);
+//   0–200 ms   the card slides up from behind the disc (CS2's own 0.2 s flag move, unchanged), white-hot (.ke-wh, gone by
+//              250 ms) over pale yellow #ffe27a (.ke-hy, cooling away 250 → 700 ms) over orange-red #d8452a (.ke-ht);
+//   35–700 ms  the beam holds, with a gentle flicker;
+//   700–900 ms the beam dissolves — its top first (scaled down to its base while it fades); the card dims a little
+//              (.ke-ht to .72: the beam's light is gone) and stays until the next freeze; older cards darker (.5).
+//   Multi-kill (2nd card on): the beam wider (~.7 D) and brighter, two orange flame puffs each side of the disc's base
+//   (~80–500 ms) and the bottom line flashing from the disc outwards — green #7dff6a (0–150 ms) → orange #ff7a2a (to
+//   ~350 ms) → normal by 800 ms (.ke-fx). The pips, the numbers, the fan, the extra card and the marks as below.
+//   (The plan's timing table put the beam's dissolve at 1.1–1.4 s; the recording, at its 60 fps — each captured frame
+//   doubled — shows the beam full to ~0.7 s and gone by ~0.87 s for two separate kills, so CS2_FX follows the recording.
+//   The card is drawn at the size measured from the user's still pictures, CARD_SCALE — the recording reads it a little
+//   smaller, ~.5 × .65 D against our .6 × .8 D, through its blur; not changed.)
+// Our older look (emblemFx 'extra') — on each kill the NEW card (card N, or the extra card) plays, on HTML elements, transform / opacity only:
 //   0–140 ms    pop-in, scale 1.35 → 1.0, ease-out-back (spec);   0–700 ms CS2's on-kill flash and spotlight;
 //   80–400 ms   a bright diagonal shine sweeps across it (320 ms, spec);
 //   120–450 ms  a lightning burst: 3–5 jagged arcs out from its rim, a small flash and sparks (spec 250–350 ms) — gold /
@@ -53,12 +76,13 @@
 // The older cards pulse at the same time. The 3rd, 4th and 5th kill burst bigger (tiers 1–3), the ace (5th) adds a ring
 // wave. Wallbang, no-scope, through-smoke and blind kills carry a small mark on the card's left edge (the kill feed's
 // marks: CS2's when imported). "Reduce flashes" (the preference reduceFlashes, or the system's reduced motion) tones
-// the flash, lightning, sparks, glow and ring down.
+// the flash, lightning, sparks, glow and ring down (CS2's look: the disc / card flashes and the beam fainter, no puffs or
+// line flash).
 // A delayed part's first keyframe is invisible (opacity 0): nothing shows before its moment.
 // ART: CS2's kill_1 … kill_5, kill_extra, the pips and the team logos (panorama/images/icons/ui/{t,ct}_logo_1c) when
 // tools/import-cs2-killfeed.mjs imported them (user-assets, never shipped): drawn as CSS masks in the gold (the cards
 // as luminance masks: their black fill clear, the outline and number gold); otherwise our own drawings in the same
-// layout. The shine, the lightning and the glow are always ours.
+// layout. The beam, the flashes, the shine, the lightning and the glow are always ours (CSS gradients).
 // COST: ONE node set (6 flags with every pip, their bursts, the badge) is built when the HUD is made and reused every
 // round. A kill only assigns class strings from tables built at load (the fan is CSS rules per count class; an
 // animation restarts by switching between two identically keyed names — no forced reflow) and, past five, a count
@@ -69,6 +93,8 @@
 import { gdView } from './gd-display.js';
 import { HUD_BLUR, setBadgeBlur } from './gd-hud-blur.js';   // (v53 PERF4X: the badge's world blur drawn by graphics.js's last pass while HUD_BLUR.ready — class 'glb' then drops the page's backdrop filter)
 import { loadHudPrefs, hudColorOf, PLAYER_COLORS, TEAM_COLOR } from './gd-hud-prefs.js';   // (v53 stage 4: CS2's HUD colour, your player colour, the HUD scale)
+import { KIND, KIND_N, PIP_NAMES, pipKind, MARK_KEYS, markBits, SKULL_D, kindAt, marksAt } from './gd-kill-kind.js';   // (HUD parity: the kinds shared with the host's round record, r.kc)
+export { KIND, PIP_NAMES, pipKind, MARK_KEYS, markBits, SKULL_D };
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -113,13 +139,7 @@ export function fanGeometry(n) {
       const X = px * c - py * s + tx, Y = px * s + py * c + PIVOT + ty - CARD_CY; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; } }
   return { h: h / BADGE, top: (-y0 - BADGE / 2) / BADGE, fan: (x1 - x0) / BADGE };
 }
-// Kill kinds: which pip a card shows (CS2's .HUD--KillN--<kind> classes).
-export const KIND = { body: 0, head: 1, slash: 2, blast: 3, burn: 4, shock: 5 }; const KIND_N = 6;
-export const PIP_NAMES = ['default', 'headshot', 'slash', 'blast', 'burn', 'shock'];
-export const pipKind = (wid, head) => head ? 1 : wid === 'knife' || wid === 'karambit' || String(wid || '').startsWith('knife') ? 2 : wid === 'he' ? 3 : wid === 'molotov' || wid === 'incendiary' ? 4 : wid === 'taser' || wid === 'zeus' ? 5 : 0;
-// Marks (bits): wallbang 1 · no-scope 2 · through smoke 4 · blind 8 (the kill feed's f.how — combat-logic.js).
-export const MARK_KEYS = ['wallbang', 'noscope', 'smoke', 'blind'];
-export const markBits = how => !how ? 0 : (how.wallbang ? 1 : 0) | (how.noscope ? 2 : 0) | (how.smoke ? 4 : 0) | (how.blind ? 8 : 0);
+// Kill kinds (which pip a card shows, CS2's .HUD--KillN--<kind> classes) and marks: gd-kill-kind.js (re-exported above).
 // A card's animation state: 0 still · 1 / 2 the new-kill burst (two names: switching restarts it) · 3 / 4 a pulse.
 const ANIM = ['', ' nA', ' nB', ' pA', ' pB'], MARK_CLS = ['', ' mw', ' mn', ' ms', ' mb'];
 export const EMBLEM_CLASS = [];   // [((kind * 16 + marks) * 5 + anim)] → the card's class string
@@ -129,15 +149,20 @@ const cardClass = (kind, marks, anim) => EMBLEM_CLASS[(kind * 16 + marks) * 5 + 
 // Burst size by kill number: 1st–2nd tier 0, 3rd 1, 4th 2, 5th (ace) 3 + ring, past 5 tier 3.
 export const TIER_CLASS = ['ke-bx', 'ke-bx t1', 'ke-bx t2', 'ke-bx t3', 'ke-bx t3 ace'];
 export const tierOf = n => n >= 6 ? 3 : n === 5 ? 4 : n === 4 ? 2 : n === 3 ? 1 : 0;
-// The root: count (0 … 5, x = extra) · reduce flashes · team.
+// The root: count (0 … 5, x = extra) · reduce flashes · team · CS2's animation (cs2) or our extra one.
 const NCLS = ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'nx'];
-export const ROOT_CLASS = []; for (let c = 0; c < 7; c++) for (let rf = 0; rf < 2; rf++) for (let ct = 0; ct < 2; ct++) ROOT_CLASS.push('gd-ke ' + NCLS[c] + (rf ? ' rf' : '') + (ct ? ' ct' : ' t'));
-const rootClass = (n, rf, ct) => ROOT_CLASS[((n > SLOTS ? 6 : n) * 2 + (rf ? 1 : 0)) * 2 + (ct ? 1 : 0)];
+export const ROOT_CLASS = []; for (let c = 0; c < 7; c++) for (let rf = 0; rf < 2; rf++) for (let ct = 0; ct < 2; ct++) for (let cs = 0; cs < 2; cs++) ROOT_CLASS.push('gd-ke ' + NCLS[c] + (rf ? ' rf' : '') + (ct ? ' ct' : ' t') + (cs ? ' cs2' : ''));
+const rootClassOf = (n, rf, ct, cs) => ROOT_CLASS[(((n > SLOTS ? 6 : n) * 2 + (rf ? 1 : 0)) * 2 + (ct ? 1 : 0)) * 2 + (cs ? 1 : 0)];
+// CS2's animation (see the top; ms from the kill): the beam, the disc's flash, the card's heat, the line flash, the puffs.
+export const CS2_FX = { beamMs: 900, beamGrowMs: 35, beamHoldMs: 700, discMs: 700, whiteMs: 250, heatMs: 950, yellowMs: 250, coolMs: 700, lineMs: 800, puffMs: 420, puffDelayMs: 80, rest: .72, older: .5 };
+const BEAM_W = CARD.w * 1.1, BEAM_H = 3.75 * 64;   // px at 1080 p (≈ 1.1× the card wide, 3.75 badge diameters tall; a multi-kill's 1.27× wider)
+// The trigger classes (two of each: switching restarts the animations, as the cards do): the badge's flash, the fx layer
+// (A / B, m: a multi-kill — puffs and the line flash).
+const BD_CLS = ['ke-bd', 'ke-bd A', 'ke-bd B'], FX_CLS = ['ke-fx', 'ke-fx A', 'ke-fx B', 'ke-fx A m', 'ke-fx B m'];
 const COUNT = []; for (let i = 0; i < 100; i++) COUNT.push(String(i)); COUNT.push('99+');   // (the extra card's count)
 
 // ── Our own art (original drawings in CS2's layout; CS2's files replace them when imported) ──
-// Pips, each drawn in a 10 × 10 box (gold: currentColor; holes by the even-odd rule).
-const SKULL_D = 'M5 .5C2.3.5.7 2.3.7 4.6c0 1.5.7 2.6 1.6 3.2V9c0 .3.2.5.5.5h4.4c.3 0 .5-.2.5-.5V7.8c.9-.6 1.6-1.7 1.6-3.2C9.3 2.3 7.7.5 5 .5zM2.3 4.9a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0zM5.4 4.9a1.15 1.15 0 1 0 2.3 0 1.15 1.15 0 1 0-2.3 0zM5 6.2l-.55 1h1.1zM3.9 8.3h.4v1.2h-.4zM5.7 8.3h.4v1.2h-.4z';
+// Pips, each drawn in a 10 × 10 box (gold: currentColor; holes by the even-odd rule). SKULL_D: gd-kill-kind.js.
 const starD = (cx, cy, ro, ri, pts) => { let d = ''; for (let i = 0; i < pts * 2; i++) { const r = i & 1 ? ri : ro, a = Math.PI * i / pts - Math.PI / 2; d += (i ? 'L' : 'M') + (cx + Math.cos(a) * r).toFixed(2) + ' ' + (cy + Math.sin(a) * r).toFixed(2); } return d + 'z'; };
 const PIP_D = [
   SKULL_D,                                                                                   // default: a skull
@@ -227,8 +252,9 @@ for (let k = 0; k <= EN; k++) { EIO[k] = bezier(.42, 0, .58, 1, k / EN); CSC[1][
 //   n: a count change noted by a kill / clear (n[i]: burst −1 cleared / 0 / 1 / 2, n[FLAGS]: the count, −1 none) — only
 //      integers on the kill path (and its clock, e[2]); applied at the next tick, as from that moment;
 //   e: 0 when the last move ends, 1 the clock (update()'s host ms — performance.now() would box a number per call),
-//      3 4 5 the badge's centre x, y and the fit's scale (window CSS px); f: 0 dirty, 1 the count shown, 2 shown.
-export function cardsNew() { const S = { m: new Float64Array(FLAGS * 8), k: new Uint8Array(FLAGS), n: new Int8Array(FLAGS + 1), e: new Float64Array(6), f: new Int32Array(3) };
+//      3 4 5 the badge's centre x, y and the fit's scale (window CSS px); f: 0 dirty, 1 the count shown, 2 shown,
+//      3 CS2's animation (no pop / pulse scale: its cards only slide).
+export function cardsNew() { const S = { m: new Float64Array(FLAGS * 8), k: new Uint8Array(FLAGS), n: new Int8Array(FLAGS + 1), e: new Float64Array(6), f: new Int32Array(4) };
   for (let i = 0; i < FLAGS; i++) { S.m[i * 8 + 1] = S.m[i * 8 + 4] = HIDDEN_Y; S.m[i * 8 + 6] = -1e9; } S.n[FLAGS] = -1; S.e[0] = -1e9; S.e[5] = 1; S.f[0] = 1; return S; }
 export function cardsMoveS(S, c, newest) { const N = S.n; N[FLAGS] = c; S.e[2] = S.e[1];   // (the move's time: the clock of the update() it came in)
   for (let i = 0; i < FLAGS; i++) N[i] = newest === undefined ? -1 : CARD_ON[c * FLAGS + i] !== 1 ? -1 : i === newest ? 1 : newest >= 0 ? 2 : 0;
@@ -237,7 +263,7 @@ function cardsApplyS(S) { const N = S.n, M = S.m, K = S.k, c = N[FLAGS]; if (c <
   for (let i = 0; i < FLAGS; i++) { const o = i * 8, a = (c * FLAGS + i) * 3;
     if (M[o + 3] !== CARD_AT[a] || M[o + 4] !== CARD_AT[a + 1] || M[o + 5] !== CARD_AT[a + 2]) { const u = (t - M[o + 6]) / FLAG_MS, f = u <= 0 ? 0 : u >= 1 ? EN : u * EN, k = Math.min(EN - 1, f | 0), e = EIO[k] + (EIO[k + 1] - EIO[k]) * (f - k);
       M[o] += (M[o + 3] - M[o]) * e; M[o + 1] += (M[o + 4] - M[o + 1]) * e; M[o + 2] += (M[o + 5] - M[o + 2]) * e; M[o + 3] = CARD_AT[a]; M[o + 4] = CARD_AT[a + 1]; M[o + 5] = CARD_AT[a + 2]; M[o + 6] = t; }
-    const b = N[i]; if (b < 0) K[i] = 0; else if (b > 0) { K[i] = b; M[o + 7] = t; } }
+    const b = N[i]; if (b < 0) K[i] = 0; else if (b > 0) { K[i] = S.f[3] ? 0 : b; M[o + 7] = t; } }
   S.e[0] = t + 260; }
 // once per update(): the clock, whether the cards show, and — while one moves, or after a change — their shapes
 export function cardsTickS(S, now, show) { const E = S.e, F = S.f; if (typeof now === 'number' && now === now) E[1] = now; const sh = show ? 1 : 0; if (F[2] !== sh) { F[2] = sh; F[0] = 1; }
@@ -267,6 +293,37 @@ function holesCSS() { let s = ''; const A = [0, 0], B = [0, 0], W = CARD.w + 2 *
     const u = `url("data:image/svg+xml,${svg.replace(/</g, '%3C').replace(/>/g, '%3E').replace(/"/g, "'")}")`;
     s += `.gd-ke.glb.${c === 6 ? 'nx' : 'n' + c} .ke-f${i + 1} .ke-st{-webkit-mask-image:${u};mask-image:${u}}`; }
   return s; }
+// CS2's animation (root class cs2, see the top): our extra effects off, the beam, the flashes and the card's heat on —
+// every keyframe transform / opacity, every element an HTML <i>, two names per animation (A / B restarts it).
+function cs2CSS() { const C = CS2_FX, pc = (ms, of) => +(ms / of * 100).toFixed(1) + '%', two = (nm, body) => `@keyframes ${nm}0{${body}}@keyframes ${nm}1{${body}}`;
+  let older = ''; for (let n = 2; n <= SLOTS + 1; n++) for (let k = 0; k < (n > SLOTS ? SLOTS : n - 1); k++) older += `${older ? ',' : ''}.gd-ke.cs2.${n > SLOTS ? 'nx' : 'n' + n} .ke-f${k + 1} .ke-ht`;
+  const B = C.beamMs, top = CARD.h / 2 + CARD_CY - BADGE / 2 + 4;   // (the beam's foot: just under the disc's top edge, in the flag's own frame)
+  return `.gd-ke:not(.cs2) .ke-bm,.gd-ke:not(.cs2) .ke-ht,.gd-ke:not(.cs2) .ke-hy,.gd-ke:not(.cs2) .ke-bf,.gd-ke:not(.cs2) .ke-fx{display:none}
+.gd-ke.cs2 .ke-sh,.gd-ke.cs2 .ke-bx,.gd-ke.cs2 .ke-gl,.gd-ke.cs2 .ke-spot{display:none}
+.gd-ke.cs2 .nA,.gd-ke.cs2 .nB,.gd-ke.cs2 .pA,.gd-ke.cs2 .pB{animation:none}
+.ke-bm{position:absolute;z-index:-1;left:${px((CARD.w - BEAM_W) / 2)};top:${px(top - BEAM_H)};width:${px(BEAM_W)};height:${BEAM_H}px;transform-origin:50% 100%;opacity:0;background:linear-gradient(0deg,#ff5a1f,#ff5a1f 45%,#ff5a1fb0 75%,#ff5a1f00);-webkit-mask-image:linear-gradient(90deg,#0000,#000 24%,#000 76%,#0000);mask-image:linear-gradient(90deg,#0000,#000 24%,#000 76%,#0000)}
+.gd-ke.cs2:not(.n1) .ke-bm{left:${px((CARD.w - BEAM_W * 1.27) / 2)};width:${px(BEAM_W * 1.27)};background:linear-gradient(0deg,#ff8a3a,#ff6a24 45%,#ff5a1fc0 75%,#ff5a1f00)}
+.ke-ht,.ke-hy{position:absolute;inset:0;border-radius:${px(4.8 * UC)};opacity:0}.ke-ht{background:#d8452a;opacity:${C.rest}}.ke-hy{background:#ffe27a}${older}{opacity:${C.older}}
+.ke-bf{position:absolute;inset:0;border-radius:50%;background:#fff;opacity:0}
+.ke-fx{position:absolute;left:0;top:0;width:0;height:0}.ke-lf{position:absolute;left:-240px;top:-1.5px;width:480px;height:3px;opacity:0;transform:scaleX(.15)}.ke-lf.g{background:linear-gradient(90deg,#7dff6a00,#7dff6a 30%,#7dff6a 70%,#7dff6a00)}.ke-lf.o{background:linear-gradient(90deg,#ff7a2a00,#ff7a2a 25%,#ff7a2a 75%,#ff7a2a00)}
+.ke-pf{position:absolute;top:-22px;width:28px;height:28px;margin-left:-14px;border-radius:50%;opacity:0;background:radial-gradient(closest-side,#ffd27a,#ff7a2acc 45%,#ff5a1f00)}.ke-pf.l1{left:-${BADGE / 2 + 2}px}.ke-pf.l2{left:-${BADGE / 2 + 14}px;top:-14px}.ke-pf.r1{left:${BADGE / 2 + 2}px}.ke-pf.r2{left:${BADGE / 2 + 14}px;top:-14px}
+.gd-ke.cs2 .nA~.ke-bm{animation:ke-bm0 ${B}ms linear both}.gd-ke.cs2 .nB~.ke-bm{animation:ke-bm1 ${B}ms linear both}
+.gd-ke.cs2 .nA .ke-wh{animation:ke-cw0 ${C.discMs}ms linear both}.gd-ke.cs2 .nB .ke-wh{animation:ke-cw1 ${C.discMs}ms linear both}
+.gd-ke.cs2 .nA .ke-hy{animation:ke-hy0 ${C.heatMs}ms linear both}.gd-ke.cs2 .nB .ke-hy{animation:ke-hy1 ${C.heatMs}ms linear both}
+.gd-ke.cs2 .nA .ke-ht{animation:ke-ht0 ${C.heatMs}ms linear both}.gd-ke.cs2 .nB .ke-ht{animation:ke-ht1 ${C.heatMs}ms linear both}
+.gd-ke.cs2 .ke-bd.A .ke-bf{animation:ke-bf0 ${C.discMs}ms ease-out both}.gd-ke.cs2 .ke-bd.B .ke-bf{animation:ke-bf1 ${C.discMs}ms ease-out both}
+.gd-ke.cs2 .ke-fx.A.m .ke-lf.g{animation:ke-lg0 ${C.lineMs}ms linear both}.gd-ke.cs2 .ke-fx.B.m .ke-lf.g{animation:ke-lg1 ${C.lineMs}ms linear both}
+.gd-ke.cs2 .ke-fx.A.m .ke-lf.o{animation:ke-lo0 ${C.lineMs}ms linear both}.gd-ke.cs2 .ke-fx.B.m .ke-lf.o{animation:ke-lo1 ${C.lineMs}ms linear both}
+.gd-ke.cs2 .ke-fx.A.m .ke-pf{animation:ke-pf0 ${C.puffMs}ms ${C.puffDelayMs}ms ease-out both}.gd-ke.cs2 .ke-fx.B.m .ke-pf{animation:ke-pf1 ${C.puffMs}ms ${C.puffDelayMs}ms ease-out both}.gd-ke.cs2 .ke-fx .ke-pf.l2,.gd-ke.cs2 .ke-fx .ke-pf.r2{animation-delay:${C.puffDelayMs + 90}ms}
+.gd-ke.cs2.rf .ke-bm{background:linear-gradient(0deg,#ff5a1f66,#ff5a1f00)}.rf .ke-bf{background:#ffffff40}.gd-ke.cs2.rf .ke-hy{background:#ffe27a80}.rf .ke-pf,.rf .ke-lf{display:none}
+${two('ke-bm', `0%{opacity:0;transform:scaleY(.2)}${pc(C.beamGrowMs, B)}{opacity:1;transform:scaleY(1)}30%{opacity:.9}42%{opacity:1}55%{opacity:.88}66%{opacity:1}${pc(C.beamHoldMs, B)}{opacity:1;transform:scaleY(1)}100%{opacity:0;transform:scaleY(.5)}`)}
+${two('ke-cw', `0%{opacity:1}${pc(50, C.discMs)}{opacity:1}${pc(C.whiteMs, C.discMs)}{opacity:0}100%{opacity:0}`)}
+${two('ke-hy', `0%{opacity:1}${pc(C.yellowMs, C.heatMs)}{opacity:1}${pc(C.coolMs, C.heatMs)}{opacity:0}100%{opacity:0}`)}
+${two('ke-ht', `0%{opacity:1}${pc(C.beamHoldMs, C.heatMs)}{opacity:1}${pc(C.beamMs, C.heatMs)}{opacity:${C.rest}}100%{opacity:${C.rest}}`)}
+${two('ke-bf', `0%{opacity:.92}${pc(50, C.discMs)}{opacity:.92}${pc(400, C.discMs)}{opacity:.12}100%{opacity:0}`)}
+${two('ke-lg', `0%{opacity:1;transform:scaleX(.15)}${pc(150, C.lineMs)}{opacity:1;transform:scaleX(1)}${pc(240, C.lineMs)}{opacity:0;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}`)}
+${two('ke-lo', `0%{opacity:0;transform:scaleX(.3)}${pc(100, C.lineMs)}{opacity:0;transform:scaleX(.6)}${pc(220, C.lineMs)}{opacity:1;transform:scaleX(1)}${pc(350, C.lineMs)}{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}`)}
+${two('ke-pf', `0%{opacity:0;transform:translate3d(0,0,0) scale(.4)}30%{opacity:.9;transform:translate3d(0,-6px,0) scale(1)}100%{opacity:0;transform:translate3d(0,-22px,0) scale(1.45)}`)}`; }
 export const KILL_EMBLEM_CSS = `
 .gd-ke{position:fixed;left:0;top:0;width:0;height:0;z-index:36;pointer-events:none;transform-origin:0 0;--g:#eabe54;--ring:#88cef5;--tm:#eabe54}.gd-ke[hidden]{display:none}
 .ke-ln{position:absolute;top:-.5px;width:240px;height:1px;opacity:.85}.ke-ln.l{right:0;background:linear-gradient(270deg,var(--g),transparent)}.ke-ln.r{left:0;background:linear-gradient(90deg,var(--g),transparent)}
@@ -326,6 +383,7 @@ ${fanCSS()}
 @keyframes ke-ar0{0%{opacity:0;transform:scale(.8)}8%{opacity:1}22%{opacity:.2}34%{opacity:1;transform:scale(.97)}52%{opacity:.5}66%{opacity:1}100%{opacity:0;transform:scale(1.12)}}@keyframes ke-ar1{0%{opacity:0;transform:scale(.8)}8%{opacity:1}22%{opacity:.2}34%{opacity:1;transform:scale(.97)}52%{opacity:.5}66%{opacity:1}100%{opacity:0;transform:scale(1.12)}}
 @keyframes ke-spk0{0%{opacity:0;transform:translateY(-20px) scale(1)}1%{opacity:1;transform:translateY(-20px) scale(1)}100%{opacity:0;transform:translateY(-40px) scale(.3)}}@keyframes ke-spk1{0%{opacity:0;transform:translateY(-20px) scale(1)}1%{opacity:1;transform:translateY(-20px) scale(1)}100%{opacity:0;transform:translateY(-40px) scale(.3)}}
 @keyframes ke-rg0{0%{opacity:0;transform:scale(.3)}1%{opacity:.95;transform:scale(.32)}100%{opacity:0;transform:scale(3.4)}}@keyframes ke-rg1{0%{opacity:0;transform:scale(.3)}1%{opacity:.95;transform:scale(.32)}100%{opacity:0;transform:scale(3.4)}}
+${cs2CSS()}
 .gd-dp{position:fixed;left:50%;bottom:84px;z-index:39;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 14px 7px 12px;border-radius:6px;background:linear-gradient(90deg,#3a0c0ce6,#160909e0);border:1px solid #ff5a4a66;color:#fff;font:700 14px system-ui;text-shadow:0 1px 2px #000;pointer-events:none;animation:gd-dp-in .22s ease-out both}.gd-dp[hidden]{display:none}
 .gd-dp small{font:700 10px system-ui;letter-spacing:.14em;color:#ffb0a8}.gd-dp b{font-size:16px}.gd-dp .hp{font:700 12px ui-monospace,Menlo,monospace;color:#cfd8de}.gd-dp .kw{height:24px;width:auto;max-width:110px;filter:drop-shadow(0 0 1px #000)}.gd-dp .wi{height:20px;max-width:64px;object-fit:contain;filter:brightness(0) invert(1) drop-shadow(0 0 1px #000)}.gd-dp .km{height:20px;width:20px;filter:drop-shadow(0 0 1px #000)}.gd-dp .hs{color:#ff6b5a}.gd-dp svg{flex:none}
 @keyframes gd-dp-in{0%{opacity:0;transform:translate(-50%,8px)}100%{opacity:1;transform:translate(-50%,0)}}`;
@@ -339,8 +397,9 @@ const maskHTML = (url, lum) => { const u = String(url).replace(/["'()\\\s]/g, c 
 
 // The tally. art: { url(group, name) → URL | null — CS2's picture when imported: group 'card' (1 … 5, 'extra'), 'pip'
 // (PIP_NAMES), 'logo' ('t', 'ct') — and mark(key, ours) → html } (arena-ui.js: the kill feed's icons). Returns
-// { root, kill(kind, marks), clear(), update(on, G, me, now), setArt(art), setReduce(b), setScale(k), count }.
-export function createKillEmblems({ doc = globalThis.document, parent = doc?.body, art = null, reduce = false } = {}) {
+// { root, kill(kind, marks), set(count, kc), clear(), update(on, G, me, now, watchedKey), setArt(art), setReduce(b),
+// setFx(mode), setScale(k), count }. fx: 'cs2' (CS2's animation) | 'extra' (ours) — default the HUD option emblemFx.
+export function createKillEmblems({ doc = globalThis.document, parent = doc?.body, art = null, reduce = false, fx = null } = {}) {
   const url = (g, n) => { try { return art?.url?.(g, n) || null; } catch { return null; } };
   const cardHTML = i => { const u = url('card', i < SLOTS ? String(i + 1) : 'extra'); return u ? maskHTML(u, true) : i === SLOTS - 1 ? OWN_ACE : OWN_CARD(i < SLOTS ? String(i + 1) : ''); };   // (the 5th: the ace card, CS2's kill_5 — a spade and an A, ours drawn the same way)
   const plainHTML = () => { const u = url('card', 'extra'); return u ? maskHTML(u, true) : OWN_CARD(''); };   // (an older card: CS2's kill_extra — the card without a number — or ours)
@@ -352,22 +411,23 @@ export function createKillEmblems({ doc = globalThis.document, parent = doc?.bod
   for (let i = 0; i < FLAGS; i++) {
     let ic = ''; for (let k = 0; k < KIND_N; k++) ic += `<span class="ke-p k${k}">${pipHTML(k)}</span>`;
     let mk = ''; for (let b = 0; b < 4; b++) mk += `<span class="ke-m${MARK_CLS[b + 1]}">${markHTML(MARK_KEYS[b])}</span>`;
-    h += `<div class="ke-f ke-f${i + 1}"><div class="${cardClass(0, 0, 0)}"><i class="ke-spot"></i><i class="ke-gl"></i><span class="ke-st"><span class="ke-si"><span class="ke-bw">${bgHTML()}</span><i class="ke-dt"></i><span class="ke-cd">${cardHTML(i)}</span>${i < SLOTS - 1 ? `<span class="ke-cp">${plainHTML()}</span>` : ''}${ic}${i === SLOTS ? '<b class="ke-cn"></b>' : ''}${mk}</span></span><i class="ke-wh"></i><span class="ke-cl"><i class="ke-sh"></i></span></div>`
+    h += `<div class="ke-f ke-f${i + 1}"><div class="${cardClass(0, 0, 0)}"><i class="ke-spot"></i><i class="ke-gl"></i><span class="ke-st"><span class="ke-si"><span class="ke-bw">${bgHTML()}</span><i class="ke-dt"></i><i class="ke-ht"></i><i class="ke-hy"></i><span class="ke-cd">${cardHTML(i)}</span>${i < SLOTS - 1 ? `<span class="ke-cp">${plainHTML()}</span>` : ''}${ic}${i === SLOTS ? '<b class="ke-cn"></b>' : ''}${mk}</span></span><i class="ke-wh"></i><span class="ke-cl"><i class="ke-sh"></i></span></div><i class="ke-bm"></i>`
       + `<div class="${TIER_CLASS[0]}"><div class="ke-fw"><i class="ke-fl"></i></div>${arcsHTML(i * 7 + 3)}${SPARK_HTML(i)}<i class="ke-rg"></i></div></div>`; }
-  h += `</div><div class="ke-bd"><span class="ke-lg t">${logoHTML('t')}</span><span class="ke-lg ct">${logoHTML('ct')}</span></div>`;
-  const root = doc.createElement('div'); root.id = 'gd-ke'; root.className = rootClass(0, reduce, false); root.hidden = true; root.innerHTML = h;
+  h += `</div><div class="ke-fx"><i class="ke-lf g"></i><i class="ke-lf o"></i><i class="ke-pf l1"></i><i class="ke-pf l2"></i><i class="ke-pf r1"></i><i class="ke-pf r2"></i></div><div class="ke-bd"><span class="ke-lg t">${logoHTML('t')}</span><span class="ke-lg ct">${logoHTML('ct')}</span><i class="ke-bf"></i></div>`;   // (CS2's look: the line flash and the flame puffs, the disc's flash)
+  let cs = (fx ?? loadHudPrefs().emblemFx) !== 'extra';
+  const root = doc.createElement('div'); root.id = 'gd-ke'; root.className = rootClassOf(0, reduce, false, cs); root.hidden = true; root.innerHTML = h;
   if (doc.getElementById && !doc.getElementById('gd-ke-css')) { const css = doc.createElement('style'); css.id = 'gd-ke-css'; css.textContent = KILL_EMBLEM_CSS; (doc.head || doc.body).append?.(css); }
   parent?.append?.(root);
   // CS2's card dots (bluedots_large, tools/import-cs2-hud.mjs → user-assets/icons/hud/hud.json "kill_dots"), once per page.
   if (typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) fetch('/user-assets/icons/hud/hud.json').then(r => r.ok ? r.json() : null).then(m => { const f = m?.icons?.kill_dots; if (!f) return; setVar('--dots', `url('/user-assets/icons/hud/${encodeURIComponent(f)}?h=${encodeURIComponent(m.hash || '')}')`); setVar('--dots-size', '360px 360px'); setVar('--dots-o', '.2'); }).catch(() => {});
   const F = []; const q = (el, s) => el.querySelector(s);
   for (let i = 0; i < FLAGS; i++) { const f = q(root, '.ke-f' + (i + 1)); F.push({ f, c: q(f, '.ke-c'), bx: q(f, '.ke-bx'), cd: q(f, '.ke-cd'), cp: q(f, '.ke-cp'), bw: q(f, '.ke-bw'), cn: i === SLOTS ? q(f, '.ke-cn') : null, ic: f.querySelectorAll('.ke-p'), mk: f.querySelectorAll('.ke-m'), par: 0 }); }
-  const LG = root.querySelectorAll('.ke-lg');
+  const LG = root.querySelectorAll('.ke-lg'), BD = q(root, '.ke-bd'), FXL = q(root, '.ke-fx'); let fxPar = 0;
   // The round's kills: kind and marks of the first five (CS2's flags 1–5 keep theirs) and the newest (the extra card).
   const KK = new Uint8Array(SLOTS), KM = new Uint8Array(SLOTS); let n = 0, rf = !!reduce, ct = false, lastKind = 0, lastMarks = 0;
   // Feed reading state: the newest feed time taken, and the victims already taken at that same millisecond (a
   // collateral: two kills in one host ms).
-  let lastAt = -Infinity, sameN = 0, lastRound, wasDown = false; const SAME = [null, null, null, null];
+  let lastAt = -Infinity, sameN = 0, lastRound, wasDown = false, shownKey = null; const SAME = [null, null, null, null];   // (shownKey: whose round tally the cards show — yours, or the team mate you watch)
   // Names → keys, once each (no string made per feed line or frame); a fresh map past 256 names.
   const KEYS = new Map(); const kOf = nm => { let k = KEYS.get(nm); if (k === undefined) { if (KEYS.size > 256) KEYS.clear(); k = key(nm); KEYS.set(nm, k); } return k; };
   // Screen fit: the badge's centre over the picture's bottom centre, CS2's 1080 p pixels scaled by its height.
@@ -384,7 +444,7 @@ export function createKillEmblems({ doc = globalThis.document, parent = doc?.bod
     BB.x = +(X + W / 2).toFixed(1); BB.y = +(Y + H - BADGE_BOTTOM * k).toFixed(1); BB.r = BADGE / 2 * +k.toFixed(4); BB.s = 2 * +k.toFixed(4); BB.k = +k.toFixed(4); CS.e[3] = BB.x; CS.e[4] = BB.y; CS.e[5] = BB.k; CS.f[0] = 1; }
   const BB = { x: 0, y: 0, r: 0, s: 0, k: 1 }; let glb = false;   // (v53 PERF4X)
   // (v53 PERF4X review) the cards' world blur: this emblem's state for the module's card functions (see cardsNew)
-  const CS = cardsNew();
+  const CS = cardsNew(); CS.f[3] = cs ? 1 : 0;
   const cardsMove = (c, newest) => cardsMoveS(CS, c, newest), cardsTick = (now, show) => cardsTickS(CS, now, show);
   // Colours (v53 stage 4, verified against the user's two CS2 pictures with CS2's csgostyles.vcss values): the cards, their
   // numbers / pips and the line take the HUD colour (cl_hud_color: picture 1 Team Color = t-color #eabe54 — sampled
@@ -393,13 +453,14 @@ export function createKillEmblems({ doc = globalThis.document, parent = doc?.bod
   // color-player-green rgb(29, 162, 132) — sampled (79, 149, 133)); the logo is your team's colour (gold in both
   // pictures). Not a rule per kill count: the same kill count would look the same with the same settings. Written
   // only when a colour changes (a new round, side or HUD option).
-  let hudPrefs = loadHudPrefs(), colCard = '', colRing = '', colLogo = '', colRound;
-  function colors(ts, me) { colRound = lastRound; let slot = 0, i = 0; const side = ts?.[me] || 't'; if (ts) for (const k in ts) { if (ts[k] !== side) continue; if (k === me) { slot = i; break; } i++; }
+  let hudPrefs = loadHudPrefs(), colCard = '', colRing = '', colLogo = '', colRound, colKey = null;
+  function colors(ts, me) { colRound = lastRound; colKey = me; let slot = 0, i = 0; const side = ts?.[me] || 't'; if (ts) for (const k in ts) { if (ts[k] !== side) continue; if (k === me) { slot = i; break; } i++; }
     const c = hudColorOf(hudPrefs, side, slot), r = PLAYER_COLORS[slot % 5], l = side === 'ct' ? TEAM_COLOR.ct : TEAM_COLOR.t;
     if (c !== colCard) { colCard = c; setVar('--g', c); } if (r !== colRing) { colRing = r; setVar('--ring', r); } if (l !== colLogo) { colLogo = l; setVar('--tm', l); } }
   const setVar = (k, v) => { const st = root.style; if (typeof st.setProperty === 'function') st.setProperty(k, v); else st[k] = v; };
-  globalThis.addEventListener?.('gd-hud-prefs', e => { hudPrefs = e.detail || loadHudPrefs(); api.setScale(hudPrefs.scale); api.setReduce(reduceFlashesNow(null)); colCard = ''; colors(lastTeams, lastMe); });
+  globalThis.addEventListener?.('gd-hud-prefs', e => { hudPrefs = e.detail || loadHudPrefs(); api.setScale(hudPrefs.scale); api.setReduce(reduceFlashesNow(null)); api.setFx(hudPrefs.emblemFx); colCard = ''; colors(lastTeams, lastMe); });
   let lastTeams = null, lastMe = '';
+  const rootClass = (n, rf, ct) => rootClassOf(n, rf, ct, cs);   // (this emblem's look: cs2 or ours)
   const setRoot = () => { root.className = rootClass(n, rf, ct); if (glb) root.classList.add('glb'); /* (v53 PERF4X: kept across class rewrites) */ };
   function paint(newest) {   // newest: the flag that bursts (−1: none — a redraw)
     setRoot(); cardsMove(n > SLOTS ? 6 : n, newest);   // (v53 PERF4X review: the cards' world blur follows)
@@ -414,29 +475,48 @@ export function createKillEmblems({ doc = globalThis.document, parent = doc?.bod
     root,
     get count() { return n; },
     // A kill of yours: kind (KIND / pipKind), marks (markBits). No allocation.
-    kill(kind, marks) { if (n < SLOTS) { KK[n] = kind; KM[n] = marks & 15; } lastKind = kind; lastMarks = marks & 15; n++; paint(n > SLOTS ? SLOTS : n - 1); },
-    clear() { if (!n) return; n = 0; setRoot(); cardsMove(0); for (let i = 0; i < FLAGS; i++) { const s = F[i]; s.c.className = EMBLEM_CLASS[0]; s.bx.className = TIER_CLASS[0]; } },
+    kill(kind, marks) { if (n < SLOTS) { KK[n] = kind; KM[n] = marks & 15; } lastKind = kind; lastMarks = marks & 15; n++; paint(n > SLOTS ? SLOTS : n - 1);
+      fxPar ^= 1; BD.className = BD_CLS[1 + fxPar]; FXL.className = FX_CLS[1 + fxPar + (n >= 2 ? 2 : 0)]; },   // (CS2's look: the disc's flash; a multi-kill's puffs and line flash)
+    // The tally as it stands, drawn at once with no burst (a round record first seen, or another player's: HUD parity).
+    // kc: the round's kinds string (gd-kill-kind.js). No allocation.
+    set(c, kc) { c = c > 0 ? c | 0 : 0; for (let i = 0; i < SLOTS; i++) { KK[i] = i < c ? kindAt(kc, i) : 0; KM[i] = i < c ? marksAt(kc, i) : 0; }
+      lastKind = c ? kindAt(kc, c - 1) : 0; lastMarks = c ? marksAt(kc, c - 1) : 0; n = c; for (let i = 0; i < FLAGS; i++) F[i].bx.className = TIER_CLASS[0];
+      BD.className = BD_CLS[0]; FXL.className = FX_CLS[0]; if (!c) { setRoot(); cardsMove(0); for (let i = 0; i < FLAGS; i++) F[i].c.className = EMBLEM_CLASS[0]; return; } paint(-1); },
+    clear() { if (!n) return; n = 0; setRoot(); cardsMove(0); BD.className = BD_CLS[0]; FXL.className = FX_CLS[0]; for (let i = 0; i < FLAGS; i++) { const s = F[i]; s.c.className = EMBLEM_CLASS[0]; s.bx.className = TIER_CLASS[0]; } },
     setReduce(b) { b = !!b; if (b === rf) return; rf = b; setRoot(); },
+    // CS2's animation ('cs2', the default) or our extra one ('extra'): the HUD option emblemFx (gd-hud-prefs.js).
+    setFx(mode) { const b = mode !== 'extra'; if (b === cs) return; cs = b; CS.f[3] = b ? 1 : 0; setRoot(); },
+    get fx() { return cs ? 'cs2' : 'extra'; },
     // Stage 4's HUD scale (0.8–1.4): multiplies the 1080 p fit.
     setScale(k) { k = Number.isFinite(+k) && +k > 0 ? +k : 1; if (k === scale) return; scale = k; fit(true); },
     get colors() { return { card: colCard, ring: colRing, logo: colLogo }; },
     // CS2's pictures arrived (or went): the cards, pips, logos and marks rewritten once, in place.
     setArt(a) { art = a; for (let i = 0; i < FLAGS; i++) { const s = F[i]; s.cd.innerHTML = cardHTML(i); if (s.cp) s.cp.innerHTML = plainHTML(); s.bw.innerHTML = bgHTML(); for (let k = 0; k < KIND_N; k++) s.ic[k].innerHTML = pipHTML(k); for (let b = 0; b < 4; b++) s.mk[b].innerHTML = markHTML(MARK_KEYS[b]); }
       LG[0].innerHTML = logoHTML('t'); LG[1].innerHTML = logoHTML('ct'); },
-    // Every frame (arena-ui.js): on = in a match; G = the game; me = your key; now = the host's clock (ms).
-    update(on, G, me, now) {
+    // Every frame (arena-ui.js): on = in a match; G = the game; me = your key; now = the host's clock (ms); watchedKey =
+    // the team mate you watch while dead (arena-spectate.js watchedKey — CS2's spectator HUD shows his tally), or null.
+    update(on, G, me, now, watchedKey = null) {
       if (!on) { if (!root.hidden) root.hidden = true; setBadgeBlur(false); cardsTick(now, false); return; }
       fit(false);
       if (HUD_BLUR.ready !== glb) { glb = HUD_BLUR.ready; root.classList.toggle('glb', glb); }   // (v53 PERF4X: the output pass draws the disc — no backdrop filter)
-      const C = G?.combat, D = C?.d, rid = D?.round?.id, ts = D?.teams; lastTeams = ts; lastMe = me;
-      if (rid !== lastRound) { if (lastRound !== undefined) api.clear(); lastRound = rid; }   // (a new round: its freeze time starts — spec "clear when the next round's freeze time starts")
-      const side = ts?.[me] === 'ct'; if (side !== ct) { ct = side; setRoot(); colors(ts, me); } else if (rid !== colRound) colors(ts, me);
-      const dn = C?.down?.[me], down = !!dn && dn.until > now;
-      if (!D && wasDown && !down) api.clear();   // (deathmatch has no rounds: the tally is per life)
-      wasDown = down;
-      if (root.hidden !== down) root.hidden = down;   // (dead: the spectate view's HUD instead)
+      const C = G?.combat, D = C?.d, R = D?.round, rid = R?.id, ts = D?.teams;
+      const dn = C?.down?.[me], dead = !!dn && dn.until > now, rec = !!R && R.phase !== 'warmup';   // (rec: a Defuse round — the host's own tally, r.rk / r.kc)
+      const dk = rec && dead && watchedKey ? watchedKey : me; lastTeams = ts; lastMe = dk;   // (dk: whose tally is shown)
+      if (rid !== lastRound) { if (lastRound !== undefined) api.clear(); lastRound = rid; shownKey = null; }   // (a new round: its freeze time starts — spec "clear when the next round's freeze time starts")
+      const side = ts?.[dk] === 'ct'; if (side !== ct) { ct = side; setRoot(); colors(ts, dk); } else if (rid !== colRound || dk !== colKey) colors(ts, dk);
+      if (!D && wasDown && !dead) api.clear();   // (deathmatch has no rounds: the tally is per life)
+      wasDown = dead;
+      const down = dead && dk === me;   // (hidden: dead and watching nobody — or in deathmatch / warmup: the spectate view's HUD instead)
+      if (root.hidden !== down) root.hidden = down;
       setBadgeBlur(!down, BB.x, BB.y, BB.r, BB.s);   // (v53 PERF4X: the disc follows the badge — a few comparisons when nothing changed)
       cardsTick(now, !down);   // (v53 PERF4X review: the cards' shapes — work only while one moves)
+      if (rec) { lastAt = now; sameN = 0;   // (the feed's lines meanwhile are no news for a later feed-read stretch)
+        const c = R.rk?.[dk] | 0, kc = R.kc?.[dk];
+        if (dk !== shownKey) { shownKey = dk; if (c !== n || c) api.set(c, kc); }   // (first look at this tally: drawn as it stands, no burst)
+        else if (c > n) { for (let g = 0; g < 64 && n < c; g++) api.kill(kindAt(kc, n), marksAt(kc, n)); }   // (new kills in the record: each bursts, as CS2's on-kill)
+        else if (c < n) api.set(c, kc);
+        return; }
+      shownKey = null;
       const FE = C?.feed;
       if (lastAt === -Infinity) { lastAt = now; sameN = 0; if (FE) for (let i = 0; i < FE.length; i++) { const at = FE[i].at; if (at > lastAt) { lastAt = at; sameN = 0; } if (at === lastAt && sameN < 4) SAME[sameN++] = FE[i].target; } return; }   // (first look: what is in the feed already is no news)
       if (!FE || !FE.length) return;

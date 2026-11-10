@@ -12,11 +12,16 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 const here=path.dirname(fileURLToPath(import.meta.url));
-// options: { port=8090, bind='0.0.0.0', dataDir, roomCode, hostKey, mapsDir, assetsDir, keepAliveTimeout, log, error }
+// options: { port=8090, bind='0.0.0.0', dataDir, roomCode, hostKey, mapsDir, assetsDir, appDataDir, userDirsBase, keepAliveTimeout, log, error }
 //  · dataDir: the room's own files — gd-skins.json (everyone's skins and knives), room-code.txt (the passcode, kept across
 //    restarts) and lan-tls.json (the HTTPS twin's self-signed key, made here on first start, never shipped). Default lan/.
 //    savePath (a file path, as Infra Simulator's room took it) still works: its folder is the dataDir.
 //  · keepAliveTimeout (ms): how long the HTTP servers keep an idle connection (Node's default 5 s when not given).
+//  · appDataDir: the desktop app's data folder, whose maps/ and assets/ stand in for a missing <repo>/user-maps and
+//    <repo>/user-assets (below). Default (env GD_APP_DIR, else the platform's): only for the plain repo room — no dataDir
+//    or savePath given, i.e. `npm start` — never for a room with its own data folder (the tests: they must not read, or
+//    write lineups and packs into, the player's real install). false / 'off' turns it off. userDirsBase: the folder whose
+//    user-maps / user-assets are the defaults (the repo; a test points it at an empty one).
 export async function startRoom(options={}){
 const log=options.log||console.log,logError=options.error||console.error;
 const project=path.resolve(here,'..');
@@ -54,13 +59,24 @@ const {radioCall,chatRecipients}=await import(pathToFileURL(path.join(root,'gd-r
 // Maps from files (Counter-Strike 1.6 .bsp, imported on this computer, never shipped): <mapsDir>/<id>.bsp replaces the
 // built-in map <id> (dust2, mirage…). Loaded here for the host's own logic (bots, sites, spawns) and served to every
 // player, who loads the same file before entering (dist/user-maps.js).
-const mapsDir=options.mapsDir||process.env.GD_MAPS_DIR||path.join(project,'user-maps'),userMaps=new Map();
+// `npm start` from a checkout has no user-maps / user-assets of its own (git-ignored; tools/import-* fill them, or only
+// the desktop app's folder when the player imported through the app): a missing default then falls back to the desktop
+// app's data folder (Electron's userData for "Global Defensive": ~/Library/Application Support/…, %APPDATA%\…,
+// ~/.config/…), so the player's imported CS2 maps and looks are found. Said in the log either way. The fallback is then
+// also where this room installs packs and uploaded maps: the same folder the app reads, one set of imports.
+const gdAppDir=(()=>{const o=options.appDataDir!==undefined?options.appDataDir:options.dataDir||options.savePath?false:process.env.GD_APP_DIR;if(o===false||o==='off'||o==='0')return null;if(o)return path.resolve(String(o));const h=os.homedir(),N='Global Defensive';
+  return process.platform==='darwin'?path.join(h,'Library','Application Support',N):process.platform==='win32'?path.join(process.env.APPDATA||path.join(h,'AppData','Roaming'),N):path.join(process.env.XDG_CONFIG_HOME||path.join(h,'.config'),N);})();
+const gdIsDir=d=>stat(d).then(s=>s.isDirectory(),()=>false);   // (stat follows a link: a user-maps link to another checkout counts as there)
+async function gdUserDir(given,repoName,appName,what){if(given)return path.resolve(given);const own=path.resolve(options.userDirsBase||project,repoName);
+  if(gdAppDir&&!await gdIsDir(own)&&await gdIsDir(path.join(gdAppDir,appName))){log(what+': '+path.join(gdAppDir,appName)+' (the desktop app\'s; '+own+' is missing)');return path.join(gdAppDir,appName);}
+  if(gdAppDir)log(what+': '+own);return own;}
+const mapsDir=await gdUserDir(options.mapsDir||process.env.GD_MAPS_DIR,'user-maps','maps','Map files'),userMaps=new Map();
 async function loadMapFile(id,data){useMapFile(id,data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength));userMaps.set(id,{id,size:data.length,hash:createHash('sha1').update(data).digest('hex').slice(0,12)});}
 for(const f of await readdir(mapsDir).catch(()=>[])){const id=f.replace(/\.bsp$/i,'');if(!f.toLowerCase().endsWith('.bsp')||!FILE_MAP_IDS.includes(id))continue;try{await loadMapFile(id,await readFile(path.join(mapsDir,f)));log('Map from file: '+id+' ('+f+')');}catch(e){logError('Map file '+f+' skipped: '+e.message);}}
 // Models from files (Counter-Strike 2 agents, guns, knives, bomb and defuse kit, converted on this computer by
 // tools/import-cs2-models.mjs, never shipped): <assetsDir>/manifest.json lists them; served to every player in the room
 // (dist/user-assets.js), who then draws them in place of the built-in models.
-const assetsDir=path.resolve(options.assetsDir||process.env.GD_ASSETS_DIR||path.join(project,'user-assets'));
+const assetsDir=await gdUserDir(options.assetsDir||process.env.GD_ASSETS_DIR,'user-assets','assets','Imported models');
 const ASSET_MIME={'.bin':'application/octet-stream','.jpg':'image/jpeg','.png':'image/png','.glb':'model/gltf-binary','.json':'application/json','.ogg':'audio/ogg','.svg':'image/svg+xml','.webp':'image/webp'};   // (.ogg, .svg: CS2's sounds and icons, imported)
 // An asset pack (one .zip made by tools/import-cs2-models.mjs: infra-pack.json, assets/…, maps/<id>.bsp) installed in
 // one step on any computer: models into assetsDir, maps into mapsDir (each checked and loaded), every player told.
@@ -303,7 +319,7 @@ const listenSecure=b=>listen(port?port+1:0,b,secureServer).catch(()=>listen(0,b,
 port=await listen(port,host);securePort=await listenSecure(host);
 const api={get port(){return port;},get securePort(){return securePort;},get bind(){return host;},get roomCode(){return roomCode;},
  // The host's own passcode (4–12 letters or digits): new players must type it; players already in stay.
- async setCode(code){const c=String(code||'').trim().toUpperCase();if(!/^[A-Z0-9]{4,12}$/.test(c))throw Error('Passcode: 4–12 letters or digits');roomCode=c;await writeFile(roomFile,roomCode).catch(()=>{});return roomCode;},hostKey,world,addresses:lanAddresses,get players(){return players.size;},dataDir,
+ async setCode(code){const c=String(code||'').trim().toUpperCase();if(!/^[A-Z0-9]{4,12}$/.test(c))throw Error('Passcode: 4–12 letters or digits');roomCode=c;await writeFile(roomFile,roomCode).catch(()=>{});return roomCode;},hostKey,world,addresses:lanAddresses,get players(){return players.size;},dataDir,mapsDir,assetsDir,
  // Switch between local-only (127.0.0.1) and LAN hosting (0.0.0.0) without losing the match. Connected
  // clients reconnect on their own (their SSE stream drops and the client rejoins).
  async rebind(bind,newPort=port){for(const p of players.values())p.stream?.end();await new Promise(r=>server.close(()=>r()));server.closeAllConnections?.();await new Promise(r=>secureServer.close(()=>r()));secureServer.closeAllConnections?.();host=bind;port=await listen(newPort,bind);securePort=await listenSecure(bind);return port;},

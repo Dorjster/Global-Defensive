@@ -9,6 +9,9 @@ assert.equal(I.actionsIn('infra').length, 0); assert.equal(I.legacyKey('infra', 
 // Defaults: guns, reload, use.
 assert.equal(I.legacyKey('arena', 'Digit4'), 'slot4'); assert.equal(I.legacyKey('arena', 'KeyR'), 'reload', 'R reloads in the arena'); assert.equal(I.legacyKey('arena', 'KeyE'), 'ause');
 assert.equal(I.legacyKey('arena', 'ShiftLeft'), 'walk'); assert.equal(I.legacyKey('arena', 'KeyJ'), null);
+// F inspects (CS2's +lookatweapon): its key-down starts and holds the inspect, its key-up lets go (lab.js inspectHeld — v53 INSPECT: a held F loops it), whatever key it is bound to.
+assert.equal(I.legacyKey('arena', 'KeyF'), 'inspect', 'F inspects');
+{ const lab = (await import('node:fs')).readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8'); assert(lab.includes("if(k==='inspect'||hk==='inspect')pistol.inspectHeld?.(false)"), 'the inspect key\'s key-up (by its action or its physical key) lets go of the held inspect'); }
 // Rebind: B → J for the buy menu; B now does nothing, J opens it.
 assert.deepEqual(I.rebind('arena', 'a-buy', 'KeyJ'), { ok: true }); assert.equal(I.legacyKey('arena', 'KeyJ'), 'buy'); assert.equal(I.legacyKey('arena', 'KeyB'), null); assert.equal(I.labelOf('arena', 'a-buy'), 'J');
 // Conflict: E is "pick up"; binding the buy menu to E asks first, swap gives "pick up" the old key.

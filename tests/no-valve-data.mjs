@@ -13,6 +13,15 @@ catch { console.log('SKIP: no-valve-data · not a git checkout'); process.exit(0
 const bad = [], PATHS = [[/(^|\/)user-assets\//, 'imported assets folder'], [/(^|\/)user-maps\//, 'imported maps folder'], [/^user-(assets|maps)$/, 'imported assets / maps symlink'], [/(^|\/)skins(\.new|\.bak-[^/]*)?\/.*\.(jpe?g|png|webp)$/i, 'baked finish'],
   [/(^|\/)skins\.json$/, 'finishes manifest'], [/\.(vpk|vtex(_c)?|vmat(_c)?|vcompmat(_c)?|vmdl(_c)?)$/i, 'Source 2 file'], [/(^|\/)(items_game|csgo_english)[^/]*\.txt$/i, 'CS2 game text'], [/\.(npz|pyc)$/i, 'tool cache']];
 for (const f of files) for (const [re, what] of PATHS) if (re.test(f)) bad.push(`${f}: ${what}`);
+// The CS2 map-look pipeline (tools/maps/cs2-look/, run by tools/import-cs2-maplook.mjs) is code beside the Valve files
+// it reads and writes in the work folder: only scripts and small hand-fitted numbers (sun_fit.json, exposure_fit.json)
+// belong here — never a dump, a converted look, a light map, a sky or a LUT. The folder is scanned like everything else
+// (and must be: a checkout that has it on disk lists it).
+const LOOK = 'tools/maps/cs2-look/', lookFiles = files.filter(f => f.startsWith(LOOK));
+try { if (statSync(path.join(root, LOOK)).isDirectory() && !lookFiles.length) bad.push(`${LOOK}: on disk but not scanned (ignored?)`); } catch {}
+for (const f of lookFiles) { let size = 0; try { size = statSync(path.join(root, f)).size; } catch {}
+  if (!/\.(py|sh|json|md)$/i.test(f)) bad.push(`${f}: not a script in the map-look pipeline folder`);
+  else if (/\.json$/i.test(f) && size > 16 << 10) bad.push(`${f}: a large data file in the map-look pipeline folder`); }
 // Text content: vmat colour tables (g_vColor0 = [0.86, …]), items_game paint-kit blocks, wear ranges with numbers.
 const TEXT = /\.(m?js|cjs|py|json|txt|md|html|css|swift|sh)$/i, CONTENT = [
   [/g_vColor\d["'\s]*[:=]\s*[[(]\s*-?\d*\.\d+/, 'vmat colour table'], [/"paint_kits"\s*\{/, 'items_game paint kits'], [/"wear_remap_(min|max)"\s*"[\d.]+"/, 'items_game wear range'],
@@ -23,4 +32,4 @@ for (const f of files) {
   for (const [re, what] of CONTENT) if (re.test(s)) bad.push(`${f}: ${what}`);
 }
 if (bad.length) { console.error('Valve data in the repo:\n  ' + bad.slice(0, 40).join('\n  ')); process.exit(1); }
-console.log(`PASS: no-valve-data · ${files.length} files: no imported assets, Source 2 files, game text or paint-kit tables`);
+console.log(`PASS: no-valve-data · ${files.length} files (${lookFiles.length} in ${LOOK}: scripts only): no imported assets, Source 2 files, game text or paint-kit tables`);

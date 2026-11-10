@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { NADES, INFERNO, FIRE, FIRE_AP, infernoFlames, fireEnd, cellLit, inFire, nadesTick, clearFireCache, smokeDensity, holdNades, fireStamp, FL_X, FL_Z, FL_Y, FL_T, FL_END, FL_PARENT } from '../dist/arena-nades.js';
 import { hpOf } from '../dist/combat-logic.js';
 import { MAX_HP } from '../dist/weapons-data.js';
-import { createFireView, INSTANCES, K, MAX_FIRES, SYS, GRAD, BASE, FLY_PARTS, PER_FIRE } from '../dist/gd-fire-view.js';
+import { createFireView, INSTANCES, K, MAX_FIRES, SYS, GRAD, BASE, FLY_PARTS, PER_FIRE, OB_HDR, OB_LOW } from '../dist/gd-fire-view.js';
 import { EVENTS } from '../dist/gd-sounds.js';
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 const HU = 2.54 / 16.5, T0 = 9e9;
@@ -123,6 +123,10 @@ const burn = (kind, armor, who = 'Di', by = 'ann', secs = 2) => { const f = fire
   const v3 = createFireView({ hostNow: () => 0, boxes: () => [] }), many = Array.from({ length: MAX_FIRES + 2 }, (_, i) => fire('m' + i, i * 40, 0, 0)); let tm = T0 + 100; v3.update(many, tm); const f0 = v3.stats.fires, w0b = v3.stats.writes;
   for (let i = 0; i < 60; i++) { tm += 16; v3.update(many, tm); } ok(f0 === MAX_FIRES && v3.stats.fires === f0 && v3.stats.writes === w0b && v3.stats.waiting === 2, MAX_FIRES + 2 + ' fires, ' + MAX_FIRES + ' slots: no restart, no rewrite over 60 frames, 2 waiting · ' + [v3.stats.fires - f0, v3.stats.writes - w0b, v3.stats.waiting].join(' / '));
   many.splice(0, 1); tm += 16; v3.update(many, tm); ok(v3.stats.fires === f0 + 1 && v3.stats.waiting === 1, 'a fire gone: a waiting one takes its slot');
+  // (1d) the added parts' overbright scale by preset: the map's bloom on High / Medium / Ultra, none on Low / Very Low; __infra.fireOb a live override (the picture run)
+  { const ob = q => { const w = createFireView({ hostNow: () => 0, quality: () => q, preset: () => q, boxes: () => [] }); w.update(list, t); return w.mesh.material.uniforms.uOb.value; };
+    ok(['High', 'Ultra', 'Medium'].every(q => ob(q) === OB_HDR) && ['Low', 'Very Low'].every(q => ob(q) === OB_LOW), 'uOb: ' + OB_HDR + ' with the bloom (High, Ultra, Medium), ' + OB_LOW + ' without (Low, Very Low)');
+    const was = globalThis.__infra; globalThis.__infra = { ...(was || {}), fireOb: .5 }; const o = ob('High'); globalThis.__infra = was; ok(o === .5, '__infra.fireOb overrides it live (the picture run\'s tuning)'); }
   ok(v.lights.every(l => l.color.getHex() === 0xf2d393), 'the fire\'s light in CS2\'s colour (242,211,147: molotov_ / incendiary_groundfire_lighting)');
   S.disconnect(); }
 // ── The molotov and the incendiary: CS2's same colours and sizes, its different flipbook, gradient, blend and breakup ──

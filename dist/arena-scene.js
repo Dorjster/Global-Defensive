@@ -11,7 +11,7 @@ import { buildColumnMeshes } from './cs-mesh.js';
 import { buildBspMeshes } from './bsp-mesh.js';
 import { buildVbspMeshes } from './vbsp-mesh.js';
 import { buildVbspProps } from './vbsp-props-mesh.js';
-import { mapRender, placeRender } from './cs2-render.js';
+import { mapRender, placeRender, FREEZE_U, FREEZE_PARS, freezeTint } from './cs2-render.js'; import { hostNow } from './host-clock.js';
 import { warmSmoke, warmFire } from './arena-nades.js';
 import { boxesNear } from './box-grid.js'; import { createPhysProps } from './arena-physprops.js'; import { CASTER } from './sun-shadows.js';
 const SURF_NEAR = [];
@@ -122,6 +122,8 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
   // overhead, pale and hazy at the horizon (the fog takes the horizon colour).
   const fill = new THREE.AmbientLight(0xffffff, .35); fill.userData.keep = true; group.add(fill);
   const DOME = new THREE.SphereGeometry(1000, 32, 16), WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), domeMat = new THREE.MeshBasicMaterial({ map: WHITE, vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false });   // (a texture: the High preset's glow pass leaves it alone — an untextured bright material is boosted into bloom and washes the screen white)
+  // (GD 1.1: the sky takes the freeze-time grade with the map it hangs over — cs2-render.js FREEZE; 0 outside it, a skipped branch)
+  domeMat.onBeforeCompile = sh => { Object.assign(sh.uniforms, FREEZE_U); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FREEZE_PARS).replace('#include <tonemapping_fragment>', '\tgl_FragColor.rgb = gdFreeze( gl_FragColor.rgb );\n#include <tonemapping_fragment>'); }; domeMat.customProgramCacheKey = () => 'gd-dome-fz';
   WHITE.needsUpdate = true; domeMat.userData.shared = true; DOME.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(DOME.attributes.position.count * 3), 3));
   DOME.userData.shared = true; const dome = new THREE.Mesh(DOME, domeMat); dome.userData.keep = true; dome.renderOrder = -1; dome.frustumCulled = false; dome.position.set(ARENA.cx, 0, ARENA.cz); group.add(dome);
   function outdoor(id) { const T = THEMES[id] || {}, base = new THREE.Color(T.sky ?? ARENA_MAPS[id]?.sky ?? 0x9fb8cc), warm = !/nuke|cache/.test(id);
@@ -156,7 +158,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
       return; }
     // A Counter-Strike 2 map with its own look loaded (cs2-render.js): its walls, floors and props, textures uploaded on the
     // loading screen and materials compiled now; its own site markings (no painted circles). Collision: the columns.
-    scene.userData.baked = !!(builtLook && map.hammer && builtLook.userData.baked && group.visible);
+    scene.userData.baked = !!(builtLook && map.hammer && builtLook.userData.baked && group.visible); scene.userData.graded = scene.userData.baked && !!builtLook.userData.graded;
     if (builtLook && map.hammer) { placeRender(builtLook, map.hammer, cx, cz); group.add(builtLook);
       // Its doors and breakables: each moved onto a pivot at its hinge (game units), so it swings, slides or goes as the
       // file maps' movers do (mapState); on leaving they go back into the look (it is kept for the next time).
@@ -203,7 +205,11 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     get physPropList() { return phys ? physList : null; },   // (v53 PROPS: the map's props, in the order the host's simulation numbers them — gd-props.js)
     // The round's doors and breakables (game.combat.mapState) — called every frame: collision switched when the state
     // changes, doors swung / slid toward it at their own pace (CS: about 100°/s), panes broken with shards and a crash.
-    mapState(state, dt) { if (COLLISION_VIEW.on) (dbg ??= createCollisionView(group, () => boxes)).update(globalThis.__infra?.camera, state?.v ?? 0); else if (dbg?.shown) dbg.hide();   // (the collision view, when asked for: nothing at all otherwise)
+    // GD 1.1 (the user's call): freeze time tinted blue on a CS2 look, faded back as the round goes live — read from the
+    // shared world's round (the host's clock: every computer fades on the same frames; nothing in lab.js or the UI
+    // drives it — this runs each frame in the arena anyway). The fallback box maps keep their colours (no grade to tint).
+    mapState(state, dt) { { const g = scene.userData.baked ? globalThis.__infra?.lab?.world?.operations?.game : null; FREEZE_U.uFreeze.value = g ? freezeTint(g.combat?.d?.round, hostNow()) : 0; }
+      if (COLLISION_VIEW.on) (dbg ??= createCollisionView(group, () => boxes)).update(globalThis.__infra?.camera, state?.v ?? 0); else if (dbg?.shown) dbg.hide();   // (the collision view, when asked for: nothing at all otherwise)
       if (!movers.length) return; const first = lastV < 0, v = state?.v ?? 0, t = performance.now();
       for (const M of movers) { const open = !!state?.doors?.[M.id]?.open; if (open !== M.seen) { M.seen = open; since[M.id] = first ? -Infinity : t; } }   // (a door seen to start moving: its collision switches halfway)
       if (state !== lastState || v !== lastV || t >= swingNext) { swingNext = applyMapState(boxes, state, t, since, inWay); lastState = state; lastV = v; }
@@ -225,10 +231,10 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     breakableOf: b => b && b.mover !== null && b.mover !== undefined && b.role === 'shut' && movers.some(q => q.id === b.mover && q.m.kind === 'break') ? b.mover : null,
     // The collision view (gd-collision-view.js) on / off (no argument: switched); returns whether it is on.
     debugCollision(on) { COLLISION_VIEW.on = on === undefined ? !COLLISION_VIEW.on : !!on; COLLISION_VIEW.dev = COLLISION_VIEW.on; return COLLISION_VIEW.on; },
-    get map() { return current; }, get boxes() { return boxes; }, get ladders() { return ladders; }, get bounds() { return bounds; },
+    get map() { return current; }, get boxes() { return boxes; }, get ladders() { return ladders; }, get bounds() { return bounds; }, get shown() { return group.visible; },
     // Show / hide the arena (and swap the dark indoor background for a sky while inside it).
-    show(id) { group.visible = true; build(id); scene.userData.baked = !!(builtLook?.userData.baked && ARENA_MAPS[id]?.hammer);   /* a CS2 look with its baked light: graphics.js shows contact shadows */ if (savedBg === null) { savedBg = scene.background; savedFog = scene.fog; } const map = ARENA_MAPS[id], L = outdoor(id); scene.background = new THREE.Color(L.horizon); scene.fog = new THREE.FogExp2(L.horizon, .0011); scene.userData.outdoor = L; sky(L); domeMat.map = WHITE; cs2Sky(); },   // light haze: the far side of the map stays visible   // same fog type as the hall: every compiled shader is reused (no hitch on entering)
-    hide() { group.visible = false; dbg?.hide(); delete scene.userData.outdoor; delete scene.userData.baked; if (domeMat.map !== WHITE) domeMat.map = WHITE; if (savedBg !== null) { scene.background = savedBg; scene.fog = savedFog; savedBg = null; } },
+    show(id) { group.visible = true; build(id); scene.userData.baked = !!(builtLook?.userData.baked && ARENA_MAPS[id]?.hammer); scene.userData.graded = scene.userData.baked && !!builtLook.userData.graded;   /* (GD 1.1: drawn through CS2's own curve — graphics.js keeps three.js's tone mapping linear) */   /* a CS2 look with its baked light: graphics.js shows contact shadows */ if (savedBg === null) { savedBg = scene.background; savedFog = scene.fog; } const map = ARENA_MAPS[id], L = outdoor(id); scene.background = new THREE.Color(L.horizon); scene.fog = new THREE.FogExp2(L.horizon, scene.userData.baked ? 0 : .0011); scene.userData.outdoor = L; sky(L); domeMat.map = WHITE; cs2Sky(); },   // light haze: the far side of the map stays visible   // same fog type as the hall: every compiled shader is reused (no hitch on entering)   // (GD 1.1: none on a CS2 look — density 0, the same programs: its walls draw the map's own fog, cs2-render.js bakedFog; ours, bluish over CS2's grade, was made up — maps audit §2.5)
+    hide() { group.visible = false; dbg?.hide(); FREEZE_U.uFreeze.value = 0; delete scene.userData.outdoor; delete scene.userData.baked; delete scene.userData.graded; if (domeMat.map !== WHITE) domeMat.map = WHITE; if (savedBg !== null) { scene.background = savedBg; scene.fog = savedFog; savedBg = null; } },
     inArena: z => z < ARENA.maxZ,
     clear(x, z) { return !!bounds && walkable(boxes, bounds, x, z); },
     // What the feet are on at (x, z) with feet at height y, for footstep sounds: wood, metal, grass (sand) or concrete.

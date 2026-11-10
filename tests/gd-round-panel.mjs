@@ -32,17 +32,20 @@ const A = statsOf(g.combat, ms, 'ann'), B = statsOf(g.combat, ms, 'bo'), Cy = st
 ok(A.k === 2 && A.d === 0 && A.mvp === 1 && A.hsk === 1 && A.hsp === 50 && A.dmg === 110, 'Ann: K 2, MVP 1, HS 50%, 110 damage: ' + JSON.stringify(A));
 ok(B.a === 1 && B.k === 0 && B.dmg === 90, 'Bo: one assist (50 to Cy), none for 40 to Di, 90 damage: ' + JSON.stringify(B));
 ok(Cy.d === 1 && Cy.k === 0 && Cy.hsp === 0, 'Cy: one death, HS% 0 with no kills');
-ok(ms.r.length === 1 && ms.r[0][0] === 't' && ms.r[0][1] === 'elim' && historyHTML(ms, d).includes('☠'), 'round history: T won, elimination');
+ok(ms.r.length === 1 && ms.r[0][0] === 't' && ms.r[0][1] === 'elim' && historyHTML(ms, d).includes('☠') && historyHTML(ms, d).includes('CTs eliminated'), 'round history: T won, elimination (CS2\'s words)');
 ok(!('ms' in g.combat) && !JSON.stringify(g.combat).includes('"sumN"'), 'match stats are not in the per-frame combat state');
 const ph = roundPanelHTML(d, g.combat, ms, 'ann');
-ok(ph.includes('TERRORISTS WIN') && ph.includes('All enemies eliminated') && ph.includes('Most eliminations') && ph.includes('Ann') && ph.includes('>110<'), 'the win panel: banner, reason, MVP card');
+ok(ph.includes('<b>TERRORISTS WIN</b>') && ph.includes('<span class="rp-rs">MVP</span><b>Ann</b>') && ph.includes('rp-mvp t'), 'the win panel, CS2\'s: the banner (who won), the MVP card — reason tag "MVP" (2 kills) over the name, the winner\'s colour');
+ok(!/eliminated|rp-st|kills<|damage<|head shots/.test(ph.slice(0, ph.indexOf('rp-me'))), 'exactly CS2\'s: no reason line under the title, no stats grid on the MVP card');
 ok(/Your round: <b>110<\/b> damage to (Cy|Di)/.test(ph) && ph.includes('took <b>0</b>'), 'your round line: ' + ph.slice(ph.indexOf('rp-me')));
 ok(roundPanelHTML(d, g.combat, ms, 'cy').includes('took <b>100</b> in 2 hits'), 'Cy took 100 in 2 hits');
 // Panel texts for the other endings, no MVP.
 { const dd = { n: 3, teams: { cy: 'ct' }, round: { phase: 'over', winner: 'ct', reason: 'defuse', mvp: { k: 'cy', why: 'defuse', kills: 0, dmg: 0, hs: 0 } } };
-  const h = roundPanelHTML(dd, { names: { cy: 'Cy' } }, null, 'cy'); ok(h.includes('COUNTER-TERRORISTS WIN') && h.includes('Bomb defused') && h.includes('Defused the bomb'), 'defused: CT banner and MVP reason');
-  dd.round = { phase: 'over', winner: 't', reason: 'bomb', mvp: null }; const h2 = roundPanelHTML(dd, {}, null, 'cy'); ok(h2.includes('Bomb exploded') && !h2.includes('rp-mvp'), 'no MVP: only the banner');
-  dd.round = { phase: 'over', winner: 'ct', reason: 'time', mvp: null }; ok(roundPanelHTML(dd, {}, null, 'cy').includes('Target saved'), 'time out: Target saved');
+  const h = roundPanelHTML(dd, { names: { cy: 'Cy' } }, null, 'cy'); ok(h.includes('COUNTER-TERRORISTS WIN') && h.includes('>MVP for defusing the bomb<') && h.includes('rp-mvp ct'), 'defused: CT banner, CS2\'s MVP reason');
+  dd.round = { phase: 'over', winner: 't', reason: 'bomb', mvp: null }; const h2 = roundPanelHTML(dd, {}, null, 'cy'); ok(h2.includes('TERRORISTS WIN') && !h2.includes('rp-mvp'), 'no MVP: only the banner');
+  dd.round = { phase: 'over', winner: 'ct', reason: 'time', mvp: null }; { const { winReason, mvpReason } = await import('../dist/gd-round-panel.js');
+    ok(winReason('time', 'ct') === 'Bombing failed' && winReason('bomb', 't') === 'Bomb detonated' && winReason('elim', 'ct') === 'Terrorists eliminated' && winReason('elim', 't') === 'CTs eliminated' && winReason('defuse', 'ct') === 'Bomb defused', 'CS2\'s round-end words (winpanel_end_*), the history\'s tooltips');
+    ok(mvpReason({ why: 'plant', kills: 4 }) === 'MVP for planting the bomb' && mvpReason({ why: 'kills', kills: 5 }) === 'MVP for an Ace Round' && mvpReason({ why: 'kills', kills: 4 }) === 'MVP for most kills (4k)' && mvpReason({ why: 'kills', kills: 3 }) === 'MVP for most kills (3k)' && mvpReason({ why: 'kills', kills: 1 }) === 'MVP', 'CS2\'s MVP reasons (Panorama_winpanel_mvp_award_*)'); }
   dd.round.phase = 'freeze'; ok(roundPanelHTML(dd, {}, null, 'cy') === '', 'freeze: no panel'); }
 // The board: CT on top, money only for your side, sorted by kills then damage.
 const list = ['Ann', 'Bo', 'Cy', 'Di', 'BOT Eve'];
@@ -55,7 +58,7 @@ ok(boardRows(d, g.combat, ms, list, 't', 't', 'ann', () => false).map(p => p.key
   const ctPart = h.slice(h.indexOf('gb ct'), h.indexOf('gb t')); ok(!/\$\d/.test(ctPart), 'no money shown on the other side\'s block'); delete d.teams['bot eve']; }
 // The panel on the page: written once per round end, hidden at the freeze, no allocation per frame.
 const el = { hidden: true, innerHTML: '' }, P = createRoundPanel(el);
-ok(P.update(d, g.combat, ms, 'ann') === true && !el.hidden && el.innerHTML.includes('ROUND MVP'), 'shown at the round end');
+ok(P.update(d, g.combat, ms, 'ann') === true && !el.hidden && el.innerHTML.includes('rp-mvp'), 'shown at the round end');
 ok(P.update(d, g.combat, ms, 'ann') === false, 'unchanged: not written again');
 { const frames = k => { for (let i = 0; i < k; i++) P.update(d, g.combat, ms, 'ann'); }; frames(20000);
   const round = () => { gc(); gc(); const h0 = process.memoryUsage().heapUsed; frames(200000); gc(); gc(); return process.memoryUsage().heapUsed - h0; };
@@ -72,4 +75,28 @@ if (fails) { console.error(`FAIL: gd-round-panel · ${fails} of ${n}`); process.
 { const L = damageReportLines({ ann: { g: [['bob', 100, 1], ['cy', 27, 2]], d: 127, t: 40, th: 1 }, bob: { g: [['ann', 40, 1]], d: 40, t: 100, th: 1 }, cy: { g: [], d: 0, t: 27, th: 2 } }, 'ann', { names: { ann: 'Ann', bob: 'Bob', cy: 'Cy' } });
   ok(L.join('\n') === ['Player: Ann - Damage Given', '-------------------------', 'Damage Given to "Bob" - 100 in 1 hit', 'Damage Given to "Cy" - 27 in 2 hits', 'Player: Ann - Damage Taken', '-------------------------', 'Damage Taken from "Bob" - 40 in 1 hit'].join('\n'), 'v53: the console damage report, CS2\'s lines (given to each, taken from each)', L.join(' / '));
   ok(damageReportLines(null, 'ann').length === 0, 'no report, no lines'); }
+// HUD parity: "Damage Taken from" from your own f list (the critic's top-3 bug: an enemy who hurt 4 players, you 4th);
+// your damage for the team counter's tags from the round's end until the next round goes live (roundDamageFor), and
+// the chat lines; the win panel still names 3 victims.
+{ const { roundDamageFor, damageChatLines } = await import('../dist/gd-round-panel.js');
+  const sum = { ann: { g: [['gu', 100, 1]], f: [['gu', 36, 1]], d: 100, t: 36, th: 1 }, gu: { g: [['bo', 50, 2], ['cy', 40, 1], ['di', 38, 1]], f: [['ann', 100, 1]], d: 128, t: 100, th: 1 } };
+  const L = damageReportLines(sum, 'ann', { names: { gu: 'Gu', ann: 'Ann' } });
+  ok(L.includes('Damage Taken from "Gu" - 36 in 1 hit'), "taken from your own f list — Gu's top 3 did not name you", L.join(' / '));
+  const old = { ann: { g: [['gu', 100, 1]], d: 100, t: 36, th: 1 }, gu: { g: [['ann', 36, 1]], d: 36, t: 100, th: 1 } };
+  ok(damageReportLines(old, 'ann', {}).includes('Damage Taken from "gu" - 36 in 1 hit'), 'an older host (no f): the others\' g lines, as before');
+  const ms = { sum, sumN: 4 }, dd = n => ({ n, round: { phase: n === 4 ? 'over' : 'freeze' } });
+  const rd = roundDamageFor(dd(4), ms, 'ann');
+  ok(JSON.stringify(rd) === JSON.stringify({ gu: { g: [100, 1], t: [36, 1] } }), "the round's end (sumN === d.n): Gu 100 in 1 given, 36 in 1 taken", JSON.stringify(rd));
+  ok(roundDamageFor(dd(5), ms, 'ann')?.gu?.g[0] === 100, 'the next freeze (sumN === d.n − 1): still shown');
+  ok(roundDamageFor({ n: 5, round: { phase: 'live' } }, ms, 'ann') === null && roundDamageFor({ n: 6, round: { phase: 'freeze' } }, ms, 'ann') === null && roundDamageFor({ n: 4, round: { phase: 'over' } }, null, 'ann') === null, 'live, a stale report or none: nothing');
+  ok(roundDamageFor(dd(4), { sum: old, sumN: 4 }, 'ann')?.gu?.t[0] === 36, 'an older host: taken found in the others\' g');
+  const CL = damageChatLines(rd, { names: { gu: '<Gu>' } }); ok(CL.length === 1 && CL[0].cls === 'dmg' && CL[0].html.includes('&lt;Gu&gt;') && CL[0].html.includes('<span class="g">100 in 1 hit</span>') && CL[0].html.includes('<span class="t">36 in 1 hit</span>'), 'the chat line: given (green) and taken (red), the name escaped', CL[0]?.html);
+  const big = { n: 2, teams: { ann: 't' }, round: { phase: 'over', winner: 't' } }, ms2 = { sumN: 2, sum: { ann: { g: [['a', 50, 1], ['b', 40, 1], ['c', 30, 1], ['e', 20, 1]], f: [], d: 140, t: 0, th: 0 } } };
+  const h = roundPanelHTML(big, {}, ms2, 'ann'); ok(h.includes('c 30') && !h.includes('e 20'), 'the win panel: still the top 3 victims');
+  // the panel's chat lines: printed once at the round's end, cleared once when the next round goes live
+  if (!globalThis.addEventListener) { const et = new EventTarget(); globalThis.addEventListener = et.addEventListener.bind(et); globalThis.removeEventListener = et.removeEventListener.bind(et); globalThis.dispatchEvent = et.dispatchEvent.bind(et); }
+  const ev = []; const on = e => ev.push(e.type + ':' + (e.detail?.length ?? '')); addEventListener('gd-chat-print', on); addEventListener('gd-chat-clear', on);
+  const P = createRoundPanel({ hidden: true, innerHTML: '' }), D = { n: 4, match: 'q', teams: { ann: 't' }, round: { phase: 'over', winner: 't' } };
+  P.update(D, {}, ms, 'ann'); P.update(D, {}, ms, 'ann'); D.n = 5; D.round = { phase: 'freeze' }; P.update(D, {}, ms, 'ann'); D.round = { phase: 'live' }; P.update(D, {}, ms, 'ann'); P.update(D, {}, ms, 'ann');
+  ok(ev.join() === 'gd-chat-print:1,gd-chat-clear:', 'chat: printed once at the round\'s end, cleared once when the next round is live', ev.join()); removeEventListener('gd-chat-print', on); removeEventListener('gd-chat-clear', on); }
 console.log(`PASS: gd-round-panel · ${n} checks`);

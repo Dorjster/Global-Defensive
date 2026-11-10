@@ -37,7 +37,7 @@
 //    speed² is under 30² (off a player only stopped); breakable glass: it breaks and the grenade keeps 0.4 of its velocity;
 //    the box hull (±2 units: an edge or a corner answers with a plane, never a rounded normal). Ours: BOUNCE .45,
 //    PLAYER_BOUNCE, STOP 30 u/s, GLASS_KEEP .4, boxWayOut; the hull's size stays R = .35 (2.27 units: 2.0 and 3.0 both land
-//    fewer of the lineups below).
+//    fewer of the lineups below). The box itself is built (NADE_HULL 'box', nade-mesh.js boxAt) but NOT shipped: see NADE_HULL.
 //  · CS2's collision layers: its window props ("window": solid, not blocking light or sight, nothing excluded — scripts/
 //    collision_properties.txt; breakable) become breakable glass panes at load (nade-mesh.js windowPanes → cs2-map.js);
 //    grenade clips stay in, player-only clips were never in (tools/maps/nade-mesh.mjs). NOT like CS2 yet: csgo_railing
@@ -94,6 +94,19 @@ export const DECOY = { lasts: 15000, start: 300, blip: 1000, dmg: 5, radius: 64 
 // — × 0.9, Source's CBaseCSGrenade::ThrowGrenade clamp(750 × 0.9, 15, 750) = 675; GRAVITY: sv_gravity 800 × the
 // grenade's 0.4 gravity scale — CS2's cvar default is in its server binary, not in the install's data files.)
 export const GRAVITY = 320 * HU, THROW = 675 * HU, BOUNCE = .45, R = .35;
+// v53 LINEUPS (phase C): Source's grenade hull is a box, ±2 units (CBaseCSGrenadeProjectile::Spawn SetSize(-2 -2 -2,
+// 2 2 2) — SOURCE RULE, the public SDK); NADE_BOX is its half-size (nade-mesh.js boxAt: an exact box–triangle test). Which
+// hull flies on CS2's triangles is NADE_HULL: 'ball' (R + boxWayOut, as before) SHIPS; 'box' only for the tools and tests
+// (setNadeHull — never called by the game, so the host and every client always fly the same one). Why not the box:
+// MEASURED on the 366 public lineups (tools/lineup-harness.mjs --hull box) it nets 213 vs 210 but by trading in losses of
+// 300–400 HU (Dust2 b-site-cutoff-from-doors1, Anubis e-box-one-way, Ancient ct-lane-from-xbox: at a wall's top the SAT
+// test's shallowest axis is an edge's cross, a diagonal way out that throws the grenade up onto the ledge), drops three
+// shipped seeds and three maps' floors (Mirage 22 → 21, Inferno 20 → 19, Nuke 15 → 13 smokes); which plane a real box
+// takes there is our approximation, not a known Source rule (the box with edge crosses never an answer: 206; the box with
+// the ball's direction at an edge: 187). Settle it with demo data (tools/cs2-nade-demo.mjs), then flip the default.
+export const NADE_BOX = 2 * HU;
+export let NADE_HULL = 'ball', NADE_H = R, NADE_HR = R;   // (NADE_H: the hull's reach from a surface; NADE_HR: the r handed to nadeMesh.contact — negative: the box)
+export function setNadeHull(k) { NADE_HULL = k === 'box' ? 'box' : 'ball'; NADE_H = NADE_HULL === 'box' ? NADE_BOX : R; NADE_HR = NADE_HULL === 'box' ? -NADE_BOX : R; }
 // v53: the grenades' fixed tick — CS2's 64 Hz (1/64 s = 15.625 ms, exact in binary) — and the eye a throw starts from:
 // standing 64.06 HU over the feet (MEASURED: CS2's own getpos lines on Mirage minus CS2's floor under them, from the
 // user's map file — 64.062 and 64.063 HU, tests/gd-lineups.mjs's Cart lineups; CS:GO's networked m_vecViewOffset is
@@ -128,8 +141,8 @@ export function launch(a, o = null) {   // (o: v53 S2 — into this object inste
 // the throw's own direction (the remapped pitch: 10° up for a level aim — Source traces along angThrow, not the eye's
 // aim) — short of a wall in the way (a grenade thrown against a wall starts on this side of it). On a CS2 map it is
 // swept from the eye itself — down to the hand, then out along the throw: a surface crossed on the way (a wall, a low
-// ceiling, a railing; one-faced CS2 walls too; a shut door, a whole crate, an intact pane) stops it R short, then it steps back along the way until the ball
-// touches nothing — a grenade never starts inside or behind a wall.
+// ceiling, a railing; one-faced CS2 walls too; a shut door, a whole crate, an intact pane) stops it NADE_H short (the hull's reach), then it steps back along the way until the
+// grenade touches nothing — a grenade never starts inside or behind a wall.
 export function throwStart(a, boxes = null, bounds = null, o = null) {   // (o: v53 S2 — into this object, allocation-free)
   TSA.dx = a.dx; TSA.dy = a.dy; TSA.dz = a.dz; const v = launch(TSA, TSV), n = Math.hypot(v.vx, v.vy, v.vz) || 1, dx = v.vx / n, dy = v.vy / n, dz = v.vz / n;
   const x = num(a.x), ey = num(a.y) || EYE, y = ey + ((POWER[a.strength] ?? 1) * 12 - 12) * HU, z = num(a.z);
@@ -137,9 +150,9 @@ export function throwStart(a, boxes = null, bounds = null, o = null) {   // (o: 
   // (The doors, crates and panes too, while shut / whole: their boxes grown by R — where the ball first touches one, as
   // in flight; a pane of no thickness counts — a pane included, the flight then breaks it. A sweep of the triangles
   // alone started a throw 16 HU from a shut door on its far side.)
-  if (M) { const mv = boxes.movers, drop = ey - y, reach = (w, wm, L) => Math.min(w <= 1 ? w * L - R : Infinity, wm <= 1 ? wm * L - 1e-3 : Infinity);
-    if (drop > 1e-6) { const d = reach(meshFirst(M, x, ey, z, x, y, z), moverFirst(mv, x, ey, z, x, y, z, true, R), drop); if (d < Infinity) return backOff(boxes, bounds, x, ey, z, 0, -1, 0, d, o); }   // (something between the eye and the hand: from the eye, short of it)
-    const ex = x + dx * t, ey2 = y + dy * t, ez = z + dz * t; return backOff(boxes, bounds, x, y, z, dx, dy, dz, Math.min(t, reach(meshFirst(M, x, y, z, ex, ey2, ez), moverFirst(mv, x, y, z, ex, ey2, ez, true, R), t)), o); }
+  if (M) { const mv = boxes.movers, drop = ey - y, reach = (w, wm, L) => Math.min(w <= 1 ? w * L - NADE_H : Infinity, wm <= 1 ? wm * L - 1e-3 : Infinity);
+    if (drop > 1e-6) { const d = reach(meshFirst(M, x, ey, z, x, y, z), moverFirst(mv, x, ey, z, x, y, z, true, NADE_H), drop); if (d < Infinity) return backOff(boxes, bounds, x, ey, z, 0, -1, 0, d, o); }   // (something between the eye and the hand: from the eye, short of it)
+    const ex = x + dx * t, ey2 = y + dy * t, ez = z + dz * t; return backOff(boxes, bounds, x, y, z, dx, dy, dz, Math.min(t, reach(meshFirst(M, x, y, z, ex, ey2, ez), moverFirst(mv, x, y, z, ex, ey2, ez, true, NADE_H), t)), o); }
   if (boxes) for (let s = 2 * HU; s <= t; s += 2 * HU) if (solid(boxes, bounds, x + dx * s, y + dy * s, z + dz * s)) { t = Math.max(0, s - 2 * HU - R); break; }
   return pt(o, x + dx * t, y + dy * t, z + dz * t); }
 const TSA = { dx: 0, dy: 0, dz: 0, strength: 'long' }, TSV = { vx: 0, vy: 0, vz: 0 }, pt = (o, x, y, z) => { if (!o) return { x, y, z }; o.x = x; o.y = y; o.z = z; return o; };
@@ -181,7 +194,8 @@ function solid(boxes, bounds, x, y, z) {
   for (const b of boxesNear(boxes, x - R, z - R, x + R, z + R, SO)) if (x > b.minX - R && x < b.maxX + R && z > b.minZ - R && z < b.maxZ + R && y > b.y0 - R && y < b.y1 + R) return true; return false;
 }
 // A CS2 map with its grenade triangles (boxes.nadeMesh, dist/nade-mesh.js): does the grenade's ball touch something
-// at (x, y, z)? Then N is the way out (the surface's own direction; round at an edge or a corner) and DEPTH how far in.
+// at (x, y, z)? Then N is the way out (the surface's own direction; round at an edge or a corner — boxWayOut turns it
+// into a plane) and DEPTH how far in. (NADE_HULL 'box': the box itself, its plane as it is — nade-mesh.js boxAt.)
 // The map's edge (its grid's bounds: walls the map file has as clips), its doors and breakables (by their boxes) as
 // before — and no floor of our own: under CS2's lowest triangle there is nothing (a grenade falling VOID_DEPTH past
 // it has left the world: stepNade marks it g.void; the old plane at the lowest player floor held grenades in mid-air
@@ -190,10 +204,10 @@ const CT = new Float64Array(7), PEN = new Float64Array(6); let DEPTH = 0;   // (
 function meshHit(boxes, bounds, x, y, z) {
   hitMover = null; hitKind = 3;
   if (bounds) { const e = Math.min(x - bounds.minX, bounds.maxX - x, z - bounds.minZ, bounds.maxZ - z); if (e < 0) { N[1] = 0; N[0] = e === x - bounds.minX ? 1 : e === bounds.maxX - x ? -1 : 0; N[2] = N[0] ? 0 : e === z - bounds.minZ ? 1 : -1; DEPTH = -e; return true; } }
-  hitKind = 2; for (const b of boxes.movers || NONE) { if (!whole(b) || x <= b.minX - R || x >= b.maxX + R || z <= b.minZ - R || z >= b.maxZ + R || y <= b.y0 - R || y >= b.y1 + R) continue; hitMover = b;
-    const p = PEN; p[0] = x - (b.minX - R); p[1] = b.maxX + R - x; p[2] = y - (b.y0 - R); p[3] = b.y1 + R - y; p[4] = z - (b.minZ - R); p[5] = b.maxZ + R - z; let k = 0; for (let i = 1; i < 6; i++) if (p[i] < p[k]) k = i;
+  hitKind = 2; for (const b of boxes.movers || NONE) { if (!whole(b) || x <= b.minX - NADE_H || x >= b.maxX + NADE_H || z <= b.minZ - NADE_H || z >= b.maxZ + NADE_H || y <= b.y0 - NADE_H || y >= b.y1 + NADE_H) continue; hitMover = b;   // (a door's box grown by the hull's reach)
+    const p = PEN; p[0] = x - (b.minX - NADE_H); p[1] = b.maxX + NADE_H - x; p[2] = y - (b.y0 - NADE_H); p[3] = b.y1 + NADE_H - y; p[4] = z - (b.minZ - NADE_H); p[5] = b.maxZ + NADE_H - z; let k = 0; for (let i = 1; i < 6; i++) if (p[i] < p[k]) k = i;
     N[0] = k === 0 ? -1 : k === 1 ? 1 : 0; N[1] = k === 2 ? -1 : k === 3 ? 1 : 0; N[2] = k === 4 ? -1 : k === 5 ? 1 : 0; DEPTH = p[k]; return true; }
-  hitKind = 1; CT[4] = CT[5] = CT[6] = 0; if (boxes.nadeMesh.contact(x, y, z, R, CT)) { boxWayOut(); DEPTH = CT[3]; return true; }
+  hitKind = 1; CT[4] = CT[5] = CT[6] = 0; if (boxes.nadeMesh.contact(x, y, z, NADE_HR, CT)) { if (NADE_HR < 0) { N[0] = CT[0]; N[1] = CT[1]; N[2] = CT[2]; } else boxWayOut(); DEPTH = CT[3]; return true; }   // (NADE_HR < 0: the box — its plane is the way out as it is)
   return false;
 }
 let hitKind = 0;   // (what meshHit met: 1 a CS2 surface, 2 a door / breakable, 3 the map's edge)
@@ -318,7 +332,7 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
         px = x + nx * DEPTH; py = y + ny * DEPTH; pz = z + nz * DEPTH;
         if (meshHit(boxes, bounds, px, py, pz) && !(hitMover && hitMover.mat === 'glass')) { px += N[0] * DEPTH; py += N[1] * DEPTH; pz += N[2] * DEPTH; } }
       const w = meshFirst(M, ox, oy, oz, px, py, pz);
-      if (w <= 1) { nx = FN[0]; ny = FN[1]; nz = FN[2]; hit = 6; px = ox + (px - ox) * w + nx * R; py = oy + (py - oy) * w + ny * R; pz = oz + (pz - oz) * w + nz * R;
+      if (w <= 1) { nx = FN[0]; ny = FN[1]; nz = FN[2]; hit = 6; const gap = NADE_HR < 0 ? NADE_BOX * (Math.abs(nx) + Math.abs(ny) + Math.abs(nz)) : R; px = ox + (px - ox) * w + nx * gap; py = oy + (py - oy) * w + ny * gap; pz = oz + (pz - oz) * w + nz * gap;   // (gap: just touching it — the ball's R; the box's reach along the face's normal)
         if (meshHit(boxes, bounds, px, py, pz) && !(hitMover && hitMover.mat === 'glass')) { px += N[0] * DEPTH; py += N[1] * DEPTH; pz += N[2] * DEPTH; }
         if (meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; } }   // (a tight corner: it stays where it was this substep)
       g.x = px; g.y = py; g.z = pz; if (probe !== null) probe(g, ox, oy, oz);
@@ -345,7 +359,7 @@ export const TOSS_GRAVITY = 800 * HU;
 export function tossFlight(boxes, bounds, fly, view = false) { const g = { x: fly.x, y: fly.y, z: fly.z, vx: fly.vx, vy: fly.vy, vz: fly.vz, still: 0, grav: TOSS_GRAVITY, ...(view ? { view: true, panes: Array.isArray(fly.glass) ? fly.glass : null } : {}) }; let t = 0;
   for (; t < TOSS_MAX && !g.rest && !g.void && !g.bad; t += TOSS_DT) stepNade(g, boxes, bounds, TOSS_DT);
   if (g.void || g.bad) { const f = groundUnder(boxes, num(fly.x), num(fly.z), num(fly.y)); return { x: num(fly.x), y: Math.max(0, f ?? 0), z: num(fly.z), ms: 0, glass: g.glass || null }; }
-  return { x: g.x, y: Math.max(0, g.y - R), z: g.z, ms: Math.round(t * 1000), glass: g.glass || null }; }
+  return { x: g.x, y: Math.max(0, g.y - (boxes.nadeMesh ? NADE_H : R)), z: g.z, ms: Math.round(t * 1000), glass: g.glass || null }; }
 // When does it go off? (age in ms since the throw) A molotov / incendiary on the first floor flat enough (CS:GO's
 // weapon_molotov_maxdetonateslope 30°: CS2's assumed the same) — on a steeper one it bounces on — else in the air after
 // its fuse; a smoke and a decoy once at rest (no faster than STILL for 0.2 s: Source checks every 0.2 s for a speed of
@@ -908,11 +922,11 @@ export function nadesTick(game, players, dt, now, { boxes = [], bounds = null } 
       if (g.kind === 'he') onBlast?.(g.x, g.y, g.z, N.radius, N.dmg);
       if (g.kind === 'he') for (const t of people(game, players)) { const base = heDamage(boxes, g.x, g.y + HU, g.z, t); if (base > 0) applyHit(game, g.by, t.name, { id: 'he', name: N.name, ap: N.ap, hxr: [t.x - g.x, t.z - g.z] /* (v53 FEEDBACK: where it came from — the victim's damage indicator, combat-logic.js hitMarks hxr) */ }, 'chest', Math.hypot(t.x - g.x, t.z - g.z), 1, now, base); }   // (kevlar: applyHit takes `ap` of it through, as a gun's)
       // Flashbang: everyone's own white-out is worked out where they look (arena-nades-view.js); bots here, as the same
-      // model at their real eye (their feet + EYE, where they face; everyone's: a crouched player's eye is lower) — blind (can't shoot) for the hold and half the fade,
-      // CS:GO's m_blindUntilTime; never shortened by a weaker flash. Statistics: enemies blinded 1.96 s or more.
+      // model at their real eye (their feet + EYE, where they face; everyone's: a crouched player's eye is lower) — blind (can't shoot) for flashBlind's blindMs
+      // (the hold and half the fade, CS:GO's m_blindUntilTime); never shortened by a weaker flash. Statistics: enemies whited out 1.96 s or more (dur).
       if (g.kind === 'flash') { const tm = game.combat.d?.teams || {}, mine = tm[key(g.by)], rec = recording(game) && mine;
-        for (const t of people(game, players)) { const dir = Math.cos(t.pitch), B = flashBlind(boxes, g.x, g.y, g.z, t.x, t.y + t.e, t.z, -Math.sin(t.yaw) * dir, Math.sin(t.pitch), -Math.cos(t.yaw) * dir, game, FBO), ms = B.hold + B.fade; if (B.s <= 0) continue;
-          if (t.bot) t.bot.blindUntil = Math.max(t.bot.blindUntil || 0, now + B.hold + B.fade * .5);
+        for (const t of people(game, players)) { const dir = Math.cos(t.pitch), B = flashBlind(boxes, g.x, g.y, g.z, t.x, t.y + t.e, t.z, -Math.sin(t.yaw) * dir, Math.sin(t.pitch), -Math.cos(t.yaw) * dir, game, FBO), ms = B.dur; if (B.s <= 0) continue;
+          if (t.bot) t.bot.blindUntil = Math.max(t.bot.blindUntil || 0, now + B.blindMs);
           if (rec && tm[key(t.name)] && tm[key(t.name)] !== mine && ms >= 1960) { const st = statOf(game, g.by); st.flashed++; st.blindMs += Math.round(ms); } } }
     } else if (g.phase === 'fire') {
       // Burning (INFERNO above): a hit every FIRE.hit ms to everyone in lit flames, 1 damage the first hit, one more each
@@ -1001,32 +1015,46 @@ function flashReach(boxes, game, fx, fy, fz, x, y, z) {
     if (w > 0 && lightTo(boxes, game, fx + (px - fx) * w, fy + (py - fy) * w, fz + (pz - fz) * w, x, y, z) >= 1) got += 1 / 6; }
   return got;
 }
-const flashFall = d => Math.min(1, (1 - Math.pow(d / NADES.flash.radius, 1.4)) * (d < 25 ? 1.15 : 1));   // (ours: full close by, fading out to the flash's 2000 units)
+// Fall-off with distance, 0…1: 1 − (d / radius)^FLASH.fall out to the flash's 2000 units (ours — a calibration figure:
+// CS:GO's RadiusFlash is linear over its radius, CS2's own curve is in the server binary; to be measured against CS2 at
+// 250 / 500 / 1000 / 1500 HU). No boost close by: that one (×1.15 under 25 units) kept a flash at full strength far too
+// wide (a v1.0 "the flash is too strong" cause).
+const flashFall = d => Math.max(0, Math.min(1, 1 - Math.pow(d / NADES.flash.radius, FLASH.fall)));
 const lookTier = facing => facing >= .6 ? 0 : facing >= .3 ? 1 : facing >= -.2 ? 2 : 3;
 export function flashAmount(boxes, fx, fy, fz, x, y, z, dirX, dirY, dirZ, game = null) {
   const dx = fx - x, dy = fy - y, dz = fz - z, d = Math.hypot(dx, dy, dz); if (d > NADES.flash.radius) return 0;
   const reach = flashReach(boxes, game, fx, Math.max(.6, fy), fz, x, y, z); if (reach <= 0) return 0;
-  return Math.max(0, Math.min(1, reach * FLASH.tiers[lookTier((dx * dirX + dy * dirY + dz * dirZ) / (d || 1))][2] * flashFall(d)));
+  return Math.max(0, Math.min(1, reach * FLASH.tiers[lookTier((dx * dirX + dy * dirY + dz * dirZ) / (d || 1))][1] * flashFall(d)));   // (the share of the longest white-out: flashBlind's dur / FLASH.max)
 }
-// A viewer's white-out from one flash (CS:GO's RadiusFlash → CCSPlayer::Blind; CS2 assumed alike): s = how much of the
-// flash reaches the eye × its fall-off with distance; where the eye looks picks a tier (FLASH.tiers: [facing at
-// least, hold ×, fade ×, whiteness]) — CS:GO's hold 1.25 / .8 / .5 / .25 and fade 2.5 / 1.75 / 1 / .5 of one figure
-// (here relative to the first tier) and full white in the first three, 200/255 from behind: a far or side-on flash is
-// as white, only shorter. A full flash: FLASH.hold ms solid then FLASH.fade ms fading (2.2 s + 1.8 s, as this game had
-// it — ours, not CS2 figures). Into `out` (reused): { s, peak, hold, fade } (ms).
-export const FLASH = { hold: 2200, fade: 1800, tiers: [[.6, 1, 1, 1], [.3, .64, .7, 1], [-.2, .4, .4, 1], [-Infinity, .2, .2, 200 / 255]] };
-const FBO = { s: 0, peak: 0, hold: 0, fade: 0 };
-export function flashBlind(boxes, fx, fy, fz, x, y, z, dirX, dirY, dirZ, game = null, out = { s: 0, peak: 0, hold: 0, fade: 0 }) {
-  out.s = out.peak = out.hold = out.fade = 0; const dx = fx - x, dy = fy - y, dz = fz - z, d = Math.hypot(dx, dy, dz); if (d > NADES.flash.radius) return out;
-  const s = flashReach(boxes, game, fx, Math.max(.6, fy), fz, x, y, z) * Math.max(0, flashFall(d)); if (s <= 0) return out;
-  const T = FLASH.tiers[lookTier((dx * dirX + dy * dirY + dz * dirZ) / (d || 1))]; out.s = s; out.peak = T[3]; out.hold = FLASH.hold * s * T[1]; out.fade = FLASH.fade * s * T[2]; return out; }
-// Two flashes on one viewer (CS:GO's Blind: the whiteness only rises, the blindness only lengthens): `st` = { peak,
-// holdUntil, fadeEnd } (a client's own, reused) and a new white-out `b` at `now` — after it the white is never less, at
-// any moment, than either flash alone would give. Returns st.
-export function stackFlash(st, b, now) { if (!(b.hold + b.fade > 0)) return st; const cur = flashWhite(st, now);
-  st.peak = Math.max(cur, b.peak); st.holdUntil = Math.max(st.holdUntil > now ? st.holdUntil : now, now + b.hold); st.fadeEnd = Math.max(st.fadeEnd || 0, now + b.hold + b.fade, st.holdUntil); return st; }
-// How white a viewer's screen is at `now` (0…1) from their stacked flashes.
-export const flashWhite = (st, now) => !st.peak || now >= (st.fadeEnd || 0) ? 0 : now < st.holdUntil ? st.peak : st.peak * Math.max(0, Math.min(1, (st.fadeEnd - now) / Math.max(1, st.fadeEnd - st.holdUntil)));
+// A viewer's white-out from one flash (CS:GO's RadiusFlash → CCSPlayer::Blind, and C_CSPlayer::UpdateFlashBangEffect
+// on the client; CS2 assumed alike): s = how much of the flash reaches the eye × its fall-off with distance; where the
+// eye looks picks a tier (FLASH.tiers: [facing at least, duration ×, blind ×, whiteness]) — CS:GO's fade figure 2.5 /
+// 1.75 / 1 / .5 (here relative to the first: 1 / .7 / .4 / .2) is the whole white-out D; its hold figure 1.25 / .8 /
+// .5 / .25 (as a share of the fade: .5 / .457 / .5 / .5) only sets how long you are "blind" — m_blindUntilTime = hold
+// + half the fade: a bot can't shoot (blindMs). The white: solid while more than FLASH.sure (CS's
+// certainBlindnessTimeThresh, 3 s) is left, then peak × (left / 3 s)² — so a flash shorter than 3 s never goes fully
+// white (a side flash starts grey, one from behind barely shows). FLASH.max: the longest white-out, a full flash in the
+// face at point blank (4.87 s — CS2's as measured by players, not from its files: a named figure to re-tune).
+// Into `out` (reused): { s, peak, dur, blindMs, hold, fade } (ms; hold: the solid part, D − 3 s, and fade: the rest —
+// hold + fade = dur, for the callers that add them).
+export const FLASH = { max: 4870, sure: 3000, fall: 1.4, tiers: [[.6, 1, .5, 1], [.3, .7, .8 / 1.75, 1], [-.2, .4, .5, 1], [-Infinity, .2, .5, 200 / 255]] };
+const FBO = { s: 0, peak: 0, dur: 0, blindMs: 0, hold: 0, fade: 0 };
+export function flashBlind(boxes, fx, fy, fz, x, y, z, dirX, dirY, dirZ, game = null, out = { s: 0, peak: 0, dur: 0, blindMs: 0, hold: 0, fade: 0 }) {
+  out.s = out.peak = out.dur = out.blindMs = out.hold = out.fade = 0; const dx = fx - x, dy = fy - y, dz = fz - z, d = Math.hypot(dx, dy, dz); if (d > NADES.flash.radius) return out;
+  const s = flashReach(boxes, game, fx, Math.max(.6, fy), fz, x, y, z) * flashFall(d); if (s <= 0) return out;
+  const T = FLASH.tiers[lookTier((dx * dirX + dy * dirY + dz * dirZ) / (d || 1))], D = FLASH.max * s * T[1]; out.s = s; out.peak = T[3]; out.dur = D; out.blindMs = D * T[2] + D * .5; out.hold = Math.max(0, D - FLASH.sure); out.fade = Math.min(D, FLASH.sure); return out; }
+// How long one flash alone keeps the screen whiter than `th` (ms): the white is peak × (left / 3 s)² once under 3 s
+// left, so it is over th until left = 3 s × √(th / peak). A flash from behind (D ≤ 0.97 s, at most 8 % white) never is.
+export const flashSeenMs = (b, th = .1) => !(b.dur > 0) || !(b.peak > th) ? 0 : Math.max(0, b.dur - FLASH.sure * Math.sqrt(th / b.peak));
+// Two flashes on one viewer (CS:GO's Blind: the whiteness only rises, the white-out only lengthens): `st` = { peak,
+// holdUntil, fadeEnd } (a client's own, reused) and a new white-out `b` at `now`. The white is peak × a curve rising
+// with the time left, so the larger peak and the later end — never less, at any moment, than either flash alone would
+// give. A white-out already over is forgotten first (its peak with it). holdUntil: where the solid white ends. Returns st.
+export function stackFlash(st, b, now) { if (!(b.dur > 0)) return st; if (now >= (st.fadeEnd || 0)) st.peak = 0;
+  st.peak = Math.max(st.peak || 0, b.peak); st.fadeEnd = Math.max(st.fadeEnd || 0, now + b.dur); st.holdUntil = st.fadeEnd - FLASH.sure; return st; }
+// How white a viewer's screen is at `now` (0…1) from their stacked flashes: solid while more than FLASH.sure is left,
+// then falling as the square of the time left (CS's UpdateFlashBangEffect).
+export const flashWhite = (st, now) => { const left = (st.fadeEnd || 0) - now; return !st.peak || !(left > 0) ? 0 : left >= FLASH.sure ? st.peak : st.peak * (left / FLASH.sure) ** 2; };
 // ── Decoy: its shots (ms after it went off), the same on the host and every client (from its seed and gun), cached ──
 const DECOY_SHOTS = new Map(), DECOY_W = new WeakMap();   // (DECOY_W: this state object → its shots, no key string per look-up — the radar and the view ask every frame)
 export function decoyShots(g) {

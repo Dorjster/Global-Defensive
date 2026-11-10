@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { combatApply, combatTick, hpOf, isDown, combatOn } from '../dist/combat-logic.js';
 import { startArena, arenaApply } from '../dist/arena-logic.js';
-import { WEAPONS, MAX_HP, RESPAWN_MS, damageFor, weaponById } from '../dist/weapons-data.js';
+import { WEAPONS, MAX_HP, RESPAWN_MS, damageFor, hitDamage, pelletDamage, weaponById } from '../dist/weapons-data.js';
 void WEAPONS; void RESPAWN_MS; void isDown;
 // No match running (the menu: gd-world's mode 'free'): no gun fires.
 { const g0 = { version: 1, mode: 'free' }; assert(!combatOn(g0), 'no combat outside a match');
@@ -28,7 +28,17 @@ void WEAPONS; void RESPAWN_MS; void isDown;
   assert(damageFor(ak, 'chest', 300) / damageFor(ak, 'chest', 5) > .9, 'rifles keep their damage at range');
   assert(damageFor(dg, 'chest', 300) / damageFor(dg, 'chest', 5) < .6, 'pistols lose damage at range');
   assert(damageFor(nv, 'chest', 60, 9) < damageFor(nv, 'chest', 5, 9), 'shotgun falls off');
-  assert.equal(damageFor(ak, 'legs', 5), Math.round(36 * .75 * Math.pow(.98, 5 * 6.5 / 500)));
+  assert.equal(damageFor(ak, 'legs', 5), Math.floor(36 * .75 * Math.pow(.98, 5 * 6.5 / 500)));   // (CS2 truncates)
   const gz = { version: 1, mode: 'free' }; startArena(gz, { map: 'yard', bots: 0 }, 1); arenaApply(gz, { type: 'loadout', primary: 'ak' }, 'Sam'); const pl = [{ id: 'a', name: 'Sam', pose: { x: 0, y: 9.7, z: 0 } }, { id: 'b', name: 'Bo', pose: { x: 0, y: 9.7, z: 300 } }];
   const far = combatApply(gz, { type: 'hit', target: 'b', weapon: 'ak', zone: 'chest' }, 'Sam', pl, 'a', 1000); assert.equal(far.dmg, damageFor(ak, 'chest', 300), 'host computes from real distance'); }
-console.log('PASS: gd-combat · host-checked hits, HP, head shots, range, fire rate, knock-out and respawn; CS2 damage falloff by gun and hit group from the real distance; no guns outside a match');
+// CS2's breakpoints: the damage stays a float through falloff, hit group, walls and armor and is truncated once at the
+// end (hitDamage) — rounding twice gave the AK's helmet head shot 112, the USP-S's 71, the Scout's armored chest 75.
+{ const H = { kevlar: 100, helmet: true }, K = { kevlar: 100, helmet: false }, hp = (id, z, a = null) => hitDamage(weaponById(id), z, 0, 1, a).hp;
+  assert.equal(hp('ak', 'head', H), 111, 'AK-47 head through a helmet: 36 × 4 × .775 = 111.6 → 111 (still kills)');
+  assert.equal(hp('ak', 'chest', K), 27, 'AK-47 chest through kevlar: 27.9 → 27'); assert.equal(hitDamage(weaponById('ak'), 'chest', 0, 1, K).armor, 5, 'armor lost 4.05 → 5 (int armor minus a float: cut toward zero)');
+  assert.equal(hp('usps', 'head', H), 70, 'USP-S head through a helmet: 70.7 → 70'); assert.equal(hp('m4s', 'head', H), 92, 'M4A1-S head through a helmet: 92');
+  assert.equal(hp('sniper', 'legs', H), 86, 'AWP legs (never armored): 86.25 → 86'); assert(hp('sniper', 'chest', K) >= MAX_HP, 'AWP armored chest kills (112)');
+  assert.equal(hp('pistol', 'head', H), 56, 'Glock head through a helmet: 56 — no kill'); assert.equal(hp('ssg08', 'chest', K), 74, 'SSG 08 armored chest: 74.8 → 74');
+  assert.equal(hitDamage(weaponById('ak'), 'chest', 0, 1, { kevlar: 3, helmet: false }).hp, 30, 'armor runs out: the rest (36 − 3 × 2) goes to health');
+  const sg = weaponById('shotgun'), wall = pelletDamage(sg, [{ zone: 'chest', f: .5 }], 0, null); assert.equal(wall.hp, Math.floor(26 * .5), 'a wall factor stays a float until the end'); }
+console.log('PASS: gd-combat · host-checked hits, HP, head shots, range, fire rate, knock-out and respawn; CS2 damage falloff by gun and hit group from the real distance; CS2 truncated breakpoints (AK helmet head 111, USP-S 70, AWP legs 86); no guns outside a match');

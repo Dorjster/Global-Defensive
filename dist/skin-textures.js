@@ -7,13 +7,17 @@
 // freeze, buy time, warmup, deathmatch, a loading card); a finish still missing when a round goes live keeps drawing
 // its built-in stand-in (skin-render.js) until the next quiet moment. Least recently used pictures nobody shows are
 // freed once over the budget, outside live rounds only.
-import { gdTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
+import { gdTexSize, gdFpTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
 import * as THREE from './three.module.js';
 import { textureSize, anisotropy } from './texture-quality.js';
 
 export const SKIN_BUDGET = 128 * 1024 * 1024;   // bytes of skin textures (RGBA8 + mips) kept on the GPU at most (PLAN §5.4)
 const TIERS = { fp: 1024, tp: 512 };   // your own first-person gun at 1024, everyone else's (and drops) at 512
 const tierSize = t => Math.min(TIERS[t] || 512, gdTexSize(textureSize()));   /* (v53 stage 6: the GD preset's texture cap) */
+// (3b) Your own view's finish at 2048 where the import made one (tools/import-cs2-skins.mjs --fp2k: paint2k / mrw2k, the
+// star knives) and the preset's first-person cap reaches it (gdFpTexSize: Medium and up, Settings' texture quality
+// Medium or higher) — the skin's paint was 1024 on a knife a hand's length from the eye.
+const fp2k = e => e.tier === 'fp' && !!e.files?.paint2k && !!e.files?.mrw2k && gdFpTexSize(textureSize() * 2) >= 2048;
 let manifest = null, manifestP = null, base = '/user-assets/skins/', gate = () => true, fetchGate = null, renderer = null, readyFn = null, manifestFns = new Set();
 const entries = new Map(), fetchQ = [], uploadQ = []; let inflight = 0, pumping = false, bytes = 0;
 const stats = { uploads: 0, fetches: 0, failed: 0, evicted: 0 };
@@ -77,8 +81,8 @@ const raf = cb => (typeof requestAnimationFrame === 'function' ? requestAnimatio
 function kick() { fetchLoop(); if (uploadQ.length && !pumping) { pumping = true; raf(pump); } }
 function fetchLoop() {
   while (inflight < 2 && fetchQ.length && (fetchGate || gate)()) {
-    const e = fetchQ.shift(); if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++; const size = tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
-    Promise.all([fetchImage(base + e.files.paint + v, { size, data: false }), fetchImage(base + e.files.mrw + v, { size, data: true })])
+    const e = fetchQ.shift(); if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++; const big = fp2k(e), size = big ? 2048 : tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
+    Promise.all([fetchImage(base + (big ? e.files.paint2k : e.files.paint) + v, { size, data: false }), fetchImage(base + (big ? e.files.mrw2k : e.files.mrw) + v, { size, data: true })])
       .then(([p, m]) => { if (e.state !== 'fetch') { p.close?.(); m.close?.(); return; } e.img = [p, m]; e.state = 'decoded'; uploadQ.push(e); })
       .catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('skin texture', e.key, err?.message); })
       .finally(() => { inflight--; kick(); });

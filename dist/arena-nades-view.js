@@ -3,7 +3,7 @@
 // molotov fire, each with 3D sound. Materials are made once and shared (the graphics warm-up compiles them).
 import * as THREE from './three.module.js';
 import { weaponModel, groundRest } from './weapon-models.js';
-import { NADES, stepNade, throwStart, launch, cs2Release, THROW_DELAY, flashBlind, stackFlash, flashWhite, decoyShots, decoyShotAt, DECOY, fireCells, smokeShape, holeOpen, smokeDensity, smokeVoxels, smokeFront, holeRadius, smokeHoleCells, HOLE_IN, HOLE_OUT, SMOKE, VOX, FIRE, cellEnd } from './arena-nades.js';
+import { NADES, stepNade, throwStart, launch, cs2Release, THROW_DELAY, flashBlind, stackFlash, flashWhite, FLASH, decoyShots, decoyShotAt, DECOY, fireCells, smokeShape, holeOpen, smokeDensity, smokeVoxels, smokeFront, holeRadius, smokeHoleCells, HOLE_IN, HOLE_OUT, SMOKE, VOX, FIRE, cellEnd } from './arena-nades.js';
 import { smokeHoleBytes, smokeLocalCut, smokeCutsNow, SMOKE_CUTS, TUNNEL as CUT_RULES, BILLOW, R as NADE_R } from './arena-nades.js';
 import { flyNade, NADE_DT, GRAVITY as NADE_G } from './arena-nades.js';   // (v53: copies fly the host's own 1/64 s steps)
 import { createSmokePass } from './arena-smoke-pass.js';
@@ -163,7 +163,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
   let pass = null; const smokes = () => pass ??= (() => { const renderer = globalThis.__infra?.renderer; if (!renderer) return null; const p = createSmokePass({ renderer, scene, camera, quality }); scene.userData.gdSmoke = p; return p; })();   // (made once a renderer is there)
   cutClock = hostNow; cutGame = () => world?.operations?.game;
   const FM = new THREE.Matrix4(), FQ = new THREE.Quaternion(), FV = new THREE.Vector3(), FS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-  const dir = new THREE.Vector3(), FL = { peak: 0, holdUntil: 0, fadeEnd: 0 }, FB = { s: 0, peak: 0, hold: 0, fade: 0 }; let path = null, landRing = null;   // (FL: your stacked flashes — arena-nades.js stackFlash; FB: one flash's white-out, reused)
+  const dir = new THREE.Vector3(), FL = { peak: 0, holdUntil: 0, fadeEnd: 0 }, FB = { s: 0, peak: 0, dur: 0, blindMs: 0, hold: 0, fade: 0 }; let path = null, landRing = null;   // (FL: your stacked flashes — arena-nades.js stackFlash; FB: one flash's white-out, reused)
   // Your own throw, drawn the moment you let go: from the hand, with the start and launch the host uses (arena-nades.js
   // throwStart / launch), flown here as a copy (view: it never touches collision) until the host's grenade by you of
   // that kind arrives a round trip later — that one then takes over this model, the gap eased out like any correction.
@@ -189,9 +189,10 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
       if (snd('nade.he.explode', at)) {} else if (rec('he', { at, kind: 'explosion', volume: 1.5, wet: .9, lowpass: dull(at) })) { rec('low', { at, kind: 'explosion', volume: 1.2 }); burst(at, { len: .6, decay: 3, freq: 400, vol: .4, thump: 1 }); } else burst(at, { len: 1.6, decay: 2.2, freq: 700, vol: 1.3, thump: 1 }); }   /* (v53 HITS: the GD bank's CS2 events first — BaseGrenade.Explode with its .ExplodeDistant layer, placed, walls, CS2's mix and the glue; the old shared-bank sound only while that is still decoding) */
     if (g.phase === 'pop') { const b = new THREE.Mesh(BALL, MAT.boom.clone()); b.material.color.setHex(0xffffff); fx.add(b); parts.push(b); FXP.spark(g.x, g.y, g.z, 22, { speed: 16, up: 4, life: .45, size: .7 }); FXP.puff(g.x, g.y, g.z, 3, { color: 0xc8c8c8, size: 2, grow: 1.2, life: 1.4, rise: 1, spread: .8, alpha: .5 }); if (snd('nade.flash.explode', at)) {} else if (!rec('flash', { at, kind: 'explosion', volume: 1.1, rate: 1.35, wet: .6, lowpass: dull(at) })) burst(at, { len: .6, decay: 4, freq: 2600, vol: 1, thump: .4 }); else burst(at, { len: .15, decay: 3, freq: 5000, vol: .5, type: 'highpass' });   /* (v53 HITS: Flashbang.Explode + .ExplodeDistant through the GD bank) */
       // Your white-out (arena-nades.js flashBlind: how long by how much reaches you and where you look, how white by the
-      // tier), stacked on any you still have — a weaker second flash never shortens or dims a stronger one (stackFlash).
+      // tier and how long — under 3 s it never goes solid), stacked on any you still have — a weaker second flash never
+      // shortens or dims a stronger one (stackFlash). Cosmetic, yours only: the host's own copy blinds the bots.
       camera.getWorldDirection(dir); const B = flashBlind(boxes(), g.x, g.y, g.z, camera.position.x, camera.position.y, camera.position.z, dir.x, dir.y, dir.z, world.operations.game, FB);
-      if (B.hold + B.fade > 30) { stackFlash(FL, B, performance.now()); if (B.hold + B.fade > 1900) { const ms = B.hold + B.fade; if (!gdFlashRing(ms)) ring(1 + 2.5 * Math.min(1, ms / 4000)); } } }   /* (v53 HITS: CS2's Flashbang.Ring.Long / .Medium / .Short by how long you are blinded — gd-sounds.js flashRingEvent; our sine only without them) */
+      if (B.dur > 30) { stackFlash(FL, B, performance.now()); if (B.dur > 1900) { const ms = B.dur; if (!gdFlashRing(ms)) ring(1 + 2.5 * Math.min(1, ms / FLASH.max)); } } }   /* (v53 HITS: CS2's Flashbang.Ring.Long / .Medium / .Short by how long you are blinded — gd-sounds.js flashRingEvent; our sine only without them) */
     if (g.phase === 'fizz') { FXP.spark(g.x, g.y, g.z, 10, { speed: 6, up: 3, life: .35, size: .5 }); FXP.puff(g.x, g.y, g.z, 3, { color: 0xb8b8b8, size: 1.2, grow: 1.5, life: .9, rise: .8, spread: .5, alpha: .5 }); burst(at, { len: .25, decay: 3, freq: 1500, vol: .35, type: 'bandpass' }); }   // the decoy's end: a small pop
     let slot = -1;
     if (g.phase === 'smoke') { // CS2's volume (a slot of the smoke pass: its cells); without the map's boxes: an opaque core wrapped in soft puffs (fewer on Low)
@@ -275,7 +276,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
       }
       fire.update(list, hostNow());   // (v53 FIRE: every fire, bottle in flight, burst and scorch — one draw)
       for (const [id, v] of live) if (!seen.has(id)) { v.model.removeFromParent(); if (v.fx) disposeFx(v.fx, pass); live.delete(id); }
-      // Flashbang white-out: as white as the flash's tier for its hold, then fading (stacked flashes: arena-nades.js).
+      // Flashbang white-out: the tier's white while more than 3 s is left, then down as the square of the time left (arena-nades.js flashWhite).
       { const w = flashWhite(FL, now), o = w <= .002 ? '0' : w.toFixed(3); if (white.style.opacity !== o) white.style.opacity = o; }
     },
     // Leaving the match: every grenade, effect and smoke slot let go of (nothing left in the scene, no textures kept).

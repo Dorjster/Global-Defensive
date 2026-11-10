@@ -14,6 +14,11 @@
 //           env_cubemap_box: origin, box mins / maxs, array_index, the cube-map array texture's name) — for per-area
 //           reflections (spec 4.1); listed only: their cube-map arrays (maps/de_<id>/cubemaps/env_cubemap_array.vtex)
 //           are not converted yet (UPDATE-v53.0.md, partial)
+//   fog     (GD 1.1) the map's own fog — its env_gradient_fog (fogstart, fogend, fogmaxopacity, fogcolor, fogstrength,
+//           fogfalloffexponent, heightfog, fogstartheight / fogendheight, fogverticalexponent) and env_cubemap_fog
+//           (cubemapfogstartdistance / enddistance, maxopacity, falloffexponent, height fog and its exponent, source) —
+//           Hammer units, as in the entity; null when the map has neither (dist/cs2-render.js fogUniforms: no fog then).
+//           env_volumetric_fog_controller is only noted (volumetric: true): CS2's froxel fog has no cheap equivalent here
 // The .vpost is read from <cs2>/export/post/<path> when collect_post.py already decompiled it, else exported with
 // Source2Viewer-CLI from the map's own package, then pak01 (as collect_post.py does).
 // Valve's files stay on this computer: user-assets/ is git-ignored, this tool holds only logic (tests/no-valve-data.mjs).
@@ -46,13 +51,23 @@ export function layerParams(vpost, cls) {
       v = /^\[\s*\[/.test(v) ? rows : v.slice(1, -1).split(',').map(s => s.trim()).filter(Boolean).map(Number); } else if (v.startsWith('"')) v = v.slice(1, -1); else if (v === 'true' || v === 'false') v = v === 'true'; else v = +v; out[m[1]] = v; }
   return out;
 }
+// The map's fog entities (the first of each class not disabled at start) → numbers only.
+export function fogOf(blocks) {
+  const on = c => blocks.find(b => b.classname === c && b.startdisabled !== true), n = (v, d) => Number.isFinite(+v) && v !== '' && v !== null ? +v : d;
+  const g = on('env_gradient_fog'), c = on('env_cubemap_fog'), vol = !!on('env_volumetric_fog_controller'), out = {};
+  if (g) out.gradient = { start: n(g.fogstart, 0), end: n(g.fogend, 0), maxopacity: n(g.fogmaxopacity, 1), color: Array.isArray(g.fogcolor) ? g.fogcolor.slice(0, 3).map(Number) : [255, 255, 255], strength: n(g.fogstrength, 1),
+    falloff: n(g.fogfalloffexponent, 1), heightfog: g.heightfog === true, heightstart: n(g.fogstartheight, 0), heightend: n(g.fogendheight, 0), vertical: n(g.fogverticalexponent, 1) };
+  if (c) out.cubemap = { start: n(c.cubemapfogstartdistance, 0), end: n(c.cubemapfogenddistance, 0), maxopacity: n(c.cubemapfogmaxopacity, 1), falloff: n(c.cubemapfogfalloffexponent, 1),
+    heightfog: c.cubemapheightfog === true, heightstart: n(c.cubemapfogheightstart, 0), heightend: n(c.cubemapfogheightend, 0), vertical: n(c.cubemapfogheightexponent, 1), source: c.cubemapfogsource ?? null };
+  if (vol) out.volumetric = true; return out.gradient || out.cubemap ? out : null;
+}
 const PROBE = /^(env_combined_light_probe_volume|env_light_probe_volume|env_cubemap|env_cubemap_box)$/;
 export function lookOfMap(ents, vpost) {
   const blocks = entityBlocks(ents).map(parseEntity), V = blocks.find(b => b.classname === 'post_processing_volume' && b.master !== false) || blocks.find(b => b.classname === 'post_processing_volume');
   if (!V) return null; const keep = ['master', 'enableexposure', 'minexposure', 'maxexposure', 'exposurespeedup', 'exposurespeeddown', 'fadetime', 'postprocessing', 'origin', 'hammeruniqueid'];
   const volume = Object.fromEntries(keep.filter(k => k in V).map(k => [k, V[k]]));
   const probes = blocks.filter(b => PROBE.test(b.classname || '')).map(b => ({ classname: b.classname, origin: b.origin, box_mins: b.box_mins, box_maxs: b.box_maxs, array_index: b.array_index, cubemaptexture: b.cubemaptexture }));
-  return { vpost: V.postprocessing || '', volume, tone: vpost ? layerParams(vpost, 'CToneMappingLayer') : null, bloom: vpost ? layerParams(vpost, 'CBloomLayer') : null, probes };
+  return { vpost: V.postprocessing || '', volume, fog: fogOf(blocks), tone: vpost ? layerParams(vpost, 'CToneMappingLayer') : null, bloom: vpost ? layerParams(vpost, 'CBloomLayer') : null, probes };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -66,7 +81,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let vf = path.join(CS2, 'export/post', first.vpost);
     if (!existsSync(vf) && existsSync(X)) for (const src of [path.join(G, 'maps', `de_${id}.vpk`), path.join(G, 'pak01_dir.vpk')]) { if (existsSync(vf)) break; try { execFileSync(X, ['-i', src, '-f', first.vpost + '_c', '-o', path.join(CS2, 'export/post'), '-d'], { stdio: 'ignore' }); } catch {} }
     const look = lookOfMap(ents, existsSync(vf) ? readFileSync(vf, 'utf8') : null); maps[id] = look;
-    const B = look.bloom, V = look.volume; console.log(id.padEnd(9), 'exposure', V.minexposure, '→', V.maxexposure, 'speed', V.exposurespeedup, '/', V.exposurespeeddown, '| bloom', B ? `${B.m_blendMode} ${B.m_blendMode === 'BLOOM_BLEND_ADD' ? B.m_flBloomStrength : B.m_flScreenBloomStrength} thr ${B.m_flBloomThreshold} w ${B.m_flBloomThresholdWidth}` : 'none', '| probes', look.probes.length);
+    const B = look.bloom, V = look.volume; console.log(id.padEnd(9), 'exposure', V.minexposure, '→', V.maxexposure, 'speed', V.exposurespeedup, '/', V.exposurespeeddown, '| bloom', B ? `${B.m_blendMode} ${B.m_blendMode === 'BLOOM_BLEND_ADD' ? B.m_flBloomStrength : B.m_flScreenBloomStrength} thr ${B.m_flBloomThreshold} w ${B.m_flBloomThresholdWidth}` : 'none', '| probes', look.probes.length, '| fog', look.fog ? Object.keys(look.fog).join('+') : 'none');
   }
   const doc = { _: 'CS2 map look settings, imported on this computer by tools/import-cs2-look.mjs from the user\'s own CS2 install (never shipped)', made: new Date().toISOString(), from: CS2, maps };
   const text = JSON.stringify(doc, null, 1);

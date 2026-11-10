@@ -6,7 +6,7 @@
 # glass (CS2 material '…_lens': the AUG's) keeps a dark glossy glass of its own instead of the gun's texture.)
 import sys, json, struct, numpy as np; sys.path.insert(0, __import__('os').path.dirname(__file__)); from gltfio import *
 args = sys.argv[1:]; TEX = {}
-while args and args[0].startswith('--'):   # --glove-tex color.jpg,normal.jpg  --weapon-tex color.jpg,normal.jpg  --arm-color r,g,b
+while args and args[0].startswith('--'):   # --glove-tex color.jpg,normal.jpg  --weapon-tex color.jpg,normal.png[,orm.png]  --arm-color r,g,b  --meter-tex numerals.png (v53 ZEUS)
     k, v = args[0][2:], args[1]; TEX[k] = v; args = args[2:]
 out, glove, weapon, *clips = args; FPS = 30
 docs = []; BIN = bytearray(); J = {k: [] for k in ('nodes', 'meshes', 'skins', 'accessors', 'bufferViews', 'materials', 'textures', 'images', 'samplers', 'animations')}; J['scenes'] = [{'nodes': []}]
@@ -74,9 +74,29 @@ def add_image(path):
     J['textures'].append({'source': len(J['images']) - 1, 'sampler': 0}); return len(J['textures']) - 1
 def material(name, tex=None, color=None, rough=.7, metal=0.0):
     m = {'name': name, 'pbrMetallicRoughness': {'metallicFactor': metal, 'roughnessFactor': rough}}
-    if tex: c, n = (tex.split(',') + [None])[:2]; m['pbrMetallicRoughness']['baseColorTexture'] = {'index': add_image(c)}; m['normalTexture'] = {'index': add_image(n)} if n else None
+    if tex:
+        c, n, o = (tex.split(',') + [None, None])[:3]; m['pbrMetallicRoughness']['baseColorTexture'] = {'index': add_image(c)}; m['normalTexture'] = {'index': add_image(n)} if n else None
+        # (3b) A third picture: CS2's ORM (textures.py 'orm': AO red, roughness green, metal blue — glTF's own layout), one
+        # texture for metallicRoughness and occlusion; the factors then 1 (the map carries the values). Before it the sets
+        # drew one constant gloss (.5 rough, .3 metal) on grips, steel and paint alike.
+        if o: oi = add_image(o); m['pbrMetallicRoughness'].update({'metallicRoughnessTexture': {'index': oi}, 'metallicFactor': 1.0, 'roughnessFactor': 1.0}); m['occlusionTexture'] = {'index': oi}
     if color: m['pbrMetallicRoughness']['baseColorFactor'] = color
     J['materials'].append({k: v for k, v in m.items() if v is not None}); return len(J['materials']) - 1
+# (v53 ZEUS, batch 4b) The Zeus x27's on-gun charge meter: CS2's material weapon_pist_taser_chargemeter (csgo_unlitgeneric,
+# additive, texture address clamp) — here the slot 'cs2_taser_meter', unlit (KHR_materials_unlit: three.js draws it as
+# MeshBasicMaterial, the numerals at their own brightness), its numerals strip taser_numerals_color (--meter-tex, from the
+# user's install: export_missing.py) on a clamped sampler; fp-view.js slides it by CS2's DynamicParams. No --meter-tex: a
+# plain blue-white slot (the meter still flickers and the set still loads).
+METER = []
+def meter_mat():
+    if METER: return METER[0]
+    m = {'name': 'cs2_taser_meter', 'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 1.0, 'baseColorFactor': [1, 1, 1, 1] if TEX.get('meter-tex') else [.58, .88, 1, 1]}, 'extensions': {'KHR_materials_unlit': {}}, 'alphaMode': 'BLEND', 'doubleSided': True}
+    if TEX.get('meter-tex'):
+        t = add_image(TEX['meter-tex']); J['samplers'].append({'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071}); J['textures'][t]['sampler'] = len(J['samplers']) - 1
+        m['pbrMetallicRoughness']['baseColorTexture'] = {'index': t}
+    J['materials'].append(m); J.setdefault('extensionsUsed', [])
+    if 'KHR_materials_unlit' not in J['extensionsUsed']: J['extensionsUsed'].append('KHR_materials_unlit')
+    METER.append(len(J['materials']) - 1); return METER[0]
 def remat(mesh_filter, pick):   # every primitive of matching meshes: material chosen by its old material's name
     for m in J['meshes']:
         if not mesh_filter(m.get('name') or ''): continue
@@ -106,6 +126,7 @@ if 'weapon-fade' in TEX:   # a Fade finish: purple at the grip → pink → gold
 if 'weapon-tex' in TEX:
     wm = material('cs2_weapon', TEX['weapon-tex'], rough=.5, metal=.3); lens = []   # (CS2's shared_scope_lens: tint .157, roughness .08, metal)
     def lens_or_gun(old):
+        if 'chargemeter' in old: return meter_mat()   # (v53 ZEUS: the Zeus's charge meter keeps a slot of its own — fp-view.js setCharge)
         if 'lens' not in old: return wm
         if not lens: lens.append(material('cs2_lens', color=[.02, .025, .03, 1], rough=.08, metal=1.0))
         return lens[0]

@@ -6,7 +6,7 @@
 import * as THREE from './three.module.js';
 import { shotSound, fx as rec } from './sound-bank.js';
 import { audioCtx, outAt } from './spatial-audio.js';
-import { createTracers, tracerShot, tracerPellet, TRACER } from './gd-tracers.js';
+import { createTracers, tracerShot, tracerPellet, TRACER, TASER } from './gd-tracers.js';
 import { createGunFx } from './gd-gunfx.js'; import { gdOn } from './gd-sounds.js';   // (v53 GUNS: CS2's muzzle flashes and shell casings in Global Defensive)
 
 export const isDarja = name => /^\s*darja\s*$/i.test(String(name || ''));
@@ -92,6 +92,7 @@ export function createPistolEffects(scene, { pickables = () => [], onShot = null
   const flashPool = Array.from({ length: 6 }, () => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.visible = false; return sp; }); let flashAt = 0;
   const markPool = Array.from({ length: 60 }, () => { const m = new THREE.Mesh(markGeo, markMat.clone()); m.visible = false; return m; }); let markAt = 0;
   function flash(at, dir, size = 1.1, id = null /* (v53 GUNS, GD: the gun — CS2's own flash for it in Global Defensive) */, own = true /* (GD: first person — yours, or the player watched in-eye) */) {
+    light.color.setHex(id === 'zeus' ? 0x5969ff : 0xffc06a);   // (v53 ZEUS: the Zeus's muzzle light is CS2's blue (89, 105, 255) — gd-gunfx.js its glow, no shell)
     if (id && gdOn()) { const made = gunfx.flash(at, dir, id, own); gunfx.eject(at, dir, id, at.y - FEET_BELOW); light.position.copy(at); light.intensity = 6; lightT = 0; lightAt = made ? gunfx.renders : -1; lightGD = true; return; }
     lightGD = false;
     const s = flashPool[flashAt++ % flashPool.length]; s.material.opacity = 1; s.visible = true;      // reused: no new material, no shader rebuild
@@ -106,13 +107,14 @@ export function createPistolEffects(scene, { pickables = () => [], onShot = null
     flash(origin, dir, flashSize, id /* GD: the gun's id */, src == null || origin === MZ /* GD: the first-person flash yours, or in-eye — else their third-person one */); if (!(id && shotSound(id, { at, volume: .8, src, delay }))) bang(volume, pitch, at);   // recorded shot (sound-bank.js), else synthesized (src, delay: Global Defensive's bank — who fired, a replayed shot's place in its burst)
     if (onShot) { if (dirs) for (const d of dirs) onShot(origin, d); else onShot(origin, dir); }
     const traced = tracerShot(id, n, !!id && gdOn());   // (v53 FEEDBACK: Global Defensive follows the viewer's Bullet tracers setting — CS2's per-gun frequency or every bullet; elsewhere every bullet, as before)
-    if (dirs) { let i = 0; for (const d of dirs) { const tr = trace ? trace(origin, d, src) : null, hit = tr ? { point: origin.clone().addScaledVector(d, tr.t), normal: tr.flesh || !tr.n ? null : new THREE.Vector3(tr.n[0], tr.n[1], tr.n[2]), mat: tr.mat || null, silent: !!tr.flesh || !tr.n } : hitPoint(origin, d), dist = hit.point.distanceTo(origin);
-      if (traced && tracerPellet(i, dirs.length)) tracers.spawn(origin.x, origin.y, origin.z, d.x, d.y, d.z, dist, delay); i++;
+    const zeus = id === 'zeus' ? 1 : 0;   // (v53 ZEUS: another player's Zeus — its blue arcs, not a bullet streak (the look flag was missing here), no further than its 120 HU)
+    if (dirs) { let i = 0; for (const d of dirs) { const tr = trace ? trace(origin, d, src, n) : null, hit = tr ? { point: origin.clone().addScaledVector(d, tr.t), normal: tr.flesh || !tr.n ? null : new THREE.Vector3(tr.n[0], tr.n[1], tr.n[2]), mat: tr.mat || null, silent: !!tr.flesh || !tr.n } : hitPoint(origin, d), dist = hit.point.distanceTo(origin);
+      if (traced && tracerPellet(i, dirs.length)) tracers.spawn(origin.x, origin.y, origin.z, d.x, d.y, d.z, zeus ? Math.min(dist, TASER.reach) : dist, delay, zeus, zeus && (dist < TASER.reach - .05 || !!tr?.flesh) ? 1 : 0); i++;   // (its sparks where it stopped short of 120 HU: on a body or a wall)
       pellets.push({ from: origin.clone(), dir: d, dist, travelled: -delay * SPEED, hit }); } return; }
     for (let i = 0; i < count; i++) {
       const d = dir.clone().add(new THREE.Vector3((Math.random() - .5) * 2, (Math.random() - .5) * 2, (Math.random() - .5) * 2).multiplyScalar(spread)).normalize();
       const hit = hitPoint(origin, d), dist = hit.point.distanceTo(origin);
-      if (traced && tracerPellet(i, count)) tracers.spawn(origin.x, origin.y, origin.z, d.x, d.y, d.z, dist, delay);
+      if (traced && tracerPellet(i, count)) tracers.spawn(origin.x, origin.y, origin.z, d.x, d.y, d.z, zeus ? Math.min(dist, TASER.reach) : dist, delay, zeus);
       pellets.push({ from: origin.clone(), dir: d, dist, travelled: -delay * SPEED, hit });
     }
   }

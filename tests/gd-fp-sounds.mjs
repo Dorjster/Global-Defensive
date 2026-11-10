@@ -21,11 +21,18 @@ ok('the clip done, the channel is free', !ch.playing);
 heard.length = 0; ch.start('ak', 'reload', 4800, 0); ch.step(790); ok('played twice as long, its sounds come twice as late', heard.length === 0); ch.step(810); ok('…the magazine out at 0.8 s', heard.join() === 'out');
 ch.stop(); ch.step(5000); ok('cut off (a reload broken off): the rest stays quiet', heard.join() === 'out');
 heard.length = 0; ch.start('ak', 'reload', 2400, 0); ch.step(500); ch.start('ak', 'draw', 500, 600); ch.step(700); ch.step(3000); ok('a new clip replaces the old one', heard.join() === 'out,draw');
+// v53 INSPECT: a set's variants have sounds of their own, by the set's clip names (fp_sounds_add.py: draw2, inspect2 /
+// inspect3, inspectdraw2…) — each is its own clip to the channel, a variant without an entry plays nothing (its caller falls back).
+setClipSounds({ bf: { inspect3: { dur: 4.9, ev: [[.3, ['flip'], 1, 1, 0]] }, inspectdraw2: { dur: 5, ev: [[.1, ['swish'], 1, 1, 0]] } } }); setClipReady(() => true);
+{ const h = [], c = createClipChannel(e => h.push(e[1][0])); ok('a variant clip\'s sounds (inspect3) at its own moments', c.start('bf', 'inspect3', 0, 0) && (c.step(299), !h.length) && (c.step(300), h.join() === 'flip'));
+  ok('…the draw version of the second inspect too; a variant with no entry: false', c.start('bf', 'inspectdraw2', 0, 0) && (c.step(100), h.join() === 'flip,swish') && !c.start('bf', 'inspect2', 0, 0)); }
 const man = new URL('../user-assets/manifest.json', import.meta.url);
 if (existsSync(man)) { const M = JSON.parse(readFileSync(man)).models || {}, F = M.fpSounds;
   // GD-AUD-19: every clip sound the table names is listed in models.sounds (an importer that replaced models.sounds
   // would leave the table pointing at nothing).
   if (F) { const S = M.sounds || {}, lost = [...new Set(Object.values(F).flatMap(s => Object.values(s).flatMap(c => c.ev.flatMap(e => e[1]))))].filter(x => !S[x]); ok('every fpSounds sound is in models.sounds', !lost.length, lost.slice(0, 5).join()); }
+  if (F) { const VM = M.viewmodels || {}, odd = []; for (const [k, v] of Object.entries(VM)) { if (!v.variants || !v.clips || !F[k.slice(4)]) continue; for (const c of Object.keys(F[k.slice(4)])) if (!v.clips.includes(c)) odd.push(k.slice(4) + ':' + c); }
+    ok('(v53 INSPECT) a set made with CS2\'s variants: every clip its sounds name is one of its clips', !odd.length, odd.slice(0, 5).join()); }
   if (F) { const guns = ['pistol', 'usps', 'deagle', 'mp9', 'ak', 'm4', 'm4s', 'sniper', 'ssg08', 'famas', 'galil', 'negev'];
     for (const g of guns) { const ev = F[g]?.reload?.ev || []; ok(`${g}: CS2's reload has its sounds, in time order, within the clip`, ev.length >= 2 && ev.every((e, i) => e[0] >= 0 && e[0] <= F[g].reload.dur + .01 && (!i || e[0] >= ev[i - 1][0])) && ev.every(e => e[1].length), JSON.stringify(ev).slice(0, 120)); }
     ok('the AK: magazine out before magazine in before the bolt', (() => { const e = F.ak.reload.ev, at = re => e.find(x => re.test(x[1][0]))?.[0]; return at(/clipout/) < at(/addammo|clipin/) && at(/addammo|clipin/) < at(/bolt/); })()); } }

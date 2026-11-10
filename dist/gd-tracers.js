@@ -59,12 +59,22 @@ export const TRACER = Object.freeze({
 // decompiled with Source2Viewer-CLI 2026-11-05): its rope child weapon_tracers_taser_wire2 is an electric blue crackle
 // (m_ColorMin / Max [149, 218–232, 255]), added (PARTICLE_OUTPUT_BLEND_MODE_ADD, overbright 4), radius up to 2 HU × 0.5
 // in the middle of the path, shrinking to 0.35 (C_OP_InterpolateRadius) over its 0.4 s life, the last 0.1 s fading
-// (C_OP_FadeOut). The path is there at once from the gun to the hit (C_INIT_CreateSequentialPathV2: no flight). Here
-// one straight streak in the same pool and draw (CS2 bulges and sags its wire and uses a crack texture: see TASER_NOTE).
-export const TASER = Object.freeze({ life: .4, fade: .1, endScale: .35,
+// (C_OP_FadeOut). The path is there at once from the gun to the hit (C_INIT_CreateSequentialPathV2: no flight).
+// (v53 ZEUS, batch 4b) Now drawn as CS2 shapes it, in OUR own geometry (no Valve texture or particle file): TWO wires
+// (CS2's wire and wire2 children: 15-point sequential paths with a bulge, gravity −350 and −500 HU/s²) — here 12
+// segments each, bowed sideways at the middle (bulge, each wire its own side, fixed per shot), sagging under its own
+// gravity as it ages (ends held at the gun and the hit), crackling (every point but the ends jittered each frame), the
+// colour (149, 225, 255) — and at the end CS2's hit glow (weapon_tracers_taser_hit: [143, 210, 241], radius .5 → 3 × over
+// its life) with a few sparks (ours: falling, fading) where it met something. Its own small pool (ARCS shots × 2 wires ×
+// 12 segments + glow + sparks) in ONE added draw, hidden while no arc lives; past 1000 HU from the eye it is not drawn
+// (cull). Others see yours the same, in third person (fun-pistol.js shoot); a miss reaches 120 HU at most (m_flRange).
+export const TASER = Object.freeze({ life: .4, fade: .1, endScale: .35, reach: 120 * HU, cull: 1000 * HU, segs: 12, wires: 2, sag: Object.freeze([350 * HU, 500 * HU]), bulge: 2.5 * HU, crackle: .7 * HU,
   core: Object.freeze({ width: .6 * HU, minAng: .0012, maxAng: .004, head: lin(149 / 255, 225 / 255, 1, 1.6), tail: lin(149 / 255, 225 / 255, 1, 1.6), alpha: .9 }),
-  glow: Object.freeze({ width: 1 * HU, minAng: .0022, maxAng: .006, head: lin(149 / 255, 225 / 255, 1, 1.2), tail: lin(149 / 255, 225 / 255, 1, 1.2) }) });
-export const TASER_NOTE = 'CS2 draws the taser as a sagging, bulging rope with a crack texture; here a straight blue streak in the tracer pool (one draw).';
+  glow: Object.freeze({ width: 1 * HU, minAng: .0022, maxAng: .006, head: lin(149 / 255, 225 / 255, 1, 1.2), tail: lin(149 / 255, 225 / 255, 1, 1.2) }),
+  hit: Object.freeze({ radius: 5 * HU, from: .5, to: 3, color: lin(143 / 255, 210 / 255, 241 / 255, 1.4) }),
+  sparks: Object.freeze({ n: 6, life: .3, speed: Object.freeze([90 * HU, 220 * HU]), gravity: 600 * HU, len: .025, width: .25 * HU, color: lin(190 / 255, 235 / 255, 1, 1.5) }) });
+export const TASER_NOTE = 'CS2 draws the taser as two sagging, bulging, crackling ropes with a hit glow; here the same shape in our own geometry (two 12-segment wires, a glow, sparks) in one added draw.';
+export const ARCS = 4;   // (Zeus shots on screen at once: one each from 4 players within 0.4 s — a fifth takes the oldest)
 export const POOL = 128;   // (every bullet traced: room for a Negev burst with others firing)
 
 // The streak's picture (premultiplied: rgb = alpha = strength): bright from the middle to the head (u = 1, its tip
@@ -76,6 +86,16 @@ function streakTexture() {
     const f = ss(0, .06, u) * (.5 + .5 * ss(0, .55, u)) * (1 - .55 * ss(.95, 1, u)) * Math.exp(-4.5 * v * v), b = Math.round(255 * f), o = (j * W + i) * 4;
     d[o] = d[o + 1] = d[o + 2] = d[o + 3] = b;
   }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
+}
+
+// (v53 ZEUS) The arcs' picture (ours; rgb = strength, added): its left half a wire's soft line (bright along its middle,
+// constant along), its right half a round glow for the hit — two cells of one tiny data texture.
+function arcTexture() {
+  const W = 64, H = 32, d = new Uint8Array(W * H * 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const v = (j + .5) / H * 2 - 1, o = (j * W + i) * 4; let f;
+    if (i < W / 2) f = Math.exp(-5 * v * v) * (.75 + .25 * Math.exp(-40 * v * v)); else { const u = ((i - W / 2) + .5) / (W / 2) * 2 - 1, r2 = u * u + v * v; f = r2 >= 1 ? 0 : Math.exp(-4 * r2) * (1 - r2); }
+    d[o] = d[o + 1] = d[o + 2] = d[o + 3] = Math.round(255 * f); }
   const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
 }
 
@@ -98,17 +118,71 @@ export function createTracers(scene, { camera = () => null } = {}) {
   scene?.add(mesh);
   const eye = new THREE.Vector3();
   // One streak from (ox, oy, oz) along the unit direction (dx, dy, dz) for dist units; delay: seconds before it leaves.
-  function spawn(ox, oy, oz, dx, dy, dz, dist, delay = 0, lk = 0) {
+  // lk 1: the Zeus's (its arc, below — hit: it met something, a body or a wall: sparks there).
+  function spawn(ox, oy, oz, dx, dy, dz, dist, delay = 0, lk = 0, hit = 1) {
     if (!(dist > .05) || !Number.isFinite(dist + ox + oy + oz + dx + dy + dz)) return false;
+    if (lk === 1) { dist = Math.min(dist, TASER.reach + 20 * HU); return arc(ox, oy, oz, ox + dx * dist, oy + dy * dist, oz + dz * dist, delay, hit); }   // (+20 HU: the muzzle sits ahead of and below the eye the 120 HU are measured from)
     let k = -1; for (let j = 0; j < POOL; j++) { const s = (next + j) % POOL; if (!live[s]) { k = s; break; } }
     if (k < 0) k = next;   // full: the oldest goes
     next = (k + 1) % POOL; const o = k * 8; S[o] = ox; S[o + 1] = oy; S[o + 2] = oz; S[o + 3] = dx; S[o + 4] = dy; S[o + 5] = dz; S[o + 6] = Math.min(dist, 4000); S[o + 7] = -Math.max(0, delay); look[k] = lk;
     if (!live[k]) { live[k] = 1; active++; } spawned++; return true;
   }
+  // ── (v53 ZEUS) The Zeus's arcs: per arc [origin xyz, end xyz, age (s; negative: not yet), hit, bulge angle of each wire,
+  // spare] and per spark its velocity; per arc QA quads (2 wires × segs, the glow, the sparks), 4 vertices each. UVs fixed:
+  // the wires and sparks on the line half of their picture, the glow on its round half. Nothing made per shot or frame.
+  const Z = TASER, SEG = Z.segs, NS = Z.sparks.n, QA = Z.wires * SEG + 1 + NS, AR = new Float32Array(ARCS * 12), SV = new Float32Array(ARCS * NS * 3), alive = new Uint8Array(ARCS);
+  const apos = new Float32Array(ARCS * QA * 12), acol = new Float32Array(ARCS * QA * 16), auv = new Float32Array(ARCS * QA * 8), aidx = new Uint16Array(ARCS * QA * 6), PT = new Float32Array((SEG + 1) * 3);
+  for (let a = 0; a < ARCS; a++) for (let q = 0; q < QA; q++) { const i = a * QA + q, round = q === Z.wires * SEG; auv.set(round ? [.5, 0, .5, 1, 1, 1, 1, 0] : [.05, 0, .05, 1, .45, 1, .45, 0], i * 8); const v = i * 4; aidx.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6); }
+  const ageo = new THREE.BufferGeometry(), AP = new THREE.BufferAttribute(apos, 3).setUsage(THREE.DynamicDrawUsage), AC = new THREE.BufferAttribute(acol, 4).setUsage(THREE.DynamicDrawUsage);
+  ageo.setAttribute('position', AP); ageo.setAttribute('color', AC); ageo.setAttribute('uv', new THREE.BufferAttribute(auv, 2)); ageo.setIndex(new THREE.BufferAttribute(aidx, 1)); ageo.setDrawRange(0, 0); ageo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+  const amat = new THREE.MeshBasicMaterial({ map: arcTexture(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });   // (CS2's PARTICLE_OUTPUT_BLEND_MODE_ADD)
+  amat.userData.shared = true; const amesh = new THREE.Mesh(ageo, amat); amesh.name = 'gd-taser-arcs'; amesh.frustumCulled = false; amesh.renderOrder = 5; amesh.visible = false; amesh.userData.gd = true; amesh.userData.fx = true; amesh.userData.noPool = true; scene?.add(amesh);
+  let anext = 0, alive_n = 0, adrawn = 0;
+  // One Zeus shot's arc from the muzzle (ox, oy, oz) to where it stopped (ex, ey, ez); delay: s before it fires; hit: sparks.
+  function arc(ox, oy, oz, ex, ey, ez, delay = 0, hit = 1) {
+    if (!Number.isFinite(ox + oy + oz + ex + ey + ez)) return false; let k = -1; for (let j = 0; j < ARCS; j++) { const s2 = (anext + j) % ARCS; if (!alive[s2]) { k = s2; break; } } if (k < 0) k = anext; anext = (k + 1) % ARCS;
+    const o = k * 12; AR[o] = ox; AR[o + 1] = oy; AR[o + 2] = oz; AR[o + 3] = ex; AR[o + 4] = ey; AR[o + 5] = ez; AR[o + 6] = -Math.max(0, delay); AR[o + 7] = hit ? 1 : 0; AR[o + 8] = Math.random() * 6.283; AR[o + 9] = AR[o + 8] + 2 + Math.random() * 2.3;   // (the two wires bow to different sides)
+    let dx = ox - ex, dy = oy - ey, dz = oz - ez; const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;   // (sparks spray back toward the gun, every way round it)
+    for (let i = 0; i < NS; i++) { let rx = Math.random() * 2 - 1, ry = Math.random() * 2 - 1 + .4, rz = Math.random() * 2 - 1; const rl = Math.hypot(rx, ry, rz) || 1, sp = Z.sparks.speed[0] + (Z.sparks.speed[1] - Z.sparks.speed[0]) * Math.random(), v = (k * NS + i) * 3;
+      rx = rx / rl + dx * .6; ry = ry / rl + dy * .6; rz = rz / rl + dz * .6; const vl = Math.hypot(rx, ry, rz) || 1; SV[v] = rx / vl * sp; SV[v + 1] = ry / vl * sp; SV[v + 2] = rz / vl * sp; }
+    if (!alive[k]) { alive[k] = 1; alive_n++; } spawned++; return true; }
+  // A camera-facing quad into the arc buffers (quad index i) from (ax…) to (bx…), half-widths wa / wb across (sx, sy, sz).
+  function aquad(i, ax, ay, az, bx, by, bz, sx, sy, sz, wa, wb, C, k) {
+    const p = i * 12, c = i * 16; apos[p] = ax - sx * wa; apos[p + 1] = ay - sy * wa; apos[p + 2] = az - sz * wa; apos[p + 3] = ax + sx * wa; apos[p + 4] = ay + sy * wa; apos[p + 5] = az + sz * wa;
+    apos[p + 6] = bx + sx * wb; apos[p + 7] = by + sy * wb; apos[p + 8] = bz + sz * wb; apos[p + 9] = bx - sx * wb; apos[p + 10] = by - sy * wb; apos[p + 11] = bz - sz * wb;
+    for (let j = 0; j < 4; j++) { const o = c + j * 4; acol[o] = C[0] * k; acol[o + 1] = C[1] * k; acol[o + 2] = C[2] * k; acol[o + 3] = 0; } }
+  // The side of a segment a → b facing the eye (into SD); false when it points at the eye.
+  const SD = new Float32Array(3); function side(ax, ay, az, bx, by, bz, ex, ey, ez) { const dx = bx - ax, dy = by - ay, dz = bz - az, vx = (ax + bx) * .5 - ex, vy = (ay + by) * .5 - ey, vz = (az + bz) * .5 - ez;
+    let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz = dx * vy - dy * vx; const l = Math.hypot(sx, sy, sz); if (l < 1e-9) { SD[0] = 0; SD[1] = 1; SD[2] = 0; return false; } SD[0] = sx / l; SD[1] = sy / l; SD[2] = sz / l; return true; }
+  const wid = (L, d, ws) => ws * Math.min(Math.max(L.width, d * L.minAng), d * L.maxAng);
+  function updateArcs(dt, ex, ey, ez) {
+    let q = 0; if (!alive_n) { if (adrawn) { ageo.setDrawRange(0, 0); amesh.visible = false; adrawn = 0; } return 0; }
+    for (let k = 0; k < ARCS; k++) { if (!alive[k]) continue; const o = k * 12; AR[o + 6] += dt; const age = AR[o + 6]; if (age < 0) continue; if (age > Math.max(Z.life, AR[o + 7] ? Z.sparks.life : 0)) { alive[k] = 0; alive_n--; continue; }
+      const ox = AR[o], oy = AR[o + 1], oz = AR[o + 2], hx = AR[o + 3], hy = AR[o + 4], hz = AR[o + 5], mx = (ox + hx) * .5, my = (oy + hy) * .5, mz = (oz + hz) * .5;
+      if (Math.hypot(mx - ex, my - ey, mz - ez) > Z.cull) continue;   // (far off: not drawn, still timed)
+      let dx = hx - ox, dy = hy - oy, dz = hz - oz; const L = Math.hypot(dx, dy, dz) || 1; dx /= L; dy /= L; dz /= L;
+      let rx = -dz, ry = 0, rz = dx; { const rl = Math.hypot(rx, rz); if (rl < 1e-6) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; } } const ux = ry * dz - rz * dy, uy = rz * dx - rx * dz, uz = rx * dy - ry * dx;   // (R, U: square to the shot)
+      if (age <= Z.life) { const fk = age > Z.life - Z.fade ? (Z.life - age) / Z.fade : 1, ws = 1 - (1 - Z.endScale) * age / Z.life, bul = Math.min(Z.bulge, L * .08);
+        for (let w = 0; w < Z.wires; w++) { const an = AR[o + 8 + w], ca = Math.cos(an), sa = Math.sin(an), sag = .5 * Z.sag[w] * (age + .05) * (age + .05);
+          for (let i = 0; i <= SEG; i++) { const t = i / SEG, env = Math.sin(Math.PI * t), cr = i > 0 && i < SEG ? Z.crackle * env : 0, jr = (Math.random() * 2 - 1) * cr, ju = (Math.random() * 2 - 1) * cr, b = bul * env, p = i * 3;
+            PT[p] = ox + dx * L * t + rx * (b * ca + jr) + ux * (b * sa + ju); PT[p + 1] = oy + dy * L * t + ry * (b * ca + jr) + uy * (b * sa + ju) - sag * 4 * t * (1 - t); PT[p + 2] = oz + dz * L * t + rz * (b * ca + jr) + uz * (b * sa + ju); }
+          for (let i = 0; i < SEG; i++) { const p = i * 3, ax = PT[p], ay = PT[p + 1], az = PT[p + 2], bx = PT[p + 3], by = PT[p + 4], bz = PT[p + 5]; side(ax, ay, az, bx, by, bz, ex, ey, ez);
+            const da = Math.hypot(ax - ex, ay - ey, az - ez), db = Math.hypot(bx - ex, by - ey, bz - ez), mid = .5 + .5 * Math.sin(Math.PI * (i + .5) / SEG);   // (CS2's radius × .5 at the ends, full in the middle)
+            aquad(q++, ax, ay, az, bx, by, bz, SD[0], SD[1], SD[2], wid(Z.core, da, ws * mid), wid(Z.core, db, ws * mid), Z.core.head, fk * (w ? .8 : 1)); } }
+        // the hit glow: a round sprite facing the eye at the end, growing .5 → 3 × over the life
+        { let vx = hx - ex, vy = hy - ey, vz = hz - ez; const vl = Math.hypot(vx, vy, vz) || 1; vx /= vl; vy /= vl; vz /= vl; let sx = -vz, sz = vx; const sl = Math.hypot(sx, sz) || 1; sx /= sl; sz /= sl; const upx = -sz * vy, upy = sz * vx - sx * vz, upz = sx * vy, r = Z.hit.radius * (Z.hit.from + (Z.hit.to - Z.hit.from) * age / Z.life);
+          aquad(q++, hx - upx * r, hy - upy * r, hz - upz * r, hx + upx * r, hy + upy * r, hz + upz * r, sx, 0, sz, r, r, Z.hit.color, fk); } }
+      if (AR[o + 7] && age <= Z.sparks.life) { const S2 = Z.sparks, fk = 1 - age / S2.life, g = S2.gravity;
+        for (let i = 0; i < NS; i++) { const v = (k * NS + i) * 3, vx = SV[v], vy = SV[v + 1] - g * age, vz = SV[v + 2], px = hx + SV[v] * age, py = hy + SV[v + 1] * age - .5 * g * age * age, pz = hz + SV[v + 2] * age;
+          const tx = px - vx * S2.len, ty = py - vy * S2.len, tz = pz - vz * S2.len; side(tx, ty, tz, px, py, pz, ex, ey, ez); const dd = Math.hypot(px - ex, py - ey, pz - ez), w = Math.max(S2.width, dd * .0008);
+          aquad(q++, tx, ty, tz, px, py, pz, SD[0], SD[1], SD[2], w * .4, w, S2.color, fk); } } }
+    ageo.setDrawRange(0, q * 6); amesh.visible = q > 0;
+    if (q) { AP.clearUpdateRanges(); AP.addUpdateRange(0, q * 12); AP.needsUpdate = true; AC.clearUpdateRanges(); AC.addUpdateRange(0, q * 16); AC.needsUpdate = true; }
+    return (adrawn = q); }
   // A shot's end points ({ point, mark? }: the stops; marks — holes on the way — are not tracers) from `origin`.
   function shot(origin, ends, id, n, delay = 0, gd = true) {
     if (!tracerShot(id, n, gd)) return 0; let pellets = 0, made = 0; for (const e of ends) if (!e.mark) pellets++;
-    let i = 0; for (const e of ends) { if (e.mark) continue; if (tracerPellet(i++, pellets)) { const x = e.point.x - origin.x, y = e.point.y - origin.y, z = e.point.z - origin.z, d = Math.hypot(x, y, z); if (d > .05 && spawn(origin.x, origin.y, origin.z, x / d, y / d, z / d, d, delay, id === 'zeus' || id === 'taser' ? 1 : 0)) made++; } }
+    let i = 0; for (const e of ends) { if (e.mark) continue; if (tracerPellet(i++, pellets)) { const x = e.point.x - origin.x, y = e.point.y - origin.y, z = e.point.z - origin.z, d = Math.hypot(x, y, z); if (d > .05 && spawn(origin.x, origin.y, origin.z, x / d, y / d, z / d, d, delay, id === 'zeus' || id === 'taser' ? 1 : 0, e.flesh || e.normal ? 1 : 0)) made++; } }   // (the Zeus: sparks where it met a body or a wall, none in the air)
     return made;
   }
   // One camera-facing quad (vertex base v) from tail to head across the side (sx, sy, sz): widths by the eye distances
@@ -147,13 +221,14 @@ export function createTracers(scene, { camera = () => null } = {}) {
       quad(q * 8 + 4, T.glow, tx, ty, tz, hx, hy, hz, sx, sy, sz, dT, dH, fadeK, 0);      // the added glow over it
       q++;
     }
+    updateArcs(dt, ex, ey, ez);   // (v53 ZEUS: the Zeus's arcs, their own draw)
     geo.setDrawRange(0, q * 12);
     if (q) { P.clearUpdateRanges(); P.addUpdateRange(0, q * 24); P.needsUpdate = true; C.clearUpdateRanges(); C.addUpdateRange(0, q * 32); C.needsUpdate = true; }
     drawn = q;
   }
   let drawn = 0;
-  function clear() { live.fill(0); active = 0; geo.setDrawRange(0, 0); drawn = 0; }
+  function clear() { live.fill(0); active = 0; geo.setDrawRange(0, 0); drawn = 0; alive.fill(0); alive_n = 0; ageo.setDrawRange(0, 0); amesh.visible = false; adrawn = 0; }
   // For the GPU warm-up (graphics.prewarm / compileFor): a mesh with the very material and buffers.
-  const sample = () => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; return m; };
-  return { spawn, shot, update, clear, sample, mesh, get active() { return active; }, get drawn() { return drawn; }, get spawned() { return spawned; }, buffers: { pos, col } };
+  const sample = () => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; return m; }, arcSample = () => { const m = new THREE.Mesh(ageo, amat); m.frustumCulled = false; return m; };   // (arcSample: v53 ZEUS — the arcs' shader warmed too)
+  return { spawn, arc, shot, update, clear, sample, arcSample, mesh, arcMesh: amesh, get active() { return active + alive_n; }, get drawn() { return drawn; }, get arcs() { return alive_n; }, get arcQuads() { return adrawn; }, get spawned() { return spawned; }, buffers: { pos, col, apos, acol } };   // (v53 ZEUS: arcs — Zeus shots live, arcQuads — their quads drawn last frame)
 }

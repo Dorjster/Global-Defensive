@@ -75,6 +75,33 @@ common on Intel / AMD integrated GPUs). So:
 Not used on purpose: vsync / frame-rate-limit switches (the game paces itself), forcing an ANGLE backend, anything that
 weakens the sandbox, web security or certificate checks. `desktop:info` returns `app.getGPUFeatureStatus()` for the overlay.
 
+## First-person textures and VRAM (3b)
+
+Your own gun, knife and gloves are the closest things on screen, so they get CS2's 2048 pictures with their ORM map —
+but only for what you carry. Before 3b all 53 first-person sets sat on the GPU at 2048 on Medium and up (~1.8 GB:
+more than a 2 GB laptop's whole card) and drew one constant gloss (no ORM).
+
+| Preset | fpCap (carried) | fpStandby (the rest) | armsCap (CS2 arms, gloves) | first-person VRAM, pessimistic |
+| --- | --- | --- | --- | --- |
+| Ultra / High | 2048 | 512 | 2048 | ~1.1 GB |
+| Medium | 2048 | 256 | 1024 | ~650 MB |
+| Low | 1024 | 256 | 512 | ~200 MB |
+| Very Low | 512 | 256 | 512 | ~100 MB |
+
+(53 sets × colour + normal + ORM, 8 carried, 15 arm pictures and one glove finish, RGBA8 + mips: tests/gd-vm-textures.mjs.)
+- `fp-view.js` registers each set's OWN pictures as it loads (`residency`): at fpStandby unless carried. `weapons.js`
+  calls `promoteFP(what you carry + what you hold)` on every view change and twice a second; a promotion decodes the
+  pictures again off the main thread (the set's glb fetched again, the picture cut from its binary chunk; a world ORM
+  or a knife base from its file), then uploads one texture a frame, only while the skin gate is open (freeze, buy time,
+  warmup, a loading card) or you are not playing (dead, a menu). Never in a live round while you play: a gun picked
+  up mid-round shows its standby pictures until the round ends. Dropped sets go back to standby the same way.
+- Sets without an ORM borrow their world model's (`gunOrm`: only when the set's colour picture is byte-identical to the
+  world model's base — the same UV0). `tools/cs2-fp/retexture_sets.py` makes it part of the set.
+- Anisotropic filtering on view-model textures: 8× on Low, 16× on Medium and up (`fpAnisotropy`), never below Settings.
+- View-model light probes (`gd-vm-probes.js`): SH9 probes baked behind the loading card (an 8×8 cube per point, a
+  1.2 s budget on Low, 2.5 s otherwise; nothing in play), nine uniforms at run time. Off (the old hemisphere light)
+  until lab.js calls `bakeVmProbes` for the map (the one-line hook in the 3b report).
+
 ## Measuring
 
 ```

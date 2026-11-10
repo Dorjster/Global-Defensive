@@ -1,0 +1,5 @@
+{
+ "_note": "CS2's exposure per map, within its post_processing_volume range, fitted to CS2's own footage (the brightest tenth and middle tones of outdoor views: tonecap/expsweep against the map tours) — install_look.py → post.use",
+ "mirage": 1.0, "dust2": 0.925, "nuke": 0.85, "overpass": 1.0, "anubis": 1.8, "ancient": 1.7,
+ "inferno": 0.8, "cache": 1.0
+}

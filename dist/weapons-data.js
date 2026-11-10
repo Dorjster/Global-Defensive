@@ -216,11 +216,15 @@ export const WEAPON_IDS = WEAPONS.map(w => w.id);
 export const GD_ONLY_GUNS = new Set(['p2000', 'elite', 'revolver', 'mag7', 'sawedoff', 'scar20', 'g3sg1']);
 // ── v53 GUNS8: the Zeus x27 (weapon_taser). CS2: m_nDamage 500, m_flRange 120 HU (its whole reach: nothing past it),
 // m_flArmorRatio 2 (armour takes nothing), m_iMaxClip1 1 with m_nPrimaryReserveAmmoMax 0 and ITEM_FLAG_EXHAUSTIBLE (one
-// charge; fired, it is gone — the host takes it out of the loadout), m_nPrice 200, m_nKillAward 100, m_flMaxSpeed 230,
+// charge — before batch 4b it left the loadout once fired; now it recharges, below), m_nPrice 200, m_nKillAward 100, m_flMaxSpeed 230,
 // m_flDeployDuration 1, m_GearSlot GEAR_SLOT_KNIFE position 1 (key 3 with the knife; items_game: the Equipment column,
 // flexible_loadout_slot equipment2). Its own kind 'taser' (a firearm to the shot code; not a primary or a pistol).
-// mp_taser_recharge_time (CS2's recharge cvar) has no default in the files: the Zeus does not recharge here.
-export const ZEUS = withCS2(G({ id: 'zeus', name: 'Zeus x27', kind: 'taser', team: null, mode: 'semi', mag: 1, reserve: 0, speed: 230, range: 18.5, pattern: [[0, 0]], model: 'pistol', desc: 'One charge: kills anyone it reaches — 120 units (arm\'s length and a step). Gone once fired.' }));
+// (v53 ZEUS, batch 4b) It RECHARGES, as CS2 now plays it: mp_taser_recharge_time has no default in the files, but CS2's
+// own skirmish string reads "Taser recharges in 30 seconds" and the chargemeter material counts $taser_charge up to
+// full (weapon_pist_taser_chargemeter.vmat DynamicParams) — so rechargeMs 30 000 on the HOST's clock: a fired Zeus stays
+// in the loadout with an empty magazine (combat-logic takeShots stamps loadout.zeusReady) and combatTick puts its one
+// charge back when that time comes. ~75 % sure of the 30 s: a CS2 demo or the cvar's live value would settle it.
+export const ZEUS = withCS2(G({ id: 'zeus', name: 'Zeus x27', kind: 'taser', team: null, mode: 'semi', mag: 1, reserve: 0, speed: 230, range: 18.5, pattern: [[0, 0]], model: 'pistol', rechargeMs: 30000, desc: 'One charge: kills anyone it reaches — 120 units (arm\'s length and a step). Recharges 30 seconds after it fires.' }));
 // The R8's hammer (primary fire): held, the shot leaves REVOLVER.prepMs after the hammer starts back; let go before, no
 // shot. CS2's own value is in its code (CS:GO's weapon_revolver: 0.234375 s — not in the install's files; the
 // prepare_shoot_revolver clip is 0.9667 s long with Weapon_Revolver.Prepare at 0, which bounds it but does not give it).
@@ -332,10 +336,14 @@ export const fullAmmo = (id, mode = RESERVE_DEFAULT) => { const w = weaponById(i
 // takes the gun's own m_flHeadshotMultiplier (hs: 4 for most, the Desert Eagle 3.9, the M4A1-S 3.475), else 4.
 export const HIT_GROUPS = { head: 4, chest: 1, stomach: 1.25, legs: .75 };
 export const CS_UNITS_PER_UNIT = 6.5;
-export function damageFor(wpn, zone, distance, pellets = 1) {
+// CS2 keeps a hit's damage a float through falloff, hit group, walls and armor and truncates only what reaches health
+// and armor (hitDamage): the AK-47's head shot through a helmet is 36 × 4 × .775 = 111.6 → 111, not 112. damageRaw is
+// that float; damageFor its integer (display, the buy menu's numbers, tests) — never feed damageFor into hitDamage.
+export function damageRaw(wpn, zone, distance, pellets = 1) {
   const mult = zone === 'head' ? wpn.hs ?? HIT_GROUPS.head : HIT_GROUPS[zone] ?? 1, falloff = Math.pow(wpn.rangeMod ?? 1, (Math.max(0, distance) * CS_UNITS_PER_UNIT) / 500);
-  return Math.max(1, Math.round(wpn.dmg * mult * falloff * pellets));
+  return wpn.dmg * mult * falloff * pellets;
 }
+export function damageFor(wpn, zone, distance, pellets = 1) { return Math.max(1, Math.floor(damageRaw(wpn, zone, distance, pellets))); }
 // THE rule for every hit, used by the host only (clients never decide damage), CS2's:
 //  · A head shot does 4× (HIT_GROUPS); the helmet covers the head as kevlar covers chest and stomach — so an AK-47,
 //    a Desert Eagle, an AWP or a Scout kill with one head shot through a helmet, a Glock, a USP-S, an M4A4 or an SMG
@@ -343,22 +351,28 @@ export function damageFor(wpn, zone, distance, pellets = 1) {
 //  · Armor lets `ap` of the damage through to health and loses half of the rest; when the armor runs out the
 //    remainder goes to health (CS2).
 //  · Legs are never armored.
-// armor: { kevlar: 0…100, helmet: bool } or null. Returns { hp: health damage, armor: armor lost, headKill }.
+//  · Truncated once, at the end (CS2: the float is cut to an int as it leaves health and armor): health and armor lost are
+//    floored, so the breakpoints are CS2's — AK-47 head through a helmet 111, chest through kevlar 27, USP-S head
+//    through a helmet 70, AWP legs 86 (rounding gave 112 / 28 / 71 / 86). Armor's own truncation: our reading of CS2,
+//    less sure than health's (±1 armor point a hit at most).
+// armor: { kevlar: 0…100, helmet: bool } or null. base: the hit's damage before armor, a float (damageRaw × a wall's
+// factor; the knife's, the HE's and the fire's own numbers) — null: damageRaw of the gun. Returns { hp: health damage,
+// armor: armor lost, headKill }.
 export const HEAD_KILL_HP = 1000;
 export function hitDamage(wpn, zone, distance, pellets = 1, armor = null, base = null) {
-  const raw = base ?? damageFor(wpn, zone, distance, pellets), kev = armor?.kevlar || 0;
+  const raw = base ?? damageRaw(wpn, zone, distance, pellets), kev = armor?.kevlar || 0;
   const covered = kev > 0 && (zone === 'chest' || zone === 'stomach' || (zone === 'head' && armor.helmet));
-  if (!covered) return { hp: raw, armor: 0, headKill: false };
-  let hp = Math.round(raw * (wpn.ap ?? 1)), lost = Math.round((raw - hp) * .5);
-  if (lost > kev) { lost = kev; hp = Math.round(raw - kev * 2); }
-  return { hp: Math.max(1, hp), armor: lost, headKill: false };
+  if (!covered) return { hp: Math.max(1, Math.floor(raw)), armor: 0, headKill: false };
+  let hp = raw * (wpn.ap ?? 1), lost = (raw - hp) * .5;
+  if (lost > kev) { lost = kev; hp = raw - kev * 2; }
+  return { hp: Math.max(1, Math.floor(hp)), armor: kev - Math.trunc(kev - lost + 1e-9), headKill: false };   // (armor is an int that loses a float: the vest is cut toward zero, so the armor lost rounds UP — 4.05 → 5; a molotov's small ticks wear the vest, the incendiary's lower ratio wears it faster)
 }
 // Shotgun pellets (and any shot with several hits on one body): CS2 applies each pellet as its own hit — its own hit
 // group, the armor worn down pellet by pellet. hits: [{ zone, f }] (f: the wall factor along that pellet's path, 1 in
 // the open). Returns { hp, armor: armor lost, zone: the group that took the most, pellets }.
 export function pelletDamage(wpn, hits, distance, armor = null) {
   let kev = armor?.kevlar || 0, helmet = !!armor?.helmet, hp = 0, lost = 0; const by = {};
-  for (const h of hits) { const raw = h.f < 1 ? Math.max(1, Math.round(damageFor(wpn, h.zone, distance) * h.f)) : null, r = hitDamage(wpn, h.zone, distance, 1, kev > 0 ? { kevlar: kev, helmet } : null, raw);
+  for (const h of hits) { const raw = h.f < 1 ? damageRaw(wpn, h.zone, distance) * h.f : null, r = hitDamage(wpn, h.zone, distance, 1, kev > 0 ? { kevlar: kev, helmet } : null, raw);
     hp += r.hp; lost += r.armor; kev -= r.armor; if (kev <= 0) { kev = 0; helmet = false; } by[h.zone] = (by[h.zone] || 0) + r.hp; }
   let zone = 'chest', best = 0; for (const z of ['head', 'chest', 'stomach', 'legs']) if ((by[z] || 0) > best) { best = by[z]; zone = z; }
   return { hp, armor: lost, zone, pellets: hits.length };

@@ -60,7 +60,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   const TONE = { off: THREE.LinearToneMapping, filmic: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping };
   renderer.toneMapping = THREE.LinearToneMapping;
   // Worked out again only when a setting changes (no garbage per frame).
-  let dirty = true, lastPreset = null, lastBaked = false, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
+  let dirty = true, lastPreset = null, lastBaked = 0, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
   let gdOutPass = null;   // (v53 PERF4X, GD only: the composer's last pass, patched to draw the kill tally badge's world blur — gd-hud-blur.js)
   function apply() {
     if (!dirty && preset() === lastPreset && (scene.userData.gdPreset ?? null) === gdLast) return; dirty = false; lastPreset = preset(); gdLast = scene.userData.gdPreset ?? null;
@@ -76,8 +76,12 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     { const a = anisotropy(p); if (a !== filtering) { const first = !filtering; filtering = a; if (!first) applyFiltering(scene, a); } }   // texture filtering changed: every texture re-sent once
     // A map whose light is baked (a CS2 map's look, scene.userData.baked) has its shadows in its light and takes no
     // shadow map: the sun's shadow pass would only cost (players' contact shadows instead).
-    const want = [G.shadows, G.edges, G.glow, G.aa, G.tone, reflect(), !!scene.userData.baked, gdSharp].join('|'); if (want === mode && gdKey === gdLookOn) return; const matsToo = want !== mode /* (GD look: only a GD pass change skips the materials; elsewhere always true here, as before) */; mode = want;   // (v53 LOOK: a change of the GD look passes alone rebuilds the composer, not every material)
-    renderer.toneMapping = TONE[G.tone];
+    // GD 1.1: a CS2 look drawn through its own grade (scene.userData.graded: its Hable curve and colour table — cs2-render.js
+    // cs2Grade, CS2's tone mapper) is never tone-mapped a second time: Settings' filmic / AgX stays linear there (ACES on
+    // top of CS2's curve crushed its darks and pushed its colours — maps audit §2.6). Elsewhere as set.
+    const cs2Tone = !!scene.userData.baked && !!scene.userData.graded;
+    const want = [G.shadows, G.edges, G.glow, G.aa, G.tone, reflect(), !!scene.userData.baked, gdSharp, cs2Tone].join('|'); if (want === mode && gdKey === gdLookOn) return; const matsToo = want !== mode /* (GD look: only a GD pass change skips the materials; elsewhere always true here, as before) */; mode = want;   // (v53 LOOK: a change of the GD look passes alone rebuilds the composer, not every material)
+    renderer.toneMapping = cs2Tone ? THREE.LinearToneMapping : TONE[G.tone];
     shadowOn = G.shadows !== 'off' && !scene.userData.baked; fxOn = shadowOn || G.glow; scene.environment = reflect() ? envTexture : null;
     renderer.shadowMap.enabled = shadowOn; renderer.shadowMap.type = G.edges === 'sharp' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; sun.castShadow = shadowOn;
     AVATAR_SHADOW.visible = !shadowOn;                                                                       // contact shadows only without real ones
@@ -240,7 +244,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     },
   };
   function draw() {
-      if (!!scene.userData.baked !== lastBaked) { lastBaked = !!scene.userData.baked; dirty = true; }   // (entering / leaving a baked map: shadows off / on)
+      if (!!scene.userData.baked + 2 * !!scene.userData.graded !== lastBaked) { lastBaked = !!scene.userData.baked + 2 * !!scene.userData.graded; dirty = true; }   // (entering / leaving a baked map: shadows off / on)
       apply(); frame++; updatePool(performance.now()); if (gdLast && scene.userData.baked) gdLights(); if (composer) gdBloomSync();   // (v53 LOOK: GD only)
       { const O = scene.userData.outdoor || null; if (O !== lastOutdoor) { lastOutdoor = O; sun.color.copy(O ? new THREE.Color(O.sun) : base.sunColor);
           // Outdoors (a Global Defensive map): the shadow box covers what you see around you (buildings cast across the

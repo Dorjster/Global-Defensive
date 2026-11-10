@@ -10,11 +10,33 @@
 //  · Win: eliminate the other team, the bomb explodes (T), it's defused or the clock runs out unplanted (CT).
 import { ARENA } from './facility-layout.js';
 import { ARENA_MAPS, spawnSlots, inBuyZone } from './arena-maps.js';
-import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor } from './weapons-data.js';
+import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from './weapons-data.js';
+import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
+import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
 
 export const JOIN_GRACE_MS = 8000;
-export const DEFUSE = { freezeMs: 15000, roundMs: 115000, buyMs: 20000, bombMs: 40000, plantMs: 3200, defuseMs: 10000, kitMs: 5000, overMs: 6000, matchOverMs: 12000, half: 12, win: 13, start: 800, max: 16000, buyRadius: 45, bombRadius: 1750 * 2.54 / 16.5 };
+// How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
+// the client sends when it agrees with the host's own copy within `accept` (arena-logic.js: that copy is a few frames old
+// and a CS2 stop still slides); the tick used to cancel at `move` from that client pose at once, so a copy 5–8 units behind
+// (≈150 ms at rifle speed) started the plant and cancelled it on the next tick — "Planting…", then nothing. For the first
+// graceMs either anchor (the client's pose or the host's copy at the start) within `accept` keeps it, while the copy
+// catches up (poses at 30/s; the client freezes at once: lab.js); after that a real step of more than `move` cancels, as
+// before. Bots set r.plant / r.defuse with no host anchor: only their own position counts.
+export const ACT_TOL = { accept: 8, move: 5, graceMs: 500 };
+export function actMoved(rec, p, now) { const dc = Math.hypot(p.x - rec.x, p.z - rec.z); if (now - rec.start >= ACT_TOL.graceMs) return dc > ACT_TOL.move;
+  const dh = Number.isFinite(rec.hx) && Number.isFinite(rec.hz) ? Math.hypot(p.x - rec.hx, p.z - rec.hz) : Infinity; return Math.min(dc, dh) > ACT_TOL.accept; }
+// The height check of a human defuse (bots: arena-logic.js, feet within 6 of the bomb's floor): eyes below the bomb's floor
+// or feet more than DEFUSE_UP above it is another floor (a CT under or over the bomb used to defuse through it). 12 units
+// (≈ 78 HU), looser than the bots' 6, so a crouch or a low step beside the bomb never refuses.
+export const DEFUSE_UP = 12;
+// CS2's competitive timers (gamemode_competitive.cfg — tools/check-cs2-rules.mjs compares them with the user's own cfg):
+// mp_freezetime 15 (the host's setting, at most 15: arena-logic TIMER_LIMITS), mp_buytime 20 from the freeze's end,
+// mp_roundtime_defuse 1.92 min (shown 1:55), mp_c4timer 40, mp_round_restart_delay 7 (overMs — was 6: a second short of
+// CS2's round-end gap), mp_halftime_duration 15 (halftimeMs: the side swap's pause, on top of the round-end gap — there
+// was none). From memory with high confidence except halftimeMs (medium) and matchOverMs (mp_match_restart_delay, low:
+// ours stays 12 until the user's cfg says otherwise).
+export const DEFUSE = { freezeMs: 15000, roundMs: 115000, buyMs: 20000, bombMs: 40000, plantMs: 3200, defuseMs: 10000, kitMs: 5000, overMs: 7000, halftimeMs: 15000, matchOverMs: 12000, half: 12, win: 13, start: 800, max: 16000, buyRadius: 45, bombRadius: 1750 * 2.54 / 16.5 };
 // v53 DETAILS — the planted bomb's beeps (drawn and heard on every computer from the host's explodeAt: arena-ui.js bombView).
 // What CS2's files hold (game_sounds_weapons.vsndevts): the beep is C4.PlantSound (+ its C4.PlantSoundB layer), and the
 // last 10 s have their own files, C4.PlantSound_10sec / C4.PlantSoundB_10sec, plus C4.10Seconds (arm_bomb, once) —
@@ -96,9 +118,12 @@ export function defuseDamage(game, shooter, target, wpn, dmg) {
 }
 // This round's tallies for its MVP (roundMvp): enemy kills (not the bomb's) and the damage each player did to the one who
 // died (combat-logic's per-life tally, C.dmg, goes with the victim: kept here first). On the round (sent with it: small).
-function roundTally(game, d, k, tk, wpn) { const r = d.round, vt = d.teams[tk]; if (!r || r.phase === 'warmup' || !vt) return;
+// (HUD parity) r.kc beside r.rk: each counted kill's kind and marks (gd-kill-kind.js addKill, 2 chars a kill, ≤ 32), so
+// every computer draws CS2's kill cards (gd-kill-emblem.js) and the team counter's skulls (gd-hud.js) from the round
+// itself — a late joiner, a reconnect and a spectator see the same tally, not one rebuilt from the 6-line kill feed.
+function roundTally(game, d, k, tk, wpn, head = false, how = null) { const r = d.round, vt = d.teams[tk]; if (!r || r.phase === 'warmup' || !vt) return;
   for (const [x, n] of Object.entries(game.combat.dmg?.[tk] || {})) if (d.teams[x] && d.teams[x] !== vt) (r.rd ??= {})[x] = (r.rd[x] || 0) + n;
-  if (k !== tk && d.teams[k] && d.teams[k] !== vt && wpn?.id !== 'c4') (r.rk ??= {})[k] = (r.rk[k] || 0) + 1; }
+  if (k !== tk && d.teams[k] && d.teams[k] !== vt && wpn?.id !== 'c4') { (r.rk ??= {})[k] = (r.rk[k] || 0) + 1; (r.kc ??= {})[k] = addKill(r.kc[k], pipKind(wpn?.id, !!head), markBits(how)); } }
 // The round's MVP (CS2's win panel: the star, and the MVP's music kit anthem for everyone — gd-sounds.js): the defuser when
 // the bomb is defused (CS2's MVP reason 3, "bombdefuse"), the planter when it explodes (2, "bombplant"), else the winning
 // side's player with the most kills this round, a tie going to the most damage this round (1, "kills" — CS:GO's
@@ -137,16 +162,22 @@ export function defuseHurt(game, shooter, target, dmg, wpn, kill = false, head =
 export function pairDamage(game, a, b) { const r = game.combat?.d?.round, L = r ? LIVE.get(r) : null, p = L?.p?.[a]?.[b]; return p ? [p[0], p[1]] : [0, 0]; }
 // An assist (combat-logic: 41+ damage to someone another player then killed, CS2): counted for this round too.
 export function defuseAssist(game, k) { const d = game.combat?.d, r = d?.round; if (r && r.phase !== 'warmup') { const L = liveOf(r); L.as[k] = (L.as[k] || 0) + 1; const m = msOf(d); msRow(m, k)[1]++; msTouch(m); } }
-// The round's report, made once at its end: for each player who dealt or took damage, the enemies they hurt most (top 3:
-// [name key, damage, hits]), their damage dealt to enemies, and the damage and hits they took. ~1 KB for 10 players.
+// The round's report, made once at its end: for each player who dealt or took damage, the enemies they hurt (g: [name key,
+// damage, hits], most first), the enemies who hurt them (f: the same, damage taken — HUD parity: CS2's damage report and
+// the team counter's "X in N" tags list every enemy, so neither is capped at 3 any more: the "Damage Taken from" line of
+// an enemy who hurt 4 or more players went missing when only each attacker's top 3 were kept), their damage dealt to
+// enemies, and the damage and hits they took. At most REPORT_MAX each (5 enemies; 10 covers a stacked side). ~2 KB for 10 players.
+export const REPORT_MAX = 10;
 export function roundReport(game) { const d = game.combat?.d, r = d?.round; if (!r) return {}; const L = LIVE.get(r), out = {}; if (!L) return out;
-  const ent = k => out[k] ??= { g: [], d: 0, t: 0, th: 0 };
-  for (const [k, row] of Object.entries(L.p)) for (const [v, [n, h]] of Object.entries(row)) { if (!d.teams[k] || d.teams[k] === d.teams[v]) continue; const a = ent(k), b = ent(v); a.g.push([v, n, h]); a.d += n; b.t += n; b.th += h; }
-  for (const e of Object.values(out)) { e.g.sort((x, y) => y[1] - x[1]); e.g.length = Math.min(3, e.g.length); }
+  const ent = k => out[k] ??= { g: [], f: [], d: 0, t: 0, th: 0 };
+  for (const [k, row] of Object.entries(L.p)) for (const [v, [n, h]] of Object.entries(row)) { if (!d.teams[k] || d.teams[k] === d.teams[v]) continue; const a = ent(k), b = ent(v); a.g.push([v, n, h]); a.d += n; b.f.push([k, n, h]); b.t += n; b.th += h; }
+  for (const e of Object.values(out)) { e.g.sort((x, y) => y[1] - x[1]); e.g.length = Math.min(REPORT_MAX, e.g.length); e.f.sort((x, y) => y[1] - x[1]); e.f.length = Math.min(REPORT_MAX, e.f.length); }
   return out; }
-export function defuseKill(game, shooter, target, wpn) {
-  const d = game.combat?.d; if (!d) return; roundTally(game, d, key(shooter), key(target), wpn);
-  { const r = d.round, sk = key(shooter), tk = key(target); if (r && r.phase !== 'warmup' && d.teams[tk]) { const m = msOf(d); msRow(m, tk)[2]++; if (sk !== tk && d.teams[sk] && d.teams[sk] !== d.teams[tk]) msRow(m, sk)[0]++; msTouch(m); } }   // (match stats: CS2's K / D)
+// head / how: the killing hit was a head shot, its kill-feed marks (combat-logic.js hurt) — the kill tally's kind (r.kc).
+export function defuseKill(game, shooter, target, wpn, head = false, how = null) {
+  const d = game.combat?.d; if (!d) return; roundTally(game, d, key(shooter), key(target), wpn, head, how);
+  { const r = d.round, sk = key(shooter), tk = key(target); if (r && r.phase !== 'warmup' && d.teams[tk]) { const m = msOf(d); msRow(m, d.ctl?.[tk]?.b || tk)[2]++; if (sk !== tk && d.teams[sk] && d.teams[sk] !== d.teams[tk]) msRow(m, sk)[0]++; msTouch(m); } }   // (match stats: CS2's K / D — a controlled bot's body dying is the bot's death: ctlDeath)
+  if (d.ctl?.[key(target)]) releaseCtl(game, key(target), 'death');   // (bot takeover: you died in the bot — it is dead for the round)
   const k = key(shooter), a = d.teams[k], b = d.teams[key(target)]; if (!a || k === key(target)) return;
   if (a === b && d.rules?.ff === false) return; gain(d, k, a === b ? -300 : ({ he: 300, molotov: 300, incendiary: 300, decoy: 300, c4: 0 })[wpn.id] ?? weaponById(wpn.id)?.reward ?? 300);
 }
@@ -157,10 +188,10 @@ export function startDefuse(game, now, players = [], teams = null) {
   // match: this match's id; every round gets `round.id` (match id · round sequence, restarts and warmup included), which
   // round-bound requests (buys, plant, defuse) carry so one sent in a round that has since ended is refused.
   // (the match id is the arena's — arena-logic.js startArena / beginMatch — so every request and frame names one match)
-  game.combat.d = { match: A?.match || now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), rseq: 0, rules: cleanRules(game.arena?.rules), teams: teams ? { ...teams } : {}, money: {}, score: { t: 0, ct: 0 }, loss: { t: 0, ct: 0 }, round: null, bomb: { carrier: null }, kits: {}, n: 0, matchOver: null, pending: {}, history: [] }; game.combat.stats = {}; msOf(game.combat.d);   // a fresh match: fresh report
+  game.combat.d = { match: A?.match || now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), rseq: 0, rules: cleanRules(game.arena?.rules), teams: teams ? { ...teams } : {}, money: {}, score: { t: 0, ct: 0 }, loss: { t: 0, ct: 0 }, round: null, bomb: { carrier: null }, kits: {}, n: 0, matchOver: null, pending: {}, history: [], botTeams: game.arena?.botTeams === 'manual' ? 'manual' : 'auto' }; game.combat.stats = {}; msOf(game.combat.d);   // a fresh match: fresh report
   // Bots start a match like everyone: their side's pistol, then what round 1's $800 buys (newRound: arm + botBuy) — never
   // the deathmatch gun addBot gave them, nor the rifle they ended the last match with.
-  for (const [i, b] of (game.arena.bots || []).entries()) { const k = key(b.name); game.combat.d.teams[k] ??= i % 2 ? 'ct' : 't'; b.weapon = null; }
+  for (const [i, b] of (game.arena.bots || []).entries()) { const k = key(b.name); game.combat.d.teams[k] ??= i % 2 ? 'ct' : 't'; b.weapon = null; b.ctl = null; b.ctlDown = null; b.ctlGone = false; b.ctlPose = null; }   // (bot takeover: a new match — rematch, map change — frees every bot)
   newRound(game, players, now);
 }
 const warmup = game => !!game.arena?.lobby && !game.arena.lobby.started;
@@ -178,25 +209,34 @@ function members(game, players) {
 export function teamCounts(game, players = []) { const d = game.combat.d, c = { t: 0, ct: 0 }; for (const m of members(game, players)) if (d.teams[m.k]) c[d.teams[m.k]]++; return c; }
 // CS2's auto-balance: sides two or more apart (people came and went) → bots move from the bigger side to the smaller,
 // their gun the new side's; people are never moved. True when a bot moved.
-export function balanceBots(game, players = []) { const d = game.combat?.d; let moved = false; if (!d) return moved;
+export function balanceBots(game, players = []) { const d = game.combat?.d; let moved = false; if (!d || manualBots(game)) return moved;   // (Manual bot teams: the host placed them — never moved)
   for (let i = 0; i < 12; i++) { const c = { t: [], ct: [] }; for (const mem of members(game, players)) { const t = d.teams[mem.k]; if (t === 't' || t === 'ct') c[t].push(mem); }
     if (Math.abs(c.t.length - c.ct.length) < 2) break; const big = c.t.length > c.ct.length ? 't' : 'ct', bot = c[big].find(x => x.bot); if (!bot) break; d.teams[bot.k] = big === 't' ? 'ct' : 't'; bot.bot.weapon = null; moved = true; }
   return moved; }
+// The host's 'Bot teams' setting (arena.botTeams, arena-logic.js settings): 'manual' — bots stay where the host put them.
+export const manualBots = game => game.arena?.botTeams === 'manual';
+// A person new to the match (arena.teamSelect: every match started from the start screen) gets NO side (CS2's team-select screen): unassigned, watching as a spectator until they pick
+// one in the M menu (it opens by itself on entering a Defuse match — arena-ui.js enterNow). Bots get a side (assignTeam).
+export function unassigned(game, k) { const d = game.combat.d; d.teams[k] = 'spec'; d.money[k] ??= (d.rules || DEFAULT_RULES).start; (game.combat.down ??= {})[k] = { until: 4e15, by: '', weapon: 'spectating' }; return 'spec'; }
+// A bot on `side` now (lobby / warmup, or the host's Manual move applied): its side's pistol, a free spot of that side.
+export function seatBot(game, players, b, side) { const d = game.combat.d, k = key(b.name); d.teams[k] = side; if (d.bomb?.carrier === k) d.bomb.carrier = null; b.weapon = null; arm(b, defaultPistol(side)); const at = freeSpot(game, players, side, k); b.x = at.x; b.z = at.z; b.y = spotY(map(game), at); b.path = null; b.target = null; }
 export function assignTeam(game, name, players = []) { const d = game.combat.d, k = key(name); if (d.teams[k]) return d.teams[k]; const c = teamCounts(game, players); d.teams[k] = c.t <= c.ct ? 't' : 'ct'; d.money[k] ??= (d.rules || DEFAULT_RULES).start; return d.teams[k]; }
 
 // A new round: everyone alive at their team's spawn; the dead lost their gear; the bomb to a random Terrorist.
 export function newRound(game, players, now) {
   const C = game.combat, d = C.d, A = game.arena, m = map(game);
+  releaseAll(game, players, now);   // (bot takeover: control ends with the round — before the halftime swap, the dead's reset and the spawns)
   if (C.mapState) C.mapState = { map: A.map, v: (C.mapState.v || 0) + 1, doors: {}, broken: {}, hp: {} };   // doors shut and glass whole again (CS)
   const RU = d.rules || DEFAULT_RULES, half = RU.win - 1, reg = 2 * half, ot = RU.ot === 'mr3' && d.n >= reg ? d.n - reg : -1;   // ot: rounds played into overtime
   if (ot >= 0 && ot % 6 === 0) { for (const k of Object.keys(d.teams)) { d.money[k] = OT_MONEY; delete A.loadout[k]; } d.loss = { t: 0, ct: 0 }; C.armor = {}; d.kits = {}; }   // an overtime block: $10,000 each, fresh gear
-  if (d.n === half || (ot > 0 && ot % 6 === 3)) { // halftime (and overtime halves): swap sides, money and gear back to the start
-    for (const k of Object.keys(d.teams)) { d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? OT_MONEY : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = { t: 0, ct: 0 }; d.kits = {}; C.armor = {};
+  if (d.n === half || (ot > 0 && ot % 6 === 3)) { // halftime (and overtime halves): swap sides (spectators — the unassigned too — stay spectators), money and gear back to the start
+    for (const k of Object.keys(d.teams)) { if (d.teams[k] === 't' || d.teams[k] === 'ct') d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? OT_MONEY : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = { t: 0, ct: 0 }; d.kits = {}; C.armor = {};
     for (const b of A.bots) b.weapon = null;
   }
   // Team changes asked for during the last round take effect now.
   for (const [k, t] of Object.entries(d.pending || {})) { d.teams[k] = t; delete A.loadout[k]; delete (C.ammo ??= {})[k]; if (d.bomb?.carrier === k) d.bomb.carrier = null; } d.pending = {};
-  for (const bk of d.botMoves || []) if (d.teams[bk]) d.teams[bk] = d.teams[bk] === 't' ? 'ct' : 't'; d.botMoves = [];
+  for (const bk of d.botMoves || []) if (d.teams[bk]) d.teams[bk] = d.teams[bk] === 't' ? 'ct' : 't'; d.botMoves = []; d.gave = {};
+  for (const [bk, s] of Object.entries(d.botNext || {})) { const b = A.bots.find(x => key(x.name) === bk); if (b && d.teams[bk]) { d.teams[bk] = s; b.weapon = null; } } d.botNext = {};   // (the host's Manual bot moves made during the last round)
   if (A.freezeNext !== undefined) { A.freezeMs = A.freezeNext; delete A.freezeNext; }   // a freeze-time change made during the match: from this round on
   applyReserveNext(game);   // (v53 RESERVE: the host's reserve-ammo model chosen during the match — from this round on; every gun is refilled below in it)
   if (!warmup(game) && !A.restarting) d.n++; A.restarting = false; const firstOfHalf = d.n <= 1 || d.n === half + 1;
@@ -204,7 +244,7 @@ export function newRound(game, players, now) {
   for (const k of Object.keys(C.down || {})) { delete (C.armor ??= {})[k]; if (!A.bots.some(b => key(b.name) === k)) { A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] };   /* (v53 GUNS8: the CT's loadout slot s0) */ delete d.kits[k]; } else { const b = A.bots.find(b => key(b.name) === k); b.weapon = null; } }
   C.down = {}; C.hp = {}; C.nades = []; C.ground = []; C.spawnTo ??= {}; d.bought = {}; C.dmg = {};   // (dmg: who hurt whom this round — an assist is earned within one round, CS2; HP is new, so is the tally)
   for (const [k, t] of Object.entries(d.teams)) if (t === 'spec') C.down[k] = { until: 4e15, by: '', weapon: 'spectating' };   // spectators watch
-  for (const mem of members(game, players)) { if (!d.teams[mem.k]) assignTeam(game, mem.name, players); if (firstOfHalf) d.money[mem.k] ??= RU.start; }
+  for (const mem of members(game, players)) { if (!d.teams[mem.k]) { if (mem.bot || !A.teamSelect) assignTeam(game, mem.name, players); else unassigned(game, mem.k); } if (firstOfHalf) d.money[mem.k] ??= RU.start; }
   balanceBots(game, players);
   // Every member gets their own spawn spot on their side (no two in the same place, any team size).
   const idx = { t: 0, ct: 0 };
@@ -257,22 +297,28 @@ export function charge(game, name, amount) { const d = game.combat.d, k = key(na
 export function pay(game, name, item) { const d = game.combat.d, k = key(name), p = PRICE[item] ?? 0; if ((d.money[k] ?? (d.rules || DEFAULT_RULES).start) < p) throw Error('Not enough money ($' + p + ')'); gain(d, k, -p); }
 
 // Plant / defuse: the client holds (hold: true) and lets go (hold: false); the host times it and checks you stay put.
-export function defuseApply(game, a, name, pose, now) {
+// hostPose: the host's own copy of the pose (arena-logic.js), kept on the record as its second anchor (ACT_TOL). A press
+// again while yours is running changes nothing (the client re-sends it while held: arena-ui.js holdSync), so the timer
+// never restarts.
+export function defuseApply(game, a, name, pose, now, hostPose = null) {
   const d = game.combat.d, r = d.round, k = key(name), t = d.teams[k]; if (!r) throw Error('No round'); if (d.paused && !['buy', 'loadout', 'buy-nade', 'buy-armor'].includes(a.type)) throw Error('The match is paused');
   if ((game.combat.down || {})[k]) throw Error('You are dead');
   if (a.type === 'buy-kit') { const e = buyError(game, name, pose, now); if (e) throw Error(e); if (t !== 'ct') throw Error('Only CTs use a defuse kit'); if (d.kits[k]) throw Error('You have a kit'); pay(game, name, 'kit'); d.kits[k] = true; ((d.bought ??= {})[k] ??= []).push({ kind: 'kit', item: 'kit', price: PRICE.kit }); return 'Bought a defuse kit'; }
   if (a.type === 'plant') {
     if (!a.hold) { if (r.plant?.by === k) r.plant = null; return 'Stopped planting'; }
     if (r.phase !== 'live') throw Error('Not now'); if (d.bomb.carrier !== k) throw Error('You don’t have the bomb');
-    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, x: pose.x, z: pose.z, y: Math.max(0, (pose.y ?? EYE) - EYE), site }; return 'Planting…';
+    if (r.plant?.by === k) return 'Planting…';
+    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, x: pose.x, z: pose.z, y: Math.max(0, (pose.y ?? EYE) - EYE), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
     if (!a.hold) { if (r.defuse?.by === k) r.defuse = null; return 'Stopped defusing'; }
-    if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7) throw Error('Get closer to the bomb');
-    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, x: pose.x, z: pose.z }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
+    if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
+    if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7 || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || pose.y - EYE - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
+    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, x: pose.x, z: pose.z, ...anchor(hostPose) }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
   }
   throw Error('Unknown defuse action');
 }
+const anchor = hp => hp && Number.isFinite(hp.x) && Number.isFinite(hp.z) ? { hx: hp.x, hz: hp.z } : {};   // (the host's copy at the start: ACT_TOL)
 export function siteAt(game, pose) { if (!pose) return null; const m = map(game);
   if (m.nav) { const feet = Number.isFinite(pose.y) ? pose.y - EYE : m.nav.floorAt(pose.x - ARENA.cx, pose.z - ARENA.cz); return m.nav.site(pose.x - ARENA.cx, pose.z - ARENA.cz, feet); }   // classic maps: the real site area, on your floor (pose.y = eye height)
   for (const [s, [x, z, r]] of Object.entries(m.sites)) if (Math.hypot(pose.x - ARENA.cx - x, pose.z - ARENA.cz - z) < r) return s; return null; }
@@ -282,11 +328,12 @@ export function siteAt(game, pose) { if (!pose) return null; const m = map(game)
 export function defuseTick(game, players, now, { hurtAll, posOf }) {
   const C = game.combat, d = C.d; if (!d?.round) return false; const r = d.round; let changed = false;
   if (d.paused) return false;   // paused by the host: every clock stands still
+  if (d.ctl && ctlTick(game, players, now)) changed = true;   // (bot takeover: the controller left, changed side, or the bot went)
   // Someone new to this round — a first join, or back after leaving (they keep their side: across a map change too) —
   // gets a side if they have none and their starting money if they have none; in the freeze (or a round's first
   // seconds) a free spot, later they watch until the next round (CS2). Someone already down this round stays down.
   for (const mem of members(game, players)) { const seen = r.here ??= {}; if (seen[mem.k]) continue; seen[mem.k] = 1; changed = true;
-    const t = d.teams[mem.k] || assignTeam(game, mem.name, players); d.money[mem.k] ??= (d.rules || DEFAULT_RULES).start; if ((t !== 't' && t !== 'ct') || C.down?.[mem.k]) continue;
+    const t = d.teams[mem.k] || (mem.bot || !game.arena.teamSelect ? assignTeam(game, mem.name, players) : unassigned(game, mem.k)); d.money[mem.k] ??= (d.rules || DEFAULT_RULES).start; if ((t !== 't' && t !== 'ct') || C.down?.[mem.k]) continue;
     if (r.phase !== 'freeze' && r.phase !== 'warmup' && !(r.phase === 'live' && now - r.at < JOIN_GRACE_MS)) (C.down ??= {})[mem.k] = { until: 4e15, by: '', weapon: 'joined mid-round' };   // watch until the next round (the first seconds of a round still spawn you: nobody can have met yet)
     else { const at = freeSpot(game, players, t, mem.k); if (mem.bot) { mem.bot.x = at.x; mem.bot.z = at.z; mem.bot.y = spotY(map(game), at); } else (C.spawnTo ??= {})[mem.k] = { at: now, i: t === 'ct' ? map(game).t.length : 0, x: at.x, z: at.z, ...(at.y !== undefined ? { y: at.y } : {}) }; } }
   // Someone on the Terrorist side always has the bomb during the freeze (e.g. the first players just joined).
@@ -299,12 +346,12 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
   // of CS2 waiting for players to connect, not a CS2 value.)
   if (r.phase === 'freeze' && d.n <= 1 && r.freezeUntil - now < LOAD_TAIL_MS && now - (game.arena?.startedAt ?? now) < LOAD_WAIT_MS && players.some(p => !p.bot && p.pose && stillLoading(game, p))) { const late = now + LOAD_TAIL_MS - r.freezeUntil; r.freezeUntil += late; r.buyUntil += late; r.endsAt += late; changed = true; }
   if (r.phase === 'freeze' && now >= r.freezeUntil) { r.phase = 'live'; changed = true; }
-  const alive = t => members(game, players).filter(m => d.teams[m.k] === t && !(C.down || {})[m.k]).length;
+  const alive = t => members(game, players).filter(m => d.teams[m.k] === t && !(C.down || {})[m.k] && !m.bot?.ctl).length;   // (a controlled bot's body is its controller: counted once)
   // Planting: stand still on the site with the bomb.
-  // Planting stops only for a real move away (5 units: more than a stop's slide plus position lag), death or losing the bomb.
-  if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || Math.hypot(p.x - r.plant.x, p.z - r.plant.z) > 5 || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
+  // Planting stops only for a real move away (actMoved: past ACT_TOL's grace, 5 units — more than a stop's slide plus position lag), death or losing the bomb.
+  if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
     else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { if (recording(game)) statOf(game, r.plant.by).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, r.plant.by, 300); r.plant = null; r.defuse = null; changed = true; } }
-  if (r.defuse) { const p = posOf(r.defuse.by); if (!p || (C.down || {})[r.defuse.by] || Math.hypot(p.x - r.defuse.x, p.z - r.defuse.z) > 5) { r.defuse = null; changed = true; }
+  if (r.defuse) { const p = posOf(r.defuse.by); if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }
     else if (now - r.defuse.start >= r.defuse.ms) { if (recording(game)) statOf(game, r.defuse.by).defuses++; gain(d, r.defuse.by, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
   if (r.phase === 'live' || r.phase === 'planted') {
     if (r.phase === 'planted' && now >= r.planted.explodeAt) { hurtAll(r.planted.x, r.planted.z, r.planted.y, 500, DEFUSE.bombRadius); end(game, 't', 'bomb', now); return true; }
@@ -312,9 +359,15 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
     if (r.phase === 'live' && alive('t') === 0 && members(game, players).some(m => d.teams[m.k] === 't')) { end(game, 'ct', 'elim', now); return true; }
     if (r.phase === 'live' && now >= r.endsAt) { end(game, 'ct', 'time', now); return true; }
   }
-  if (r.phase === 'over' && now - r.overAt >= DEFUSE.overMs) { newRound(game, players, now); return true; }
+  if (r.phase === 'over' && now >= nextRoundAt(r)) { newRound(game, players, now); return true; }
   return changed;
 }
+// Halftime comes after this round (d.n: the round just played) — the same test newRound swaps the sides on: after round
+// win − 1 of regulation, and after the 3rd round of every MR3 overtime block.
+export function halftimeNext(d) { const RU = d.rules || DEFAULT_RULES, half = RU.win - 1, reg = 2 * half, ot = RU.ot === 'mr3' && d.n >= reg ? d.n - reg : -1; return d.n === half || (ot > 0 && ot % 6 === 3); }
+// When the next round starts: CS2's round-end gap (mp_round_restart_delay), plus mp_halftime_duration before a side swap.
+// From overAt (shifted by a pause: arena-logic.js), so r.nextAt — what every computer's HUD counts down to — is only a copy.
+export const nextRoundAt = r => r.overAt + DEFUSE.overMs + (r.half ? DEFUSE.halftimeMs : 0);
 function end(game, winner, reason, now) {
   const C = game.combat, d = C.d, r = d.round; r.mvp = roundMvp(game, winner, reason);
   // The win panel's data (CS2): the MVP's stats this round, a star on the scoreboard, and everyone's damage report.
@@ -330,4 +383,105 @@ function end(game, winner, reason, now) {
   if (RU.ot === 'mr3' && played > reg) { const block = Math.ceil((played - reg) / 6), base = RU.win - 1 + 3 * (block - 1); if (d.score[winner] >= base + 4) d.matchOver = { at: now, winner }; }
   else if (d.score[winner] >= RU.win) d.matchOver = { at: now, winner };
   else if (RU.ot === 'draw' && played === reg && d.score.t === d.score.ct) d.matchOver = { at: now, winner: null, draw: true };
+  if (!d.matchOver) { if (halftimeNext(d)) r.half = true; r.nextAt = nextRoundAt(r); }   // (the HUD's countdown and its HALFTIME; a match's end has its own: matchOverMs)
 }
+
+// ── Bot takeover (CS2) ──────────────────────────────────────────────────────────────────────────────────────────────
+// Dead in a Defuse round and watching a living bot of your side, E takes control of it (CS2's "take control of BOT …"):
+// you play on in its body — its spot, look, HP, armour, its gun with that gun's rounds (and the pistol it falls back to:
+// botReload), the bomb, a kit — and its AI stops (arena-logic.js: not simulated, not in the roster, nobody's target).
+// The host's rules (CS:GO's CanControlBot / TakeControlOfBot as published; CS2's own server code is not public):
+//  · you are dead this round and on the bot's side; the bot is alive, not planting or defusing, and nobody controls it;
+//  · only while the round is played — live, or after the plant — never in the freeze, warmup, a paused match, after the
+//    round's end (or the match's), in practice or deathmatch;
+//  · once a round each (CS:GO m_bHasControlledBotThisRound), and each bot once a round (released or dead, it is done).
+// What you do in it is yours: kills, damage, assists, the plant or the defuse and their money (CS2: the bot keeps its own
+// wallet; buying is refused while you control it — arena-logic.js). Its death while you control it is the BOT's death in
+// the stats (you died already this round: one death each) and the kill feed / board say '<you> (BOT <name>)'.
+// Control ends: your death in it (the body dies: the bot is dead for the round, your body drops its gear); the round's end
+// (the next round: the bot has the body back, alive with what you carried — a survivor keeps its gear — and you are back
+// as yourself, dead last round: your side's pistol, your own money); your leaving (CS:GO ReleaseControlOfBot on
+// disconnect: the bot takes over again where you left it, with what you carried); a side change; a new match (rematch,
+// map change); halftime (a new round).
+// State: d.ctl = { [your key]: { b: bot key, n: bot name, at } } (in the combat frames: every page; older pages ignore
+// it), r.tk = { [your key]: bot key } (this round's takeovers, on the round); on the bot (host-only, never sent):
+// b.ctl (your key), b.ctlDown (your down record, given back), b.ctlGone (died while controlled: hidden for the round).
+export const ctlBot = (game, k) => game?.combat?.d?.ctl?.[k]?.b || null;
+export const ctlName = (game, k) => game?.combat?.d?.ctl?.[k]?.n || null;
+export function ctlBy(d, bk) { const c = d?.ctl; if (c) for (const k in c) if (c[k].b === bk) return k; return null; }   // (who controls bot bk: no allocation)
+const TAKE_PHASES = { live: 1, planted: 1 };
+const botOf = (game, bk) => { const L = game.arena?.bots || []; for (let i = 0; i < L.length; i++) if (key(L[i].name) === bk) return L[i]; return null; };
+const hereNow = (game, players, k) => { for (const p of players) if (!p.bot && key(p.name) === k && p.pose && !stillLoading(game, p)) return p; return null; };
+export function takeoverError(game, name, botName, players = [], now = Date.now()) {
+  const A = game.arena, C = game.combat, d = C?.d, r = d?.round, k = key(name);
+  if (!isDefuse(game) || !d || A?.practice) return 'Bot takeover is only in a Defuse match';
+  if (!r || r.phase === 'warmup' || warmup(game)) return 'Not in warmup';
+  if (d.paused) return 'The match is paused';
+  if (d.matchOver || r.phase === 'over') return 'The round is over';
+  if (!TAKE_PHASES[r.phase]) return 'Wait for the round to start';
+  const t = d.teams[k]; if (t !== 't' && t !== 'ct') return 'Join a team first';
+  if (d.ctl?.[k]) return 'You already control a bot';
+  if (!((C.down?.[k]?.until || 0) > now)) return 'Only while you are dead';
+  if (r.tk?.[k]) return 'One bot takeover a round';
+  const b = botOf(game, key(botName)); if (!b) return 'No such bot'; const bk = key(b.name);
+  if (d.teams[bk] !== t) return 'Only a bot on your side';
+  if ((C.down?.[bk]?.until || 0) > now || b.ctlGone) return b.name + ' is dead';
+  if (b.ctl || ctlBy(d, bk)) return b.name + ' is already controlled';
+  if (r.tk) for (const x in r.tk) if (r.tk[x] === bk) return b.name + ' was already controlled this round';
+  if (r.plant?.by === bk) return b.name + ' is planting the bomb';
+  if (r.defuse?.by === bk) return b.name + ' is defusing the bomb';
+  if (!hereNow(game, players, k)) return 'Not in the match';
+  return null;
+}
+// The takeover itself (the arena action 'takeover', { bot }): the bot's state becomes yours; you are alive again in it, sent
+// there by a spawn order with its look (spawnTo: x, z, feet y, yaw, pitch — the respawn path every client follows).
+export function takeover(game, name, botName, players = [], now = Date.now()) {
+  const e = takeoverError(game, name, botName, players, now); if (e) throw Error(e);
+  const A = game.arena, C = game.combat, d = C.d, r = d.round, k = key(name), b = botOf(game, key(botName)), bk = key(b.name), t = d.teams[k];
+  const w = b.weapon ? weaponById(b.weapon) : null, l = { primary: null, secondary: null, nades: [] }, ammo = {};
+  if (w && w.kind === 'pistol') l.secondary = w.id; else { if (w && isFirearm(w)) l.primary = w.id; l.secondary = defaultPistol(t); }
+  if (w && isFirearm(w)) { ammo[w.id] = [Math.max(0, b.ammo | 0), Math.max(0, (b.reserve ?? reserveFor(w, b.rm)) | 0)]; setOwner(l, w.id, b.own && b.own.w === w.id ? b.own.k ?? null : null, name); }   // (its gun keeps its skin owner: none for the bot's own)
+  if (l.secondary && !ammo[l.secondary]) { const pw = weaponById(l.secondary); ammo[pw.id] = [pw.mag, reserveFor(pw, b.rm)]; setOwner(l, pw.id, null, name); }
+  A.loadout[k] = l; (C.ammo ??= {})[k] = ammo; (C.hp ??= {})[k] = C.hp[bk] ?? MAX_HP;
+  if (C.armor?.[bk]) C.armor[k] = { ...C.armor[bk] }; else if (C.armor) delete C.armor[k];
+  if (d.kits[bk]) d.kits[k] = true; else delete d.kits[k];
+  if (d.bomb.carrier === bk) d.bomb.carrier = k;
+  if (C.dmg?.[bk]) { C.dmg[k] = C.dmg[bk]; delete C.dmg[bk]; }   // (who hurt the bot this round: their assists if you die in it)
+  b.ctlDown = C.down[k]; delete C.down[k]; b.ctl = k; b.target = null; b.cover = null; b.reloadUntil = 0; b.magInAt = 0;
+  (d.ctl ??= {})[k] = { b: bk, n: b.name, at: now }; (r.tk ??= {})[k] = bk;
+  (C.spawnTo ??= {})[k] = { at: now, x: b.x, z: b.z, ...(Number.isFinite(b.y) ? { y: b.y } : {}), yaw: Math.round((b.yaw || 0) * 1e4) / 1e4, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, bot: b.name };
+  A.dirty = true; return 'You control ' + b.name;
+}
+// Control ends. how: 'death' (you died in it: the bot is dead for the round — your body already dropped its gear) or
+// 'back' (the round's end, your leaving, a side change: the bot has the body back where you are, with what you carry,
+// and you are dead again — your own down record from before). True when someone was released.
+export function releaseCtl(game, k, how = 'back', players = [], now = Date.now()) {
+  const A = game.arena, C = game.combat, d = C?.d, c = d?.ctl?.[k]; if (!c) return false;
+  delete d.ctl[k]; let any = false; for (const x in d.ctl) { any = true; break; } if (!any) delete d.ctl;
+  const b = botOf(game, c.b), r = d.round; if (r?.plant?.by === k) r.plant = null; if (r?.defuse?.by === k) r.defuse = null;
+  if (!b) { (C.down ??= {})[k] = { until: 4e15, by: '', weapon: 'bot removed', at: now }; A.dirty = true; return true; }
+  const bk = c.b; b.ctl = null;
+  if (how === 'death') { b.ctlPose = null; b.ctlGone = true; b.ctlDown = null; b.weapon = null; b.ammo = 0; b.reserve = 0; b.own = null; b.dead = true; b.target = null;
+    (C.down ??= {})[bk] = { ...(C.down?.[k] || { by: '', weapon: '' }), until: 4e15 }; (C.hp ??= {})[bk] = 0; if (C.armor) delete C.armor[bk]; delete d.kits[bk]; A.dirty = true; return true; }
+  const l = A.loadout[k] || {}, slot = l.primary ? 'primary' : l.secondary ? 'secondary' : null, best = slot ? l[slot] : null, p = hereNow(game, players, k)?.pose || b.ctlPose; b.ctlPose = null;
+  if (p) { b.x = p.x; b.z = p.z; if (map(game)?.nav) b.y = Number.isFinite(p.fy) ? p.fy : Math.max(0, (p.y ?? EYE) - EYE); if (Number.isFinite(p.yaw)) b.yaw = p.yaw; }
+  const w = best ? weaponById(best) : null;
+  if (w) { const a = C.ammo?.[k]?.[best]; b.weapon = w.id; b.ammo = a ? a[0] : w.mag; b.reserve = a ? a[1] : reserveFor(w, b.rm); const o = l.own?.[slot]; b.own = o ? (o.k ? { w: w.id, k: o.k } : null) : { w: w.id, k }; }
+  else { b.weapon = null; b.own = null; }
+  b.reloadUntil = 0; b.magInAt = 0; b.path = null; b.target = null; b.cover = null; b.dead = false;
+  (C.hp ??= {})[bk] = C.hp[k] ?? MAX_HP; if (C.armor?.[k]) C.armor[bk] = C.armor[k]; else if (C.armor) delete C.armor[bk];
+  if (d.kits[k]) d.kits[bk] = true; else delete d.kits[bk]; if (d.bomb.carrier === k) d.bomb.carrier = bk;
+  if (C.dmg?.[k]) { C.dmg[bk] = C.dmg[k]; delete C.dmg[k]; }   // (who hurt the body: back on the bot — their assists if it dies later)
+  (C.down ??= {})[k] = b.ctlDown || { until: 4e15, by: '', weapon: 'bot takeover', at: now }; b.ctlDown = null; C.hp[k] = 0;
+  A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] }; if (C.ammo) delete C.ammo[k]; if (C.armor) delete C.armor[k]; delete d.kits[k];
+  A.dirty = true; return true;
+}
+// Every control ends (a new round); bots that died while controlled are back next round.
+export function releaseAll(game, players = [], now = Date.now()) { const d = game.combat?.d; if (d?.ctl) for (const k in d.ctl) releaseCtl(game, k, 'back', players, now); for (const b of game.arena?.bots || []) { if (b.ctl) b.ctl = null; b.ctlDown = null; b.ctlGone = false; b.ctlPose = null; } }
+// Each tick while someone controls a bot: their death (normally handled at once: defuseKill), their leaving (gone from the
+// room or loading another map), a side change, or the bot removed.
+function ctlTick(game, players, now) { const C = game.combat, d = C.d; let changed = false;
+  for (const k in d.ctl) { const c = d.ctl[k], b = botOf(game, c.b), p = hereNow(game, players, k); if (b && p) b.ctlPose = p.pose;   // (where you are: the bot goes on from there should you leave)
+    if (!b || !p || d.teams[k] !== d.teams[c.b] || C.down?.[k]?.weapon === 'spectating') { releaseCtl(game, k, 'back', players, now); changed = true; }   // (first: a move to spectator / a side change is not a death — the bot plays on)
+    else if ((C.down?.[k]?.until || 0) > now) { releaseCtl(game, k, 'death', players, now); changed = true; } }
+  return changed; }

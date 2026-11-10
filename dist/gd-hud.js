@@ -20,7 +20,13 @@
 //                   picture, as CS2; a bot: CS2's square portrait of the agent GD draws — SAS / Phoenix — when
 //                   tools/import-cs2-hud.mjs imported it), letters over the colours with the colour-blind option; the
 //                   score halves on CS2's dark boxes (fading down, the picture) with the alive count in them; while you
-//                   are dead and spectating the team counter stays (CS2) and the player you watch has a white frame
+//                   are dead and spectating the team counter stays (CS2) and the player you watch has a white frame;
+//                   HUD parity: under every portrait a small skull per kill this round (the host's round record r.rk —
+//                   4 kills, 4 skulls; past 5 the count beside them; CS2's kill_pip_default when imported, else ours), kept
+//                   bright on a dead (greyed) portrait; from the round's end until the next round goes live, under each
+//                   enemy's portrait your damage to him "X in N" (green) and his to you (red) — the round's report
+//                   (gd-round-panel.js roundDamageFor); the round clock counts down to the next round between rounds
+//                   (r.nextAt) and says HALFTIME before a side swap (r.half)
 //   centre          the dynamic crosshair (gd-crosshair.js), the scope, the hit marker and arcs (gd-hit-feedback.js)
 // Colours: CS2's cl_hud_color (gd-hud-prefs.js; default Team Color — the picture's gold is t-color #eabe54); text white
 // (v53 LOOK, add12-hud-colours: the money is NOT HUD-coloured — hudmoney.vcss .money-text-label{color: defaultColor},
@@ -44,7 +50,10 @@ import { createHitFeedback } from './gd-hit-feedback.js';   // (v53 S3: hit mark
 import { hostNow } from './host-clock.js';
 import { BOX, boxCSS, U, ROW_CY, SLOT_NUM_DY, NAME_DY, NADE_PITCH } from './gd-hud-layout.js';
 import { loadHudPrefs, hudColorOf, PLAYER_COLORS, PLAYER_LETTERS, TEAM_COLOR } from './gd-hud-prefs.js';
-import { createHudAlerts } from './gd-hud-alerts.js';   // (CS2's centre-top messages: the plant, the defuse, a draw, match point, warmup…)
+import { createHudAlerts } from './gd-hud-alerts.js';
+import { matchStats, ctlBy } from './arena-defuse.js';   // (HUD parity: the round's damage report — the host's own; a LAN client's copy is combat.ms)
+import { roundDamageFor } from './gd-round-panel.js';
+import { SKULL_URL } from './gd-kill-kind.js';   // (CS2's centre-top messages: the plant, the defuse, a draw, match point, warmup…)
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 // Each grenade's own mark, and the key that draws it (slots 6–10: input.js; the two fire grenades share slot 10).
@@ -125,7 +134,7 @@ ${['health', 'armor', 'ammo', 'reserve', 'money', 'timer', 'scoreCT', 'scoreT', 
 #gd-hud .nades span b{position:absolute;right:${U(-2)};bottom:${U(-2)};font-size:${U(13)};color:#fff}#gd-hud .nades .n{position:absolute;right:${U(-14)};top:${U(-14)};font-size:${U(16)};color:#fff}#gd-hud .nades span>em{position:absolute;left:0;top:${U(-12)};font:600 ${U(11)} 'GD HUD',system-ui;font-style:normal;opacity:.75}
 #gd-hud .bombKit{display:none}#gd-hud .bombKit.on{display:block}#gd-hud .bombKit i{position:absolute;inset:0;background:var(--hc);-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}#gd-hud .bombKit.c4 i{background:#eabe54}#gd-hud .bombKit.kit i{background:#77ddff}#gd-hud .bombKit b{position:absolute;right:${U(-12)};top:${U(-16)};font-size:${U(16)}}
 #gd-hud .tc[hidden]{display:none}
-#gd-hud .timer{display:grid;place-items:center;background:#000000a0;font-size:${U(28)};line-height:1;color:#fff}#gd-hud .timer.red{color:#f00}
+#gd-hud .timer{display:grid;place-items:center;background:#000000a0;font-size:${U(28)};line-height:1;color:#fff}#gd-hud .timer.red{color:#f00}#gd-hud .timer.next{color:#c8c8c8}#gd-hud .timer.half b{font-size:${U(13)};line-height:${U(14)};white-space:pre;text-align:center;letter-spacing:${U(1)}}
 #gd-hud .timer .bomb{display:none;width:${U(42)};height:${U(25)};background:#b80000;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}#gd-hud .timer.planted .bomb{display:block;animation:gd-bomb .8s ease-in-out infinite}#gd-hud .timer.planted.m .bomb{animation-duration:.5s}#gd-hud .timer.planted.f .bomb{animation-duration:.3s}#gd-hud .timer.planted b{display:none}
 @keyframes gd-bomb{0%{opacity:.5}50%{opacity:1}100%{opacity:.5}}
 #gd-hud .scoreCT,#gd-hud .scoreT{display:grid;place-items:center;background:linear-gradient(180deg,#000000a0,#00000070);font-size:${U(28)};line-height:1}#gd-hud .aliveCT,#gd-hud .aliveT{background:linear-gradient(180deg,#00000070,#0000)}#gd-hud .scoreCT{color:#b5d4ee}#gd-hud .scoreT{color:#ead18a}
@@ -139,7 +148,10 @@ ${['health', 'armor', 'ammo', 'reserve', 'money', 'timer', 'scoreCT', 'scoreT', 
 #gd-hud .av .lt{position:absolute;left:${U(3)};top:${U(1)};font-size:${U(14)};display:none}#gd-hud.letters .av .lt{display:block}
 #gd-hud .av .mk{position:absolute;right:${U(1)};bottom:${U(3)};width:${U(16)};height:${U(16)};display:none;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;filter:drop-shadow(1px 1px 1px #000)}#gd-hud .av.c4 .mk{display:block;background:rgb(255,255,95)}#gd-hud .av.kit .mk{display:block;width:${U(20)};height:${U(20)};bottom:${U(1)};background:rgb(119,221,255)}
 #gd-hud .av .hb{position:absolute;left:0;right:0;bottom:${U(-6)};height:${U(4)};background:linear-gradient(270deg,#0000,#f00 50%,#f00)}#gd-hud .av .hb i{display:block;height:100%;background:#fff;transform-origin:0 50%}#gd-hud .av.foe .hb{display:none}
-#gd-hud .av.dead{opacity:.2;filter:grayscale(1)}#gd-hud .av.dead .hb,#gd-hud .av.dead .mk{display:none}#gd-hud .av.spec{box-shadow:0 0 0 ${U(2)} #fff}
+#gd-hud .av.dead{border-color:color-mix(in srgb,var(--pc,#7f7f7f) 20%,#0000);background:#0d10144d}#gd-hud .av.dead>:not(.ks):not(.dg){opacity:.2;filter:grayscale(1)}
+#gd-hud .av .ks{position:absolute;left:0;right:0;top:calc(100% + ${U(8)});display:none;justify-content:center;align-items:center;gap:${U(1)};pointer-events:none}#gd-hud .av.foe .ks{top:calc(100% + ${U(2)})}#gd-hud .av .ks i{display:none;width:${U(9)};height:${U(10)};background:#fff;-webkit-mask:var(--sk) center/contain no-repeat;mask:var(--sk) center/contain no-repeat;filter:drop-shadow(0 1px 1px #000)}#gd-hud .av .ks b{display:none;font-size:${U(11)};line-height:1;color:#fff;text-shadow:0 1px 2px #000}
+#gd-hud .av .ks.n1,#gd-hud .av .ks.n2,#gd-hud .av .ks.n3,#gd-hud .av .ks.n4,#gd-hud .av .ks.n5{display:flex}#gd-hud .ks.n1 i:nth-child(-n+1),#gd-hud .ks.n2 i:nth-child(-n+2),#gd-hud .ks.n3 i:nth-child(-n+3),#gd-hud .ks.n4 i:nth-child(-n+4),#gd-hud .ks.n5 i{display:block}#gd-hud .ks.x b{display:block}
+#gd-hud .av .dg{position:absolute;left:50%;top:calc(100% + ${U(20)});transform:translateX(-50%);display:none;flex-direction:column;align-items:center;font-size:${U(13)};line-height:1.1;font-weight:700;white-space:nowrap;text-shadow:0 1px 2px #000;pointer-events:none}#gd-hud .av.foe .dg{top:calc(100% + ${U(14)})}#gd-hud .av .dg.on{display:flex}#gd-hud .av .dg .g{color:#8fff6f}#gd-hud .av .dg .t{color:#fd3535}#gd-hud .av .dg b:empty{display:none}#gd-hud .av.dead .hb,#gd-hud .av.dead .mk{display:none}#gd-hud .av.spec{box-shadow:0 0 0 ${U(2)} #fff}
 html body:has(#gd-hud.cs2:not([hidden])) #gd-feed{left:calc(var(--gd-view-left,0px) + ${U(8)});bottom:calc(100vh - var(--gd-view-top,0px) - var(--gd-view-h,100vh) + ${U(119)});width:${U(560)};font:600 ${U(18)} 'GD HUD','Barlow Semi Condensed',system-ui,sans-serif;gap:${U(2)}}
 html body:has(#gd-hud.cs2:not([hidden])) #gd-feed div{background:none;padding:0}
 html body:has(#gd-hud.cs2:not([hidden])) #ar-banner:not(.over){display:none!important}   /* (CS2's alert bar instead: gd-hud-alerts.js — the match-over banner stays) */
@@ -157,7 +169,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
 #gd-x{position:absolute;inset:0}#gd-x i{position:absolute;background:#7dff8e;box-shadow:0 0 1px #000,0 0 2px #000}#gd-x .t,#gd-x .b{width:2px;height:7px;left:-1px}#gd-x .l,#gd-x .r{height:2px;width:7px;top:-1px}#gd-x .c{width:2px;height:2px;left:-1px;top:-1px}#gd-x[hidden]{display:none}
 #gd-scope{position:absolute;inset:0;display:none}#gd-scope.on{display:block}#gd-scope .ring{position:absolute;left:50%;top:50%;width:calc(min(var(--gd-view-h,100vh),var(--gd-view-w,100vw))*.92);height:calc(min(var(--gd-view-h,100vh),var(--gd-view-w,100vw))*.92);transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 200vmax #000;border:2px solid #000}#gd-scope .h,#gd-scope .v{position:absolute;background:#000}#gd-scope .h{left:0;right:0;top:50%;height:1px}#gd-scope .v{top:0;bottom:0;left:50%;width:1px}#gd-scope.dot .ring{width:calc(min(var(--gd-view-h,100vh),var(--gd-view-w,100vw))*.6);height:calc(min(var(--gd-view-h,100vh),var(--gd-view-w,100vw))*.6);box-shadow:0 0 0 200vmax #000c}#gd-scope.dot .h,#gd-scope.dot .v{display:none}#gd-scope.dot:after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#ff3030;box-shadow:0 0 4px #f00}`;
   (document.head || document.body).append?.(css);
-  const av = side => { let h = ''; for (let i = 0; i < 5; i++) h += `<i class="av ${side}"><i class="pic" style="--m:url('${OWN.face}')"></i><i class="ag"></i><b class="q">?</b><b class="lt"></b><i class="mk"></i><i class="hb"><i></i></i></i>`; return h; };
+  const av = side => { let h = ''; for (let i = 0; i < 5; i++) h += `<i class="av ${side}"><i class="pic" style="--m:url('${OWN.face}')"></i><i class="ag"></i><b class="q">?</b><b class="lt"></b><i class="mk"></i><i class="hb"><i></i></i><span class="ks"><i></i><i></i><i></i><i></i><i></i><b></b></span><span class="dg"><b class="g"></b><b class="t"></b></span></i>`; return h; };   // (HUD parity: .ks the round's kill skulls, .dg the round's damage tags)
   const rows = () => { let h = ''; for (let s = 1; s <= 3; s++) h += `<div class="row r${s}" style="bottom:calc(${-ROW_CY[s] - 18} * var(--gd-u))"><i class="ic"></i>${s === 3 ? '<i class="ic z"></i>' : ''}<b class="n">${s}</b><b class="nm"></b></div>`; return h; };   // (v53 GUNS8: row 3 also holds the Zeus x27 — CS2's GEAR_SLOT_KNIFE position 1 — to the knife's left)
   let nadeHTML = ''; for (let i = 0; i < 4; i++) nadeHTML += '<span class="pip"><i></i></span>';
   document.body.insertAdjacentHTML('beforeend', `<div id="gd-hud" hidden><div id="gd-scope"><div class="ring"></div><div class="h"></div><div class="v"></div></div><div id="gd-x"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
@@ -176,7 +188,13 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   const qs = (e, sel) => e?.querySelector?.(sel) || e, kids = e => e?.children ? [...e.children] : [];   // (tolerant of the tests' page stubs)
   const ROWS = [null, ...[1, 2, 3].map(s => { const r = $('#gd-wp .r' + s); return { r, ic: qs(r, '.ic'), nm: qs(r, '.nm') }; })];
   const AV = { ct: [...document.querySelectorAll('#gd-hud .avatarsCT .av')], t: [...document.querySelectorAll('#gd-hud .avatarsT .av')] };
-  for (const s of ['ct', 't']) for (const a of AV[s]) { a.__lt = qs(a, '.lt'); a.__hb = qs(a, '.hb i'); a.__mk = qs(a, '.mk'); a.__ag = qs(a, '.ag'); a.__sig = -1; a.__tk = null; a.__nm = null; }
+  for (const s of ['ct', 't']) for (const a of AV[s]) { a.__lt = qs(a, '.lt'); a.__hb = qs(a, '.hb i'); a.__mk = qs(a, '.mk'); a.__ag = qs(a, '.ag'); a.__sig = -1; a.__tk = null; a.__nm = null;
+    a.__ks = a.querySelector?.('.ks') || null; a.__ksb = a.__ks?.querySelector?.('b') || null; a.__dg = a.__ks ? a.querySelector?.('.dg') || null : null; a.__dgG = a.__dg?.querySelector?.('.g') || null; a.__dgT = a.__dg?.querySelector?.('.t') || null; a.__dgv = -1; a.__dgk = null; }   // (HUD parity; null in a page stub without them: nothing written)
+  // (HUD parity) the kill skulls' classes and counts, made once; the round's damage tags (roundDamageFor), made again only
+  // when the report, the round or its phase changes (rdVer: each avatar compares it with what it shows).
+  const KS_CLS = ['ks', 'ks n1', 'ks n2', 'ks n3', 'ks n4', 'ks n5', 'ks n5 x'], KS_N = []; for (let i = 0; i <= 15; i++) KS_N.push(i > 5 ? '×' + i : '');
+  let rdMs = null, rdRev = -1, rdN = -1, rdPh = '', rdMe = '', rdSum = null, RD = null, rdVer = 0;
+  root.style?.setProperty?.('--sk', SKULL_URL);   // (our skull until CS2's kill_pip_default comes: the killfeed import)
   const NADES = kids(els.util);
   let xh = loadCrosshair(), xhVer = 0; addEventListener('gd-crosshair', e => { xh = e.detail || loadCrosshair(); xhVer++; });
   let keyVer = 0; addEventListener('infra-bindings', () => { keyVer++; wlSig = ''; });   // (grenade keys rebound: their labels change)
@@ -192,7 +210,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   // C4, kit, bot avatar), read once per page; ours until then.
   let KFW = null, HUDI = null, resType = ''; const AGENT = { ct: false, t: false }; /* (AGENT: CS2's portrait of that side's agent is in) */ const kfURL = (h, n) => `/user-assets/icons/killfeed/${encodeURIComponent(n)}.svg?h=${encodeURIComponent(h || '')}`, hudURL = (h, f) => `/user-assets/icons/hud/${encodeURIComponent(f)}?h=${encodeURIComponent(h || '')}`;
   if (typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) {
-    fetch('/user-assets/icons/killfeed/killfeed.json').then(r => r.ok ? r.json() : null).then(m => { if (m?.weapons) { KFW = n => m.weapons[n] ? kfURL(m.hash, m.weapons[n]) : null; slow = 0; wlSig = ''; } }).catch(() => {});
+    fetch('/user-assets/icons/killfeed/killfeed.json').then(r => r.ok ? r.json() : null).then(m => { if (m?.weapons) { KFW = n => m.weapons[n] ? kfURL(m.hash, m.weapons[n]) : null; slow = 0; wlSig = ''; } if (m?.pips?.default) root.style.setProperty('--sk', `url('${kfURL(m.hash, m.pips.default)}')`); }).catch(() => {});   // (HUD parity: the skulls under the portraits — CS2's kill tally pip)
     fetch('/user-assets/icons/hud/hud.json').then(r => r.ok ? r.json() : null).then(m => { if (m?.icons) { HUDI = n => m.icons[n] ? hudURL(m.hash, m.icons[n]) : null; slow = 0; wlSig = ''; armSig = -1;
       const bm = HUDI('bomb_planted'); if (bm) els.timer.querySelector('.bomb').style.setProperty('--m', `url('${bm}')`);
       const bot = HUDI('bot_avatar'); if (bot) for (const s of ['ct', 't']) for (const a of AV[s]) a.querySelector('.pic').style.setProperty('--m', `url('${bot}')`);
@@ -234,16 +252,23 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     if (!show) return;
     const bl = A?.bots || null; if (bl !== botsOf || (bl?.length | 0) !== botsN) { botsOf = bl; botsN = bl?.length | 0; BOTS.clear(); if (bl) for (let i = 0; i < bl.length; i++) BOTS.add(key(bl[i].name)); }
     const k = key(me), mine = d.teams?.[k], now = hostNow(), wk = watched();   // (wk: the team mate you watch while dead — arena-spectate.js watchedKey; CS2 frames his avatar)
+    { const ms = C.ms || matchStats(G), ph = d.round.phase;   // (HUD parity: the round's damage report for the tags — remade only when something it reads changes)
+      if (ms !== rdMs || (ms?.rev ?? -1) !== rdRev || d.n !== rdN || ph !== rdPh || k !== rdMe || (ms?.sum ?? null) !== rdSum) { rdMs = ms; rdRev = ms?.rev ?? -1; rdN = d.n; rdPh = ph; rdMe = k; rdSum = ms?.sum ?? null; const nrd = roundDamageFor(d, ms, k); if (nrd || RD) rdVer++; RD = nrd; } }   // (null → null — every hit of a live round bumps ms.rev — leaves the portraits' tags untouched)
+    const RK = d.round.rk;
     slots.t.clear(); slots.ct.clear(); let nT = 0, nCT = 0, aliveT = 0, aliveCT = 0;
     for (const tk in d.teams) { const s = d.teams[tk]; if (s !== 't' && s !== 'ct') continue; const list = s === 't' ? AV.t : AV.ct, i = s === 't' ? nT++ : nCT++; slots[s].set(tk, i); if (i >= 5) continue;
-      const a = list[i], dead = (C.down?.[tk]?.until || 0) > now, own = s === mine, hp = own ? Math.max(0, Math.min(100, C.hp?.[tk] ?? 100)) | 0 : 100, c4 = own && s === 't' && d.bomb?.carrier === tk, kit = own && s === 'ct' && !!d.kits?.[tk], bot = BOTS.has(tk), img = bot && AGENT[s], spec = wk === tk;
-      if (!dead) { if (s === 't') aliveT++; else aliveCT++; }
-      const bits = (dead ? 1 : 0) | (c4 ? 2 : 0) | (kit ? 4 : 0) | (own ? 8 : 0) | (bot ? 16 : 0) | (spec ? 32 : 0) | (img ? 64 : 0) | (i << 7) | (hp << 10);
+      const a = list[i], cb = d.ctl ? ctlBy(d, tk) : null, dead = (C.down?.[tk]?.until || 0) > now || !!d.ctl?.[tk], own = s === mine, hp = own ? Math.max(0, Math.min(100, C.hp?.[cb || tk] ?? 100)) | 0 : 100, ck = d.ctl?.[tk] ? null : cb || tk, c4 = own && s === 't' && !!ck && d.bomb?.carrier === ck, kit = own && s === 'ct' && !!ck && !!d.kits?.[ck], bot = BOTS.has(tk), img = bot && AGENT[s], spec = wk === tk;
+      if (!dead) { if (s === 't') aliveT++; else aliveCT++; }   // (bot takeover — CS2: the controller's portrait stays dead, the bot's lives with its controller's HP and its C4 / kit — the host keeps them on the controller's key; counted once)
+      const kn = Math.min(15, RK?.[tk] | 0);   // (HUD parity: this round's kills — the host's own tally, enemy kills only: arena-defuse.js roundTally)
+      if (a.__dg && (a.__dgv !== rdVer || a.__dgk !== tk)) { a.__dgv = rdVer; a.__dgk = tk; const e = tk !== k ? RD?.[tk] : null;   // (the round's damage tags: written only when the report or the slot's player changes)
+        a.__dg.className = e ? 'dg on' : 'dg'; a.__dgG.textContent = e && e.g[0] > 0 ? e.g[0] + ' in ' + e.g[1] : ''; a.__dgT.textContent = e && e.t[0] > 0 ? e.t[0] + ' in ' + e.t[1] : ''; }
+      const bits = (dead ? 1 : 0) | (c4 ? 2 : 0) | (kit ? 4 : 0) | (own ? 8 : 0) | (bot ? 16 : 0) | (spec ? 32 : 0) | (img ? 64 : 0) | (i << 7) | (hp << 10) | (kn << 17);
       if (a.__sig === bits && a.__tk === tk) continue; a.__sig = bits; a.__tk = tk;
+      if (a.__ks) { a.__ks.className = KS_CLS[kn > 5 ? 6 : kn]; if (a.__ksb) a.__ksb.textContent = KS_N[kn]; }   // (4 kills, 4 skulls; past 5 the count)
       a.className = 'av on ' + s + (dead ? ' dead' : '') + (c4 ? ' c4' : '') + (kit ? ' kit' : '') + (own ? '' : ' foe') + (bot ? '' : ' unk') + (img ? ' img' : '') + (spec ? ' spec' : '');
       a.style.setProperty('--pc', PLAYER_COLORS[i % 5]); a.__lt.textContent = PLAYER_LETTERS[i % 5]; a.__hb.style.transform = `scaleX(${hp / 100})`; const nm = C.names?.[tk] || tk; if (a.__nm !== nm) { a.__nm = nm; a.title = nm; }
       if (c4 || kit) a.__mk.style.setProperty('--m', `url('${c4 ? (HUDI?.('c4') || OWN.c4) : (HUDI?.('defuser') || OWN.kit)}')`); }
-    for (const s of ['t', 'ct']) { const n = s === 't' ? nT : nCT; for (let i = n; i < 5; i++) { const a = AV[s][i]; if (a.__sig !== -1) { a.__sig = -1; a.__tk = null; a.className = 'av ' + s; } } }
+    for (const s of ['t', 'ct']) { const n = s === 't' ? nT : nCT; for (let i = n; i < 5; i++) { const a = AV[s][i]; if (a.__sig !== -1) { a.__sig = -1; a.__tk = null; a.className = 'av ' + s; if (a.__ks) a.__ks.className = KS_CLS[0]; if (a.__dg) { a.__dg.className = 'dg'; a.__dgk = null; } } } }
     if (d.score.ct !== sCTn) { sCTn = d.score.ct; els.sCT.textContent = sCTn; } if (d.score.t !== sTn) { sTn = d.score.t; els.sT.textContent = sTn; }
     if (aliveCT !== aCTn) { aCTn = aliveCT; els.aCT.textContent = aliveCT; } if (aliveT !== aTn) { aTn = aliveT; els.aT.textContent = aliveT; }
     // your colour slot for the HUD colour 'Teammate Color' and the side for 'Team Color'
@@ -253,10 +278,13 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   // pulsing every 0.8 / 0.5 / 0.3 s (BombPlantedPulse__Slow / Medium / Fast — at the beep schedule's thirds).
   function timer(G) {
     const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = hostNow();
-    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : r.phase === 'planted' && r.planted ? r.planted.explodeAt - now : 0;
-    const t = r.phase === 'warmup' ? -1 : Math.max(0, Math.ceil(clock / 1000)), cls = r.phase === 'planted' ? (t > 20 ? 'timer planted' : t > 10 ? 'timer planted m' : 'timer planted f') : r.phase === 'live' && t <= 10 ? 'timer red' : 'timer';
-    if (cls !== timerCls) { timerCls = cls; els.timer.className = cls; }
-    if (t !== timerS) { timerS = t; els.timerB.textContent = t < 0 ? 'WARMUP' : Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+    // (round flow) between rounds: the countdown to the next round (r.nextAt: the host's round-end gap, plus the halftime
+    // pause before a side swap — then "HALFTIME" over it, r.half); no nextAt (an older host) or the match's end: 0:00.
+    const nx = r.phase === 'over' && Number.isFinite(r.nextAt) && !d.matchOver, half = nx && !!r.half;
+    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : r.phase === 'planted' && r.planted ? r.planted.explodeAt - now : nx ? r.nextAt - now : 0;
+    const t = r.phase === 'warmup' ? -1 : Math.max(0, Math.ceil(clock / 1000)), cls = r.phase === 'planted' ? (t > 20 ? 'timer planted' : t > 10 ? 'timer planted m' : 'timer planted f') : r.phase === 'live' && t <= 10 ? 'timer red' : half ? 'timer next half' : nx ? 'timer next' : 'timer';
+    if (cls !== timerCls) { timerCls = cls; els.timer.className = cls; timerS = -2; }
+    if (t !== timerS) { timerS = t; els.timerB.textContent = t < 0 ? 'WARMUP' : (half ? 'HALFTIME\n' : '') + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   }
   return {
     // A hit of yours the host confirmed (lab.js reportHit): marker + sounds (gd-hit-feedback.js).

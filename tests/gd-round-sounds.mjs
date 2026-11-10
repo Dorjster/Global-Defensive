@@ -8,14 +8,14 @@
 //  · the importer: the music kit's events and a voice's round start lines from CS2's response rules (synthetic files);
 //  · on a computer with the import (user-assets, skipped in CI): the manifest's entries.
 import assert from 'node:assert/strict'; import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { EVENTS, gdEvent, setGdOverrides, roundEndEvent, createRoundSounds, radioLine, seedOf, voiceOfModel, roundStartVoices, SIDE_VOICE, CAT_LEVEL, setAgentVoices, teamVoice } from '../dist/gd-sounds.js';
+import { EVENTS, gdEvent, setGdOverrides, roundEndEvent, createRoundSounds, radioLine, seedOf, voiceOfModel, roundStartVoices, SIDE_VOICE, CAT_LEVEL, setAgentVoices, teamVoice, MUSIC_ROLES, kitFor, kitEvent, setMusicKits, musicKits, kitName } from '../dist/gd-sounds.js';
 import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
 import { DEFUSE, roundMvp } from '../dist/arena-defuse.js';
 import { hurt } from '../dist/combat-logic.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { weaponById } from '../dist/weapons-data.js';
-import { loadEvents, loadTalker, talkerLines, plan, ROUND_START_CONCEPTS } from '../tools/import-cs2-sounds.mjs';
+import { loadEvents, loadTalker, talkerLines, plan, ROUND_START_CONCEPTS, MUSIC_ROLES as IMP_ROLES, listKits, parseKitList, loadKit, kitPlan, kitNamesOf, kitsWanted, importSounds } from '../tools/import-cs2-sounds.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 
@@ -49,49 +49,87 @@ ok(roundEndEvent('t', 'spec', null) === null && roundEndEvent('t', null, null) =
   for (let s = 0; s < 50; s++) ok(radioLine(files, [[], [], [5, 6], []], s) >= 5, 'concepts without lines are skipped');
   ok(radioLine([], sets, 3) === -1 && radioLine(['x'], null, 7) === 0, 'no files: none; no sets: any file'); }
 
-// ── The round memory (fakes for the bank) ──
-function rig({ have = ['music.won', 'music.lost', 'music.mvp', 'ui.round.won', 'ui.round.lost', 'radio.start.sas', 'radio.start.phoenix'], voice = s => SIDE_VOICE[s] } = {}) {
-  const played = [], stops = { n: 0 }, files = Array.from({ length: 12 }, (_, i) => 'line' + i), H = new Set(have);
-  const rs = createRoundSounds({ play: (id, o) => { played.push({ id, name: o?.name || null, key: o?.key || null }); return true; }, has: id => H.has(id), event: id => ({ files, sets: [[0, 1], [0, 1], [2, 3, 4, 5], [2, 3, 4, 5]] }), stop: () => (stops.n++, true), voice });
-  return { rs, played, stops };
+// ── The round memory (fakes for the bank: `st.cur` the track sounding, as gd-sounds.js musicNow) ──
+const ALL_MUSIC = ['won', 'lost', 'mvp', 'start', 'action', 'ten', 'bomb', 'bomb10'].map(r => 'music.' + r);
+function rig({ have = [...ALL_MUSIC, 'ui.round.won', 'ui.round.lost', 'radio.start.sas', 'radio.start.phoenix'], voice = s => SIDE_VOICE[s], kit = null } = {}) {
+  const played = [], stops = { n: 0 }, files = Array.from({ length: 12 }, (_, i) => 'line' + i), H = new Set(have), st = { cur: null }, asked = [];
+  const rs = createRoundSounds({ play: (id, o) => { played.push({ id, name: o?.name || null, key: o?.key || null }); if (id.startsWith('music.')) st.cur = id.slice(6).replace(/@.*$/, ''); return true; }, has: id => H.has(id),
+    event: id => ({ files, sets: [[0, 1], [0, 1], [2, 3, 4, 5], [2, 3, 4, 5]] }), stop: () => { const was = !!st.cur; st.cur = null; if (was) stops.n++; return was; }, voice, playing: () => st.cur, kit: kit || (role => 'music.' + role), prefetch: r => { asked.push(r.join()); } });
+  return { rs, played, stops, st, asked, ids: () => played.map(p => p.id) };
 }
-const R = (id, phase, extra = {}) => ({ round: { id, phase, freezeUntil: 1000, overAt: 50000, winner: null, mvp: null, ...extra } });
-{ // A round seen by a Terrorist: freeze (the music stops), live (one radio line, phoenix), many frames (nothing more), over (one end sound).
-  const { rs, played, stops } = rig(); let now = 900;
-  rs.update(R('m1.1', 'freeze'), 't', now); ok(stops.n === 1 && played.length === 0, 'freeze: the music stops, nothing plays');
-  for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'freeze'), 't', now += 50); ok(stops.n === 1, '…once');
-  now = 1100; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'live'), 't', now += 50);
-  ok(played.length === 1 && played[0].id === 'radio.start.phoenix' && /^line\d+$/.test(played[0].name) && played[0].key === 'radio:m1.1:t', 'live: one round start line, in the Terrorists\' voice, tagged with the round');
-  rs.update(R('m1.1', 'planted'), 't', now += 50);
-  now = 50100; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'over', { winner: 't' }), 't', now += 50);
-  ok(played.length === 2 && played[1].id === 'music.won' && played[1].key === 'round:m1.1', 'over (no MVP): one end sound — won');
-  // The next round: freeze stops the music; a late frame of the round before is refused.
-  rs.update(R('m1.2', 'freeze', { freezeUntil: 70000 }), 't', 60000); ok(stops.n === 2, 'the next freeze stops the round-end music');
-  rs.update(R('m1.1', 'over', { winner: 't' }), 't', 60050); rs.update(R('m1.1', 'live'), 't', 60060); ok(played.length === 2 && rs.stats.stale === 2, 'a late frame of the round before: refused, nothing replayed');
-  // A rematch: a new match id; then a late frame of the old match is refused too.
-  rs.update(R('m2.1', 'freeze'), 't', 61000); ok(stops.n === 3, 'a new match: the music stops');
-  rs.update(R('m1.2', 'over', { winner: 'ct', overAt: 61000 }), 't', 61010); ok(played.length === 2, 'a late frame of the last match: refused');
-  rs.update(R('m2.1', 'live', { freezeUntil: 62000 }), 't', 62100); ok(played.length === 3 && played[2].key === 'radio:m2.1:t', 'the new match\'s round: its own radio line');
+// a round: frozen 1 … 16 s, 115 s to play, its end at 140 s
+const R = (id, phase, extra = {}) => ({ round: { id, phase, at: 1000, freezeUntil: 16000, endsAt: 131000, overAt: 140000, winner: null, mvp: null, planted: null, ...extra } });
+{ // A round seen by a Terrorist, CS2's order: freeze → StartRound (looping) · its end → StartRound stops, StartAction + the
+  // radio line · 10 s left → TenSecCount · the plant → BombPlanted · 10 s to the blast → BombTenSecCount · the end → won.
+  const { rs, played, stops, st, asked, ids } = rig(); let now = 1000;
+  rs.update(R('m1.1', 'freeze'), 't', now); ok(ids().join() === 'music.start' && played[0].key === 'mstart:m1.1' && stops.n === 0, 'freeze: your kit\'s StartRound, once');
+  ok(asked.join() === 'ten,bomb,bomb10', 'the freeze asks for the live round\'s tracks (decoded ahead, not at the match\'s start)');
+  for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'freeze'), 't', now += 50); ok(played.length === 1, '…once');
+  now = 16100; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'live'), 't', now += 50);
+  ok(ids().join() === 'music.start,music.action,radio.start.phoenix' && stops.n === 1 && played[1].key === 'maction:m1.1', 'the freeze\'s end: StartRound stops, StartAction plays, then one radio line');
+  ok(/^line\d+$/.test(played[2].name) && played[2].key === 'radio:m1.1:t', '…the line in the Terrorists\' voice, tagged with the round');
+  now = 120000; rs.update(R('m1.1', 'live'), 't', now); ok(played.length === 3, '11 s left: nothing yet');
+  now = 121000; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'live'), 't', now += 50); ok(ids()[3] === 'music.ten' && played.length === 4 && played[3].key === 'mten:m1.1', '10 s left: TenSecCount, once');
+  const P = { x: 0, z: 0, at: 121500, explodeAt: 161500 }; now = 121600; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50);
+  ok(ids()[4] === 'music.bomb' && played.length === 5 && stops.n === 3, 'the plant: TenSecCount stops, BombPlanted, once');
+  now = 151500; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50); ok(ids()[5] === 'music.bomb10' && played.length === 6 && stops.n === 4, '10 s to the blast: BombPlanted stops, BombTenSecCount, once');
+  now = 161600; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'over', { winner: 't', overAt: 161550, planted: P }), 't', now += 50);
+  ok(ids()[6] === 'music.won' && played[6].key === 'round:m1.1' && played.length === 7 && stops.n === 5 && rs.stats.end === 1, 'over (no MVP): the bomb\'s track stops, one end sound — won');
+  // The next round: the round's song plays on into the freeze (the user's rule), StartRound only once it has ended.
+  const N = (ph, x = {}) => R('m1.2', ph, { at: 168600, freezeUntil: 183600, endsAt: 298600, overAt: 4e15, ...x });
+  now = 168600; rs.update(N('freeze'), 't', now); for (let i = 0; i < 20; i++) rs.update(N('freeze'), 't', now += 50); ok(played.length === 7 && stops.n === 5 && st.cur === 'won', 'the next freeze: the round\'s song is not cut');
+  st.cur = null; rs.update(N('freeze'), 't', now += 50); ok(ids()[7] === 'music.start' && played.length === 8, '…it ended: StartRound follows, for the rest of the freeze');
+  rs.update(R('m1.1', 'over', { winner: 't' }), 't', now + 50); rs.update(R('m1.1', 'live'), 't', now + 60); ok(played.length === 8 && rs.stats.stale === 2, 'a late frame of the round before: refused, nothing replayed');
+  // A rematch: a new match id; its freeze stops a StartRound left over; a late frame of the old match is refused too.
+  now = 200000; rs.update(R('m2.1', 'freeze', { at: now, freezeUntil: now + 15000 }), 't', now); ok(stops.n === 6 && ids()[8] === 'music.start', 'a new match: the old StartRound stops, its own starts');
+  rs.update(N('over', { winner: 'ct', overAt: now }), 't', now + 10); ok(played.length === 9, 'a late frame of the last match: refused');
+  rs.update(R('m2.1', 'live', { freezeUntil: now + 15000 }), 't', now + 15100); ok(played.at(-1).key === 'radio:m2.1:t' && ids().at(-2) === 'music.action', 'the new match\'s round: its own StartAction and radio line');
 }
+{ // Stale or short: a freeze with under 1.5 s left gets no StartRound; a live round first seen late (a stalled page) stops
+  // the music but plays no StartAction; joining with 7 s left: no TenSecCount; a plant first seen late: no BombPlanted.
+  const a = rig(); a.rs.update(R('m5.1', 'freeze'), 'ct', 15000); ok(a.played.length === 0, 'freeze with 1 s left: no StartRound');
+  const b = rig(); b.st.cur = 'start'; b.rs.update(R('m5.2', 'live'), 'ct', 16000 + 6000); ok(b.played.length === 0 && b.stops.n === 1, 'the freeze\'s end seen 6 s late: StartRound stops, nothing plays late');
+  const c = rig(); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 7000); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 6000); ok(!c.played.some(p => p.id === 'music.ten'), '7 s left at first sight (more than `fresh` late): no TenSecCount');
+  const d = rig(); d.rs.update(R('m5.4', 'planted', { planted: { at: 20000, explodeAt: 60000 } }), 'ct', 26000); ok(!d.played.length, 'a plant first seen 6 s late: no BombPlanted'); }
+{ // Your kit: its own copy of each track; a track your kit lacks → the default kit's.
+  const k = rig({ have: [...ALL_MUSIC, 'music.start@halo_01', 'music.won@halo_01', 'music.mvp@halo_01'], kit: role => 'music.' + role + '@halo_01' });
+  k.rs.update(R('m6.1', 'freeze'), 't', 1000); k.rs.update(R('m6.1', 'live'), 't', 16100); k.rs.update(R('m6.1', 'over', { winner: 't', mvp: { k: 'cy' } }), 't', 140100);
+  ok(k.ids().join() === 'music.start@halo_01,music.action,music.mvp@halo_01', 'your kit\'s StartRound and anthem; its missing StartAction from the default kit: ' + k.ids().join()); }
 { // Both sides' clients for the same round: each hears its own team's radio, in its voice, and the same line as its team mates.
-  const a = rig(), b = rig(), c = rig(), s = rig();
-  for (const [x, tm] of [[a, 't'], [b, 't'], [c, 'ct'], [s, 'spec']]) { x.rs.update(R('m3.4', 'freeze'), tm, 900); x.rs.update(R('m3.4', 'live'), tm, 1100); }
-  ok(a.played[0].id === 'radio.start.phoenix' && c.played[0].id === 'radio.start.sas', 'Terrorists hear the T voice, CTs the CT voice');
-  ok(a.played[0].name === b.played[0].name, 'two Terrorists hear the same line'); ok(s.played.length === 0, 'a spectator hears no team radio');
+  const a = rig(), b = rig(), c = rig(), s = rig(), radio = x => x.played.filter(p => p.id.startsWith('radio.'));
+  for (const [x, tm] of [[a, 't'], [b, 't'], [c, 'ct'], [s, 'spec']]) { x.rs.update(R('m3.4', 'freeze'), tm, 900); x.rs.update(R('m3.4', 'live'), tm, 16100); }
+  ok(radio(a)[0].id === 'radio.start.phoenix' && radio(c)[0].id === 'radio.start.sas', 'Terrorists hear the T voice, CTs the CT voice');
+  ok(radio(a)[0].name === radio(b)[0].name, 'two Terrorists hear the same line'); ok(radio(s).length === 0 && s.ids().join() === 'music.start,music.action', 'a spectator hears no team radio (the music, yes)');
   ok(!a.played.some(p => p.id === 'radio.start.sas') && !c.played.some(p => p.id === 'radio.start.phoenix'), 'never the other team\'s radio');
   // The end with an MVP: the anthem, once, for both sides and the spectator; never also won / lost or the UI cue.
-  for (const [x, tm] of [[a, 't'], [c, 'ct'], [s, 'spec']]) for (let i = 0; i < 10; i++) x.rs.update(R('m3.4', 'over', { winner: 'ct', mvp: { k: 'cy', why: 'defuse' } }), tm, 50100 + i * 50);
-  ok(a.played.filter(p => /^(music|ui)\./.test(p.id)).map(p => p.id).join() === 'music.mvp' && c.played.filter(p => /^(music|ui)\./.test(p.id)).map(p => p.id).join() === 'music.mvp' && s.played.map(p => p.id).join() === 'music.mvp', 'MVP: one anthem for everyone, no won / lost, no UI cue');
+  for (const [x, tm] of [[a, 't'], [c, 'ct'], [s, 'spec']]) for (let i = 0; i < 10; i++) x.rs.update(R('m3.4', 'over', { winner: 'ct', mvp: { k: 'cy', why: 'defuse' } }), tm, 140100 + i * 50);
+  const ends = x => x.played.filter(p => /^round:/.test(p.key)).map(p => p.id).join();
+  ok(ends(a) === 'music.mvp' && ends(c) === 'music.mvp' && ends(s) === 'music.mvp' && ![a, c, s].some(x => x.played.some(p => /^(music\.(won|lost)|ui\.)/.test(p.id))), 'MVP: one anthem for everyone, no won / lost, no UI cue');
 }
 { // Fall-backs: no music imported → CS2's round-report cue; nothing imported → nothing; anthem missing → won / lost.
-  const u = rig({ have: ['ui.round.won', 'ui.round.lost'] }); u.rs.update(R('m4.1', 'over', { winner: 'ct' }), 'ct', 50100); ok(u.played.map(p => p.id).join() === 'ui.round.won', 'no music imported: the round-report cue, once');
-  const z = rig({ have: [] }); z.rs.update(R('m4.1', 'live'), 'ct', 1100); z.rs.update(R('m4.1', 'over', { winner: 'ct' }), 'ct', 50100); ok(z.played.length === 0, 'nothing imported: nothing plays (no wrong sound)');
-  const w = rig({ have: ['music.won', 'music.lost'] }); w.rs.update(R('m4.1', 'over', { winner: 't', mvp: { k: 'ann' } }), 'ct', 50100); ok(w.played.map(p => p.id).join() === 'music.lost', 'anthem not imported: lost to the losers');
-  const v = rig({ voice: () => 'leet_epic' }); v.rs.update(R('m4.1', 'live'), 't', 1100); ok(v.played[0].id === 'radio.start.phoenix', 'the agent\'s voice not imported: the side\'s default voice');
-  const late = rig(); late.rs.update(R('m4.2', 'live'), 'ct', 1000 + 6000); late.rs.update(R('m4.2', 'over', { winner: 'ct' }), 'ct', 50000 + 6000); ok(late.played.length === 0, 'a cue seen 6 s after its moment (a stalled page): not played');
-  const j = rig(); j.rs.update(R('m4.3', 'live'), 'ct', 1500); ok(j.played.length === 1, 'joining in the first moments of a round: its line still plays');
-  const r2 = rig(); r2.rs.update(R('m4.4', 'live'), 'ct', 1100); r2.rs.reset(); r2.rs.update(R('m4.4', 'live'), 'ct', 1200); ok(r2.played.length === 2, 'reset (leaving the match) forgets the rounds');
+  const u = rig({ have: ['ui.round.won', 'ui.round.lost'] }); u.rs.update(R('m4.1', 'over', { winner: 'ct' }), 'ct', 140100); ok(u.ids().join() === 'ui.round.won', 'no music imported: the round-report cue, once');
+  const z = rig({ have: [] }); z.rs.update(R('m4.1', 'freeze'), 'ct', 1000); z.rs.update(R('m4.1', 'live'), 'ct', 16100); z.rs.update(R('m4.1', 'over', { winner: 'ct' }), 'ct', 140100); ok(z.played.length === 0, 'nothing imported: nothing plays (no wrong sound)');
+  const w = rig({ have: ['music.won', 'music.lost'] }); w.rs.update(R('m4.1', 'over', { winner: 't', mvp: { k: 'ann' } }), 'ct', 140100); ok(w.ids().join() === 'music.lost', 'anthem not imported: lost to the losers');
+  const v = rig({ voice: () => 'leet_epic' }); v.rs.update(R('m4.1', 'live'), 't', 16100); ok(v.played.find(p => p.id.startsWith('radio.')).id === 'radio.start.phoenix', 'the agent\'s voice not imported: the side\'s default voice');
+  const late = rig(); late.rs.update(R('m4.2', 'live', { freezeUntil: 1000 }), 'ct', 1000 + 6000); late.rs.update(R('m4.2', 'over', { winner: 'ct', overAt: 50000 }), 'ct', 50000 + 6000); ok(late.played.length === 0, 'a cue seen 6 s after its moment (a stalled page): not played');
+  const j = rig(); j.rs.update(R('m4.3', 'live', { freezeUntil: 1000 }), 'ct', 1500); ok(j.played.filter(p => p.id.startsWith('radio.')).length === 1, 'joining in the first moments of a round: its line still plays');
+  const r2 = rig(); r2.rs.update(R('m4.4', 'live'), 'ct', 16100); r2.rs.reset(); r2.rs.update(R('m4.4', 'live'), 'ct', 16200); ok(r2.played.filter(p => p.id.startsWith('radio.')).length === 2, 'reset (leaving the match) forgets the rounds');
 }
+// ── Music kits: the choice, the ids, the play rules ──
+{ ok(Object.keys(MUSIC_ROLES).every(ro => EVENTS['music.' + ro]?.cs === 'Music.' + MUSIC_ROLES[ro] + '.valve_cs2_01' && EVENTS['music.' + ro].cat === 'music' && !EVENTS['music.' + ro].f.length), 'every role: the default kit\'s CS2 event on the music bus, nothing shipped');
+  assert.deepEqual(MUSIC_ROLES, IMP_ROLES); n++;
+  ok(['won', 'lost', 'mvp', 'ten', 'bomb', 'bomb10'].every(ro => EVENTS['music.' + ro].pr === 3) && ['start', 'action'].every(ro => EVENTS['music.' + ro].pr === 2) && EVENTS['music.mvp'].mp === 5 && EVENTS['music.won'].mp === 4, 'CS2\'s priorities kept (mp); no song outranks a bomb one-shot (pr ≤ 3)');
+  const K = ['valve_cs2_01', 'halo_01', 'amontobin_01'];
+  ok(kitFor('halo_01', K) === 'halo_01' && kitFor('gone_01', K) === 'valve_cs2_01' && kitFor('gone_01', ['halo_01']) === 'halo_01' && kitFor('halo_01', []) === null, 'a kit as chosen; one not imported → CS2\'s default kit, else the first');
+  ok(kitFor('random', K, 's1') === kitFor('random', K, 's1') && new Set(Array.from({ length: 60 }, (_, i) => kitFor('random', K, 's' + i))).size === 3, 'random: the same for one launch (seed), spread over the kits');
+  setGdOverrides({ 'music.won': { files: ['w0'], vol: 1 }, 'music.won@halo_01': { files: ['w1'], vol: 1, fadeOut: 1.6 }, 'music.start@halo_01': { files: ['s1', 's2'], vol: .9, pts: [[2.834, 18.237], [3.903, 19.514]], loop: true, fadeIn: [4, 12, 1, .5], fadeOut: 1.5 }, 'music.junk@halo_01': { files: ['x'] }, 'music.lost@empty_01': { files: [] } });
+  ok(gdEvent('music.won@halo_01')?.cs === undefined && gdEvent('music.won@halo_01').e.cs === 'Music.WonRound.halo_01' && gdEvent('music.won@halo_01').cat === 'music' && gdEvent('music.won@halo_01').files[0] === 'w1', 'a kit\'s copy resolves from its role (its CS2 event, the music bus, its files)');
+  ok(!gdEvent('music.junk@halo_01') && !gdEvent('music.lost@empty_01'), 'an unknown role or a copy with no files: no event');
+  const S = gdEvent('music.start@halo_01').mus; ok(S.loop && S.pts[1][1] === 19.514 && S.fadeIn[3] === .5 && S.fadeOut === 1.5 && S.stopAt === 0, 'its play rules come with it (loop points per file, fade in, fade-out)');
+  ok(kitEvent('won', 'halo_01') === 'music.won@halo_01' && kitEvent('lost', 'halo_01') === 'music.lost' && kitEvent('won', null) === 'music.won', 'kitEvent: the kit\'s own copy, else the plain id');
+  setMusicKits(null); ok(musicKits().join() === 'valve_cs2_01', 'an import from before --kits: the default kit is the one kit');
+  setMusicKits(['halo_01', 'valve_cs2_01', 'bad kit', 'halo_01'], { halo_01: 'Halo, The Master Chief Collection' }); ok(musicKits().join() === 'halo_01,valve_cs2_01' && kitName('halo_01') === 'Halo, The Master Chief Collection' && kitName('valve_cs2_01') === 'Valve, Counter-Strike 2' && kitName('amontobin_01') === 'Amontobin 1' && kitName('random') === 'Random', 'the import\'s kits and names; ids made readable without names');
+  setGdOverrides({}); ok(!gdEvent('music.won@halo_01'), 'a new import forgets the old kits\' copies'); setMusicKits([]); }
 
 // ── The host's MVP ──
 const M = ARENA_MAPS.dust2, at = ([x, z]) => ({ x: ARENA.cx + x, y: 9.7 + (M.nav ? M.nav.floorAt(x, z) || 0 : 0), z: ARENA.cz + z, yaw: 0 });
@@ -141,11 +179,38 @@ const ak = weaponById('ak'), usp = weaponById('usps');
   const T = loadTalker('vx', { dir }); ok(T && T.concepts === ROUND_START_CONCEPTS, 'a voice\'s talker file and events load');
   assert.deepEqual(T.files, ['sounds/vo/agents/vx/go01', 'sounds/vo/agents/vx/go02', 'sounds/vo/agents/vx/lock01']); assert.deepEqual(T.sets, [[0, 1], [0, 1], [2, 1], [2, 1]]); n += 2;
   const Q = plan(EV, { r: { ...EVENTS['radio.start.sas'], id: 'radio.start.vx', talker: 'vx' }, s: { ...EVENTS['radio.start.sas'], id: 'radio.start.nope', talker: 'nope' } }, v => loadTalker(v, { dir }));
-  ok(Q['radio.start.vx'].files.length === 3 && Q['radio.start.vx'].sets.length === 4 && /TLK_radio\.go/.test(Q['radio.start.vx'].cs2) && Q['radio.start.nope'].missing, 'plan: a voice\'s lines and sets; a voice not there is missing'); }
+  ok(Q['radio.start.vx'].files.length === 3 && Q['radio.start.vx'].sets.length === 4 && /TLK_radio\.go/.test(Q['radio.start.vx'].cs2) && Q['radio.start.nope'].missing, 'plan: a voice\'s lines and sets; a voice not there is missing');
+  // Music kits (--kits): two kits as CS2 writes them — StartRound's loop points per file, StartAction's stop_at_time, fades.
+  const kit = k => `<!-- kv3 -->\n{ Music.WonRound.${k} = { type = "csgo_music" volume = 1.0 loop_track = "true" volume_fade_out_input_max = 1.6 startpoint_01 = 0.0 endpoint_01 = 0.0 vsnd_files = "sounds/music/${k}/wonround.vsnd" }`
+    + ` Music.LostRound.${k} = { volume = 1.0 vsnd_files = "sounds/music/${k}/lostround.vsnd" } Music.MVPAnthem.${k} = { volume = 0.9 vsnd_files = [ "sounds/music/${k}/roundmvpanthem_01.vsnd", ] }`
+    + ` Music.StartRound.${k} = { volume = 0.9 loop_track = "true" volume_fade_initial_input_min = 4.0 volume_fade_initial_input_max = 12.0 volume_fade_initial_input_map_min = 1.0 volume_fade_initial_input_map_max = 0.5 volume_fade_out_input_max = 1.5 startpoint_01 = 0.517 endpoint_01 = 33.62 startpoint_02 = 3.903 endpoint_02 = 19.514 vsnd_files = [ "sounds/music/${k}/startround_01.vsnd", "sounds/music/${k}/startround_02.vsnd", ] }`
+    + ` Music.StartAction.${k} = { volume = 0.9 stop_at_time = 10.0 loop_track = "true" volume_fade_out_input_max = 3.0 startpoint_01 = 0.01 endpoint_01 = 0.0 vsnd_files = [ "sounds/music/${k}/startaction_01.vsnd", "sounds/music/${k}/startaction_02.vsnd", ] } }`;
+  w('soundevents/music/kitA_01/game_sounds_music.vsndevts', kit('kitA_01')); w('soundevents/music/valve_cs2_01/game_sounds_music.vsndevts', kit('valve_cs2_01'));
+  ok(listKits({ dir }).join() === 'kitA_01,valve_cs2_01', 'listKits: the decompiled kits\' folders');
+  ok(parseKitList('soundevents/music/b_01/game_sounds_music.vsndevts_c CRC:0039160f31 size:4589\nsoundevents/music/a_01/game_sounds_music.vsndevts_c CRC:00 size:1\nsoundevents/music/a_01/other.vsnd_c\n').join() === 'a_01,b_01', 'listKits: the depot listing\'s form');
+  const KP = kitPlan('kitA_01', loadKit('kitA_01', { dir })), st = KP['music.start@kitA_01'], ac = KP['music.action@kitA_01'];
+  ok(st.files.length === 2 && JSON.stringify(st.pts) === '[[0.517,33.62],[3.903,19.514]]' && st.loop === true && st.fadeIn.join() === '4,12,1,0.5' && st.fadeOut === 1.5 && st.vol === .9, 'kitPlan: StartRound — every file, its loop points per file, the fades: ' + JSON.stringify(st));
+  ok(ac.files.length === 2 && ac.stopAt === 10 && ac.fadeOut === 3 && JSON.stringify(ac.pts) === '[[0.01,0],[0,0]]', 'kitPlan: StartAction — both files, stop_at_time 10: ' + JSON.stringify(ac));
+  ok(KP['music.won@kitA_01'].loop === true && !KP['music.won@kitA_01'].pts && KP['music.ten@kitA_01'].missing && KP['music.mvp@kitA_01'].files[0] === 'sounds/music/kitA_01/roundmvpanthem_01', 'kitPlan: no loop points without an endpoint; a role the kit lacks says so');
+  ok(kitPlan('valve_cs2_01', loadKit('valve_cs2_01', { dir }))['music.start'].loop === true, 'the default kit: under the plain ids');
+  ok(kitsWanted('all', ['kitA_01', 'valve_cs2_01']).join() === 'valve_cs2_01,kitA_01' && kitsWanted('kitA_01,nope', ['kitA_01', 'valve_cs2_01']).join() === 'valve_cs2_01,kitA_01' && !kitsWanted('none', ['kitA_01']).length, '--kits: all, named (unknown dropped, the default kit always), none');
+  const names = kitNamesOf('"music_definitions" { "1" { "name"\t\t"valve_cs2_01"\n\t\t\t"loc_name"\t\t"#musickit_valve_cs2_01" } "9" { "name" "kitA_01" "loc_name" "#MusicKit_KitA_01" } }', '"lang" { "Tokens" { "musickit_valve_cs2_01"\t\t"Valve, Counter-Strike 2"\n "musickit_kita_01" "Kit A" } }');
+  ok(names.valve_cs2_01 === 'Valve, Counter-Strike 2' && names.kitA_01 === 'Kit A', 'kit names: items_game\'s loc_name → csgo_english (any case)');
+  // importSounds with kits: files already imported are reused (no decoding here); models.musicKits lists the kits with their round's end.
+  const assets = mkdtempSync(path.join(os.tmpdir(), 'gdk-')), sounds = {}, all = [...Object.values(KP), ...Object.values(kitPlan('valve_cs2_01', loadKit('valve_cs2_01', { dir })))].flatMap(e => e.files);
+  for (const f of all) { const file = 'sounds/cs2/' + f.replace(/^sounds\//, '') + '.ogg'; mkdirSync(path.dirname(path.join(assets, file)), { recursive: true }); writeFileSync(path.join(assets, file), 'x'); sounds['cs2:' + f] = { file, from: 'CS2: ' + f }; }
+  writeFileSync(path.join(assets, 'manifest.json'), JSON.stringify({ models: { sounds, gdSounds: { 'gun.ak.fire': { files: ['keep'] } } } }));
+  const kits = { kitA_01: loadKit('kitA_01', { dir }), valve_cs2_01: loadKit('valve_cs2_01', { dir }) }, cs2 = mkdtempSync(path.join(os.tmpdir(), 'gdc-'));
+  importSounds({ EV: {}, EVENTS: {}, assets, cs2, only: [], log: () => {}, kits, names: { kitA_01: 'Kit A' } });
+  const man = JSON.parse(readFileSync(path.join(assets, 'manifest.json'), 'utf8')).models;
+  ok(man.musicKits.join() === 'valve_cs2_01,kitA_01' && man.musicKitNames.kitA_01 === 'Kit A' && man.gdSounds['gun.ak.fire'] && man.gdSounds['music.start@kitA_01'].loop && man.gdSounds['music.start@kitA_01'].pts.length === 2 && man.gdSounds['music.start'].files.length === 2, 'importSounds --kits: every kit\'s tracks with their play rules, models.musicKits (the default first) and names; the other events kept: ' + JSON.stringify(man.musicKits));
+  setGdOverrides(man.gdSounds); setMusicKits(man.musicKits, man.musicKitNames); ok(kitEvent('start', 'kitA_01') === 'music.start@kitA_01' && gdEvent('music.start@kitA_01').mus.loop && kitName('kitA_01') === 'Kit A', 'the game reads the import: the kit\'s copies, their rules, its name'); setGdOverrides({}); setMusicKits([]); }
 
 // ── This computer's import (user-assets: absent in CI) ──
 { const p = path.join(root, 'user-assets/manifest.json'), gd = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')).models?.gdSounds || {} : null;
   if (!gd || !gd['music.won']) console.log('SKIP: the round sounds are not imported on this computer (node tools/import-cs2-sounds.mjs --only music.won,music.lost,music.mvp,radio.start)');
   else { ok(['music.won', 'music.lost', 'music.mvp'].every(id => gd[id]?.files?.length === 1), 'imported: the three round-end sounds');
+    const mk = JSON.parse(readFileSync(p, 'utf8')).models?.musicKits; if (!mk) console.log('SKIP: no music kits imported (node tools/import-cs2-sounds.mjs --only music --kits all)');
+    else ok(mk.length >= 1 && mk.every(k => k === 'valve_cs2_01' || ['won', 'lost', 'mvp'].every(ro => gd['music.' + ro + '@' + k]?.files?.length)), 'imported: every listed kit has its round\'s end');
     const rs = Object.entries(gd).filter(([k]) => k.startsWith('radio.start.')); ok(rs.length >= 2 && rs.every(([, e]) => e.files.length >= 4 && e.sets?.length === 4 && e.sets.flat().every(i => i >= 0 && i < e.files.length)), 'imported: round start radio voices with their concept sets'); } }
-console.log(`PASS: gd-round-sounds · ${n} checks (round-end music rule, MVP, once per round, stale refused, team-only radio, importer)`);
+console.log(`PASS: gd-round-sounds · ${n} checks (round-end music rule, MVP, CS2's kit order — StartRound / StartAction / TenSecCount / BombPlanted / BombTenSecCount, the round's song held through the freeze, music kits (choice, ids, play rules), once per round, stale refused, team-only radio, importer with --kits)`);

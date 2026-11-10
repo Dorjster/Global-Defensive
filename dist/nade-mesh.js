@@ -2,7 +2,7 @@
 // bounce off CS2's real surfaces: thin walls, slanted roofs, rails, ledges and corners as they are (arena-nades.js).
 // contact(x, y, z, r, out): does a ball of radius r at (x, y, z) (Hammer units) touch a surface? out = [nx, ny, nz,
 // depth]: the way out from the nearest surface point (a face's own direction on a face, round at an edge or a corner)
-// and how far in. blocked(ax, ay, az, bx, by, bz, sightOnly): does the segment a→b cross a surface (sightOnly: only
+// and how far in. r < 0 (v53 LINEUPS): a BOX of half-size −r instead — Source's grenade hull (boxAt below; contactBox). blocked(ax, ay, az, bx, by, bz, sightOnly): does the segment a→b cross a surface (sightOnly: only
 // those that stop sight — a flash's light passes grenade clips, fences, grates and glass)? first(…): where a→b first
 // crosses one (bullets: arena-maps.js). Pure, allocation-free (a fixed stack); the host and every client get the same answer.
 // v53 LINEUPS (scratchpad lineups/harness2.mjs: all 366 public lineups replayed):
@@ -59,7 +59,58 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
   }
   function faceNormal(t, out) { const k = t * 9, ax = tri[k] * sx, ay = tri[k + 1] * sy, az = tri[k + 2] * sz, ux = tri[k + 3] * sx - ax, uy = tri[k + 4] * sy - ay, uz = tri[k + 5] * sz - az, vx = tri[k + 6] * sx - ax, vy = tri[k + 7] * sy - ay, vz = tri[k + 8] * sz - az;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; out[0] = nx / l; out[1] = ny / l; out[2] = nz / l; }
-  function contactAt(out) { const px = PC[0], py = PC[1], pz = PC[2], r = PC[3];
+  // v53 LINEUPS (phase C): Source's grenade hull is a BOX, ±2 units (CBaseCSGrenadeProjectile::Spawn SetSize(-2 -2 -2, 2 2 2):
+  // SOURCE RULE, the public SDK — the size), not a ball. Does the box of half-size BH centred on PC overlap triangle t? The
+  // separating-axis test (Akenine-Möller's 13 axes: the box's 3, the face's normal, the 9 box-axis × edge crosses); when
+  // it does, the way out into BA[0..2] and how far in (returned; −1: apart) — the axis along which the box is freed
+  // soonest: on a face the face's normal, past an edge or a corner the box's own axis or an edge's cross (a box resting
+  // half over a ledge stays on it — its flat bottom still meets the top — where the ball rolled off round the edge).
+  // The SIZE is Source's; WHICH axis answers (the shallowest, edge crosses included) is OURS — Source's trace answers with
+  // the plane it swept into, which an overlap test cannot know; at a wall's top an edge's cross can win and push a grenade
+  // diagonally up onto the ledge. MEASURED, the 366 public CS2 lineups (tools/lineup-harness.mjs --hull box): the ball
+  // 2.27 + boxWayOut 210 hits, this box 213 (face or axis only: 206) — but with 300–400 HU losses the ball does not have,
+  // so the game still flies the ball (arena-nades.js NADE_HULL) until demo data (tools/cs2-nade-demo.mjs) settles it.
+  // Every number from the same operations in the same order: bit-identical on the host and every client.
+  const BA = new Float64Array(3); let BH = 0, XB = 0;
+  function boxTri(t) { const h = BH, px = PC[0], py = PC[1], pz = PC[2], k = t * 9;
+    const ax = ox + tri[k] * sx - px, ay = oy + tri[k + 1] * sy - py, az = oz + tri[k + 2] * sz - pz, bx = ox + tri[k + 3] * sx - px, by = oy + tri[k + 4] * sy - py, bz = oz + tri[k + 5] * sz - pz, cx = ox + tri[k + 6] * sx - px, cy = oy + tri[k + 7] * sy - py, cz = oz + tri[k + 8] * sz - pz;
+    // the box's own axes (the triangle's bounds against the box's): the cheap test first
+    let lo = Math.min(ax, bx, cx), hi = Math.max(ax, bx, cx); if (lo >= h || hi <= -h) return -1; XB = hi + h; BA[0] = 1; BA[1] = 0; BA[2] = 0; if (h - lo < XB) { XB = h - lo; BA[0] = -1; }
+    lo = Math.min(ay, by, cy); hi = Math.max(ay, by, cy); if (lo >= h || hi <= -h) return -1; if (hi + h < XB) { XB = hi + h; BA[0] = 0; BA[1] = 1; } if (h - lo < XB) { XB = h - lo; BA[0] = 0; BA[1] = -1; }
+    lo = Math.min(az, bz, cz); hi = Math.max(az, bz, cz); if (lo >= h || hi <= -h) return -1; if (hi + h < XB) { XB = hi + h; BA[0] = BA[1] = 0; BA[2] = 1; } if (h - lo < XB) { XB = h - lo; BA[0] = BA[1] = 0; BA[2] = -1; }
+    const e0x = bx - ax, e0y = by - ay, e0z = bz - az, e1x = cx - bx, e1y = cy - by, e1z = cz - bz, e2x = ax - cx, e2y = ay - cy, e2z = az - cz;
+    // the face's normal (both sides: the box is pushed out on the side its centre is, as the ball was; a tie goes to the
+    // face — '<=' — so a flat floor answers with its own face)
+    let fx = e0y * e1z - e0z * e1y, fy = e0z * e1x - e0x * e1z, fz = e0x * e1y - e0y * e1x; const fl = Math.hypot(fx, fy, fz);
+    if (fl > 1e-12) { fx /= fl; fy /= fl; fz /= fl; const d = ax * fx + ay * fy + az * fz, rb = h * (Math.abs(fx) + Math.abs(fy) + Math.abs(fz)); if (d >= rb || d <= -rb) return -1;
+      if (d + rb <= XB) { XB = d + rb; BA[0] = fx; BA[1] = fy; BA[2] = fz; } if (rb - d < XB) { XB = rb - d; BA[0] = -fx; BA[1] = -fy; BA[2] = -fz; } }
+    // the nine crosses
+    if (sepCross(e0x, e0y, e0z, ax, ay, az, bx, by, bz, cx, cy, cz, h) || sepCross(e1x, e1y, e1z, ax, ay, az, bx, by, bz, cx, cy, cz, h) || sepCross(e2x, e2y, e2z, ax, ay, az, bx, by, bz, cx, cy, cz, h)) return -1;
+    return XB; }
+  // One cross axis (qx, qy, qz) — unnormalized — and the triangle's three projections on it: apart (true), or a shallower
+  // way out than XB into BA.
+  function crossAxis(qx, qy, qz, p0, p1, p2, h) { const rb = h * (Math.abs(qx) + Math.abs(qy) + Math.abs(qz)), lo = Math.min(p0, p1, p2), hi = Math.max(p0, p1, p2); if (lo >= rb || hi <= -rb) return true;
+    const l = Math.hypot(qx, qy, qz), up = (hi + rb) / l, dn = (rb - lo) / l; if (up < XB) { XB = up; BA[0] = qx / l; BA[1] = qy / l; BA[2] = qz / l; } if (dn < XB) { XB = dn; BA[0] = -qx / l; BA[1] = -qy / l; BA[2] = -qz / l; } return false; }
+  // The axes x × e, y × e, z × e of one edge e (the triangle a, b, c relative to the box's centre); an axis along the
+  // edge itself is no axis.
+  function sepCross(ex, ey, ez, ax, ay, az, bx, by, bz, cx, cy, cz, h) { const eps = 1e-12 * (Math.abs(ex) + Math.abs(ey) + Math.abs(ez));
+    if (Math.abs(ey) + Math.abs(ez) > eps && crossAxis(0, -ez, ey, -ez * ay + ey * az, -ez * by + ey * bz, -ez * cy + ey * cz, h)) return true;   // x × e = (0, −ez, ey)
+    if (Math.abs(ex) + Math.abs(ez) > eps && crossAxis(ez, 0, -ex, ez * ax - ex * az, ez * bx - ex * bz, ez * cx - ex * cz, h)) return true;    // y × e = (ez, 0, −ex)
+    if (Math.abs(ex) + Math.abs(ey) > eps && crossAxis(-ey, ex, 0, -ey * ax + ex * ay, -ey * bx + ex * by, -ey * cx + ex * cy, h)) return true;   // z × e = (−ey, ex, 0)
+    return false; }
+  // The box asked about (PC: centre, PC[3] = −half-size): the triangle it is deepest in (as the ball's nearest triangle
+  // was its deepest; the shallowest instead: 198 of the 366), its way out and depth into out; a tie keeps the first met
+  // in the tree's own order (the same everywhere).
+  function boxAt(out) { const px = PC[0], py = PC[1], pz = PC[2], h = BH = -PC[3];
+    const x0 = Math.floor((px - h - ox) / sx), x1 = Math.ceil((px + h - ox) / sx), y0 = Math.floor((py - h - oy) / sy), y1 = Math.ceil((py + h - oy) / sy), z0 = Math.floor((pz - h - oz) / sz), z1 = Math.ceil((pz + h - oz) / sz);
+    let best = -1, bt = -1, bnx = 0, bny = 0, bnz = 0, sp = 0; stack[sp++] = 0;
+    while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
+      const a = links[n * 2], c = links[n * 2 + 1];
+      if (c) { for (let t = a; t < a + c; t++) { const d = boxTri(t); if (d > best) { best = d; bt = t; bnx = BA[0]; bny = BA[1]; bnz = BA[2]; } } }
+      else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
+    if (bt < 0) return false;
+    out[0] = bnx; out[1] = bny; out[2] = bnz; out[3] = best; lastT = bt; return true; }
+  function contactAt(out) { if (PC[3] < 0) return boxAt(out); const px = PC[0], py = PC[1], pz = PC[2], r = PC[3];
       const x0 = Math.floor((px - r - ox) / sx), x1 = Math.ceil((px + r - ox) / sx), y0 = Math.floor((py - r - oy) / sy), y1 = Math.ceil((py + r - oy) / sy), z0 = Math.floor((pz - r - oz) / sz), z1 = Math.ceil((pz + r - oz) / sz);
       let best = r * r, bt = -1, bx = 0, by = 0, bz = 0, sp = 0; stack[sp++] = 0;
       while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
@@ -92,7 +143,11 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
     // the last contact that touched something, into out; false before any. Separate from contact() so a caller that
     // does not ask (ragdolls, props) pays nothing (arena-nades.js boxWayOut, through bsp-map.js).
     faceOf(out) { if (lastT < 0) return false; faceNormal(lastT, out); return true; },
+    // r < 0 (v53 LINEUPS): the grenades' box of half-size −r instead of a ball (boxAt) — through the same call, so every
+    // wrapper of contact (bsp-map.js: Hammer ↔ game units, which only scale and swap axes — a box stays axis-aligned) passes
+    // it on as it is; out[0..2] is then the box's plane (a face or an axis), never a rounded edge direction.
     contact(px, py, pz, r, out) { PC[0] = px; PC[1] = py; PC[2] = pz; PC[3] = r; return contactAt(out); },
+    contactBox(px, py, pz, h, out) { PC[0] = px; PC[1] = py; PC[2] = pz; PC[3] = -Math.abs(h); return contactAt(out); },
     // (v53 DEATH) the same with the ball as a vector P = [x, y, z, r] / the segment as S = [ax, ay, az, bx, by, bz]: no
     // number crosses a call (the ragdolls' many queries a step make nothing)
     contactV(P, out) { PC[0] = P[0]; PC[1] = P[1]; PC[2] = P[2]; PC[3] = P[3]; return contactAt(out); },
