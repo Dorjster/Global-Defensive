@@ -83,8 +83,8 @@ node tools/import-cs2-look.mjs --assets "$A"
 node tools/import-cs2-maplook.mjs dust2 mirage inferno nuke anubis ancient overpass cache
 # Every inspect and draw animation, and the Zeus charge meter
 IDS="knife knife-t butterfly stiletto m9 karambit bayonet skeleton talon flip nomad pistol usps p250 fiveseven cz75 tec9 deagle p2000 elite revolver zeus mac10 mp9 mp7 smg bizon ump45 p90 shotgun xm1014 mag7 sawedoff galil famas ak m4 m4s sg553 aug ssg08 sniper scar20 g3sg1 lmg negev he flash smoke molotov decoy incendiary c4"
-python3 -I tools/cs2-fp/export_missing.py --assets "$A" --install --replace $IDS
-python3 -I tools/cs2-fp/fp_sounds_add.py --assets "$A" $IDS
+echo $IDS | xargs python3 -I tools/cs2-fp/export_missing.py --assets "$A" --install --replace
+echo $IDS | xargs python3 -I tools/cs2-fp/fp_sounds_add.py --assets "$A"
 ```
 
 Without them the game still works. It uses your current imported files and its own stand-in sounds.
