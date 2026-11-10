@@ -88,3 +88,16 @@ echo $IDS | xargs python3 -I tools/cs2-fp/fp_sounds_add.py --assets "$A"
 ```
 
 Without them the game still works. It uses your current imported files and its own stand-in sounds.
+
+### Other computers: a 1.1.0 update pack
+
+Once the commands above are done, make a pack holding only the files they changed, rather than the whole asset pack
+again. Set `--since` to a time just before you started the imports:
+
+```bash
+node tools/make-update-pack.mjs --since 2026-11-10T23:00
+```
+
+This writes `~/Desktop/Global Defensive 1.1.0 Update.zip`. On a computer that already has your earlier asset pack, go to
+**Settings → Models and maps → Import asset pack** and choose it. The pack adds and replaces files; everything else stays as it is.
+Players who only join your LAN room don't need it, because your room sends them the files.
