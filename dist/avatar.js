@@ -7,6 +7,7 @@
 // emotes are driven by update(dt, state) on every client from the shared pose.
 import * as THREE from './three.module.js';
 import { weaponModel } from './weapon-models.js'; import { skinObject, unskinObject, sameSkin } from './skin-render.js';
+import { plantGesture, defuseGesture } from './gd-bomb-anim.js';   // (b5 anim: the plant / defuse gesture on the built-in soldier)
 import { EMOTE_IDS as ALLOWED, FACE_IDS as ALLOWED_FACES, SKIN_IDS, HAT_IDS, OUTFIT_IDS } from './play-rules.js';
 
 export const EMOTES = [
@@ -222,7 +223,8 @@ export function createAvatar({ color = 0x6bd9ff, name = '', labelColor, face = '
   const bubble = new THREE.Sprite(bubbleMat); bubble.scale.set(2.6, 1.3, 1); bubble.position.y = 13.4; bubble.visible = false; bubble.renderOrder = 5; g.add(bubble);
 
   // ---- animation state ----
-  const s = { phase: 0, speed: 0, t: 0, emote: null, emoteT: 0, blinkAt: 2 + Math.random() * 3, face: '', crouch: 0, laptop: 0, w: 0, carry: 0, cable: 0, point: 0, gun: 0, turn: 0 };
+  const BG = { reach: 0, tap: 0, work: 0, lean: 0 };   // (b5 anim: plantGesture / defuseGesture's reused output)
+  const s = { plantA: 0, defuseA: 0, actT: 0, actN: null, phase: 0, speed: 0, t: 0, emote: null, emoteT: 0, blinkAt: 2 + Math.random() * 3, face: '', crouch: 0, laptop: 0, w: 0, carry: 0, cable: 0, point: 0, gun: 0, turn: 0 };
   const cur = { aL: new THREE.Euler(), aR: new THREE.Euler(), bL: new THREE.Euler(), bR: new THREE.Euler(), lL: 0, lR: 0, lLz: 0, lRz: 0, head: new THREE.Euler(), torso: new THREE.Euler(), lift: 0, fall: 0 };
   const aim = (dx, dy, dz) => { const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; const cf = Math.sqrt(Math.max(1e-6, 1 - dx * dx)); return [Math.atan2(-dz / cf, -dy / cf), 0, Math.asin(dx)]; };
   // Forearm direction (torso space) → elbow rotation, given the upper-arm rotation.
@@ -258,7 +260,16 @@ export function createAvatar({ color = 0x6bd9ff, name = '', labelColor, face = '
     // Holding the pistol: right arm straight out at shoulder height.
     if (s.gun > .01) { const p = s.gun, r = aim(-.08 - .6 * s.reload, .02 + .35 * s.reload, 1); aR = mix(aR, r, p); bR = mix(bR, fore(r, 0, .25 * s.reload, 1), p); }   // reloading: the gun dips down and in
     if (s.throwA > .01) { const r = aim(1.1, .2, 1); aR = mix(aR, r, s.throwA); bR = mix(bR, fore(r, 0, .3, 1), s.throwA); }   // throwing: an overhand swing
-    let lL = -sw, lR = sw, lLz = 0, lRz = 0, hT = [breathe - .05 * s.laptop * 3, 0, 0], tT = [moving * .08, 0, 0], lift = Math.abs(Math.cos(s.phase)) * .22 * moving, fT = 0;
+    // (b5 anim, CS2's third-person plant / defuse on the built-in soldier — CS2's agents play their own clips, cs2-agents.js):
+    // planting, both hands down in front at the case, the right tapping the keypad at CS2's key moments, then setting it
+    // down; defusing, kneeling over it (the crouch: multiplayer.js kneel) with both hands working at it — faster with a kit.
+    { const act = st.act === 'plant' || st.act === 'defuse' ? st.act : null; if (act !== s.actN) { s.actN = act; s.actT = 0; } else if (act) s.actT += dt;
+      s.plantA += ((act === 'plant' ? 1 : 0) - s.plantA) * Math.min(1, dt * 10); s.defuseA += ((act === 'defuse' ? 1 : 0) - s.defuseA) * Math.min(1, dt * 8); }
+    let bombLean = 0;
+    if (s.plantA > .01 || s.defuseA > .01) { const pa = s.plantA >= s.defuseA, w = pa ? s.plantA : s.defuseA; if (pa) plantGesture(s.actN === 'plant' ? s.actT : 9, BG); else defuseGesture(s.actN === 'defuse' ? s.actT : 9, !!st.kit, BG);
+      const r = BG.reach, wk = BG.work, l = aim(.3, -.9 + .25 * r, .35 + .55 * r), rr = aim(-.3, -.9 + .25 * r, .35 + .55 * r);
+      aL = mix(aL, l, w); aR = mix(aR, rr, w); bL = mix(bL, fore(l, -.15, -.55 - .2 * wk, .8), w); bR = mix(bR, fore(rr, .15, -.55 - .35 * BG.tap + .2 * wk, .8), w); bombLean = BG.lean * w; }
+    let lL = -sw, lR = sw, lLz = 0, lRz = 0, hT = [breathe - .05 * s.laptop * 3 + bombLean * .5, 0, 0], tT = [moving * .08 + bombLean, 0, 0], lift = Math.abs(Math.cos(s.phase)) * .22 * moving, fT = 0;
     // Emote pose, blended in/out.
     if (e) {
       let eL = aL, eR = aR, fL = bL, fR = bR, eh = hT, et2 = tT, ex = 0; const down = [.04, 0, .08], downR = [.04, 0, -.08];

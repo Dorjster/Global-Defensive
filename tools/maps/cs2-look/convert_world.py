@@ -100,11 +100,53 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
     else:
         me.uv_layers.new(name='Lightmap', do_init=False)
         for i, m in enumerate(me.materials): me.materials[i] = nolm(m)
+# GD 1.1 b5: what each material is in CS2 — its vmat (the importer keeps it as the material's 'vmat' property): the
+# decals and overlays lying on walls and floors (static overlays, F_OVERLAY meshes, translucent decals — kept out of the
+# simplifying and set flush on their surface below), the two-layer blends (CS2 paints a second texture over the first by
+# vertex: Inferno's stone under its plaster, Dust II's asphalt; the export gives glTF only the first — layer2_of, its
+# weight kept as the UV set 'Blend'), the surfaces a decal may rest on (is_rest: opaque, not foliage, glass, water or effects).
+def base_of(n): return re.sub(r'(\.\d+)?(__nolm)?$', '', n or '')
+VM = {}
+def vmat(m):
+    if m is None: return {}
+    k = base_of(m.name)
+    if k not in VM:
+        v = m.get('vmat'); VM[k] = v.to_dict() if hasattr(v, 'to_dict') else (dict(v) if v else {})
+    return VM[k]
+DECAL_NAME = re.compile(r'decal|overlay|graffiti|poster|spray|stain|paint_?patch|paintswatch|puddle|leak|grime|rug', re.I)
+def is_decal(m):
+    v = vmat(m); sh = v.get('ShaderName', ''); ip = v.get('IntParams') or {}
+    if 'static_overlay' in sh or ip.get('F_OVERLAY'): return True
+    return bool(m is not None and DECAL_NAME.search(base_of(m.name)) and (ip.get('F_TRANSLUCENT') or ip.get('F_ALPHA_TEST')))
+def is_rest(m):
+    if m is None: return False
+    v = vmat(m); sh = v.get('ShaderName', ''); ip = v.get('IntParams') or {}
+    return not (is_decal(m) or re.search(r'foliage|glass|effects|water|unlit', sh) or ip.get('F_TRANSLUCENT') or FX.search(base_of(m.name)))
+def layer2_of(m):   # (layer 2's colour, what drives its blend — height or blend modulation — and the blend's softness)
+    v = vmat(m); tp = v.get('TextureParams') or {}; fp = v.get('FloatParams') or {}
+    c2 = tp.get('g_tColor2') or tp.get('g_tLayer2Color') or tp.get('g_tColorB')
+    if not c2 or 'parallax' in v.get('ShaderName', '') or c2 == (tp.get('g_tColor1') or tp.get('g_tColor')): return None
+    h, mod = tp.get('g_tHeight2'), tp.get('g_tBlendModulation')
+    soft = fp.get('g_flBlendSoftness2', fp.get('g_flBlendSoftness', 0.1 if h else 0.3))
+    return c2, h, mod, max(0.02, min(0.5, float(soft)))
+for o in meshes:
+    me = o.data
+    if 'Blend' in me.uv_layers: continue   # (a mesh shared by several objects — CS2's instanced props — is done once: each visit added another 'Blend' set until Blender's 8-set limit, and Cache's build failed)
+    if '_TEXCOORD_4' in me.attributes and any(layer2_of(m) for m in me.materials if m):   # (CS2's paint blend: its x)
+        a = me.attributes['_TEXCOORD_4']; n = len(a.data); k = {'FLOAT_COLOR': 4, 'BYTE_COLOR': 4, 'FLOAT_VECTOR': 3, 'FLOAT2': 2, 'FLOAT': 1}.get(a.data_type, 0)
+        if k:
+            buf = np.zeros(n * k, np.float32); a.data.foreach_get('color' if 'COLOR' in a.data_type else 'vector' if k > 1 else 'value', buf)
+            w = np.clip(buf[0::k], 0, 1)
+            if a.domain == 'POINT': lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); w = w[lv]
+            uv = me.uv_layers.new(name='Blend', do_init=False); uvw = np.zeros(len(me.loops) * 2, np.float32); uvw[0::2] = w; uv.data.foreach_set('uv', uvw)   # (a third UV set: TEXCOORD_2 — gltfpack keeps it, unlike a custom _ attribute)
 for o in meshes:
     me = o.data
     for a in [a.name for a in me.color_attributes]: me.color_attributes.remove(me.color_attributes[a])
     for a in [a.name for a in me.attributes if not a.is_internal and a.name.startswith('_')]:
         me.attributes.remove(me.attributes[a])
+DECALS = [o for o in meshes if o.data.materials and all(is_decal(m) for m in o.data.materials if m) and any(o.data.materials)]
+DSET = set(o.name for o in DECALS); meshes = [o for o in meshes if o.name not in DSET]
+print('decals kept apart:', len(DECALS), 'objects,', sum(len(o.data.polygons) for o in DECALS), 'faces')
 tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in meshes}
 total = sum(tris.values()); print('kept', len(meshes), 'objects,', gone, 'far away dropped;', total, 'triangles')
 # First, losslessly: flat stretches cut into many triangles (CS2 cuts its walls finely for blending paint) merged
@@ -122,14 +164,132 @@ total = sum(tris.values()); print('flat stretches merged:', total, 'triangles', 
 # bevels, the far side of dense props — and chunky things (rubble, rocks) keep their shape; each piece cut by the
 # same share left Dust II's rubble as shards.
 if TARGET > 0 and total > TARGET:
+    # GD 1.1 b5: CS2's world is pieces laid against each other — a curb on the road, stair blocks, a frame round a door,
+    # floor slabs, a wall's trims. The old pass collapsed the whole map by one share: plain pieces (a 2-triangle slab, a
+    # curb, a riser) lost their shape or vanished and their borders crept, opening the cracks and holes you saw the void
+    # through (Low: 76 of 160 floor spots on Dust II, 18 on Mirage). Now:
+    #  (1) each piece's triangle density (triangles per m² of its surface): the densest — carved doors, roof and wall
+    #      trims, wires, rubble, foliage, far scenery (wholly outside the play area + 400 units) first — are released,
+    #      densest first, until releasing them can meet the target (assuming LOOSE_KEEP, 15%, of their triangles stay);
+    #      the rest — the plain pieces that cover each other — are held whole (their vertices out of the vertex group:
+    #      Blender never collapses an edge between two held vertices);
+    #  (2) the export's split vertices welded (0.1 mm, WELD: texture / normal seams, pieces meeting corner to corner move
+    #      as one; the welded edges marked sharp first, so every corner keeps CS2's normal);
+    #  (3) pass 1 collapses only the released pieces' interiors (their borders held too); pass 2, only if the target is
+    #      still out of reach (Dust II's light look: 4.5M → 0.5M), their borders as well, at half weight (last).
+    # The share each released piece keeps (LOOSE_KEEP) follows the cut: 60% for a light one (the full look: 3.9M → 3M —
+    # many pieces trimmed a little, none emptied), down to 15% for the light look. The plain pieces are never touched.
+    goal = max(1, TARGET - sum(len(o.data.polygons) for o in DECALS)); need = total - goal; KEEP_ = float(os.environ.get('LOOSE_KEEP') or min(.6, max(.15, 1 - 1.5 * need / total))); P_ = 1500 - 400; rows = []
+    for o in meshes:
+        me = o.data; n = len(me.polygons); ar = np.empty(n, np.float32); me.polygons.foreach_get('area', ar); sc = o.matrix_world.to_scale(); t = sum(len(p.vertices) - 2 for p in me.polygons)
+        x0, x1, y0, y1 = hammer_box(o); far = x1 < box[0] + P_ or x0 > box[1] - P_ or y1 < box[2] + P_ or y0 > box[3] - P_
+        rows.append((1e12 if far else t / max(float(ar.sum()) * abs(sc[0] * sc[1]), 1e-4), t, o))
+    rel = set(); got = 0.0
+    for d, t, o in sorted(rows, key=lambda r: -r[0]):
+        if got >= need: break
+        rel.add(o.name); got += t * (1 - KEEP_)
+    for d, t, o in rows:
+        a_ = o.data.attributes.new('gd_loose', 'FLOAT', 'FACE'); a_.data.foreach_set('value', np.full(len(o.data.polygons), 1.0 if o.name in rel else 0.0, np.float32))
+    print('pieces released for simplifying:', len(rel), 'of', len(rows), '·', sum(t for d, t, o in rows if o.name in rel), 'of', total, 'triangles')
     with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes, selected_objects=meshes):
         bpy.ops.object.join()
     one = meshes[0]; meshes = [one]
-    md = one.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = TARGET / total; md.use_collapse_triangulate = True
-    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
-    me = bpy.data.meshes.new_from_object(one.evaluated_get(dg)); old = one.data; one.modifiers.clear(); one.data = me
-    if old.users == 0: bpy.data.meshes.remove(old)
-    print('simplified as one:', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles', round(time.time() - t0), 's')
+    bm = bmesh.new(); bm.from_mesh(one.data); fid = bm.faces.layers.int.new('gd_fid')
+    for i, f in enumerate(bm.faces): f[fid] = i
+    for e in bm.edges:
+        if e.is_boundary: e.smooth = False
+    nv0, nf0 = len(bm.verts), len(bm.faces); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=float(os.environ.get('WELD', '0.0001'))); bm.verts.ensure_lookup_table(); bm.verts.index_update()
+    # (welding drops the faces it makes doubled or degenerate — Dust II: ~11k of 2.5M, one a whole plaster wall by B
+    # tunnels: a hole. Those faces are kept as they were, in a piece of their own that is never simplified.)
+    lost = np.ones(nf0, bool); lost[[f[fid] for f in bm.faces]] = False
+    if lost.any():
+        b2 = bmesh.new(); b2.from_mesh(one.data); b2.faces.ensure_lookup_table(); bmesh.ops.delete(b2, geom=[f for f in b2.faces if not lost[f.index]], context='FACES_ONLY')
+        bmesh.ops.delete(b2, geom=[v for v in b2.verts if not v.link_faces], context='VERTS'); km = bpy.data.meshes.new('gd_weld_kept'); b2.to_mesh(km); b2.free()
+        for m in one.data.materials: km.materials.append(m)
+        ko = bpy.data.objects.new('gd_weld_kept', km); ko.matrix_world = one.matrix_world; bpy.context.scene.collection.objects.link(ko)
+    print('weld: faces', nf0, '→', len(bm.faces), '·', int(lost.sum()), 'kept apart as they were')
+    if lost.any(): goal = max(1, goal - sum(len(p.vertices) - 2 for p in km.polygons))   # (they count against the target too)
+    # (held: every corner of a plain piece's face — it never moves, so a plain face never changes — and every vertex on
+    # an open border; and the ring round them: an edge between two held vertices is never collapsed, so neither moves)
+    lay = bm.faces.layers.float.get('gd_loose'); loose = np.ones(len(bm.verts), bool); border = np.zeros(len(bm.verts), bool)
+    if lay:
+        for f in bm.faces:
+            if f[lay] < .5:
+                for v in f.verts: loose[v.index] = False
+    for e in bm.edges:
+        if not e.is_manifold: border[e.verts[0].index] = border[e.verts[1].index] = True
+    def ring(m):
+        r = m.copy()
+        for e in bm.edges:
+            a, b = e.verts[0].index, e.verts[1].index
+            if m[a] or m[b]: r[a] = r[b] = True
+        return r
+    held1 = ring(~loose | border); held2 = ring(~loose)
+    bm.to_mesh(one.data); bm.free()
+    if 'gd_loose' in one.data.attributes: one.data.attributes.remove(one.data.attributes['gd_loose'])
+    print('welded', nv0, '→', len(loose), 'vertices ·', int((~loose).sum()), 'held (plain pieces) ·', int((loose & border).sum()), 'borders of released pieces ·', int(held1.sum()), 'held with their ring in pass 1')
+    # (pass 1: the released pieces' interiors only — every border held, nothing can empty; pass 2, only if still over:
+    # their borders too, at half weight — after the interiors. The loose mark rides along as gd_loose2 through pass 1.)
+    for step in (1, 2):
+        now = sum(len(p.vertices) - 2 for p in one.data.polygons)
+        if now <= goal * 1.02: break
+        if step == 2:   # (the plain pieces as they are now — gd_loose2 rode along through pass 1)
+            bm = bmesh.new(); bm.from_mesh(one.data); lay = bm.verts.layers.float.get('gd_loose2'); held2 = np.array([v[lay] for v in bm.verts], np.float32) < .5 if lay else np.ones(len(bm.verts), bool); border = np.zeros(len(bm.verts), bool)
+            for e in bm.edges:
+                if not e.is_manifold: border[e.verts[0].index] = border[e.verts[1].index] = True
+            bm.free(); vg = one.vertex_groups.new(name='gd_free'); vg.add(np.nonzero(~held2 & ~border)[0].tolist(), 1.0, 'REPLACE'); vg.add(np.nonzero(~held2 & border)[0].tolist(), 0.5, 'REPLACE')
+        else:
+            a_ = one.data.attributes.new('gd_loose2', 'FLOAT', 'POINT'); a_.data.foreach_set('value', (~held2).astype(np.float32))
+            vg = one.vertex_groups.new(name='gd_free'); vg.add(np.nonzero(~held1)[0].tolist(), 1.0, 'REPLACE')
+        md = one.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = min(1, goal / now); md.use_collapse_triangulate = True
+        md.vertex_group = 'gd_free'; md.vertex_group_factor = float(os.environ.get('LOCK', '100'))
+        dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+        me = bpy.data.meshes.new_from_object(one.evaluated_get(dg)); old = one.data; one.modifiers.clear(); one.data = me
+        if old.users == 0: bpy.data.meshes.remove(old)
+        for g_ in list(one.vertex_groups): one.vertex_groups.remove(g_)
+        print(f'simplified as one (pass {step}: ' + ('interiors' if step == 1 else 'and released borders') + '):', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles (target', goal, ')', round(time.time() - t0), 's')
+    if 'gd_loose2' in one.data.attributes: one.data.attributes.remove(one.data.attributes['gd_loose2'])
+for o in meshes:
+    if 'gd_loose' in o.data.attributes: o.data.attributes.remove(o.data.attributes['gd_loose'])
+# GD 1.1 b5: each decal set on the surface under it, 1.5 mm out along its own normal (the game's polygon offset keeps it
+# drawn over). Source 2 Viewer's export puts every overlay mesh 15.5 Hammer units (0.39 m) out in front of the surface it
+# lies on — measured on Mirage's rugs, posters, graffiti and site arrows and Dust II's signs, every one the same — which
+# is the "paint and carpets floating in mid-air". Each corner looks DECAL_REACH (0.6 m) behind itself along the decal's
+# normal for a surface facing the same way (and 5 cm in front: one the simplifying raised over it); the decal's own
+# offset is the median of its corners' finds — a corner whose find is that far (± 5 cm) lands on its find, the rest move
+# by the median (a corner over a hole or past an edge). A decal with no surface found stays where it was.
+def snap_decals():
+    if not DECALS: return
+    from mathutils.bvhtree import BVHTree; import mathutils
+    V, T = [], []; base = 0
+    for o in [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in DSET and o.name not in MOVERS]:
+        me = o.data; me.calc_loop_triangles(); n = len(me.vertices)
+        rest = np.array([is_rest(m) for m in me.materials] or [False]); nt = len(me.loop_triangles)
+        if not nt or not rest.any(): continue
+        mw = np.array(o.matrix_world, np.float32); co = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        tv = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get('vertices', tv); mi = np.empty(nt, np.int32); me.loop_triangles.foreach_get('material_index', mi)
+        tv = tv.reshape(-1, 3)[rest[np.minimum(mi, len(rest) - 1)]]
+        V.append(co); T.append(tv + base); base += n
+    if not T: return
+    bvh = BVHTree.FromPolygons(np.concatenate(V).tolist(), np.concatenate(T).tolist(), all_triangles=True)
+    R, EPS, TOL = float(os.environ.get('DECAL_REACH', '0.6')), 0.0015, 0.05; moved, kept, offs = 0, 0, []
+    for o in DECALS:
+        me = o.data; mw = o.matrix_world; mwi = mw.inverted(); nm = mw.to_3x3().inverted().transposed(); finds = []
+        for v in me.vertices:
+            p = mw @ v.co; n = (nm @ v.normal).normalized(); best = None
+            for d, sgn, r in ((-n, 1, R), (n, -1, TOL)):   # (behind it: it floats; in front: it sank)
+                hit = bvh.ray_cast(p, d, r)
+                if hit[0] is not None and hit[1].dot(n) > 0.5 and (best is None or hit[3] < abs(best[1])): best = (hit[0], hit[3] * sgn)
+            finds.append((v, p, n, best))
+        got = [b[1] for _, _, _, b in finds if b]
+        if not got: kept += len(finds); continue
+        med = float(np.median(got)); offs.append(med)
+        for v, p, n, b in finds:
+            q = b[0] + n * EPS if b and abs(b[1] - med) < TOL else p - n * (med - EPS)
+            v.co = mwi @ q; moved += 1
+    o_ = np.array(offs) if offs else np.zeros(1)
+    print(f'decals set flush: {len(offs)} decals, {moved} corners (offset median {np.median(o_) * 39.37:.2f} Hammer units, 10–90% {np.percentile(o_, 10) * 39.37:.2f}–{np.percentile(o_, 90) * 39.37:.2f}); {kept} corners of decals with no surface within {R * 39.37:.0f} left as they were')
+snap_decals()
 # Materials: base colour (and its alpha) only — no normal / roughness / metal maps: the game lights maps simply. With KEEP
 # (GD 1.1): the Normal input (its Normal Map node and image) and Roughness (its image, through its Separate Color node)
 # stay linked, so glTF exports them; metal, specular, emission and coat still go (CS2's world is not metallic).
@@ -166,8 +326,79 @@ for mat in bpy.data.materials:
     if not mat.use_nodes: continue
     for n in list(mat.node_tree.nodes):
         if n.type == 'TEX_IMAGE' and (not n.image or not n.image.size[0]): mat.node_tree.nodes.remove(n)
+# GD 1.1 b5 "the map needs textures": what CS2 draws that glTF's single base colour leaves out —
+#  · two-layer blends (layer2_of): layer 2's colour, with what drives its blend in its alpha (the threshold the vertex's
+#    blend weight must pass: 1 − layer 2's height, or the blend modulation's green — Source's blend modulate texture),
+#    ≤ TEX px, given glTF as the emissive texture (the world has no emission of its own: unlinked above) and its
+#    softness as the material's extras gdL2 — the game mixes it over layer 1 by the vertex's weight, TEXCOORD_2.x (dist/cs2-render.js
+#    CS2_L2). Inferno, Cache, Overpass, Ancient: a third to two thirds of their surfaces; Dust II's roads.
+#  · a colour that is one constant (Nuke's metal panels, vents, stripes: a 1 × 1 picture — CS2 draws their detail from
+#    the ambient occlusion and normal maps): the colour × its AO map, so they have their texture on every preset.
+EXPD = [os.path.dirname(os.path.abspath(src))] + ([os.path.join(EXP, 'props')] if EXP else [])
+def png_of(vtex):
+    if not vtex: return None
+    for d in EXPD:
+        f = os.path.join(d, vtex.rsplit('.', 1)[0] + '.png')
+        if os.path.exists(f): return f
+    return None
+def pix(img, w, h):   # (an image's pixels at w × h, as stored: sRGB stays sRGB)
+    if (img.size[0], img.size[1]) != (w, h): img = img.copy(); img.scale(w, h)
+    a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(h, w, 4)
+def made(name, a):
+    h, w = a.shape[:2]; im = bpy.data.images.new(name, w, h, alpha=True); im.pixels.foreach_set(a.ravel()); im.pack(); return im
+srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 0), 1 / 2.4) - .055)
+lin = lambda c: np.where(c <= .04045, c / 12.92, np.power((c + .055) / 1.055, 2.4))
+L2IMG = {}; nl2 = nao = 0
+for mat in bpy.data.materials:
+    if not mat.use_nodes: continue
+    nt = mat.node_tree; bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if not bsdf: continue
+    L = layer2_of(mat)
+    if L and png_of(L[0]):
+        key = (L[0], L[1], L[2])
+        if key not in L2IMG:
+            c = bpy.data.images.load(png_of(L[0]), check_existing=True); w, h = c.size
+            if w and h:
+                k = min(1, TEX / max(w, h)); w, h = max(4, int(w * k)), max(4, int(h * k)); a = pix(c, w, h).copy()
+                g = png_of(L[1]) or png_of(L[2]); t = None
+                if g:
+                    gi = bpy.data.images.load(g, check_existing=True); ga = pix(gi, w, h)
+                    t = 1 - ga[..., 0] if L[1] else ga[..., 1]
+                a[..., 3] = t if t is not None else .5
+                L2IMG[key] = made('gdl2_' + os.path.basename(png_of(L[0])).rsplit('.', 1)[0], a)
+            else: L2IMG[key] = None
+        im = L2IMG[key]
+        if im:
+            node = nt.nodes.new('ShaderNodeTexImage'); node.image = im
+            # (the albedo's own UVs: CS2's layers share them unless scaled — g_vTexCoordScale2 is 1 on every map's blends)
+            uvsrc = next((l.from_node for n in nt.nodes if n.type == 'TEX_IMAGE' for l in n.inputs['Vector'].links), None)
+            if uvsrc is not None: nt.links.new(uvsrc.outputs[0], node.inputs['Vector'])
+            nt.links.new(node.outputs['Color'], bsdf.inputs['Emission Color']); bsdf.inputs['Emission Strength'].default_value = 1.0
+            mat['gdL2'] = round(L[3], 3); used_imgs.add(im.name); spare_imgs.add(im.name); nl2 += 1
+    # a constant colour with an AO map: their product
+    v = vmat(mat); tp = v.get('TextureParams') or {}; ao = tp.get('g_tAmbientOcclusion') or tp.get('g_tLayer1AmbientOcclusion')
+    if ao and 'default_ao' not in ao and png_of(ao) and bsdf.inputs['Base Color'].links:
+        col = None
+        def find(sock):
+            for l in sock.links:
+                n = l.from_node
+                if n.type == 'TEX_IMAGE' and n.image: return n
+                for i in n.inputs:
+                    r = find(i)
+                    if r: return r
+            return None
+        cn = find(bsdf.inputs['Base Color'])
+        if cn and cn.image.size[0] and max(cn.image.size) <= 4:
+            aoi = bpy.data.images.load(png_of(ao), check_existing=True); w, h = aoi.size
+            if w and h:
+                k = min(1, TEX / max(w, h)); w, h = max(4, int(w * k)), max(4, int(h * k))
+                c = pix(cn.image, 1, 1)[0, 0]; A = pix(aoi, w, h)[..., 0]; out = np.empty((h, w, 4), np.float32)
+                for ch in range(3): out[..., ch] = srgb(lin(c[ch]) * A)
+                out[..., 3] = c[3]; im = made('gdao_' + base_of(mat.name), out); cn.image = im; used_imgs.add(im.name); nao += 1
+print('two-layer blends:', nl2, 'materials,', len([i for i in L2IMG.values() if i]), 'layer-2 pictures · flat colours given their AO:', nao)
 # The largest surfaces (ground, walls — the materials covering half the map, at most BIG images) keep twice TEX: what
-# you look at most stays sharp; small props stay at TEX.
+# you look at most stays sharp; small props stay at TEX. (GD 1.1 b5: BIG_SHARE / BIG_N from the environment — look_all.sh:
+# the full look 75% / 128, Medium and up; the light look for Low as before, 50% / 64.)
 import numpy as np
 area = {}
 for o in [o for o in bpy.data.objects if o.type == 'MESH']:
@@ -180,9 +411,9 @@ def images_of(mat):
         for n in mat.node_tree.nodes:
             if n.type == 'TEX_IMAGE' and n.image: out.add(n.image.name)
     return out
-BIG = 64; big = set(); acc = 0; tot = sum(area.values()) or 1
+BIG = int(os.environ.get('BIG_N', '64')); SHARE = float(os.environ.get('BIG_SHARE', '.5')); big = set(); acc = 0; tot = sum(area.values()) or 1
 for name, a in sorted(area.items(), key=lambda kv: -kv[1]):
-    if acc > tot * .5 or len(big) >= BIG: break
+    if acc > tot * SHARE or len(big) >= BIG: break
     big |= images_of(bpy.data.materials.get(name)); acc += a
 for img in bpy.data.images:
     if img.name not in used_imgs or not img.size[0]: continue
@@ -275,9 +506,19 @@ for key, objs in groups.items():
         bpy.ops.object.join()
 objs = [o for o in bpy.data.objects if o.type == 'MESH']; total = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs)
 print('joined into', len(objs), 'objects,', total, 'triangles', round(time.time() - t0), 's')
-bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_image_quality=80, export_yup=True,
+# (GD 1.1 b5: the blend weight is the third UV set, 'Blend' — glTF TEXCOORD_2, three.js geometry 'uv2' (its x); the
+# materials' extras only gdL2; only the baked vertex light as a colour, no stray custom attributes)
+for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+    for a in [a.name for a in o.data.color_attributes if a.name != 'BakedLight']: o.data.color_attributes.remove(o.data.color_attributes[a])   # (only the baked vertex light is COLOR_0)
+    for a in [a.name for a in o.data.attributes if a.name.startswith('_') and not a.is_internal]: o.data.attributes.remove(o.data.attributes[a])
+for m in bpy.data.materials:
+    for k in [k for k in m.keys() if k != 'gdL2']: del m[k]
+for d in (bpy.data.objects, bpy.data.meshes, bpy.data.images, bpy.data.textures):
+    for x in d:
+        for k in list(x.keys()): del x[k]
+bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', export_image_format='WEBP', export_image_quality=int(os.environ.get('IMG_Q', '80')), export_yup=True,
     export_normals=True, export_texcoords=True, export_vertex_color='ACTIVE', export_materials='EXPORT', export_cameras=False, export_lights=False, export_animations=False,
-    export_skins=False, export_morph=False, export_extras=False)
+    export_skins=False, export_morph=False, export_extras=True)
 # Check: every texture has its image (else the game's loader refuses the file).
 import os, json, struct
 b = open(dst, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; g = json.loads(b[20:20 + n]); ni = len(g.get('images', []))

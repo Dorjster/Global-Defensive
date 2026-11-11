@@ -8,7 +8,7 @@ const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDW001', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdw-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });   // (a test that throws never leaves its room running)
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 240) : '')); };
 await p.addInitScript(() => { localStorage.setItem('infra-name', 'Tester'); localStorage.setItem('infra-face-name', 'Tester'); localStorage.setItem('infra-face', 'smile'); });
@@ -20,7 +20,7 @@ await p.waitForTimeout(800); await p.keyboard.press('Escape'); await p.waitForTi
 const L = () => __infra.lab;
 // Buy an AK (deathmatch: free).
 await p.evaluate(() => __infra.lab.arenaUI.buy(true)); await p.waitForTimeout(300);
-check('buy menu shows the weapon info card', await p.evaluate(() => /Magazine/.test(document.querySelector('#ar-buy .info')?.textContent || '')));
+await p.hover('#ar-buy [data-pick="ak"]'); await p.waitForTimeout(200); check('buy menu shows the weapon info card (CS2\'s hover box)', await p.evaluate(() => /Magazine/.test(document.querySelector('#ar-buy .bm-desc.on')?.textContent || '')));
 await p.evaluate(() => document.querySelector('#ar-buy [data-pick="ak"]').click()); await p.waitForTimeout(700);
 await p.keyboard.press('KeyB'); await p.waitForTimeout(250); check('B closes the buy menu', await p.evaluate(() => document.getElementById('ar-buy').hidden));
 await p.evaluate(() => __infra.lab.enter()); await p.waitForTimeout(300);

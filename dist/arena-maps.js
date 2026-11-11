@@ -97,7 +97,7 @@ export function mapBoxes(map, cx, cz) {
   const key = (map.id || '') + '@' + cx + ',' + cz, hit = BOX_CACHE.get(key); if (hit && hit.map === map) return hit.boxes;
   const list = map.solids.map(s => { const [x, z, w, d, h, mat, y0 = 0] = s; return { minX: cx + x - w / 2, maxX: cx + x + w / 2, minZ: cz + z - d / 2, maxZ: cz + z + d / 2, y0, y1: y0 + h, mat, prop: s.prop || null, walk: !!s.walk, mover: null, role: null, off: false }; });
   // Doors and breakables (map files: bsp-map.js movers): a shut / intact box, and the open ones, off until opened.
-  for (const [id, m] of (map.movers || []).entries()) { const flipMs = DOOR_SWING[m.kind] ? 500 / DOOR_SWING[m.kind] : 0, add = (bx, role) => list.push({ minX: cx + bx[0], maxX: cx + bx[1], minZ: cz + bx[2], maxZ: cz + bx[3], y0: bx[4], y1: bx[5], mat: m.glass ? 'glass' : m.kind === 'break' ? 'crate' : 'door', surf: m.surf || null, prop: null, walk: false, mover: id, role, off: role !== 'shut', flipMs, win: !!m.window });   // (win: v53 LINEUPS — one of CS2's window props, cs2-map.js: a grenade breaks it and flies on unslowed, arena-nades.js)
+  for (const [id, m] of (map.movers || []).entries()) { const sw = m.swing || DOOR_SWING[m.kind], flipMs = sw ? 500 / sw : 0,   /* (m.swing: the door's own pace — CS2's entity speed, gd-doors.js; arena-scene.js draws it the same) */ add = (bx, role) => list.push({ minX: cx + bx[0], maxX: cx + bx[1], minZ: cz + bx[2], maxZ: cz + bx[3], y0: bx[4], y1: bx[5], mat: m.glass ? 'glass' : m.kind === 'break' ? 'crate' : 'door', surf: m.surf || null, prop: null, walk: false, mover: id, role, off: role !== 'shut', flipMs, win: !!m.window });   // (win: v53 LINEUPS — one of CS2's window props, cs2-map.js: a grenade breaks it and flies on unslowed, arena-nades.js)
     for (const bx of m.rects || [m.box]) add(bx, 'shut'); for (const [role, bx] of Object.entries(m.open || {})) add(bx, role);   // (rects: a pane's glass as boxes — Cache's Long A doorway)
     // (clip: a window CS2 keeps players out of with its glass gone — cs-maps/cs2-pane-clips.js: a box there for players
     // only, never off; not a mover, so not in the bullets' boxes: shots and sight pass the broken pane)
@@ -106,6 +106,7 @@ export function mapBoxes(map, cx, cz) {
   // CS2 maps: what bullets (and sight, knives, smoke) meet — its own boxes, without player clips and the fences bullets
   // pass, each made of what CS2 says (wallbangs: gd-surface-props.js); the doors and breakables the same objects as above.
   if (map.bulletSolids) { const bl = map.bulletSolids.map(s => { const [x, z, w, d, h, mat, y0 = 0] = s; return { minX: cx + x - w / 2, maxX: cx + x + w / 2, minZ: cz + z - d / 2, maxZ: cz + z + d / 2, y0, y1: y0 + h, mat, prop: null, walk: false, mover: null, role: null, off: false, tri: 0 }; });   // (tri: has it sight triangles round it — 0 not looked yet, 1 yes, 2 none: bulletPath's fine phase, hasTri)
+    sealDoorFrames(map, bl, cx, cz);
     boxes.bullets = indexBoxes(bl.concat(boxes.movers)); }
   if (map.nadeSolid) boxes.nadeSolid = (x, y, z) => map.nadeSolid(x - cx, y, z - cz);   // (map files: grenades by the real shapes, arena-nades.js)
   if (map.nadeMesh) { const M = map.nadeMesh; boxes.nadeMesh = { tris: M.tris, minY: M.minY, contact: (x, y, z, r, out) => M.contact(x - cx, y, z - cz, r, out), blocked: (ax, ay, az, bx, by, bz, sightOnly = false) => M.blocked(ax - cx, ay, az - cz, bx - cx, by, bz - cz, sightOnly) };   // (CS2 maps, newer files: grenades off CS2's own triangles)
@@ -126,6 +127,21 @@ export function mapBoxes(map, cx, cz) {
 // A door box that would turn solid round a body stays off until the body has left (looked at again every DOOR_RETRY ms):
 // someone who stepped into the doorway mid-swing is never shut inside a box (arena-move.js can't walk a body out of a map
 // box it is already in; CS2's doors stop at what is in their way — here the door is drawn shut and is passable a moment).
+// A CS2 door's frame over the leaf (v1.1 world pass): the bullets' layer reads stretches on an 8-unit grid, so the thin
+// plate of a lintel can fall between two stretches — Overpass's door: a 2-unit slit (z 212–214) under its lintel, open to
+// bullets and sight though CS2's triangles close it. Over each rotating door whose frame has a solid in the band SEAL_UP over the leaf's top, a bullets-only box covers the
+// band, made of what the frame is: its fine phase (bulletPath) still goes by CS2's triangles, so only the real plate stops a bullet. Players' boxes and
+// the doorway are untouched. Once per map build (mapBoxes), no cost per shot.
+const SEAL_UP = 6 * 2.54 / 16.5, SEAL_DEPTH = 4 * 2.54 / 16.5, SEAL_IN = 2 * 2.54 / 16.5;
+function sealDoorFrames(map, bl, cx, cz) { const NM = map.nadeMesh; if (!map.movers?.length || !NM?.anyIn) return 0; let n = 0;
+  for (const m of map.movers) { if (m.kind !== 'rotdoor') continue; const [x0, x1, z0, z1, , y1] = m.box, thinX = x1 - x0 < z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    const ax0 = cx + (thinX ? mx - SEAL_DEPTH : x0), ax1 = cx + (thinX ? mx + SEAL_DEPTH : x1), az0 = cz + (thinX ? z0 : mz - SEAL_DEPTH), az1 = cz + (thinX ? z1 : mz + SEAL_DEPTH);
+    // (the band from the leaf's top up SEAL_UP, wherever a solid of the frame is in it: CS2's triangles in the band decide)
+    let mat = null; for (const b of bl) { if (b.maxX <= ax0 || b.minX >= ax1 || b.maxZ <= az0 || b.minZ >= az1 || b.y1 <= y1 || b.y0 > y1 + SEAL_UP) continue; mat = b.mat; if (b.y0 > y1) break; }
+    const ix = thinX ? 0 : SEAL_IN, iz = thinX ? SEAL_IN : 0;   // (inside the doorway's span: a jamb's own end face is no lintel)
+    if (!mat || !NM.anyIn(ax0 + ix - cx, y1, az0 + iz - cz, ax1 - ix - cx, y1 + SEAL_UP, az1 - iz - cz, true)) continue;   // (CS2's own sight triangles in the band, or no box: a box with none stops bullets as a raw box)
+    bl.push({ minX: ax0, maxX: ax1, minZ: az0, maxZ: az1, y0: y1, y1: y1 + SEAL_UP, mat, prop: null, walk: false, mover: null, role: null, off: false, tri: 0, seal: true }); n++; }
+  return n; }
 export const DOOR_SWING = { rotdoor: 1.8, door: 1.2 };   // a door's whole swing per second (rotating, sliding): arena-scene.js draws it at this pace
 const DOOR_RETRY = 100;
 export const bodyInBox = (b, x, z, feet, h, r) => x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r && feet < b.y1 && feet + h > b.y0;

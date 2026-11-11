@@ -225,30 +225,49 @@ def variants_from(docs):   # graph docs (the own / deploy one first) → {'draw'
     sd = [s for d in docs if d for s in selectors(d.get('m_pRootGraph') or {})]; valid = lambda o: [(w, c) for w, c in o if c and w > 0]
     first = lambda f: next((o for p, o in sd if f(p) and valid(o)), None)
     dr = first(lambda p: 'Deploying' in p); ins = first(lambda p: 'Inspect' in p and p[-1] in ('Default', 'inspect0')); dv = first(lambda p: 'Inspect' in p and p[-1] == 'Draw')
+    fx = first(lambda p: 'Inspect' in p and p[-1] == 'Transition Fix')   # (b6: the inspects graph's 'Transition Fix' state — entered on WPN_INSPECT_USE_FIXUP_VERSION: the AK's / Bizon's lookat*_transfix)
     D = sorted(valid(dr or []), key=lambda x: -x[0])   # (stable: ties keep CS2's order)
-    I = sorted([(w, c, dv[j][1] if dv and j < len(dv) else None) for j, (w, c) in enumerate(ins or []) if c and w > 0], key=lambda x: -x[0])
+    I = sorted([(w, c, dv[j][1] if dv and j < len(dv) else None, fx[j][1] if fx and j < len(fx) else None) for j, (w, c) in enumerate(ins or []) if c and w > 0], key=lambda x: -x[0])
     nm = lambda b, k: b + (str(k + 1) if k else '')
     return {'draw': [(nm('draw', k), w, c) for k, (w, c) in enumerate(D)],
-            'inspect': [(nm('inspect', k), w, c) + ((nm('inspectdraw', k), v) if v and v != c else (None, None)) for k, (w, c, v) in enumerate(I)]}
+            'inspect': [(nm('inspect', k), w, c) + ((nm('inspectdraw', k), v) if v and v != c else (None, None)) for k, (w, c, v, f) in enumerate(I)],
+            'fix': [(nm('inspectfix', k), f) for k, (w, c, v, f) in enumerate(I) if f and f != c],   # (b6: inspectfix<N> beside inspect<N>, only where it is another clip)
+            'drawBlock': deploy_block(docs)}
+def deploy_block(docs):   # (b6) a Deploying state's own WPN_BLOCK_INSPECT (m_timedStateEvents: TimeElapsed ≤ X s — the Butterfly's 0.24 s, on both draws) → X, else None
+    out = []
+    def walk(o):
+        if isinstance(o, dict):
+            if o.get('m_name') == 'Deploying':
+                for e in o.get('m_timedStateEvents') or []:
+                    if isinstance(e, dict) and e.get('m_ID') == 'WPN_BLOCK_INSPECT' and e.get('m_type') == 'TimeElapsed' and e.get('m_comparisonOperator') in ('LessThanEqual', 'LessThan') and isinstance(e.get('m_flTimeValueSeconds'), (int, float)): out.append(float(e['m_flTimeValueSeconds']))
+            for v in o.values(): walk(v)
+        elif isinstance(o, list):
+            for v in o: walk(v)
+    for d in docs:
+        if d: walk(d)
+    return round(max(out), 3) if out else None
 @functools.lru_cache(None)
 def variant_clips(gid): return variants_from([graph_doc(g) for g in GRAPHS[gid]]) if gid in GRAPHS else None
 def clip_glb(c): return f'{H}/export/clips/{c[:-8]}.glb' if c and c.endswith('.vnmclip') else None   # (CS2's clip → its export: build_all.py's clips)
 def with_variants(out, kind, V, has=os.path.exists):   # the WANT picks with CS2's draws (where it picks among 2+) and inspects in place of draw / drawrare / inspect(2) / inspectdraw
     if not V: return out
     dr = [(n, clip_glb(c)) for n, w, c in V['draw']] if len(V['draw']) > 1 and kind != 'uspset' else None   # (the USP-S: its silenced draw is the silencer's, not this pick)
-    ins = [(n, clip_glb(c)) for n, w, c, dn, dc in V['inspect']] + [(dn, clip_glb(dc)) for n, w, c, dn, dc in V['inspect'] if dn]
+    ins = [(n, clip_glb(c)) for n, w, c, dn, dc in V['inspect']] + [(dn, clip_glb(dc)) for n, w, c, dn, dc in V['inspect'] if dn] + [(fn, clip_glb(fc)) for fn, fc in V.get('fix') or []]   # (b6: + the Transition Fix versions)
     if dr and not all(p and has(p) for n, p in dr): dr = None   # (a clip not exported: the old pick)
     if not ins or not all(p and has(p) for n, p in ins): ins = None
     res = []
     for n, p in out:
         if dr and n in ('draw', 'drawrare'): res += dr if n == 'draw' else []; continue
-        if ins and n in ('inspect', 'inspect2', 'inspectdraw'): res += ins if n == 'inspect' else []; continue
+        if ins and n in ('inspect', 'inspect2', 'inspectdraw', 'inspectfix'): res += ins if n == 'inspect' else []; continue
         res.append((n, p))
     return res
+# (b6) A clip pinned for one item: the CZ75's deploy is a Clip Selector on weapon_has_front_mag_removed — draw_cz75a with
+# its front magazine in (GD's always), draw2_cz75a without; the sorted folder put draw2 first.
+PIN = {('cz75', 'draw'): ('draw', 'draw_cz75a', ())}
 def clip_list(gid):   # [(the game's clip name, CS2's clip file)] for an item (fp_sounds_add.py reads the same)
     model, own, dflt, kind, _ = ITEMS[gid]; out = []
     for w in WANT.get(kind, []):
-        name, prefix, excl = w[:3]; p = pick([own] if w[3:] == ('own',) else [own, dflt], prefix, excl)
+        w = PIN.get((gid, w[0]), w); name, prefix, excl = w[:3]; p = pick([own] if w[3:] == ('own',) else [own, dflt], prefix, excl)
         if p: out.append((name, p))
     got = dict(out)   # (the rare draw only where the usual one is a draw2)
     out = [(n, p) for n, p in out if n != 'drawrare' or 'draw2' in os.path.basename(got.get('draw', ''))]
@@ -276,14 +295,26 @@ def windows(ev):
     if bl: o['block'] = sorted(bl)
     if lp: e = min(x[0] for x in ou) if ou else lp[0][1]; o.update({'loop': [lp[0][0], e]} if e > lp[0][0] + .05 else {})
     if ud: o['useDraw'] = [min(a for a, b in ud), max(b for a, b in ud)]
+    fx = ev.get('WPN_INSPECT_USE_FIXUP_VERSION')   # (b6: the draw's Transition Fix window — the AK's 0.167–0.667 s)
+    if fx: o['useFix'] = [min(a for a, b in fx), max(b for a, b in fx)]
     return o
-def variants_meta(gid, clips, data=None):   # the manifest entry (numbers only) for a set with these clips; data: a clip's DATA text (tests)
-    V = variant_clips(gid) if gid in GRAPHS and os.path.exists(PAK) else None; names = [n for n, _ in clips]; out = {}
+def merge_spans(sp):   # sorted, overlapping spans joined
+    out = []
+    for a, b in sorted(sp):
+        if out and a <= out[-1][1]: out[-1][1] = max(out[-1][1], b)
+        else: out.append([a, b])
+    return out
+def variants_meta(gid, clips, data=None, V=None):   # the manifest entry (numbers only) for a set with these clips; data: a clip's DATA text (tests)
+    V = V or (variant_clips(gid) if gid in GRAPHS and os.path.exists(PAK) else None); names = [n for n, _ in clips]; out = {}   # (V: tests)
     if V:
         d = [w for n, w, c in V['draw'] if n in names]; i = [w for n, w, *_ in V['inspect'] if n in names]
         if len(d) > 1 and 'draw2' in names: out['draw'] = d
         if i: out['inspect'] = i
     t = {n: w for n, p in clips if (w := windows(clip_events((data or clip_data)(p))[1]))}
+    xb = V.get('drawBlock') if V else None
+    if xb:   # (b6: the Deploying state's own block, [0, X] on every draw clip, merged with the clip's own)
+        for n in names:
+            if re.fullmatch(r'draw\d*|drawrare', n): w = t.setdefault(n, {}); w['block'] = merge_spans((w.get('block') or []) + [[0.0, xb]])
     if t: out['t'] = t
     return out or None
 def run(cmd, **kw): r = subprocess.run(cmd, capture_output=True, text=True, **kw); return r.returncode, (r.stdout or '') + (r.stderr or '')
@@ -328,6 +359,8 @@ for gid in (ids or [k for k in ITEMS if ITEMS[k][3] not in REBUILT]):   # (v53 G
     if WORLD: kind = 'world'   # (v53 INSPECT: --world — the world model only; the molotov's)
     if kind in REBUILT:   # (v53 GUNS: build_all.py's set again, with the empty clips; v53 INSPECT: with CS2's variants; no world model)
         wglb, wargs = rebuild_src(gid); d = os.path.join(WORK, gid); os.makedirs(d, exist_ok=True); cl = clip_list(gid); clips = [f'{name}={p}' for name, p in cl]
+        wt = [x for x in (wargs[1].split(',') if len(wargs) > 1 else []) if x]
+        if not wt or not all(os.path.exists(x) for x in wt): sys.exit(f'{gid}: the weapon\'s pictures are missing ({wargs[1:2] or UA_W}) — a set would be built untextured; --assets must be the folder with weapons/<id>-main-*.jpg')   # (b6: never a bare set)
         fp = os.path.join(d, f'cs2_{gid}.glb'); rc, log = run([BPY, '-I', os.path.join(HERE, 'build_set.py'), '--glove-shared', '1'] + wargs + [fp, GLOVE, f'{H}/export/weapons/{wglb}.glb'] + clips)
         if rc: sys.exit(f'{gid}: first-person set failed\n{log[-1500:]}')
         print(gid, 'set', ' '.join(c.split('=')[0] + ':' + os.path.basename(c.split('=')[1]) for c in clips), os.path.getsize(fp) // 1024, 'KB'); made[gid] = (fp, None, None, None, [c.split('=')[0] for c in clips], variants_meta(gid, cl)); continue

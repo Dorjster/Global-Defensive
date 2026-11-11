@@ -50,7 +50,7 @@ const boxMesh = (p, ia, [x0, y0, z0], [x1, y1, z1]) => { const b = p.length / 3;
 }
 
 // ── The map files ──
-const file = id => { const f = REPO + '/user-maps/' + id + '.bsp'; if (!existsSync(f)) return null; const b = readFileSync(f); return b.subarray(0, 4).toString() === 'CS2M' ? b : null; };
+const { mapFile } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;   // (user-maps/, $GD_MAPS or the app's maps folder: tests/lib/maps-dir.mjs)
 if (!file('cache') && !file('nuke')) { console.log(`PASS: Global Defensive doors & glass · ${n} checks (map files absent: their part skipped)`); process.exit(0); }
 const AM = await import(REPO + '/dist/arena-maps.js'), MV = await import(REPO + '/dist/arena-move.js');
 const load = id => { AM.useMapFile(id, file(id)); const M = AM.ARENA_MAPS[id], Hm = M.hammer, [W, D] = M.size, boxes = AM.mapBoxes(M, 0, 0);

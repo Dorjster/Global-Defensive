@@ -151,3 +151,21 @@ export function stepFor(steps, i, load, max = 1) { const want = steps[i] / Math.
 // 1×–4× the pixels), so only a wait past a refresh and a third (22 ms) → Low. Else Medium. (Sources: app.js above gdBench.)
 export const GD_BENCH = { timer: 18, wait: 22 };
 export function gdPresetFromBench(ms, timer) { return ms > (timer ? GD_BENCH.timer : GD_BENCH.wait) ? 'Low' : 'Medium'; }
+// The display's refresh for the frame rate limit's Auto (player-preferences.js fpsDefaultFor; live-settings.js feeds it in a
+// browser — the desktop app asks Electron, desktop:info / desktop:hz). snapHz: the nearest real refresh rate (0: unknown).
+// probeRefresh: a short rAF loop of its own (64 ticks, allocation-free, once — not the game's frames: rAF calls every
+// callback each refresh, whatever app.js's cap skips) → cb(Hz). The interval is the mean of the gaps within ±12 % of the
+// lower quartile (rAF jitter: the bare minimum read 15.8 ms on a 60 Hz Mac — 5 % short would read a 165 Hz screen as
+// 170+; a missed refresh is a double gap, above the band), and the frame gate's own estimate when too few are in the band.
+export const HZ_STEPS = [60, 75, 90, 100, 120, 144, 165, 170, 180, 200, 240, 280, 360];
+export function snapHz(hz) { hz = +hz; if (!(hz > 0) || !Number.isFinite(hz)) return 0; let b = HZ_STEPS[0]; for (let i = 1; i < HZ_STEPS.length; i++) if (Math.abs(HZ_STEPS[i] - hz) < Math.abs(b - hz)) b = HZ_STEPS[i]; return b; }
+export function refreshFromGaps(gaps, n = gaps.length, fallback = 0) {
+  if (n < 8) return fallback; const a = Array.prototype.slice.call(gaps, 0, n).sort((x, y) => x - y), q = a[n >> 2]; let s = 0, k = 0;
+  for (let i = 0; i < n; i++) if (a[i] >= q * .88 && a[i] <= q * 1.12) { s += a[i]; k++; }
+  return k >= n / 4 ? s / k : fallback;
+}
+export function probeRefresh(cb, ticks = 64, raf = globalThis.requestAnimationFrame) {
+  if (typeof raf !== 'function') return false; const g = createFrameGate(), gaps = new Float32Array(ticks); let k = 0, n = 0, last = 0;
+  const f = now => { g.due(now, 0); if (last) { const d = now - last; if (d > 2 && d < 100 && n < ticks) gaps[n++] = d; } last = now; if (++k <= ticks) raf(f); else { const ms = refreshFromGaps(gaps, n, g.vsync); cb(ms > 0 ? snapHz(1000 / ms) : 0); } };
+  raf(f); return true;
+}

@@ -56,6 +56,11 @@ c.currentTime = 44; ok(musicNow() === null, 'after its stop: nothing sounding');
 gdPlay('music.won@kitA_01'); const w = last(); ok(!w.loop && w.off === 0, 'WonRound: plays once (loop_track with no end point)');
 c.currentTime = 46; ok(gdStopMusic() === true && Math.abs(w.stopAt - (46 + 1.6 + .02)) < 1e-9 && musicNow() === null, 'gdStopMusic: faded over the track\'s own 1.6 s');
 ok(gdStopMusic() === false, 'nothing left to stop');
+// b5: a countdown cue reached late starts that far in (o.off: every LAN computer on the same bar); StartAction's stop time
+// and fade stay on its own clock (a cue 4 s late stops at 6 s from now, not 10).
+c.currentTime = 50; gdPlay('music.bomb@kitA_01', { off: 2.5 }); const k = last(); ok(Math.abs(k.off - 2.5) < 1e-9 && Math.abs(k.t0 - 50) < 1e-9, 'a late cue: started 2.5 s into the track · off ' + k.off);
+c.currentTime = 60; gdPlay('music.action@kitA_01', { off: 4 }); const a2 = last(); ok(Math.abs(a2.off - 4.01) < 1e-9 && Math.abs(a2.stopAt - 69.02) < 1e-9, 'StartAction 4 s late: from 4 s in, its stop_at_time still at its own 10 s (fade to 69 s) · ' + a2.stopAt);
+c.currentTime = 80; gdPlay('music.start@kitA_01', { name: file(1), off: 3 }); ok(last().off === 3.903, 'a looping track ignores the offset (its loop start)'); gdStopMusic();
 // The match's start: only your kit's round-end and freeze tracks are decoded (files not decoded yet: F[20…]).
 setGdOverrides({ ...OV, 'music.lost@kitA_01': { files: [file(20)] }, 'music.won@kitC_01': { files: [file(21)] }, 'music.start@kitC_01': { files: [file(22)] }, 'music.bomb@kitA_01': { files: [file(23)] } }); setMusicKits(['kitA_01', 'kitB_01', 'kitC_01']);
 ok(['won', 'lost', 'mvp', 'start', 'action'].map(ro => G.kitEvent(ro)).join() === 'music.won@kitA_01,music.lost@kitA_01,music.mvp@kitA_01,music.start@kitA_01,music.action@kitA_01', 'your kit\'s ids');

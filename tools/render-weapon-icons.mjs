@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core'; import { spawn } from 'node:child_pr
 const [root, ...only] = process.argv.slice(2), out = path.join(root, 'dist', 'icons'); mkdirSync(out, { recursive: true });
 const s = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'ICONS1', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'ic-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 const base = await new Promise(r => s.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal'] }), p = await b.newPage();
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal'] }), p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', e.message)); await p.goto(base + '/models/weapons/ak-main-base.jpg');
 const icons = await p.evaluate(async only => {
   const THREE = await import('/three.module.js'), W = await import('/weapon-models.js'), D = await import('/weapons-data.js'); await W.loadRealWeapons();

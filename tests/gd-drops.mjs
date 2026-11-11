@@ -90,7 +90,7 @@ function facingWall(M, from, d) { const [sw, sd] = M.size, boxes = mapBoxes(M, c
       for (const sp of [...M.ct, ...M.t]) { const w2 = facingWall(M, at(sp), 2.2); if (!w2) continue;
         for (let k = 0; k < 2; k++) { ct.pose = { ...ct.pose, x: w2.x, z: w2.z, y: EYE + (M.nav ? M.nav.floorAt(w2.x - cx, w2.z - cz) || 0 : 0), yaw: w2.yaw }; (g.arena.loadout[ct.name.toLowerCase()] ??= { primary: null, secondary: 'usps', nades: [] }).primary = id;
           arenaApply(g, { type: 'drop', slot: 'primary' }, ct.name, P, t += 50); const it = g.combat.ground.filter(x => x.item === id).pop(); tries++;
-          const h = it.y + .35, c = Math.cos(it.yaw), s = Math.sin(it.yaw), free = ([lx, lz]) => segmentClear(w2.boxes, it.x, h, it.z, it.x + lx * c + lz * s, h, it.z - lx * s + lz * c);   // (three's turn about y)
+          const h = it.y + .35, c = Math.cos(it.yaw), s = Math.sin(it.yaw), tnx = it.tn?.[0] || 0, tnz = it.tn?.[1] || 0, tny = Math.sqrt(1 - tnx * tnx - tnz * tnz), free = ([lx, lz]) => { const ex = lx * c + lz * s, ez = -lx * s + lz * c; return segmentClear(w2.boxes, it.x, h, it.z, it.x + ex, h - (tnx * ex + tnz * ez) / tny, it.z + ez); };   // (three's turn about y; b5: along the floor's plane when it lies tilted — it.tn)
           if (free([0, bx.min.z]) && free([0, bx.max.z])) bore++; if (pts.every(free)) clear++; else bad.push(id);
           g.combat.ground = g.combat.ground.filter(x => x !== it); } } }
     ok('a long gun (AWP, Negev, AK) dropped facing a wall: its drawn barrel and stock never in the wall', tries >= 12 && bore === tries, bore + '/' + tries);
@@ -122,4 +122,6 @@ function facingWall(M, from, d) { const [sw, sd] = M.size, boxes = mapBoxes(M, c
 // null, so G always said "You can't drop the knife" and E / walking over never found a gun. ──
 { const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');
   ok('arena-ui never redeclares slotOf (G drop, E pickup and walk-over need the imported one)', !/\b(const|let|var|function)\s+slotOf\b/.test(src) && /import \{[^}]*\bslotOf\b[^}]*\} from '\.\/arena-logic\.js'/.test(src)); }
+{ const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8'), line = src.split('\n').find(l => l.includes("send({ type: 'drop'")) || '', i = line.indexOf("send({ type: 'drop'"), j = line.indexOf('if (r?.error)', i);
+  ok('arena-ui drop(): the host\'s refusal is shown and the ammo cleared (no // comment swallowing them on that line)', i >= 0 && j > i && !line.slice(i, j).includes('//') && /if \(r\?\.error\) \{ notify\(r\.error\); return; \} if \(slot !== 'nades'\) setAmmo\?\.\(id, null\);/.test(line.slice(j))); }
 console.log(`${fail ? 'FAIL' : 'PASS'}: dropped weapons · ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

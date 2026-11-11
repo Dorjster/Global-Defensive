@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from
 import { meshSolids } from '../../dist/mesh-solids.js';
 import { surfaceOf, SURFACES } from '../../dist/map-light.js';
 import { surfaceName as cs2Surface, SURFACE_HASH, MAT_SURFACE } from '../../dist/gd-surface-props.js';
+import { relabelFromSidecar } from './phys-surfaces.mjs';
 import { radarMask } from './radar-mask.mjs'; import { buildNadeMesh, cs2mBodyEnd } from './nade-mesh.mjs'; import { modeProps } from './mode-props.mjs';
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), [id, dir, outDir = path.join(repo, 'user-maps')] = process.argv.slice(2);
 if (!id || !dir) { console.log('usage: node tools/maps/import-cs2-map.mjs <id> <export dir> [out dir]'); process.exit(1); }
@@ -123,7 +124,7 @@ if (process.env.NADE_MESH_ONLY) { const soup = nadeMeshSoup(), target = path.joi
 // Bullets: what CS2's bullets hit — no player or grenade clips (Mirage's mid window, smoothing round corners), nothing
 // marked to pass bullets (chain-link fences, grates), no ladders, sky or glass panes (a pane breaks at the first shot).
 const passBullets = m => /playerclip|npcclip|passbullets|grenadeclip|navclip|window_glass|_glass\b|^physics_group_glass/.test(m.name) || isLadder(m) || isSky(m);
-const bullets = join([...meshes.filter(m => !passBullets(m)), ...solidEnts.filter(m => !passBullets(m))]);
+const bullets = join([...relabelFromSidecar(meshes, dir).filter(m => !passBullets(m)), ...solidEnts.filter(m => !passBullets(m))]);   // (CS2's own surface per triangle — tools/maps/phys-surfaces.mjs: bullets only)
 // What a stretch of it is made of, for wallbangs, impacts and their sounds (dist/gd-surface-props.js): CS2's own surface
 // property. v53 MAP fix: the exact CS2 name whenever gd-surface-props knows it (a physics group named for a surface
 // property — chainlink, metalgrate, metal_barrel, Plastic_Box, carpet…; or Source2Viewer's vrf_unknown_key_<hash> for a
@@ -160,7 +161,7 @@ for (const e of entList.filter(e => (e.kind === 'door' || e.kind === 'break') &&
   for (const m of pm) for (let i = 0; i < m.pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[i + k]); hi[k] = Math.max(hi[k], m.pos[i + k]); }
   if (!Number.isFinite(lo[0])) continue;
   const hinge = e.kind === 'door' ? e.origin : [0, 0, 0]; models.push({ mins: lo.map((v, k) => v - hinge[k]), maxs: hi.map((v, k) => v - hinge[k]) });
-  out.push(e.kind === 'door' ? { classname: 'func_door_rotating', model: '*' + (models.length - 1), origin: hinge.join(' '), distance: String(e.distance || 90), spawnflags: '0', cs2: e.model }
+  out.push(e.kind === 'door' ? { classname: 'func_door_rotating', model: '*' + (models.length - 1), origin: hinge.join(' '), distance: String(e.distance || 90), speed: String(e.speed || 0), spawnflags: '0', cs2: e.model }
     : { classname: 'func_breakable', model: '*' + (models.length - 1), origin: '0 0 0', material: e.glass ? '0' : '2', health: String(Math.max(1, e.health || 1)), spawnflags: '0', cs2: e.model, ...(e.lookBounds ? { look: 'bounds' } : {}) });
   moverLooks.push({ ent: out.length - 1, kind: e.kind, look: e.look, physics: e.physics, origin: e.origin, angles: e.angles, scale: e.scale, through: !!e.lookBounds }); }
 // The panes (above): breakables after the map's own movers (their numbers unchanged — the look's mover nodes are named by them).

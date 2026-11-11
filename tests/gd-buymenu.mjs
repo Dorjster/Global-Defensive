@@ -1,0 +1,86 @@
+// Global Defensive (b6 UI): CS2's buy menu as drawn (dist/gd-buymenu-view.js) and its wiring in arena-ui.js — the five
+// columns GEAR · PISTOLS · MID-TIER · RIFLES · GRENADES at CS2's widths, the grenade column in CS2's slot order, tile
+// states (own / poor / no) with CS2's refusal wording, the failure-banner wording for every GD host string, the info
+// bar's "Next Round Minimum", the nav bar, the undo control only on refundable items; the M team menu closing itself on
+// a side pick; Esc leaving a column before the menu; the tick redrawing only the Dropped Weapons strip.
+//   node tests/gd-buymenu.mjs
+import { readFileSync } from 'node:fs';
+const V = await import('../dist/gd-buymenu-view.js');
+const { weaponById, nadeRefusal, nadeSideRefusal } = await import('../dist/weapons-data.js');
+let fails = 0, n = 0; const ok = (c, m, x = '') => { n++; if (!c) { fails++; console.error('FAIL:', m, x); } else console.log('ok  ', m); };
+
+// ── columns and their order ──
+ok(V.COL_TITLES.map(t => t.toUpperCase()).join(' · ') === 'GEAR · PISTOLS · MID-TIER · RIFLES · GRENADES', 'headers GEAR · PISTOLS · MID-TIER · RIFLES · GRENADES');
+ok(V.COL_W.join() === '18%,18%,22%,24%,18%', 'column widths 18 / 18 / 22 / 24 / 18 %');
+const side = (ids, t) => ids.filter(id => !weaponById(id)?.team || weaponById(id).team === t);
+ok(side(V.BUY_NADE_ORDER, 't').join() === 'flash,smoke,he,molotov,decoy', 'T grenades: flash, smoke, HE, molotov, decoy', side(V.BUY_NADE_ORDER, 't').join());
+ok(side(V.BUY_NADE_ORDER, 'ct').join() === 'flash,smoke,he,incendiary,decoy', 'CT grenades: flash, smoke, HE, incendiary, decoy', side(V.BUY_NADE_ORDER, 'ct').join());
+const ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');
+const gear = ['kevlar', 'helmet', 'zeus', 'kit'], mine = (id, t) => id === 'kit' ? t === 'ct' : true;
+ok(gear.filter(id => mine(id, 't')).length === 3 && gear.filter(id => mine(id, 'ct')).length === 4, 'T gear 3 tiles, CT gear 4 (the kit)');
+ok(/const colsFor = \(d, team\) => d && loSide\(team\) \? \[\['Gear', \['kevlar', 'helmet', 'zeus', 'kit'\]\], \['Pistols'.*\['Grenades', BUY_NADE_ORDER\]\] : COLS;/.test(ui) && /const COLS = \[\['Gear',.*\['Grenades', BUY_NADE_ORDER\]\];/.test(ui), 'arena-ui colsFor / COLS: Gear first, CS2 grenade order');
+ok(/id === 'kit' \? !!d && team === 'ct'/.test(ui), 'arena-ui: the kit only for CTs in Defuse');
+
+// ── tile states ──
+let s = V.tileState('ak', { price: 2700, money: 5000, owned: true }); ok(s.state === 'own' && s.own, 'owned → own', JSON.stringify(s));
+s = V.tileState('ak', { price: 2700, money: 2000 }); ok(s.state === 'poor' && s.reason === 'Need $700 more', 'money below price → poor, "Need $700 more"', JSON.stringify(s));
+s = V.tileState('molotov', { price: 400, money: 5000, refusal: nadeSideRefusal('molotov', 'ct') }); ok(s.state === 'no' && s.reason === 'Not allowed on your current team', 'side refusal → no, "Not allowed on your current team"', JSON.stringify(s));
+s = V.tileState('flash', { price: 200, money: 5000, owned: true, refusal: nadeRefusal(['flash', 'flash'], 'flash') }); ok(s.state === 'no' && s.own && s.reason === 'You can only carry 2 of this type', 'flash limit → no + own, "You can only carry 2 of this type"', JSON.stringify(s));
+s = V.tileState('kevlar', { price: 650, money: 5000, full: true }); ok(s.state === 'own' && s.reason === 'You already have armor', 'full armour → own (white border), "You already have armor"');
+s = V.tileState('ak', { price: 2700, money: 0, free: true }); ok(s.state === '', 'Deathmatch: free, never poor');
+s = V.tileState('ak', { price: 2700, money: 9000, block: 'Buy time is over', buyS: 20 }); ok(s.state === 'no' && s.reason === 'The 20 second buy period has expired', 'buy block → no');
+
+// ── CS2's failure-banner wording (every row of the spec table) ──
+const E = (m, c) => V.cs2BuyError(m, c);
+const rows = [
+  ['Buy only in your spawn', {}, 'You have left the buy zone'], ['You can only buy in your spawn', {}, 'You have left the buy zone'],
+  ['Buy time is over', { buyS: 20 }, 'The 20 second buy period has expired'], ['The buy time has expired', { buyS: 20 }, 'The 20 second buy period has expired'],
+  ['Not enough money ($2700)', { price: 2700, money: 1900 }, 'Need $800 more'], ['Not enough money ($650)', {}, 'Need $650 more'],
+  ['Owned', {}, 'You already own this'], ['Full', {}, 'You already own this'], ['You have a kit', {}, 'You already own this'], ['You already have a Zeus x27', {}, 'You already own this'],
+  ['You have full armor', {}, 'You already have armor'], ['Your vest is full', {}, 'You already have armor'],
+  ['You carry four grenades already', {}, 'You can only carry 4 grenade(s)'], ['Two flashbangs at most', {}, 'You can only carry 2 of this type'],
+  ['You already have a Smoke Grenade', {}, 'You can only carry 1 of this type'], ['One fire grenade at a time (Molotov or Incendiary)', {}, 'You can only carry 1 of this type'],
+  [nadeSideRefusal('incendiary', 't'), {}, 'Not allowed on your current team'], ['AK-47 is a Terrorist weapon', {}, 'Not allowed on your current team'], ['Only CTs use a defuse kit', {}, 'Not allowed on your current team'],
+  ['Already used', {}, 'You cannot buy · already used'], ['No buying while you control a bot', {}, 'You cannot buy'], ['You are dead', {}, 'You cannot buy'], ['Join a team first', {}, 'You cannot buy'],
+  ['Something new from a newer host', {}, 'Something new from a newer host'],
+];
+for (const [m, c, want] of rows) ok(E(m, c) === want, `banner: "${m}" → "${want}"`, E(m, c));
+
+// ── next round minimum: money + the loss bonus your side would get, capped ──
+const d = { money: { ann: 3000, max: 15000 }, loss: { t: 2, ct: 0 }, rules: { max: 16000 } };
+ok(V.nextRoundMin(d, 'ann', 't') === 3000 + 2400, 'Next Round Minimum: $3,000 + the third loss bonus $2,400');
+ok(V.nextRoundMin(d, 'max', 'ct') === 16000, '…capped at the money max');
+ok(V.nextRoundMin(d, 'ann', 'spec') === null, '…none off a side');
+
+// ── the markup ──
+const tile = (id, k, extra = {}) => ({ id, k, name: id.toUpperCase(), price: 1000, state: '', own: false, reason: '', tip: '', cv: 0, art: '<i class="ic"></i>', sell: 0, swap: '', pips: 0, ...extra });
+const model = { d: true, col: -1, cols: [['Gear', [tile('kevlar', 1, { cv: 67, cvKind: 'kevlar' }), tile('helmet', 2)]], ['Pistols', [tile('deagle', 1, { sell: 700, own: true, state: 'own' })]], ['Mid-Tier', [tile('mac10', 1, { pips: 2 })]], ['Rifles', [tile('ak', 1, { state: 'poor' })]], ['Grenades', [tile('flash', 1, { state: 'no', reason: 'You can only carry 2 of this type' })]]],
+  info: { money: '$4,000', label: 'Buy Time Remaining', time: '0:17', min: 5400 }, nav: { d: true } };
+const html = V.renderBuyMenu(model), widths = [...html.matchAll(/class="col[^"]*" data-col="\d" style="width:(\d+%)"/g)].map(m => m[1]);
+ok(widths.join() === '18%,18%,22%,24%,18%', 'renderBuyMenu: column widths in order', widths.join());
+for (const t of ['Buy Time Remaining', 'Next Round Minimum:', 'Re-Buy Previous', 'Auto Buy', 'Refund All', 'Back']) ok(html.includes(t), `renderBuyMenu: "${t}"`);
+ok((html.match(/data-sell=/g) || []).length === 1 && html.includes('data-sell="deagle"'), 'the undo control only on the refundable item');
+ok(/class="card own can-sell"/.test(html) && /class="card poor"/.test(html) && /class="card no" data-card="flash"/.test(html) && /data-no="1"/.test(html), 'tile classes own / poor / no');
+ok(/<i class="cv kevlar">67<\/i>/.test(html), 'the kevlar tile shows the armour now');
+ok(/<span class="pips"><i><\/i><i><\/i><\/span>/.test(html), 'teammate pips: one dot per team mate who carries it');
+ok(!V.renderNav({ d: false }).includes('Refund All') && V.renderNav({ d: false }).includes('data-act="close"'), 'Deathmatch nav: only Back');
+ok(V.renderNav({ d: true, refundOff: true }).includes('data-act="refund-all" disabled'), 'Refund All disabled with nothing to refund');
+ok(/#ar-buy\{--u:min\(calc\(100vh\/1080\)/.test(V.BUYMENU_CSS) && /background:rgba\(0,0,0,\.95\)/.test(V.BUYMENU_CSS) && /body\.gd-bars #ar-buy>div\.bm-root/.test(V.BUYMENU_CSS), 'CSS: CS2 px × --u, rgba(0,0,0,.95), letterbox box beats gd-display\'s old rule');
+ok(/background:rgba\(163,148,14,\.87\)/.test(V.BUYMENU_CSS) && /@keyframes bmPulse/.test(V.BUYMENU_CSS), 'CSS: the mustard failure banner, pulsing');
+ok(/\.bm-ground\{[^}]*height:0;opacity:0/.test(V.BUYMENU_CSS) && /show-ground \.bm-ground\{height:calc\(216\*var\(--u\)\)/.test(V.BUYMENU_CSS), 'CSS: the strip slides open to 216 u');
+
+// ── arena-ui wiring ──
+ok(/R\.querySelectorAll\('\[data-team\]'\)\.forEach\(b => b\.onclick = \(\) => b\.dataset\.team !== 'auto' \? act\(\{ type: 'team', team: b\.dataset\.team \}, picked\)/.test(ui) && /const picked = r => \{ if \(!r\?\.error\) teamMenu\(false\); \};/.test(ui) && (ui.match(/, picked\)/g) || []).length >= 2 && /act\(null, picked, r\)/.test(ui), 'M menu: T, CT, Spectate and Auto-select close it once the host accepts');
+ok(/if \(e\.code === 'Escape' && \(col >= 0 \|\| slotPick\)\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); col = -1;/.test(ui), 'Esc leaves the column first (capture, before lab.js closes the menu)');
+ok(!/lastNear/.test(ui) && /if \(buyOpen\) groundStrip\(false\);/.test(ui), 'the 160 ms tick redraws only the strip (no whole-menu rebuild on nearby items)');
+ok(/gdPlay\('ui\.buy'\)/.test(ui) && /gdPlay\('ui\.buy\.fail'\)/.test(ui) && /gdPlay\('ui\.menu'\)/.test(ui), 'CS2 menu sounds: buy, failure, column select');
+ok(/!buyOpen && ph === 'freeze'/.test(ui), 'team equipment panel hidden while the buy menu is open (the pips replace it)');
+ok(/async function refundAll\(\) \{ const n = refundable\(\)\.length \+ 1;/.test(ui), 'Refund All: the existing refund action repeated, bounded');
+
+// ── the pickup prompt (CS2 hudreticle #TargetID) ──
+ok(V.pickupPromptHTML({ verb: 'pickup', name: 'AK-47 | Redline', rarity: 'Classified' }) === '<span style="color:#6a6156">[E] Pick up</span> <span style="color:#d32ce6">AK-47 | Redline</span>', 'prompt: "[E] Pick up AK-47 | Redline" in CS2\'s colours');
+ok(V.pickupPromptHTML({ verb: 'swap', name: 'AWP', key: 'F' }).startsWith('<span style="color:#6a6156">[F] Swap for</span> <span style="color:#ded6cc">AWP'), 'prompt: swap wording, the bound key, the stock colour');
+ok(V.pickupPromptHTML({ verb: 'lookat', name: 'Zeus x27' }) === '<span style="color:#ded6cc">Zeus x27</span>', 'prompt: name only when it cannot be taken');
+ok(/top:calc\(var\(--gd-view-top,0px\) \+ 580\*/.test(V.TARGETID_CSS) && /font:700 calc\(22\*/.test(V.TARGETID_CSS) && /mix-blend-mode:plus-lighter/.test(V.TARGETID_CSS), 'prompt CSS: y 580 of 1080, 22 px bold, additive (CS2 .targetid)');
+
+console.log(fails ? `FAIL: gd-buymenu · ${fails} of ${n}` : `PASS: gd-buymenu · ${n} checks`); process.exit(fails ? 1 : 0);

@@ -12,7 +12,7 @@ const [root, out, ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: 
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'ASPC01', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'as-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: O.headless === '1', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: O.headless === '1', args: ['--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [], shots = [], perf = {};
 const near = (a, b, e) => Math.abs(a - b) <= e;
 const VFOV = 2 * Math.atan(.75) * 180 / Math.PI, hfov = a => 2 * Math.atan(Math.tan(VFOV * Math.PI / 360) * a) * 180 / Math.PI;

@@ -14,7 +14,7 @@ if (!exe) { console.error('usage: node tests/browser/desktop-smoke.mjs <path-to-
 // (GD_INFRA_IMPORT=skip: never the copy-from-Infra-Simulator question; the temporary folder has no Infra Simulator beside it anyway)
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE')), GD_INFRA_IMPORT: 'skip' };
 const port = 9400 + Math.floor(Math.random() * 400), userDir = path.join(mkdtempSync(path.join(os.tmpdir(), 'gd-smoke-')), 'Global Defensive'); mkdirSync(userDir);
-const app = spawn(exe, [...(process.env.SMOKE_ARGS ? process.env.SMOKE_ARGS.split(' ') : []), '--remote-debugging-port=' + port, '--user-data-dir=' + userDir], { stdio: 'ignore', env });
+const app = spawn(exe, [...(process.env.SMOKE_ARGS ? process.env.SMOKE_ARGS.split(' ') : []), '--mute-audio', '--remote-debugging-port=' + port, '--user-data-dir=' + userDir], { stdio: 'ignore', env });
 const samePath = (a, b) => { try { const r = p => realpathSync.native(p).toLowerCase(); return r(a) === r(b); } catch { return false; } };   // (Windows: 8.3 short names, any case)
 let exited = null; app.on('exit', code => { exited = { code, at: Date.now() }; });
 const report = { platform: process.platform + ' ' + os.release(), cpu: os.cpus()[0]?.model, checks: [], errors: [] };

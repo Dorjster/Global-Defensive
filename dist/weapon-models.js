@@ -269,7 +269,7 @@ async function loadReal(id, src = { file: n => REAL_DIR + n, fit: REAL_FIT[id] |
     const P = f32(pt.count * 3); o -= pt.count * 12; for (let i = 0; i < P.length; i += 3) if (front(P[i + 2])) { mx += P[i]; my += P[i + 1]; mn++; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(f32(pt.count * 3), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(f32(pt.count * 3), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(f32(pt.count * 2), 2));
     const [map, normalMap, orm] = await Promise.all([tex(pt.name, 'base', true), tex(pt.name, 'normal'), tex(pt.name, 'orm')]);
-    const glass = id === 'molotov' && pt.name === 'bottle', mat = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, metalness: orm ? 1 : 0, roughness: 1, transparent: glass, opacity: glass ? .55 : 1, envMapIntensity: .9 });
+    const glass = id === 'molotov' && pt.name === 'bottle', mat = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, metalness: orm ? 1 : fit.vmdl ? .3 : 0, roughness: orm ? 1 : fit.vmdl ? .5 : 1,   /* (b6 ITEMS: CS2's own file with no ORM picture — world_missing.py's: the first-person set's own material values, build_set.py cs2_weapon, so the gun on the floor has the sheen of the one in your hands) */ transparent: glass, opacity: glass ? .55 : 1, envMapIntensity: .9 });
     mat.userData.shared = true; geo.userData.shared = true; const m = new THREE.Mesh(geo, mat); m.castShadow = true; inner.add(m);
     // The default knives' blade mask (CS2's star knives carry theirs in vertex colours; these files none, so a skin
     // painted their handles wherever the texture was grey — 29 % of the CT's, 54 % of the T's): the files stand blade
@@ -342,6 +342,13 @@ export const CS2_FIT = {
   // CS2's molotov (export_missing.py molotov: the bottle, rag and liquid hull on the bottle's texture, no lighter, no flame
   // card — it was the CC0 bottle): by its origin, CS2's hand point round the bottle's middle, neck up as in its file.
   molotov: { at: [0, 0, 0] },
+  // (b6 ITEMS: CS2's own world models of the guns and grenades that had only a CS2 first-person set — tools/cs2-fp/world_missing.py,
+  // the same CS2 mesh and picture as in your hands, not the CC0 stand-ins: the Galil a tinted AK, the SG 553 an AK with a
+  // tube, the grenades the old cans. Guns held by CS2's own hand point, the bind position of the file's ag1_hand_r bone
+  // (file cm, measured from each file's inverse bind matrices; the P90's file has its origin under the gun); grenades by their origin.)
+  galil: { at: [0, -1.2, -6.2], gun: true }, sg553: { at: [0, -2.6, -8.8], gun: true }, ssg08: { at: [0, -.8, -.6], gun: true }, mac10: { at: [0, -.8, -11.9], gun: true }, ump45: { at: [0, -1.7, -7.3], gun: true },
+  p90: { at: [0, 3.2, -18.3], gun: true }, smg: { at: [0, -2.5, -.8], gun: true }, xm1014: { at: [0, -.1, 6], gun: true }, shotgun: { at: [0, 1.7, -3], gun: true }, lmg: { at: [0, 0, 0], gun: true },
+  he: { at: [0, 0, 0] }, flash: { at: [0, 0, 0] }, smoke: { at: [0, 0, 0] },
   knife: { at: [0, 4.1, 0], rot: [-Math.PI / 2, Math.PI / 2, 0] }, 'knife-t': { at: [0, 3.4, 0], rot: [-Math.PI / 2, Math.PI / 2, 0] }, karambit: { at: [0, 0, 0] }, c4: { at: [0, -2.5, 0] }, kit: { at: [0, 0, 0] },
 };
 const fromFile = new Set();
@@ -357,8 +364,8 @@ export function loadRealWeapons() {
   if (typeof fetch !== 'function' || typeof document === 'undefined') return Promise.resolve(0);
   const one = (id, f, fallback) => f(id).then(m => { real.set(id, skinReady(id, m)); cache.delete(id); RESTS.delete(id); for (const k in VARIANTS) if (VARIANTS[k].base === id) RESTS.delete(k); /* (a variant rests as its base; the other poses measured stay) */ if (m.userData.muzzle) MUZZLE[id] = m.userData.muzzle; }, e => { console.warn('model', id, e?.message); fromFile.delete(id); return fallback && one(id, fallback); });
   return realLoading ??= userAssets().then(ua => {
-    const own = ua.models.weapons || {}, file = id => ({ file: n => userAssetURL(ua, 'weapons/' + n), fit: { ...(CS2_FIT[id] || { at: [0, 0, 0], gun: true }), maps: { main: own[id].maps || [] } } });
-    for (const id of Object.keys(own)) fromFile.add(id);
+    const own = ua.models.weapons || {}, file = id => ({ file: n => userAssetURL(ua, 'weapons/' + n), fit: { ...(CS2_FIT[id] || { at: [0, 0, 0], gun: true }), maps: { main: own[id].maps || [] }, ...(CS2_VMDL.has(id) ? { vmdl: true } : {}) } });
+    for (const id of Object.keys(own)) { fromFile.add(id); if (isVmdl(own[id])) CS2_VMDL.add(id); }
     const builtIn = id => REAL_FIT[id] ? loadReal : QGUNS[id] ? loadQ : null;
     return Promise.all([...new Set([...Object.keys(REAL_FIT), ...Object.keys(QGUNS), ...Object.keys(own)])].map(id => own[id] ? one(id, i => loadReal(i, file(i)), builtIn(id)) : one(id, builtIn(id))));
   }).then(() => real.size);
@@ -379,8 +386,14 @@ export function registerModel(id, g) { prepareModel(g, { model: id, uv: 'cs2', t
 // its program from the start — a skin appearing in play compiles nothing), its pattern fitted along it. CS2's own
 // world models of these guns carry CS2's HD UV0 (V flipped at import), so imported CS2 finishes fit them (measured,
 // uv-fit world_vs_hd: IoU ≥ 0.99); the others (Glock, Tec-9 …) draw the finish's built-in stand-in.
+// b6 ITEMS: every model converted from CS2's own .vmdl on this computer (tools/cs2-fp world_bin.py: export_missing.py's AUG,
+// P2000, Dual Berettas, R8, Zeus, MAG-7, Sawed-Off, SCAR-20, G3SG1; world_missing.py's Galil, SG 553, SSG 08, MAC-10, UMP-45,
+// P90, MP5-SD, XM1014, Nova, M249) carries CS2's HD UV0, V flipped as the zips' are: CS2's finish fits it as in your
+// hands (it drew the finish's built-in stand-in on the floor and in other hands). Known by the manifest's 'from'.
+const CS2_VMDL = new Set(); export const isVmdl = entry => /^CS2:/.test(entry?.from || '');
+export const worldUv = id => fromFile.has(id) && (CS2_UV.has(id) || CS2_VMDL.has(id)) ? 'cs2flip' : null;
 const CS2_UV = new Set(['ak', 'm4', 'm4s', 'sniper', 'deagle', 'usps', 'famas', 'mp7', 'mp9', 'bizon', 'cz75', 'fiveseven', 'p250', 'negev']), NO_SKIN = new Set(['he', 'flash', 'smoke', 'molotov', 'decoy', 'incendiary', 'c4', 'kit']);
-const skinReady = (id, m) => NO_SKIN.has(id) ? m : prepareModel(m, { model: id, uv: fromFile.has(id) && CS2_UV.has(id) ? 'cs2flip' : null, tier: 'tp', paintAll: id === 'karambit' && !fromFile.has(id) });   // (the CC0 karambit's blade picture is red — the Ruby — so "paint only the grey steel" left it bare: painted all over)
+const skinReady = (id, m) => NO_SKIN.has(id) ? m : prepareModel(m, { model: id, uv: worldUv(id), tier: 'tp', paintAll: id === 'karambit' && !fromFile.has(id) });   // (the CC0 karambit's blade picture is red — the Ruby — so "paint only the grey steel" left it bare: painted all over)
 const RESTS = new Map(), restBox = new THREE.Box3(), REST_TRIES = [[0, Math.PI / 2], [0, 0], [Math.PI / 2, 0]];   // (on its side first: a tie keeps the barrel level)
 export function groundRest(id) { let r = RESTS.get(id); if (r) return r; const m = weaponModel(id, 1);
   for (const [x, z] of REST_TRIES) { m.rotation.set(x, 0, z); m.updateMatrixWorld(true); restBox.setFromObject(m, true); if (!Number.isFinite(restBox.min.y)) continue; const h = restBox.max.y - restBox.min.y;

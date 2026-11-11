@@ -317,11 +317,46 @@ export function bladeMask(o) {
 // (no variants): its old rule — a knife's rare draw 1 in 9 (DRAW_RARE), lookat02 1 in 3, gd-knives.js INSPECT_DRAW_S —
 // and no windows: F restarts at any time, a held F plays the inspect once.
 export const pickW = (w, r = Math.random()) => { let s = 0; for (const x of w) s += x; let x = r * s; for (let i = 0; i < w.length; i++) if ((x -= w[i]) < 0) return i; return w.length - 1; };
+// b6 INSPECT (b5/inspect fix-spec): every draw and inspect as CS2's view-model graphs play them.
+// INSPECT_REPRESS — what a press does while an inspect plays: 'loop' (CS2's inspect_should_loop latch: at the outro it
+// goes back round the loop — the Deagle's lookat02 keeps spinning while F or R is tapped, the user's CS2 observation;
+// medium confidence, the C++ is not in the extract) or 'restart' (the graph-only reading: every press a ForceRestart).
+// INSPECT_PENDING — a press a draw's or a shot's WPN_BLOCK_INSPECT refused fires when the window ends (m_bInspectPending;
+// medium-low). One line each to flip if a real-CS2 capture says otherwise.
+export const INSPECT_REPRESS = 'loop';
+let repress = INSPECT_REPRESS; export const setInspectRepressForTest = m => { repress = m === 'restart' ? 'restart' : INSPECT_REPRESS; };   // (tests: both readings)
+export const INSPECT_PENDING = true;
+export const EASE = { lin: x => x, ioq: x => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2 };   // (CS2's Linear, InOutQuad)
+const NADES = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy']), KNIVES = new Set(['knife', 'knife-t', 'bayonet', 'flip', 'm9', 'skeleton', 'nomad', 'stiletto']);
+// Each item's blends, [seconds, ease], from its CS2 graphs (cs2-spec §3): enter (idle → inspect), re (ForceRestart; reForce
+// false: the Butterfly's and Talon's cannot be forced while one runs), drawOut (out of a draw past its USE_DRAW window),
+// drawIn (inside it: the Draw version; drawInT — the Talon's starts 0.1 s in; drawInMatch — the Karambit's at the draw's
+// time + 0.18 s), fix (the Transition Fix version), exit (inspect → idle at WPN_ACTION_COMPLETE).
+export const INSPECT_PROFILES = {
+  gun:       { enter: [.3, 'ioq'], re: [.3, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
+  r8:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.1, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
+  cz:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
+  knife:     { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
+  butterfly: { enter: [.2, 'lin'], re: [.2, 'ioq'], reForce: false, drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
+  talon:     { enter: [.3, 'lin'], re: [.2, 'ioq'], reForce: false, drawOut: [.4, 'lin'],  drawIn: [.1, 'lin'], drawInT: .1, fix: [.15, 'lin'], exit: [.3, 'ioq'] },
+  karambit:  { enter: [.2, 'lin'], re: [.2, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], drawInMatch: .18, fix: [.2, 'lin'], exit: [.3, 'ioq'] },
+  nade:      { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
+  c4:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
+};
+export const inspectProfile = id => { id = String(id || '').replace(/^cs2_/, '');
+  return NADES.has(id) ? 'nade' : id === 'c4' ? 'c4' : id === 'butterfly' ? 'butterfly' : id === 'talon' ? 'talon' : id === 'karambit' ? 'karambit'
+    : id === 'revolver' ? 'r8' : id === 'cz75' || id === 'elite' ? 'cz' : KNIVES.has(id) ? 'knife' : 'gun'; };
+export const INSPECT_COMPLETE = .1;   // (WPN_ACTION_COMPLETE: the inspects' TimeRemaining ≤ 0.1 s)
+const EXIT_OTHER = [.18, 'lin'], POOL_MAX = 16, BLEND_DROP = .01;   // (any other one-shot back to idle, as before; the action pool — buildAuthored play)
+// A state's own WPN_BLOCK_INSPECT (the Butterfly's Deploying state: TimeElapsed ≤ 0.24 s, on both draws) — the fallback for
+// a set installed before export_missing.py carried it into the manifest (merged only where the clip has no block).
+export const STATE_BLOCK = { butterfly: { draw: [[0, .24]], draw2: [[0, .24]] } };
 const okN = x => typeof x === 'number' && Number.isFinite(x) && x >= 0, okSpan = a => Array.isArray(a) && a.length === 2 && okN(a[0]) && okN(a[1]) && a[1] > a[0];
 export function inspectVariants(v, has, id = '') {
   const t = {}, src = v?.t && typeof v.t === 'object' ? v.t : {};
   for (const k of Object.keys(src).slice(0, 64)) { const x = src[k]; if (!has(k) || !x || typeof x !== 'object') continue; const o = {}, b = Array.isArray(x.block) ? x.block.filter(okSpan).slice(0, 16) : [];
-    if (b.length) o.block = b; if (okSpan(x.loop)) o.loop = x.loop; if (okSpan(x.useDraw)) o.useDraw = x.useDraw; if (o.block || o.loop || o.useDraw) t[k] = o; }
+    if (b.length) o.block = b; if (okSpan(x.loop)) o.loop = x.loop; if (okSpan(x.useDraw)) o.useDraw = x.useDraw; if (okSpan(x.useFix)) o.useFix = x.useFix; if (o.block || o.loop || o.useDraw || o.useFix) t[k] = o; }   // (b6: useFix — WPN_INSPECT_USE_FIXUP_VERSION)
+  { const sb = STATE_BLOCK[String(id || '').replace(/^cs2_/, '')]; if (sb && v) for (const k of Object.keys(sb)) if (has(k) && !t[k]?.block) t[k] = { ...t[k], block: sb[k] }; }   // (b6: D5 — the Butterfly's deploy block on a set from before)
   const list = (base, w) => Array.isArray(w) && w.length <= 8 && w.every(okN) ? w.map((x, i) => [i ? base + (i + 1) : base, x]).filter(([n, x]) => x > 0 && has(n)) : [];
   let draw = list('draw', v?.draw), inspect = list('inspect', v?.inspect); const cs2 = !!v && (inspect.length > 0 || Object.keys(t).length > 0);
   if (!draw.length) draw = has('drawrare') ? [['drawrare', DRAW_RARE], ['draw', 9 - DRAW_RARE]] : [['draw', 1]];   // (the old sets' rule: the rare one first, as drawPick had it)
@@ -383,20 +418,43 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
         for (const t of [old, oldOrm]) { const i = textures.indexOf(t); if (i >= 0) textures.splice(i, 1); } textures.push(kbase.color, kbase.orm); }   // (3b: a set's own ORM too — retexture_sets.py — never uploaded unused)
       prepareSkins([m], { model: id, uv: 'cs2', tier: 'fp', M: best ? fitSkinned(best, root) : undefined, hasUv: !!best?.geometry.attributes.uv }); if (env) { m.envMap = env; m.envMapIntensity = 1; } }
     if (a) a.stop(); }
-  const reloading = () => !!cur && (cur === mixer.existingAction(clip('reload')) || (!!clip('reloadempty') && cur === mixer.existingAction(clip('reloadempty'))));   // (v53 GUNS: either reload clip)
+  const curName = () => cur ? cur.getClip().name : '';
+  const reloading = () => { const n = curName(); return n === 'reload' || (n === 'reloadempty' && !!clip('reloadempty')); };   // (v53 GUNS: either reload clip; b6: by name — a pooled twin of the clip is the same clip)
   const idleName = o => o.empty && clip('idleempty') ? 'idleempty' : 'idle';
-  let cur = null, until = 0, bobT = 0, bobA = 0, breathT = 0, drawnAt = -Infinity; const hm = new THREE.Matrix4();
+  // (b6 INSPECT) Every clip timer here runs on the ANIMATION clock — clock (s), advanced by update's dt, the dt the mixer
+  // gets — never the wall clock: lab.js clamps dt below 20 fps, and a wall-clock end cut a clip short (the Deagle's spin at
+  // 3.3 s of 8.5 at 11 fps, a draw at 0.6 s). until / drawnAt / shellPlan.t0: ms on that clock (cnow).
+  let cur = null, until = 0, bobT = 0, bobA = 0, breathT = 0, drawnAt = -Infinity, clock = 0; const hm = new THREE.Matrix4(), cnow = () => clock * 1000;
   // (v53 INSPECT) Its CS2 variants (inspectVariants above), the draw that played (its USE_DRAW_VERSION window), F held
   // (weapons.js inspectHeld → inspectHold: the loop), the loops gone round (weapons.js: the sounds from the loop's mark).
-  const V = inspectVariants(meta?.variants, n => !!clip(n), id), isInsp = n => !!n && n.startsWith('inspect'), twins = new Map();
+  const V = inspectVariants(meta?.variants, n => !!clip(n), id), isInsp = n => !!n && n.startsWith('inspect'), P = INSPECT_PROFILES[inspectProfile(id)];
   const blocked = (n, t) => { const b = V.t[n]?.block; if (b) for (let i = 0; i < b.length; i++) if (t >= b[i][0] && t < b[i][1]) return true; return false; };
-  // (a re-press that rolls the clip already playing: three.js cannot fade an action into itself, so a twin of the clip —
-  // the same tracks, shared, its own action — takes the 0.3 s blend, as CS2's ForceRestart blends)
-  const twin = c => { let t = twins.get(c); if (!t) { t = new THREE.AnimationClip(c.name, c.duration, c.tracks, c.blendMode); twins.set(c, t); twins.set(t, c); } return t; };
-  let drawName = 'draw', inspHold = false, loops = 0, loopS = 0, loopAt = 0;
+  const hasVer = sfx => V.inspect.some(d => !!clip(d[0].replace('inspect', sfx)));
+  // (b6 INSPECT) shouldLoop: CS2's inspect_should_loop latch (a re-press during the inspect, F2); pending: m_bInspectPending
+  // (a press a draw's / shot's WPN_BLOCK_INSPECT refused, fired when the window ends on the same clip, F5).
+  let drawName = 'draw', inspHold = false, loops = 0, loopS = 0, loopAt = 0, shouldLoop = false, pending = false, pendingClip = '', inspMs = 0, inspFrom = 0;
   const shellPlan = { a: null, t0: 0, intro: 0, loop: 0, n: 0, dur: 0 };   // (v53 GUNS8 final: a shotgun's shell-by-shell reload clip, looped per shell — reload(), update(); one object, reused)
-  const play = (n, { once = false, fade = .12, ms = 0, again = false } = {}) => { let c = clip(n); if (!c) return 0; if (again && cur && cur.getClip().name === n && fade > 0) c = cur.getClip() === c ? twin(c) : c; const a = mixer.clipAction(c);   /* (again: v53 INSPECT — the twin) */ a.reset(); a.enabled = true; a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.timeScale = ms ? c.duration * 1000 / ms : 1;
-    if (cur && cur !== a && fade > 0) a.crossFadeFrom(cur, fade, false); else if (cur && cur !== a) cur.stop(); a.play(); cur = a; return c.duration * 1000 / a.timeScale; };
+  // (b6 INSPECT) Our own weighted crossfade, eased (CS2's Linear / InOutQuad), over an action POOL: up to POOL_MAX actions
+  // per clip (the clip's own and twins sharing its tracks — three.js cannot fade an action into itself), so a restart
+  // never reset()s an action still fading out (that killed its weight: pops of up to 16° in a frame). live: the actions
+  // with weight; a new play fades every one of them out together (their weights renormalised to 1, a trace under
+  // BLEND_DROP stopped). Weights only through setEffectiveWeight (no three.js fades or warps). The R8's additive prepare
+  // layer stays out of the pool and of live. BL: one object, reused (no allocation per frame or per play).
+  const pool = new Map(), live = new Set(), BL = { on: false, to: null, A: [], W: [], t: 0, d: 0, ease: EASE.lin, restart: false };
+  const freeAction = c => { let L = pool.get(c); if (!L) pool.set(c, L = [mixer.clipAction(c)]);
+    for (let i = 0; i < L.length; i++) if (!live.has(L[i])) return L[i];
+    if (L.length < POOL_MAX) { const tc = new THREE.AnimationClip(c.name, c.duration, c.tracks, c.blendMode); tc.uuid = c.uuid + '~' + L.length; const a = mixer.clipAction(tc); L.push(a); return a; }   // (its own uuid, never a random one: a pinned Math.random made twins collide)
+    let m = L[0]; for (const x of L) if (x.getEffectiveWeight() < m.getEffectiveWeight()) m = x; return m; };   // (last resort: the faintest)
+  const play = (n, { once = false, fade = .12, ease = 'lin', ms = 0, at = 0, restart = false } = {}) => { const c = clip(n); if (!c) return 0; const a = freeAction(c);
+    const hold1 = once || !(c.duration > 1e-4); live.delete(a); a.reset(); a.enabled = true; a.setLoop(hold1 ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = hold1;   /* (a one-frame pose — a CS2 idle — held: LoopRepeat over 0 s made its time NaN) */ a.timeScale = ms ? c.duration * 1000 / ms : 1; a.time = Math.min(Math.max(0, +at || 0), c.duration); a.play();
+    BL.A.length = BL.W.length = 0; let sum = 0;
+    for (const b of live) { const w = b.getEffectiveWeight(); if (fade > 0 && w >= BLEND_DROP) { BL.A.push(b); BL.W.push(w); sum += w; } else { b.stop(); live.delete(b); } }
+    if (BL.A.length) { for (let i = 0; i < BL.W.length; i++) { BL.W[i] /= sum; BL.A[i].setEffectiveWeight(BL.W[i]); } a.setEffectiveWeight(0); BL.on = true; BL.to = a; BL.t = 0; BL.d = fade; BL.ease = EASE[ease] || EASE.lin; BL.restart = restart; }
+    else { a.setEffectiveWeight(1); BL.on = false; BL.to = null; BL.restart = false; }
+    live.add(a); cur = a; return (c.duration - a.time) * 1000 / a.timeScale; };
+  const blendStep = dt => { if (!BL.on) return; BL.t += dt; const k = BL.ease(Math.min(1, BL.t / BL.d)); BL.to.setEffectiveWeight(k); for (let i = 0; i < BL.A.length; i++) BL.A[i].setEffectiveWeight(BL.W[i] * (1 - k));
+    if (k >= 1) { for (let i = 0; i < BL.A.length; i++) { BL.A[i].stop(); live.delete(BL.A[i]); } BL.A.length = BL.W.length = 0; BL.on = false; BL.to = null; BL.restart = false; } };
+  const unlatch = () => { pending = false; shouldLoop = false; };
   return {
     root, authored: true, get vfov() { return cs2Cam ? vmVfov() : rawVfov; }, rawVfov, textures, worn,   // (v53 GUNS G1: vfov — vertical degrees, the preset's live value in Global Defensive; rawVfov the file's, for the other modes: weapons.js fitHand)
     weaponMats: (prepareSkins(weaponMats), weaponMats),
@@ -406,7 +464,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     // its rare draw_<k> 1 time in 9 — viewmodel_knife.vnmgraph DeployOptions, weights [1, 8, 1] over draw, draw2, none)
     // (v53 INSPECT: every CS2 draw, by its weight — CS2 re-rolls it on each deploy; a set from before: as above)
     drawPick() { return V.draw[pickW(V.drawW)][0]; },
-    hold(id, { draw = true, team = 'ct', gloves = null, drawClip = 'draw' } = {}) { if (sleeves.ct) sleeves.ct.visible = team !== 't'; if (sleeves.t) sleeves.t.visible = team === 't'; wearSide(worn, team, gloves); const dn = clip(drawClip) ? drawClip : 'draw'; drawnAt = draw ? now() : -Infinity; drawName = dn; until = draw && clip(dn) ? now() + play(dn, { once: true, fade: 0 }) : (play(idleName(this), { fade: 0 }), 0); },   // (v53 GUNS: held open when empty)
+    hold(id, { draw = true, team = 'ct', gloves = null, drawClip = 'draw' } = {}) { if (sleeves.ct) sleeves.ct.visible = team !== 't'; if (sleeves.t) sleeves.t.visible = team === 't'; wearSide(worn, team, gloves); const dn = clip(drawClip) ? drawClip : 'draw'; drawnAt = draw ? cnow() : -Infinity; drawName = dn; unlatch(); until = draw && clip(dn) ? cnow() + play(dn, { once: true, fade: 0 }) : (play(idleName(this), { fade: 0 }), 0); },   // (v53 GUNS: held open when empty)
     // v53 GUNS (G7, open-B#12): CS2's empty magazine — the last shot plays fireempty (shoot_empty_*: the slide locks back),
     // the set then idles in idleempty (idle_slide_back_*) while the magazine is empty (weapons.js setEmpty, each frame),
     // and a reload from 0 plays reloadempty (reload_empty_*: weapons.js picks it, its own sounds too). A set without them
@@ -415,7 +473,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     setCharge(f, ready = f >= 1) { if (!meter) return false; const st = ready ? 99.9 : Math.floor(Math.min(1, Math.max(0, +f || 0)) * 99), tint = ready ? 1 : Math.round((.7 + ((now() / 1000 * 6) % 1) * .3) * 50) / 50;
       if (st !== meterStep) { meterStep = st; if (meter.map) meter.map.offset.x = ready ? .9 : st / 128; }   // (offset only: the texture's matrix follows by itself — no upload)
       if (tint !== meterTint) { meterTint = tint; meter.color.setScalar(tint); } return true; },
-    empty: false, setEmpty(v) { v = !!v; if (v === this.empty) return; this.empty = v; if (!until && cur && (cur === mixer.existingAction(clip('idle')) || cur === mixer.existingAction(clip('idleempty')))) play(idleName(this), { fade: .12 }); },
+    empty: false, setEmpty(v) { v = !!v; if (v === this.empty) return; this.empty = v; if (!until && cur && (curName() === 'idle' || curName() === 'idleempty')) play(idleName(this), { fade: .12 }); },
     hasClip: n => !!clip(n), get clipNow() { return cur ? cur.getClip().name : null; }, get clipTime() { return cur ? cur.time : 0; },   /* (clipTime: tests — v53 GUNS8 final, the shotgun's per-shell loop) */   // (tests: the clip playing now)
     // (v53 GUNS8) The Dual Berettas (CS2's elites graph): right barrel then left — shoot_right1 / shoot_left1, the *last
     // clips on the final round; the R8's secondary (alt): shoot_alt1, the hammer fanned; prepare(): prepare_shoot, the
@@ -423,24 +481,31 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     barrel: 0, lastBarrel: 0,
     fire(last = false, alt = false) { if (reloading()) return; { const pc = clip('prepare'); if (pc?.blendMode === THREE.AdditiveAnimationBlendMode) mixer.existingAction(pc)?.stop(); }   /* (v53 GUNS8: the R8's hammer layer ends with the shot) */ let n = last && clip('fireempty') ? 'fireempty' : 'fire';
       if (clip('fire2')) { this.lastBarrel = this.barrel; n = this.barrel ? 'fire2' : 'fire'; if (last && clip(n + 'last')) n += 'last'; this.barrel = 1 - this.barrel; } else if (alt && clip('firealt')) n = 'firealt';
-      until = now() + play(n, { once: true, fade: .03 }); if (last && (clip('fireempty') || clip('fire2'))) this.empty = true; },
-    prepare() { const c = clip('prepare'); if (!c) return; if (c.blendMode === THREE.AdditiveAnimationBlendMode) { const a = mixer.clipAction(c); a.reset(); a.enabled = true; a.setLoop(THREE.LoopOnce); a.clampWhenFinished = false; a.play(); return; } until = now() + play('prepare', { once: true, fade: .03 }); },   // (v53 GUNS8: the R8's delta clip as a layer — the hammer back over the idle)
+      const cut = isInsp(curName()); unlatch(); until = cnow() + play(n, { once: true, fade: cut ? 0 : .03 }); if (last && (clip('fireempty') || clip('fire2'))) this.empty = true; },   // (b6: out of an inspect a shot cuts at once — CS2's forced 0 s)
+    prepare() { const c = clip('prepare'); if (!c) return; if (c.blendMode === THREE.AdditiveAnimationBlendMode) { const a = mixer.clipAction(c); a.reset(); a.enabled = true; a.setLoop(THREE.LoopOnce); a.clampWhenFinished = false; a.play(); return; } unlatch(); until = cnow() + play('prepare', { once: true, fade: .03 }); },   // (v53 GUNS8: the R8's delta clip as a layer — the hammer back over the idle)
     unprepare() { const c = clip('prepare'); if (!c) return; if (c.blendMode === THREE.AdditiveAnimationBlendMode) mixer.existingAction(c)?.stop(); else if (cur?.getClip() === c) { until = 0; } },   // (v53 GUNS8: the R8's trigger let go before the shot — the hammer forward again)
     // Knife swings: the set's own clip for the swing — CS2's light_miss1 / 2, light_hit1 / 2, light_backstab / 2,
     // heavy_miss1, heavy_hit1, heavy_backstab (weapons.js picks: SWING_CLIP) — else the one it falls back to (a set built
     // before v53 has only 'light' and 'heavy'), else its fire clip. Returns the clip played (its sounds: weapons.js).
-    swing(kind) { let n = kind; while (n && !clip(n)) n = SWING_FALLBACK[n]; n = n || 'fire'; until = now() + play(n, { once: true, fade: .05 }); return n; },
+    swing(kind) { let n = kind; while (n && !clip(n)) n = SWING_FALLBACK[n]; n = n || 'fire'; const cut = isInsp(curName()); unlatch(); until = cnow() + play(n, { once: true, fade: cut ? 0 : .05 }); return n; },
     // Grenades: the pin pulled (held at its end until thrown), then the throw (overhand; a short throw underhand).
-    prime() { if (!clip('prime')) return this.fire(); play('prime', { once: true, fade: .08 }); until = Infinity; },
-    throw(strength) { const n = strength === 'short' && clip('throwlow') ? 'throwlow' : 'throw'; until = clip(n) ? now() + play(n, { once: true, fade: .05 }) : 0; },
+    prime() { if (!clip('prime')) return this.fire(); unlatch(); play('prime', { once: true, fade: .08 }); until = Infinity; },
+    throw(strength) { const n = strength === 'short' && clip('throwlow') ? 'throwlow' : 'throw'; unlatch(); until = clip(n) ? cnow() + play(n, { once: true, fade: .05 }) : 0; },
     // The bomb: planting.
-    plant() { if (clip('plant')) until = now() + play('plant', { once: true, fade: .1 }); },
+    // (b5 anim) CS2's v_c4 'plant' at its own speed (gd-bomb-anim.js: its motion is over at 3.0 s, the host arms at 3.2 s),
+    // started fromMs into it — the host's clock (r.plant.start), so a late start or a spectated plant is where it should be.
+    // → false when the set has no plant clip (weapons.js then animates it: plantPose). stopPlant: let go early — back to
+    // holding the bomb (a short blend), as CS2's arms do.
+    plant(fromMs = 0) { const c = clip('plant'); if (!c) return false; unlatch(); play('plant', { once: true, fade: fromMs > 150 ? .05 : .1 }); const t = Math.min(c.duration, Math.max(0, (+fromMs || 0) / 1000)); cur.time = t; until = cnow() + (c.duration - t) * 1000; return true; },
+    stopPlant() { const c = clip('plant'); if (!c || !cur || curName() !== 'plant') return false; until = 0; play(idleName(this), { fade: .2 }); return true; },
+    get planting() { return !!cur && !!until && cur.getClip().name === 'plant'; },
     reload(ms, emptyMag = false, sh = null) { const n = emptyMag && clip('reloadempty') ? 'reloadempty' : 'reload', c = clip(n);
       // (v53 GUNS8 final, open-B#14: a CS2 shotgun's reload clip is one cycle — intro, one shell's loop, outro. With sh
       // { intro, loop, n } (seconds, CS2's own timing) the arms play it at its own speed and run the loop once per shell,
       // in step with fp-sounds' per-shell schedule, instead of one insert stretched over every shell. update() drives it.)
-      if (sh && c && sh.n > 0 && c.duration > sh.intro + sh.loop + .01) { play(n, { once: true, fade: .1 }); const a = cur; a.timeScale = 0; shellPlan.a = a; shellPlan.t0 = now(); shellPlan.intro = sh.intro; shellPlan.loop = sh.loop; shellPlan.n = sh.n; shellPlan.dur = c.duration; until = now() + (c.duration + (sh.n - 1) * sh.loop) * 1000; return n; }
-      until = now() + play(n, { once: true, fade: .1, ms }); return n; },   // (v53 GUNS: from an empty magazine CS2's reload_empty_*)
+      const fd = isInsp(curName()) ? .2 : .1; unlatch();   // (b6: an inspect cut by the reload — CS2's GLOBAL->Reload, 0.20 s Linear)
+      if (sh && c && sh.n > 0 && c.duration > sh.intro + sh.loop + .01) { play(n, { once: true, fade: fd }); const a = cur; a.timeScale = 0; shellPlan.a = a; shellPlan.t0 = cnow(); shellPlan.intro = sh.intro; shellPlan.loop = sh.loop; shellPlan.n = sh.n; shellPlan.dur = c.duration; until = cnow() + (c.duration + (sh.n - 1) * sh.loop) * 1000; return n; }
+      until = cnow() + play(n, { once: true, fade: fd, ms }); return n; },   // (v53 GUNS: from an empty magazine CS2's reload_empty_*)
     // A shotgun's shell-by-shell reload broken off by a shot (CS2): back to idle so the shot's own clip can play.
     stopReload() { if (reloading()) { until = 0; play(idleName(this), { fade: .08 }); } },
     // (v53 KNIVES: a knife with two CS2 inspects plays lookat01 twice as often as lookat02 — CS2's viewmodel_inspects
@@ -450,31 +515,72 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     // while their draw clip's WPN_INSPECT_USE_DRAW_VERSION event is on: gd-knives.js INSPECT_DRAW_S)
     // (v53 INSPECT: every set with a draw version — the AK, AUG, PP-Bizon, Galil, M9 too — inside the window of the draw
     // that played: its variants' useDraw, else gd-knives.js INSPECT_DRAW_S from its start)
-    canInspectDraw() { if (!V.inspect.some(d => clip(d[0].replace('inspect', 'inspectdraw')))) return false; const e = (now() - drawnAt) / 1000, u = V.t[drawName]?.useDraw; return u ? e >= u[0] && e < u[1] : e < V.legacyDrawS; },
+    canInspectDraw() { if (!hasVer('inspectdraw')) return false; const e = curName().startsWith('draw') ? cur.time : (cnow() - drawnAt) / 1000, u = V.t[drawName]?.useDraw; return u ? e >= u[0] && e < u[1] : e < V.legacyDrawS; },   // (b6: the draw's own clip time — never the wall clock)
     // (v53 INSPECT: with CS2's windows the draw is no bar — CS2 lets F interrupt a deploy outside its WPN_BLOCK_INSPECT
     // windows, which is why its draws carry them; a set from before keeps the old rule: only into a draw version)
     inspectWhileDrawing() { return V.cs2 || this.canInspectDraw(); },
     get cs2Windows() { return V.cs2; },
-    // F: CS2's pick, re-rolled on every press. Ignored inside a WPN_BLOCK_INSPECT window of the clip playing (a swing's
-    // start, a shot, a flourish inside an inspect); pressed again mid-inspect it starts over with a new roll and a 0.3 s
-    // blend (the inspects graph's ForceRestart, InOutQuad 0.3 s; into an inspect 0.2 s, its global transition) — before,
-    // a second F was refused and weapons.js laid a procedural tilt over the clip and cut its sounds after 2.4 s.
-    inspect() { const cn = cur ? cur.getClip().name : '', again = isInsp(cn) && now() < until; if (cur && blocked(cn, cur.time)) return 0;
-      const dr = this.canInspectDraw(); if (!dr && !again && now() < until && !cn.startsWith('fire') && !(V.cs2 && cn.startsWith('draw'))) return 0;
-      let n = V.inspect[pickW(V.inspW)][0];
-      if (dr) { const D = V.inspect.filter(d => clip(d[0].replace('inspect', 'inspectdraw'))); n = D[pickW(D.map(d => d[1]))][0].replace('inspect', 'inspectdraw'); }   // (CS2's 'Draw' state: the same weights over the versions it has)
-      this.inspectClip = n; loops = 0; const ms = play(n, { once: true, fade: again ? .3 : .2, again }); until = now() + ms; return ms; },
-    // F held (weapons.js inspectHeld): at the clip's WPN_INSPECT_OUTRO mark it goes back to its WPN_INSPECT_LOOP mark
-    // (update) — CS2's 'Loop' transition, on inspect_should_loop (medium confidence that this is the held key); let go,
-    // the outro plays out. A set without the windows plays its inspect once, as before.
+    // (b6 INSPECT) F — or R where R inspects (weapons.js) — exactly as CS2's inspects graph (b5/inspect fix-spec §1):
+    //  F1 not inspecting: a new weighted roll (inspect_variation), from 0, the item's enter blend (INSPECT_PROFILES);
+    //     during a draw by the draw's OWN clip time: its USE_FIXUP window → inspectfix<N> (fix blend), its USE_DRAW window
+    //     → inspectdraw<N> where the set has it (drawIn blend, the Talon 0.1 s in, the Karambit time-matched), else the
+    //     plain clip out of the draw (drawOut: the guns' 0.65 s Linear);
+    //  F2 pressed again while it plays (before WPN_ACTION_COMPLETE): the inspect_should_loop LATCH (INSPECT_REPRESS
+    //     'loop') — no restart, no re-roll: at its WPN_INSPECT_OUTRO mark it goes back to WPN_INSPECT_LOOP (update), so
+    //     every tap buys one more loop: the Deagle's lookat02 spins on as long as the taps come; → -1;
+    //  F3 no loop window (a set from before) or 'restart': ForceRestart — a new roll, the re blend (the Butterfly's and
+    //     Talon's not forcible: a press during their restart blend is dropped);
+    //  F4 inside the playing clip's WPN_BLOCK_INSPECT window: ignored (→ 0, the inspect plays on);
+    //  F5 a draw's / shot's block window: PENDING — fires when the window ends on the same clip (INSPECT_PENDING).
+    inspect(src = 'F') { const cn = curName(), t = cur ? cur.time : 0;
+      if (isInsp(cn) && until > cnow()) {
+        if (blocked(cn, t)) return 0;                                                        // F4
+        if (repress === 'loop' && V.t[cn]?.loop) { shouldLoop = true; return -1; }    // F2: the latch
+        if (!P.reForce && BL.on && BL.restart) return 0;                                      // F3: not forcible mid-restart
+        return this._startInspect(P.re, { restart: true }); }                                 // F3: ForceRestart
+      if (cur && blocked(cn, t)) { if (INSPECT_PENDING && src !== 'pending') { pending = true; pendingClip = cn; } return 0; }   // F5
+      if (until > cnow() && !cn.startsWith('draw') && !cn.startsWith('fire')) return 0;        // a reload, swing, throw, plant… (weapons.js guards most)
+      if (cn.startsWith('draw') && until > cnow()) { const w = V.t[cn] || {}, inW = s => !!s && t >= s[0] && t < s[1];
+        if (!V.cs2) return this.canInspectDraw() ? this._startInspect(P.drawIn, { suffix: 'inspectdraw' }) : 0;   // (a set from before: only into its draw version)
+        if (inW(w.useFix) && hasVer('inspectfix')) return this._startInspect(P.fix, { suffix: 'inspectfix' });
+        if (inW(w.useDraw)) return this._startInspect(P.drawIn, { suffix: 'inspectdraw', at: P.drawInMatch != null ? t + P.drawInMatch : P.drawInT || 0 });
+        return this._startInspect(P.drawOut, {}); }
+      return this._startInspect(P.enter, {}); },
+    // One roll (inspect_variation, fresh on every new inspect); the Draw / Transition Fix version of the clip rolled
+    // where the set has it, else that clip itself. Ends (until) at WPN_ACTION_COMPLETE: 0.1 s before the clip's end.
+    _startInspect([fade, ease], { suffix = 'inspect', at = 0, restart = false } = {}) {
+      let n = V.inspect[pickW(V.inspW)][0]; if (suffix !== 'inspect') { const m = n.replace('inspect', suffix); if (clip(m)) n = m; }
+      this.inspectClip = n; loops = 0; unlatch(); inspFrom = Math.max(0, Math.min(at, clip(n).duration - INSPECT_COMPLETE));
+      inspMs = play(n, { once: true, fade, ease, at: inspFrom, restart }); until = cnow() + inspMs - INSPECT_COMPLETE * 1000; return inspMs; },
+    // F held (weapons.js inspectHeld): the latch held on — round the loop until let go, then the outro (a set without
+    // the windows plays its inspect once, as before).
     inspectHold(on) { inspHold = !!on; },
     get inspectLoops() { return loops; }, get inspectLoopS() { return loopS; }, get inspectLoopAt() { return loopAt; },
+    // (b6) weapons.js: inspectActive — an inspect on screen before its WPN_ACTION_COMPLETE (its sounds' end); inspectMs /
+    // inspectFrom — the last start (ms long from inspectFrom s in: a time-matched start's sounds from there);
+    // inspectPending (F5); cancelPending — a shot, swing, reload, throw, plant, defuse, switch; cancelInspect — scoped in
+    // (CS2's weapon_ironsight_amount > 0 transition: a 0 s cut). clock: the animation clock (s; tests).
+    get inspectActive() { return isInsp(curName()) && until > cnow(); }, get inspectMs() { return inspMs; }, get inspectFrom() { return inspFrom; },
+    get inspectPending() { return pending; }, get inspectLatched() { return shouldLoop; }, get clock() { return clock; }, get blending() { return BL.on; },
+    get liveActions() { return live; },   // (tests: the pooled actions with weight — their sum stays 1)
+    cancelPending() { unlatch(); },
+    cancelInspect() { unlatch(); if (!isInsp(curName())) return false; until = 0; play(idleName(this), { fade: 0 }); return true; },
     twirl() {},
     update(dt, speed = 0) {
-      if (until && now() >= until) { until = 0; play(idleName(this), { fade: .18 }); }   // (v53 GUNS: idleempty while the magazine is empty)
-      if (inspHold && until && cur) { const n = cur.getClip().name, L = isInsp(n) ? V.t[n]?.loop : null; if (L && cur.time < L[1] && cur.time + dt * cur.timeScale >= L[1]) { cur.time -= L[1] - L[0]; until += (L[1] - L[0]) * 1000; loops++; loopS = L[1] - L[0]; loopAt = L[0]; } }   // (v53 INSPECT: F held — round the loop, no blend: CS2's MatchSyncEventID, 0 s)
-      if (shellPlan.a) { if (cur !== shellPlan.a) shellPlan.a = null; else { const P = shellPlan, e = (now() - P.t0) / 1000; P.a.time = e < P.intro ? e : e < P.intro + P.n * P.loop ? P.intro + (e - P.intro) % P.loop : Math.min(P.dur, e - (P.n - 1) * P.loop); } }   // (v53 GUNS8 final: intro, the loop once per shell, outro — at the clip's own speed)
+      clock += dt; blendStep(dt);
+      // (b6 INSPECT, F7) The latch (or F held): crossing WPN_INSPECT_OUTRO this frame → back to WPN_INSPECT_LOOP by the
+      // overshoot; latched while the outro already plays → back at once. 0 s, no blend (CS2's Loop: MatchSyncEventID). The
+      // end moves with it; weapons.js restarts the sounds from the loop's mark (inspectLoops).
+      { const n = curName(), L = until && isInsp(n) ? V.t[n]?.loop : null;
+        if (L && (shouldLoop || inspHold)) { const ts = cur.timeScale || 1, t0 = cur.time, t1 = t0 + dt * ts, end = cur.getClip().duration - INSPECT_COMPLETE; let to = -1;
+          if (t0 < L[1] && t1 >= L[1]) to = Math.max(0, L[0] + (t1 - L[1]) - dt * ts); else if (t0 >= L[1] && t0 < end) to = L[0];
+          if (to >= 0) { cur.time = to; until = cnow() + ((cur.getClip().duration - INSPECT_COMPLETE - to) / ts - dt) * 1000; loops++; loopS = L[1] - L[0]; loopAt = L[0]; if (!inspHold) shouldLoop = false; } } }
+      if (shellPlan.a) { if (cur !== shellPlan.a) shellPlan.a = null; else { const Q = shellPlan, e = (cnow() - Q.t0) / 1000; Q.a.time = e < Q.intro ? e : e < Q.intro + Q.n * Q.loop ? Q.intro + (e - Q.intro) % Q.loop : Math.min(Q.dur, e - (Q.n - 1) * Q.loop); } }   // (v53 GUNS8 final: intro, the loop once per shell, outro — at the clip's own speed)
       mixer.update(dt); if (twists.length) forearmTwist(twists); fpLightTick(dt, root); vmProbeTick(dt, root);   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
+      // The end, on the animation clock (after the mixer: the clip's last frame is shown first): an inspect blends out
+      // from WPN_ACTION_COMPLETE with its item's exit blend (F8); anything else as before (v53 GUNS: idleempty while empty).
+      if (until && cnow() >= until) { const ex = isInsp(curName()) ? P.exit : EXIT_OTHER; until = 0; shouldLoop = false; play(idleName(this), { fade: ex[0], ease: ex[1] }); }
+      if (pending) { if (curName() !== pendingClip) pending = false; else if (!blocked(pendingClip, cur.time)) { pending = false; this.inspect('pending'); } }   // (F5: the window over, the same clip still on screen)
       // Restrained layers on top: a walking bob, and breathing.
       bobT += dt * Math.min(1, speed / 15) * 9; bobA += (Math.min(1, speed / 15) - bobA) * Math.min(1, dt * 8); breathT += dt;
       root.position.set(Math.sin(bobT) * .012 * bobA, -Math.abs(Math.cos(bobT)) * .01 * bobA + Math.sin(breathT * 1.6) * .0025, 0); root.updateMatrixWorld(true);

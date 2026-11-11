@@ -19,7 +19,7 @@ const servers = [];
 async function serve(dir, code) { const s = spawn(process.execPath, ['lan/server.mjs'], { cwd: dir, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: code, HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gms-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] }); servers.push(s);
   return new Promise(r => s.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); })); }
 process.on('exit', () => { for (const s of servers) try { s.kill(); } catch {} });
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [];
 const page = async (base, w = 1100, h = 700, url = '/gd-gallery.html') => { const p = await b.newPage({ viewport: { width: w, height: h } }); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); await p.goto(base + url); return p; };
 const IDS = { guns: null, knives: ['knife', 'knife-t', 'karambit', 'butterfly', 'stiletto', 'm9'], nades: ['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy'], other: ['c4'] };

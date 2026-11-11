@@ -58,13 +58,17 @@ await p.waitForTimeout(200);
 check('the game\'s keys never reach the game behind it (gun unchanged)', await p.evaluate(() => __infra.lab.pistol?.current?.id ?? __infra.lab.pistol?.equipped ?? null) === gunBefore && await p.evaluate(() => __infra.lab.arenaUI.teamOpen), gunBefore);
 const other = s0.mine === 't' ? 'ct' : 't'; await p.keyboard.press(other === 't' ? 'Digit1' : 'Digit2'); await p.waitForTimeout(600);
 const s1 = await S(), pend = await p.evaluate(o => !!document.querySelector(`#ar-team .side.${o}.pend, #ar-team .side.${o}.on`), other);
-check(`${other === 't' ? '1' : '2'}: you move to the other side (in the freeze: next round)`, (s1.pending === other || s1.mine === other) && pend, JSON.stringify({ pending: s1.pending, mine: s1.mine }));
+check(`${other === 't' ? '1' : '2'}: you move to the other side (in the freeze: next round)`, (s1.pending === other || s1.mine === other), JSON.stringify({ pending: s1.pending, mine: s1.mine }));
+check('…and the menu closes itself on the pick (b6: CS2-simple)', await p.evaluate(() => !__infra.lab.arenaUI.teamOpen && document.getElementById('ar-team').hidden));
+await p.evaluate(() => { __infra.lab.campaignUI?.close?.(); __infra.lab.arenaUI.teamMenu(true); }); await p.waitForTimeout(300); check('…M opens it again, the move marked', await p.evaluate(o => !!document.querySelector(`#ar-team .side.${o}.pend, #ar-team .side.${o}.on`), other));
 for (const [w, h, bars] of [[1280, 720, false], [1920, 1080, false], [1366, 768, true]]) {
   await p.setViewportSize({ width: w, height: h }); if (bars) await p.evaluate(async () => { const m = await import('./player-preferences.js'), s = m.loadPreferences(); Object.assign(s, { gdAspect: '4:3', gdScale: 'bars' }); delete s.gdRes; m.savePreferences(s); await new Promise(r => setTimeout(r, 400)); });   // (as gd-aspect-e2e's setVideo)
   await p.waitForTimeout(400); const fit = await p.evaluate(() => { const r = document.querySelector('#ar-team>div').getBoundingClientRect(); const b = document.body.classList.contains('gd-bars') ? document.body.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight }; return { r: [r.left, r.top, r.right, r.bottom].map(Math.round), bars: document.body.classList.contains('gd-bars'), inside: r.left >= b.left - .5 && r.top >= b.top - .5 && r.right <= b.right + .5 && r.bottom <= b.bottom + .5 && r.right <= innerWidth && r.bottom <= innerHeight }; });
   check(`${w}×${h}${bars ? ' (4:3 black bars)' : ''}: the team pick fits the ${bars ? 'picture' : 'window'}`, fit.inside && (!bars || fit.bars), JSON.stringify(fit)); }
 await p.evaluate(async () => { const m = await import('./player-preferences.js'), s = m.loadPreferences(); delete s.gdAspect; delete s.gdScale; m.savePreferences(s); await new Promise(r => setTimeout(r, 300)); });
 await p.setViewportSize({ width: 1280, height: 720 }); await p.screenshot({ path: path.join(out, 'team-menu.jpg'), quality: 70 });
+for (let i = 0; i < 3 && await p.evaluate(() => !!__infra.lab.campaignUI?.gdMenuOpen); i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(300); }   // (b6: the pick closed the menu, and headless Chrome has no pointer lock to go back to, so the game's Esc menu opened: shut first)
+await p.evaluate(() => __infra.lab.arenaUI.teamMenu(true)); await p.waitForTimeout(300);
 await p.keyboard.press('Escape'); await p.waitForTimeout(300);
 check('Esc closes the team pick', await p.evaluate(() => !__infra.lab.arenaUI.teamOpen && document.getElementById('ar-team').hidden));
 // ── live: the panel fades out, the tags show team mates only ────────────────────────────────────────────────────────

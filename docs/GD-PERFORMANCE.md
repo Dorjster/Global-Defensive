@@ -42,6 +42,29 @@ It costs two numbers per frame (ring buffers, no garbage) and rewrites its text 
 - **HUD writes only on change**: score / clock / alive tiles / money / banners (5 Hz) and the hidden Payday HP bar
   (every frame) wrote the same DOM again and again.
 
+## b6: Auto picks Low on integrated graphics (measured)
+
+The reference M3 MacBook Air (1470×956 @ 2, CS2 Dust II / Mirage, 10 players, smokes + molotov + flash + HE + rifle bursts
+every round, `tests/browser/gd-perf-stress.mjs … freeze=8`):
+
+| Preset | fps | frame p50 / p95 / p99 / max (ms) | frames > 33 ms a minute | draw calls / triangles |
+| --- | --- | --- | --- | --- |
+| Low (Dust II) | 60 | 16.7 / 17.4 / 17.6 / 17.8 | 0 | 418 / 1.6 M |
+| Low (Mirage) | 60 | 16.7 / 17.4 / 17.6 / 17.7 | 0 | 473 / 1.0 M |
+| Medium (Dust II, ratio 1.5 → 0.9) | 30–59 (run to run) | 16.7 / 33.3 / 33.7–50 / 34–150 | 23–590 | 750 / 3.2 M |
+
+(p95 17.4 at 60 fps: the display clock's jitter around a 60 Hz refresh — no frame missed a refresh.) Medium could not hold
+60 on this M3 even with its resolution stepped down to 0.9, so **Auto now starts every integrated chip at Low, except
+Apple's M Pro / Max / Ultra** (gd-preset.js `RE_IGPU_STRONG`, `AUTO_RULE` 2: a computer detected Medium by its chip's name
+before b6 reads as Low; a preset chosen in Settings is kept). Medium keeps the 2.8 Mpx pixel budget too now (its composer
+draws every CS2 map): 1.41 instead of 1.5 on a Retina laptop. With Medium chosen, the dynamic resolution steps down at
+freeze time (a real match's 15 s freeze; it needs 3 quiet seconds — `freeze=8` in the harness, its default 2 s never
+gives it one).
+
+Measuring tools: `tests/browser/gd-perf-stress.mjs … dbg=1` (the dynamic resolution's inputs every 3 s), `freeze=<s>`;
+`tests/browser/gd-perf-split.mjs <repo> <out.json> preset=Medium [rows=passes] [ratio=1.41]` (forced-sync cost with parts
+hidden / each post pass off); `tests/browser/gd-perf-heap.mjs <repo> map=dust2 preset=Low` (where the JS memory goes).
+
 ## Windows: what must be checked on a real Windows laptop (not verifiable on the Mac)
 
 Chrome / Edge / the desktop app on Windows draw WebGL through ANGLE → **Direct3D 11**. Each new shader program is

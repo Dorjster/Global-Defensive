@@ -11,7 +11,7 @@ const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { .
 process.on('exit', () => { try { server.kill(); } catch {} });   // (a test that throws never leaves its room running)
 let serr = ''; server.stderr.on('data', d => { serr += d; });
 const base = await new Promise((r, j) => { const t = setTimeout(() => j(Error('no server: ' + serr.slice(-300))), 120000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); r('http://127.0.0.1:' + m[1]); } }); });
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 240) : '')); };
 const errs = [];
 async function play(map) { const p = await b.newPage({ viewport: { width: 1024, height: 640 } }); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());

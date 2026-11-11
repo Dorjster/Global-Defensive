@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+// wallbang-spots.mjs <map.bsp>… — finds the wallbang spots a converted CS2 map offers (thin, tall panels of wood, sheet
+// metal or drywall in its bullets' layer: doors, crates, booths, thin walls) and shoots each straight through at chest
+// height with CS2's guns (dist/arena-maps.js bulletPath, dist/gd-surface-props.js). Prints a table and, with --js <file>,
+// writes tests/data/gd-wallbang-spots.mjs (Hammer points only — no Valve data). Each spot: its nearest callout, the line
+// (a shooter 48 units out on one side → a chest 48 units out on the other), what it crosses and what gets through.
+import { readFileSync, writeFileSync } from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), AM = await import(pathToFileURL(path.join(REPO, 'dist', 'arena-maps.js')).href);
+const argv = process.argv.slice(2), jsOut = argv.includes('--js') ? argv[argv.indexOf('--js') + 1] : null, files = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--js'), PER = 8;
+const GUNS = { AK: [36, 2], AWP: [115, 2.5], USP: [35, 1] }, KIND = m => /wood|crate|cardboard/i.test(m) ? 'wood' : /sheetmetal|metalpanel|metalvent|metal_box|metalvehicle|^metal$/i.test(m) ? 'sheet' : /sheetrock|plaster/i.test(m) ? 'drywall' : null;
+const out = {};
+for (const f of files) { const buf = readFileSync(f), id = JSON.parse(buf.subarray(12, 12 + buf.readUInt32LE(8))).id; AM.useMapFile(id, buf); const M = AM.ARENA_MAPS[id], Hm = M.hammer, U = Hm.U, [W, D] = M.size, boxes = AM.mapBoxes(M, 0, 0); AM.applyMapState(boxes, { doors: {}, broken: {} });
+  const toH = (x, z, y) => [(x + W / 2) / U + Hm.x0, Hm.y1 - (z + D / 2) / U, y / U + Hm.zLow], BP = new AM.BulletPath(), cand = [];
+  for (const b of boxes.bullets) { if (b.mover != null || b.seal) continue; const k = KIND(b.mat); if (!k) continue; const w = (b.maxX - b.minX) / U, d = (b.maxZ - b.minZ) / U, h = (b.y1 - b.y0) / U; if (h < 40 || Math.max(w, d) < 16) continue;
+    const thinX = w <= d, mx = (b.minX + b.maxX) / 2, mz = (b.minZ + b.maxZ) / 2, fl = M.nav?.floorAt?.(mx, mz, b.y0 + 2); const floor = Number.isFinite(fl) && fl >= b.y0 - 8 * U && fl < b.y1 ? fl : b.y0, y = floor + 50 * U; if (y > b.y1 - 2 * U) continue;
+    // a standing shooter's eye 48 HU out on each side, in the open (no box there), on a floor
+    const o = 48 * U, ends = [[thinX ? mx - o : mx, thinX ? mz : mz - o], [thinX ? mx + o : mx, thinX ? mz : mz + o]]; if (!ends.every(([x, z]) => { const g = M.nav?.floorAt?.(x, z, y); return Number.isFinite(g) && Math.abs(g - floor) < 20 * U; })) continue;
+    const res = {}; let crossed = '', nSolid = 0, wood = 0, BPok = false;   // (BPok: the bullet is out of the panel before the target — a line ending inside a wall is no spot; sheet metal at most 8 HU)
+    for (const [g, [dmg, pen]] of Object.entries(GUNS)) { const [ax, az] = ends[0], [bx, bz] = ends[1], L = Math.hypot(bx - ax, bz - az); AM.bulletPath(boxes, ax, y, az, (bx - ax) / L, 0, (bz - az) / L, L, pen, BP, false, dmg); res[g] = +(BP.stop >= L ? dmg * BP.factor(L - 1e-3) : 0).toFixed(1); if (g === 'AK') { crossed = BP.crossed.map(c => `${c.mat} ${((c.t1 - c.t0) / U).toFixed(1)}`).join(' + ') + (BP.stop < L ? ` | stops on ${BP.stopBox?.surf || BP.stopBox?.mat}` : ''); nSolid = BP.crossed.length + (BP.stop < L ? 1 : 0); wood = BP.crossed.filter(c => KIND(c.mat) === k).length; BPok = BP.crossed.every(c => c.t1 < L - 2 * U && (k !== 'sheet' || c.t1 - c.t0 <= 8 * U)); } }
+    if (nSolid !== 1 || !wood || !ends.length) continue; if (!BPok) continue;   // (one solid on the line, the panel itself: a clean spot)
+    const near = M.callouts.reduce((a, c) => { const dd = Math.hypot(c.x - mx, c.z - mz); return dd < a[0] ? [dd, c.name] : a; }, [Infinity, '?'])[1];
+    cand.push({ kind: k, near, area: Math.max(w, d) * h, from: toH(ends[0][0], ends[0][1], y).map(v => Math.round(v)), to: toH(ends[1][0], ends[1][1], y).map(v => Math.round(v)), crossed, res }); }
+  // the biggest panels, at most PER a kind, one per callout and kind
+  const pick = [], seen = new Set(); for (const c of cand.sort((a, b) => b.area - a.area)) { const key = c.kind + c.near; if (seen.has(key) || pick.filter(p => p.kind === c.kind).length >= PER) continue; seen.add(key); pick.push(c); }
+  out[id] = pick; console.log(`== ${id}: ${cand.length} clean thin-panel lines, ${pick.length} spots`); for (const p of pick) console.log(`  ${p.kind.padEnd(7)} ${p.near.padEnd(18)} ${p.from.join(',')} → ${p.to.join(',')}  [${p.crossed}]  AK ${p.res.AK}  AWP ${p.res.AWP}  USP ${p.res.USP}`); }
+if (jsOut) { const lines = ['// Wallbang spots of the converted CS2 maps (tools/maps/wallbang-spots.mjs: thin panels in the bullets\' layer — Hammer points', '// only, no Valve data). want: [min, max] damage through — thin wood (≤ 12 HU) keeps most of a rifle\'s damage, thicker wood, sheet metal and drywall some;', '// a USP through sheet metal is stopped (CS2: 1 pen, metal mod .4). Regenerate after a re-import.', 'export default {'];
+  for (const [id, list] of Object.entries(out)) { lines.push(`  ${id}: [`); for (const p of list) { const th = +(/ ([\d.]+)/.exec(p.crossed)?.[1] || 99), want = p.kind === 'wood' ? (th <= 12 ? { AK: [20, 36], AWP: [85, 115] } : { AK: [3, 36], AWP: [60, 115] }) : p.kind === 'sheet' ? { AK: [3, 30], AWP: [60, 115] } : { AK: [3, 36], AWP: [60, 115] }; lines.push(`    { name: ${JSON.stringify(`${p.near} — ${p.kind} (${p.crossed.split(' | ')[0]})`)}, from: [${p.from}], to: [${p.to}], want: ${JSON.stringify(want)} },`); } lines.push('  ],'); }
+  lines.push('};', ''); writeFileSync(jsOut, lines.join('\n')); console.log('→ ' + jsOut); }

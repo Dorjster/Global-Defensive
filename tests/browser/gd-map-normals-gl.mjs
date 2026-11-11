@@ -31,7 +31,7 @@ window.__r = { errs, sun, off, on, keys, programs: R.info.programs.length, nm: l
 </script>`;
 const srv = http.createServer((q, s) => { const u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') { s.writeHead(200, { 'content-type': 'text/html' }); return s.end(page); } const f = path.join(root, u); if (!f.startsWith(root) || !existsSync(f)) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'content-type': f.endsWith('.js') || f.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream' }); s.end(readFileSync(f)); });
 await new Promise(r => srv.listen(0, '127.0.0.1', r)); const port = srv.address().port;
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 let n = 0, bad = 0; const ok = (c, name, d = '') => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 try {
   const p = await b.newPage(); const logs = []; p.on('console', m => { if (m.type() === 'error') logs.push(m.text()); }); p.on('pageerror', e => logs.push(String(e)));

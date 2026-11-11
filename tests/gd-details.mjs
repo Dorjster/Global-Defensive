@@ -92,7 +92,7 @@ const D = await import('../dist/arena-defuse.js');
   const A = seq(at), B = seq(at + 12345), C = seq(at + 38000); const tail = (x, n) => x.slice(-n).join();
   check('beeps from the plant time: a late viewer\'s beeps are the same host instants as one who saw the plant (first at the plant)', A[0] === at && B.length && A.slice(A.length - B.length).join() === B.join() && tail(A, C.length) === C.join(), [A.length, B.length, C.length].join(' / ')); }
 { const src = readFileSync(new URL('../dist/arena-defuse.js', import.meta.url), 'utf8');
-  check('the host\'s planted record carries the planter\'s yaw (2 decimals, only when known)', /r\.planted = \{[^}]*by: r\.plant\.by, \.\.\.\(Number\.isFinite\(p\.yaw\) \? \{ yaw: Math\.round\(p\.yaw \* 100\) \/ 100 \}/.test(src)); }
+  check('the host\'s planted record carries the planter\'s yaw (2 decimals, only when known)', /r\.planted = \{[^}]*by: r\.plant\.by, (?:\.\.\.\(pc !== r\.plant\.by \? \{ cr: pc \} : \{\}\), )?\.\.\.\(Number\.isFinite\(p\.yaw\) \? \{ yaw: Math\.round\(p\.yaw \* 100\) \/ 100 \}/.test(src)); }
 
 // ── (bomb fix) planting / defusing on the client: freeze at once, keep the hold with the host, the bar every frame, Esc ──
 { const lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');

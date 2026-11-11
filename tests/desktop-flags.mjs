@@ -32,4 +32,13 @@ ok(/v53 stage 6, spec §5\.3/.test(main), 'main.mjs documents the §5.3 flags');
 const gx = readFileSync(new URL('../dist/graphics.js', import.meta.url), 'utf8'), app = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
 ok(/function prewarm\(/.test(gx) && /compileFor\(root\)/.test(gx) && /async uploadTextures\(/.test(gx), 'graphics.js: prewarm, compileFor and uploadTextures (programs and textures before play)');
 ok(/function gdRehearse\(\)/.test(app) && /gdRehearseCheck\(\)/.test(app), 'app.js: the GD effect set compiled again at every freeze time (no compile mid-fight)');
+// b6 FPS: the frame rate limit's Auto asks Electron for the screen's refresh — not a Chromium switch (none added above):
+// desktop:info returns a numeric hz (displayFrequency of the window's screen), desktop:hz when the window moves to another
+// screen or a screen changes; the preload's narrow bridge gives the page onHz (and nothing else new)
+{ const info = main.slice(main.indexOf("ipcMain.handle('desktop:info'")), pre = readFileSync(new URL('../desktop/preload.cjs', import.meta.url), 'utf8');
+  ok(/import \{[^}]*\bscreen\b[^}]*\} from 'electron'/.test(main) && /displayFrequency/.test(main) && /function displayHz\(\)[^\n]*Math\.round\(/.test(main), 'desktop:info: hz from Electron screen.displayFrequency (rounded, 0 when unknown)');
+  ok(/^ipcMain\.handle\('desktop:info'[^\n]*\bhz\b[^\n]*\}; \}\);/.test(info) && /return \{[^}]*\bhz \}/.test(info.split('\n')[0]), 'desktop:info returns the hz field');
+  ok(/win\.on\('moved', sendHz\)/.test(main) && /webContents\.send\('desktop:hz', hz\)/.test(main) && /screen\.on\('display-metrics-changed'/.test(main), 'desktop:hz sent when the window moves screen or the refresh changes');
+  ok(/onHz: cb =>[^\n]*ipcRenderer\.on\('desktop:hz'/.test(pre) && /removeListener\('desktop:hz'/.test(pre), 'preload: onHz(cb) for desktop:hz (with an unsubscribe)');
+  ok(!switches.some(([k]) => /vsync|frame-rate|fps/i.test(k)), 'no vsync / frame-rate switch: Unlimited stays one frame per display refresh'); }
 console.log(`PASS: desktop-flags · ${n} checks (high-performance GPU, ANGLE D3D11 kept, ignore-gpu-blocklist, SwiftShader fallback, no background throttling, start-up only, warm-up)`);

@@ -74,14 +74,14 @@ export function createDeathPanel({ doc = globalThis.document, parent = doc?.body
       el.className = 'gd-dpc self'; el.innerHTML = `<div class="row"><div class="who"><span class="name">${esc(t)}</span></div></div>`; hpEl = hpBar = null; killerK = null; return; }
     killerK = key(dn.by); const team = G.combat?.d?.teams?.[killerK] || null, hp = G.combat?.hp?.[killerK];
     // the kill feed's line of this death: its marks (CS2's kill-feed icons when imported)
-    let how = null; for (const f of G.combat?.feed || []) if (key(f.target) === me && key(f.by) === killerK && Math.abs((f.at || 0) - (dn.at || 0)) < 1500) { how = f.how || null; break; }
+    let how = null; for (const f of G.combat?.feed || []) if (key(f.target) === me && (key(f.by) === killerK || (dn.cr && key(f.by) === key(dn.cr))) && Math.abs((f.at || 0) - (dn.at || 0)) < 1500) { how = f.how || null; break; }
     const marks = MARK_ORDER.filter(k => k === 'head' ? dn.head : !!how?.[k]).map(k => art?.mark ? art.mark(k, k === 'head' ? (art.hs || '') : '') : `<span class="m">${k === 'head' ? 'HS' : k}</span>`).join('');
     const gun = art?.gun ? art.gun(dn.wid, kn) : `<span>${esc(dn.weapon)}</span>`;
     const dg = Array.isArray(dn.dg) ? dn.dg : null, dt = Array.isArray(dn.dt) ? dn.dt : null, pct = d => Math.max(0, Math.min(100, d | 0));
     const hpN = Number.isFinite(hp) ? hp : null;
     el.className = low() ? 'gd-dpc lo' : 'gd-dpc';
     el.innerHTML = `<div class="row"><div class="av">${SIL(TEAM_COLOR[team] || '#9aa4ad')}<div class="hpb"><i class="hpi" style="width:${hpN ?? 0}%"></i></div></div>`
-      + `<div class="who"><small>KILLED BY</small><span class="name">${esc(dn.by)}</span><span class="desc">${killerLine(dn, me, G.combat?.names)}</span><div class="marks">${marks}</div></div>`
+      + `<div class="who"><small>KILLED BY</small><span class="name">${esc(dn.cr || dn.by)}</span><span class="desc">${killerLine(dn, me, G.combat?.names)}</span><div class="marks">${marks}</div></div>`
       + `<div class="item">${gun}<span class="hp">${hpN === null ? '' : '✚ ' + hpN}</span></div></div>`
       + (dt ? `<div class="dmg taken"><span>${damageLine('taken', dt[0], dt[1])}</span><div class="bar"><i style="width:${pct(dt[0])}%"></i></div></div>` : '')
       + (dg ? `<div class="dmg given"><span>${damageLine('given', dg[0], dg[1])}</span><div class="bar"><i style="width:${pct(dg[0])}%"></i></div></div>` : '');

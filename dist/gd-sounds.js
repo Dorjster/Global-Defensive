@@ -451,7 +451,7 @@ export function gdPlay(id, o = NO) {
     voiceStats.started++; voiceStats.nodes += nodes; let live = 0; for (const x of SLOTS) if (x.busy) live++; voiceStats.live = live; if (live > voiceStats.peak) voiceStats.peak = live;
     if (o.loop) { s.loop = true; v.end = t + o.loop + .1; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .4); g.gain.setValueAtTime(gain, t + Math.max(.5, o.loop - 1)); g.gain.linearRampToValueAtTime(0, t + o.loop); s.start(t, Math.random() * buf.duration * .5); s.stop(t + o.loop + .05);
       layers(r, o); return { stop() { try { const n = c.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + .35); s.stop(n + .4); v.end = n + .4; } catch {} } }; }
-    if (r.cat === 'music') { musicStart(r, v, s, g, name, buf, gain, t, dur); voiceStats.music++; }
+    if (r.cat === 'music') { musicStart(r, v, s, g, name, buf, gain, t, dur, o.off); voiceStats.music++; }
     else { v.end = t + dur + .02; s.start(t); if (r.cat === 'radio') voiceStats.radio++; }
   } catch { return false; }
   layers(r, o); return true; }
@@ -712,7 +712,7 @@ globalThis.addEventListener?.('infra-preferences', e => { const k = e?.detail?.m
 export const myKit = () => kitFor(prefKit());
 // A role's event in a kit: its own copy when imported (music.<role>@<kit>), else the plain id (the default kit's).
 export const kitEvent = (role, kit = myKit()) => { const id = 'music.' + role + '@' + kit; return kit && RES[id]?.files.length ? id : 'music.' + role; };
-const KIT_EARLY = ['won', 'lost', 'mvp', 'start', 'action'], KIT_LATE = ['ten', 'bomb', 'bomb10'];   // (decoded at the match's start · at each freeze, for the live round)
+const KIT_EARLY = ['won', 'lost', 'mvp', 'start', 'action'], KIT_LATE = ['ten', 'bomb10'];   // (decoded at the match's start · at each freeze, for the live round — b5: no BombPlanted any more, so its 39 s are never decoded)
 export function wantKit(roles, kit = myKit()) { const n = []; for (const ro of roles) { const r = RES[kitEvent(ro, kit)]; if (r?.cs2) n.push(...r.files); } return n.length ? want(n) : Promise.resolve(0); }
 
 // ── The music sounding: one track at a time (CS2's stop_music — a new track fades the last over that one's own fade-out,
@@ -722,12 +722,15 @@ let musicV = null;
 export const fadeGain = (fi, sec) => !fi || sec < fi[0] ? 1 : sec >= fi[1] ? fi[3] : fi[2] + (fi[3] - fi[2]) * (sec - fi[0]) / ((fi[1] - fi[0]) || 1);
 // Starting a music voice (gdPlay): its file's start point, its loop (loop_track: startpoint → endpoint, until stopped —
 // StartRound for the whole freeze), its initial fade, its stop_at_time (StartAction: faded out from 10 s).
-function musicStart(r, v, s, g, name, buf, gain, t, dur) { const m = r.mus, prev = musicV; if (prev && prev !== v) stopVoice(prev);
-  const fi = m ? Math.max(0, r.files.indexOf(name)) : 0, pt = m?.pts?.[fi], off = pt && pt[0] > 0 && pt[0] < buf.duration ? pt[0] : 0, rate = s.playbackRate.value || 1;
-  const loop = !!(m?.loop && pt && pt[1] > off + .1 && pt[1] <= buf.duration + .05); let end = loop ? t + 3600 : t + dur - off / rate + .02;
+// skip (b5): seconds of the track already past — a cue due at a host moment that this computer reached late (a stalled
+// page, a file still decoding at the moment) starts that far in, so every LAN computer hears the same bar at the same time.
+function musicStart(r, v, s, g, name, buf, gain, t, dur, skip = 0) { const m = r.mus, prev = musicV; if (prev && prev !== v) stopVoice(prev);
+  const fi = m ? Math.max(0, r.files.indexOf(name)) : 0, pt = m?.pts?.[fi], off0 = pt && pt[0] > 0 && pt[0] < buf.duration ? pt[0] : 0, rate = s.playbackRate.value || 1;
+  const loop = !!(m?.loop && pt && pt[1] > off0 + .1 && pt[1] <= buf.duration + .05), sk = loop || !(skip > 0) ? 0 : skip, t0 = t - sk, off = Math.min(off0 + sk * rate, Math.max(0, buf.duration - .01));
+  let end = loop ? t + 3600 : t + (buf.duration - off) / rate + .02;
   if (loop) { s.loop = true; s.loopStart = off; s.loopEnd = Math.min(pt[1], buf.duration); }
-  if (m?.fadeIn) { const [a, b, m0, m1] = m.fadeIn; g.gain.setValueAtTime(gain, t); g.gain.setValueAtTime(gain * m0, t + a); g.gain.linearRampToValueAtTime(gain * m1, t + b); }
-  if (m?.stopAt > 0 && t + m.stopAt < end) { const at = t + m.stopAt; g.gain.setValueAtTime(gain * fadeGain(m.fadeIn, m.stopAt), at); g.gain.linearRampToValueAtTime(0, at + m.fadeOut); end = at + m.fadeOut + .02; s.stop(end); }
+  if (m?.fadeIn) { const [a, b, m0, m1] = m.fadeIn; g.gain.setValueAtTime(sk ? gain * fadeGain(m.fadeIn, sk) : gain, t); if (sk < a) g.gain.setValueAtTime(gain * m0, t0 + a); if (sk < b) g.gain.linearRampToValueAtTime(gain * m1, t0 + b); }
+  if (m?.stopAt > 0 && t0 + m.stopAt < end) { const at = Math.max(t, t0 + m.stopAt); g.gain.setValueAtTime(gain * fadeGain(m.fadeIn, m.stopAt), at); g.gain.linearRampToValueAtTime(0, at + m.fadeOut); end = at + m.fadeOut + .02; s.stop(end); }
   v.end = end; v.fo = m?.fadeOut ?? 1.6; s.start(t, off); musicV = v; }
 function stopVoice(v, fade = v?.fo ?? 1.6) { if (!v || !v.busy || !v.s || !ctx || !String(v.id).startsWith('music.')) return false; const t = ctx.currentTime; if (v.end <= t) return false;
   try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(v.g.gain.value, t); v.g.gain.linearRampToValueAtTime(0, t + fade); v.s.stop(t + fade + .02); } catch {} v.end = Math.min(v.end, t + fade + .02); return true; }
@@ -746,17 +749,27 @@ export const musicNow = () => { const v = musicV; return v && v.busy && ctx && v
 //    still sounding (the bomb's track of a stale end) stops;
 //  · the freeze's end — every track fades over its own fade-out, StartAction (stop_start_round; it ends itself at 10 s),
 //    and your team's round start radio line;
-//  · 10 s of the round left, no bomb — TenSecCount; the plant — BombPlanted (stop_tensec_count); 10 s to the blast —
-//    BombTenSecCount (stop_bomb_planted).
+//  · 10 s of the round left, no bomb — TenSecCount; the plant — NO song (b5, the user's rule: only the TenSecCount still
+//    sounding stops, as CS2's stop_tensec_count); 10 s to the blast — BombTenSecCount, for EVERYONE (alive, dead,
+//    spectators, while a defuse runs) until the blast / the defuse / the round's end (then won / lost / the anthem — or,
+//    for a spectator with no MVP, just silence). The two countdowns are due at host instants (endsAt − 10 s,
+//    explodeAt − 10 s): a computer that reaches one late (≤ TEN_LATE) starts the track that far in (gdPlay o.off), so
+//    every LAN computer is on the same bar; a track not decoded yet (gdPlay → false) is tried again on the next update
+//    instead of being counted as played (the reason the bomb's 10-second song could go missing).
 // Without this computer's import of a track nothing plays (no placeholder of Valve's music is shipped); the round end
 // falls back to CS2's round-report cue (ui.round.won / lost) when the music is not imported. One end sound, never two.
-const LOOP_MIN = 1500;
+const LOOP_MIN = 1500, TEN_LATE = 4000;
+export const BOMB_TEN_MS = 10000;   // (CS2's BombTenSecCount / TenSecCount moment: 10 s before the blast / the round's end)
 export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.length || 0) > 0, event = gdEvent, stop = gdStopMusic, voice = teamVoice, fresh = 2500, kit = role => kitEvent(role), playing = musicNow, prefetch = wantKit } = {}) {
-  let rid = null, phase = null, match = null, seq = -1, endFor = null, radioFor = null, startFor = null, actionFor = null, tenFor = null, bombFor = null, bomb10For = null; const past = [], stats = { end: 0, radio: 0, music: 0, stale: 0, stops: 0, last: null };
+  let rid = null, phase = null, match = null, seq = -1, endFor = null, radioFor = null, startFor = null, actionFor = null, tenFor = null, bombFor = null, bomb10For = null, retry = 0; const past = [], stats = { end: 0, radio: 0, music: 0, stale: 0, stops: 0, retries: 0, last: null };
   const first = (a, b, c) => has(a) ? a : b && has(b) ? b : c && has(c) ? c : null;
   const track = role => { const id = kit(role); return id && has(id) ? id : has('music.' + role) ? 'music.' + role : null; };   // (your kit's, else the default kit's)
   const cue = (role, key) => { const id = track(role); if (!id) return null; play(id, { key }); stats.music++; return stats.last = id; };
   const halt = () => { if (stop()) stats.stops++; };
+  // A countdown track due at host time `due`: played `now − due` in (o.off) so all computers line up; false when the bank
+  // could not start it yet (not decoded) — tried again next update, under a fresh dedupe key.
+  const cueDue = (role, key, due, now) => { const id = track(role); if (!id) return null; const late = Math.max(0, now - due); if (playing() !== role) halt();
+    if (play(id, { key: retry ? key + '#' + retry : key, off: late > 120 ? late / 1000 : 0 }) === false) { retry++; stats.retries++; return false; } retry = 0; stats.music++; return stats.last = id; };
   function update(d, team, now) { const r = d?.round; if (!r || typeof r.id !== 'string') return null;
     let turn = r.phase !== phase;   // (a new phase — or a new round in the same one: a rematch's freeze after a freeze)
     if (r.id !== rid) { const i = r.id.lastIndexOf('.'), m = i < 0 ? r.id : r.id.slice(0, i), s = i < 0 ? 0 : +r.id.slice(i + 1) || 0;
@@ -772,17 +785,18 @@ export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.
       if (radioFor !== r.id && (team === 't' || team === 'ct') && now - (r.freezeUntil ?? now) < fresh) { radioFor = r.id;
         const ev = first('radio.start.' + voice(team), 'radio.start.' + SIDE_VOICE[team]), R = ev && event(ev), i = R ? radioLine(R.files, R.sets, seedOf(r.id + ':' + team)) : -1;
         if (i >= 0) { play(ev, { name: R.files[i], key: 'radio:' + r.id + ':' + team }); stats.radio++; out = stats.last = ev; } }
-      const left = r.endsAt - now; if (tenFor !== r.id && left <= 10000 && left > 10000 - fresh) { tenFor = r.id; halt(); out = cue('ten', 'mten:' + r.id) || out; }
+      const due = r.endsAt - BOMB_TEN_MS; if (tenFor !== r.id && now >= due && now - due < TEN_LATE && r.endsAt > now) { const x = cueDue('ten', 'mten:' + r.id, due, now); if (x !== false) { tenFor = r.id; out = x || out; } }
       return out; }
     if (r.phase === 'planted') { const P = r.planted; if (!P) return null; let out = null;
-      if (bombFor !== r.id && now - P.at < fresh) { bombFor = r.id; halt(); out = cue('bomb', 'mbomb:' + r.id); }
-      const left = P.explodeAt - now; if (bomb10For !== r.id && left <= 10000 && left > 10000 - fresh) { bomb10For = r.id; halt(); out = cue('bomb10', 'mbomb10:' + r.id) || out; }
+      if (bombFor !== r.id) { bombFor = r.id; tenFor = r.id; if (playing() === 'ten') halt(); prefetch(['bomb10']); }   // (the plant: no song — the round's TenSecCount stops; the bomb's own 10-second track decoded now, 30 s ahead)
+      const due = P.explodeAt - BOMB_TEN_MS; if (bomb10For !== r.id && now >= due && now - due < TEN_LATE && P.explodeAt > now) { const x = cueDue('bomb10', 'mbomb10:' + r.id, due, now); if (x !== false) { bomb10For = r.id; out = x; } }
       return out; }
-    if (r.phase === 'over' && endFor !== r.id && now - (r.overAt ?? now) < fresh) { endFor = r.id; const mine = team === 't' || team === 'ct', won = mine && team === r.winner, re = roundEndEvent(r.winner, team, r.mvp);
+    if (r.phase === 'over' && endFor !== r.id) { endFor = r.id; const p = playing(); if (p === 'bomb10' || p === 'ten' || p === 'bomb') halt();   // (the blast, the defuse, the clock: the countdown ends with the round, whatever plays next)
+      if (now - (r.overAt ?? now) >= fresh) return null; const mine = team === 't' || team === 'ct', won = mine && team === r.winner, re = roundEndEvent(r.winner, team, r.mvp);
       const ev = (re && track(re.slice(6))) || (r.mvp && mine ? track(won ? 'won' : 'lost') : null) || (mine ? first(won ? 'ui.round.won' : 'ui.round.lost') : null); if (!ev) return null;
       halt(); play(ev, { key: 'round:' + r.id }); stats.end++; return stats.last = ev; }
     return null; }
-  return { update, stats, reset() { rid = phase = match = endFor = radioFor = startFor = actionFor = tenFor = bombFor = bomb10For = null; seq = -1; past.length = 0; } };
+  return { update, stats, reset() { rid = phase = match = endFor = radioFor = startFor = actionFor = tenFor = bombFor = bomb10For = null; seq = -1; retry = 0; past.length = 0; } };
 }
 export const roundSounds = createRoundSounds();
 export const gdRoundSounds = (d, team, now) => roundSounds.update(d, team, now);

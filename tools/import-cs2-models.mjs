@@ -91,7 +91,7 @@ for (const [id, m] of mapPick) console.log('  map', id, '←', m.from, '(' + pat
 
 // Chrome only when there is something to convert (a pack or maps alone need none).
 const { chromium } = jobs.length ? await import('playwright-core').catch(() => { console.error('Needs playwright-core (drives Chrome): npm install --no-save playwright-core'); process.exit(1); }) : {};
-const b = jobs.length ? await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal'] }) : null;
+const b = jobs.length ? await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal'] }) : null;
 const p = b && await b.newPage(); p?.on('pageerror', e => console.error(e.message)); p?.on('console', m => { if (m.type() === 'warning' && !/not supported in three/.test(m.text())) console.warn(m.text()); });
 const allowed = new Set(jobs.flatMap(j => [j.file, ...j.pics]));
 await p?.route('http://assets.local/**', r => { const u = decodeURIComponent(new URL(r.request().url()).pathname);

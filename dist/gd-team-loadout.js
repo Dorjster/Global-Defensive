@@ -1,7 +1,7 @@
 // CS2's freeze-time team equipment panel (arena-ui.js): every player on YOUR side — never the other one — with their
 // money, primary and pistol, armour (none / Kevlar / Kevlar + Helmet), the grenades they carry (a count beside a
-// repeated one), the defuse kit (CT) and the bomb (T, its carrier). Shown in the freeze time, and in buy time while the
-// buy menu is open; it fades out when the freeze ends. Everything is read from the state this page already has
+// repeated one), the defuse kit (CT) and the bomb (T, its carrier). Shown in the freeze time while the buy menu is shut (b6:
+// CS2 shows the buy menu's pips instead, never this panel over it — and no longer in buy time with the menu open); it fades out when the freeze ends. Everything is read from the state this page already has
 // (arena.loadout, combat.armor, combat.d.money / kits / bomb.carrier) and filtered by side here — the panel never names,
 // counts or equips an enemy. A row's DOM is rebuilt only when its own data changed (a signature per row; the caller ticks
 // it at the HUD's 5 Hz, never per frame), the panel's visibility is a class toggled on its edges.
@@ -63,8 +63,7 @@ export const TEAM_LOADOUT_CSS = `
 #gd-tl .g .u .ic,#gd-tl .g .a .ic,#gd-tl .g .x .ic{width:16px;height:16px}#gd-tl .g .u svg.pic,#gd-tl .g .a svg.pic,#gd-tl .g .x svg.pic{width:18px;height:18px}#gd-tl .g .u img,#gd-tl .g .x img{height:16px;width:auto}
 #gd-tl .g .u em{font-style:normal;font-size:10px;color:#cfd6db;margin:0 3px 0 -1px}#gd-tl .g .sep{flex:1}#gd-tl .g .none{font-size:11px;color:#6f7b84}
 @media (prefers-reduced-motion:reduce){#gd-tl,#gd-tl.on{transition:opacity .01s,visibility 0s;transform:translate3d(0,-50%,0)}}
-@media (max-width:1100px){body:has(#ar-buy:not([hidden])) #gd-tl{display:none}}
-body:has(#ar-buy:not([hidden])) #gd-tl{width:min(270px,calc(100% - max(16px,5%) - min(1120px,74%) - 28px))}`;
+body:has(#ar-buy:not([hidden])) #gd-tl{display:none}/* (b6 UI: CS2 shows no panel over its buy menu — the team mates' gear is the pips on its tiles, arena-ui.js) */`;
 
 // The panel: art(id) → the buy menu's picture for an item (CS2's imported icon when the room has them, ours otherwise).
 export function createTeamLoadout({ doc = globalThis.document, art = id => esc(weaponById(id)?.name || id) } = {}) {

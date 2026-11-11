@@ -91,14 +91,16 @@ const T = 9.2e9, players = [{ name: 'Ann', pose: { x: ARENA.cx, y: 9.7, z: ARENA
   try { arenaApply(g, { type: 'practice-god', on: true }, 'Ann', players, T); } catch (e) { e1 = e.message; } try { arenaApply(g, { type: 'throw', kind: 'flash', x: ARENA.cx, y: 9.7, z: ARENA.cz, dx: 0, dy: 0, dz: -1, rethrow: true }, 'Ann', players, T); } catch (e) { e2 = e.message; }
   ok('a match (no practice): god refused, a "rethrow" with no grenade refused', /practice/.test(e1) && /no Flashbang/.test(e2), e1 + ' · ' + e2);
   g.arena.practice = undefined; ok('…and hurt works as before there', hurt(g, 'Bot', 'Ann', { id: 'ak', name: 'AK-47' }, 30, 'chest', T + 9000).dmg === 30); }
-{ // fps_max: any match (not practice-only), CS2's print with no value, 0 = unlimited, else 30–1000, saved in the preferences
+{ // fps_max: any match (not practice-only), CS2's print with no value (min. 60, (auto)), 0 = unlimited, else 60–1000 (below 60: 60, said), auto, saved in the preferences
   const store = {}, was = globalThis.localStorage; globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
   const saved = () => JSON.parse(store['infra-player-preferences'] || '{}').fpsCap, c = { practice: false };
   const p0 = runCommand('fps_max', c).lines[0];
-  ok('fps_max with no value prints the default, outside Practice too', p0 === '"fps_max" = "120" ( def. "120" )', p0);
-  const r = [['500', 500], ['10', 30], ['0', 0], ['144', 144], ['5000', 1000]].map(([a, w]) => { const l = runCommand('fps_max ' + a, c).lines[0]; return l === 'fps_max ' + w && saved() === w; });
-  ok('fps_max 500 / 10 → 30 / 0 unlimited / 144 / 5000 → 1000: saved as said', r.every(Boolean), JSON.stringify(r));
-  ok('fps_max prints the saved value after a change', runCommand('fps_max', c).lines[0] === '"fps_max" = "144" ( def. "120" )'.replace('144', String(saved())));
+  ok('fps_max with no value prints the default, outside Practice too (Auto by default)', p0 === '"fps_max" = "120" ( def. "120" ) min. 60 (auto)', p0);
+  const r = [['500', 500], ['10', 60], ['0', 0], ['144', 144], ['5000', 1000]].map(([a, w]) => { const l = runCommand('fps_max ' + a, c).lines; return l[l.length - 1] === 'fps_max ' + w && saved() === w; });
+  ok('fps_max 500 / 10 → 60 / 0 unlimited / 144 / 5000 → 1000: saved as said', r.every(Boolean), JSON.stringify(r));
+  ok('fps_max 10: says it was clamped to the minimum 60', runCommand('fps_max 10', c).lines[0] === 'fps_max clamped to 60 (minimum)' && saved() === 60); runCommand('fps_max 5000', c);
+  ok('fps_max prints the saved value after a change', runCommand('fps_max', c).lines[0] === '"fps_max" = "1000" ( def. "120" ) min. 60'.replace('1000', String(saved())));
+  ok('fps_max auto: Auto again', runCommand('fps_max auto', c).lines[0] === 'fps_max auto (120)' && / \(auto\)$/.test(runCommand('fps_max', c).lines[0])); runCommand('fps_max 1000', c);
   ok('fps_max -1 / abc → an error, nothing saved', runCommand('fps_max -1', c).error && runCommand('fps_max abc', c).error && saved() === 1000);
   ok('help lists fps_max', /fps_max/.test(runCommand('help', c).lines[0]));
   globalThis.localStorage = was; }

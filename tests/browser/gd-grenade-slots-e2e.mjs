@@ -9,7 +9,7 @@ const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'SLOTS1', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gsl-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });   // (a test that throws never leaves its room running)
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 const p = await b.newPage({ viewport: { width: 1400, height: 850 } }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 240) : '')); };
 await p.addInitScript(() => { localStorage.setItem('infra-name', 'Slots'); localStorage.setItem('infra-face-name', 'Slots'); localStorage.setItem('infra-face', 'smile'); });
@@ -47,9 +47,9 @@ check('HUD now: HE, flashbang ×2, molotov (key 0)', (await hud()).join(' ') ===
 await p.screenshot({ path: path.join(out, 'hud-molotov.png'), clip: { x: 900, y: 650, width: 500, height: 200 } });
 // Buy menu: the grenade column in slot order; what you can't carry dimmed with the reason.
 await p.evaluate(() => __infra.lab.arenaUI.buy(true)); await p.waitForTimeout(400);
-const col = await p.evaluate(() => { const c = [...document.querySelectorAll('#ar-buy .col')].find(c => /Grenades/.test(c.querySelector('h3')?.textContent || '')); return [...(c?.querySelectorAll('[data-pick]') || [])].map(b => b.dataset.pick + (b.disabled ? '(off:' + (b.title || '').split(' · ')[0] + ')' : '')); });
-check('buy menu: grenades in slot order (deathmatch: both fire grenades)', col.map(s => s.split('(')[0]).join() === 'he,flash,smoke,decoy,molotov,incendiary', col.join(' '));
-check('…full: every card dimmed with the reason', col.every(s => /four grenades/.test(s)), col.join(' '));
+const col = await p.evaluate(() => { const c = [...document.querySelectorAll('#ar-buy .col')].find(c => /Grenades/.test(c.querySelector('h3')?.textContent || '')); return [...(c?.querySelectorAll('[data-pick]') || [])].map(b => b.dataset.pick + (b.dataset.no ? '(off:' + (b.title || '').split(' · ')[0] + ')' : '')); });
+check('buy menu: grenades in CS2\'s buy order (deathmatch: both fire grenades)', col.map(s => s.split('(')[0]).join() === 'flash,smoke,he,molotov,incendiary,decoy', col.join(' '));
+check('…full: every card greyed (CS2 cant-buy) with CS2\'s reason', col.every(s => /You can only carry 4 grenade/.test(s)), col.join(' '));
 const tip = await p.evaluate(() => document.querySelector('#ar-buy [data-pick="decoy"]')?.title || ''); check('…the decoy card says what it does and its key (9)', /radar/.test(tip) && /key 9/.test(tip), tip);
 await p.screenshot({ path: path.join(out, 'buy-grenades.png') });
 // Every card inside its own column (Deathmatch's Mid-Tier has 11: two a row, six rows — not a 3rd column over Rifles).
@@ -100,7 +100,7 @@ await p.close();
   const T = await q.evaluate(() => __infra.lab.world.operations.game.combat.d.teams.sider), fire = T === 'ct' ? 'incendiary' : 'molotov', price = T === 'ct' ? 500 : 400;
   await q.evaluate(() => __infra.lab.arenaUI.buy(true)); await q.waitForTimeout(400);
   const dcol = await q.evaluate(() => { const c = [...document.querySelectorAll('#ar-buy .col')].find(c => /Grenades/.test(c.querySelector('h3')?.textContent || '')); return [...(c?.querySelectorAll('[data-pick]') || [])].map(b => b.dataset.pick); });
-  check(`Defuse (${T}): five grenades in slot order, your side's fire grenade only`, dcol.join() === 'he,flash,smoke,decoy,' + fire, dcol.join());
+  check(`Defuse (${T}): five grenades in CS2's buy order, your side's fire grenade only`, dcol.join() === 'flash,smoke,he,' + fire + ',decoy', dcol.join());
   await q.screenshot({ path: path.join(out, 'buy-defuse-' + T + '.png') });
   const m0 = await q.evaluate(() => __infra.lab.world.operations.game.combat.d.money.sider); await q.evaluate(f => document.querySelector(`#ar-buy [data-pick="${f}"]`).click(), fire); await q.waitForTimeout(600);
   const m1 = await q.evaluate(() => __infra.lab.world.operations.game.combat.d.money.sider); check(`the ${fire} costs $${price}`, m0 - m1 === price, m0 + ' → ' + m1);

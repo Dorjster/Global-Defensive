@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core'; import { spawn } from 'node:child_pr
 const [root, out, badAddr] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const electron = path.join(root, 'desktop/node_modules/.bin/electron'), env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE')), GD_INFRA_IMPORT: 'skip' };
 const apps = []; process.on('exit', () => { for (const a of apps) try { a.kill(); } catch {} });
-async function launch(port) { const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'dj-')), 'Global Defensive'); mkdirSync(dir); const p = spawn(electron, [path.join(root, 'desktop'), '--remote-debugging-port=' + port, '--user-data-dir=' + dir], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); apps.push(p);
+async function launch(port) { const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'dj-')), 'Global Defensive'); mkdirSync(dir); const p = spawn(electron, [path.join(root, 'desktop'), '--mute-audio', '--remote-debugging-port=' + port, '--user-data-dir=' + dir], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = ''; p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); apps.push(p);
   let b; for (let i = 0; i < 60 && !b; i++) { try { b = await chromium.connectOverCDP('http://127.0.0.1:' + port); } catch { await new Promise(r => setTimeout(r, 500)); } }
   let pg; for (let i = 0; i < 40 && !pg; i++) { pg = b.contexts()[0]?.pages()[0]; if (!pg) await new Promise(r => setTimeout(r, 500)); }
   await pg.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); return { b, pg, log: () => log }; }

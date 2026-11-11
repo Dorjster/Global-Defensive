@@ -35,14 +35,18 @@ const R = {
   'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
   'ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11-27.20.100.9466)': ['integrated', 'Low'],
   'ANGLE (Intel, Intel(R) HD Graphics 520 Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
-  'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Medium'],
-  'ANGLE (Intel, Intel(R) Iris(R) Plus Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Medium'],
-  'ANGLE (Intel, Intel(R) Arc(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Medium'],
+  'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
+  'ANGLE (Intel, Intel(R) Iris(R) Plus Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
+  'ANGLE (Intel, Intel(R) Arc(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
   'ANGLE (AMD, AMD Radeon(TM) Vega 8 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
   'ANGLE (AMD, AMD Radeon(TM) RX Vega 10 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
   'ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
-  'ANGLE (AMD, AMD Radeon 780M Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Medium'],
-  'ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)': ['integrated', 'Medium'],
+  'ANGLE (AMD, AMD Radeon 780M Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)': ['integrated', 'Low'],
+  'ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)': ['integrated', 'Low'],   // (b6 PERF: measured — Medium 30–55 fps in a fight on this M3, Low 60)
+  'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)': ['integrated', 'Low'],
+  'ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)': ['integrated', 'Medium'],
+  'ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)': ['integrated', 'Medium'],
+  'ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Ultra, Unspecified Version)': ['integrated', 'Medium'],
   'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002560) Direct3D11 vs_5_0 ps_5_0, D3D11)': ['dedicated', 'High'],
   'ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)': ['dedicated', 'High'],
   'ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0, D3D11)': ['dedicated', 'High'],
@@ -61,7 +65,18 @@ ok(presetFor('integrated', .2, false) === 'Low', 'a UHD name with a fast probe s
 ok(presetFor('dedicated', PROBE_MS.high + .1, true) === 'Medium', 'a dedicated GPU slower than the High limit → Medium');
 ok(presetFor('unknown', .5) === 'High' && presetFor('unknown', PROBE_MS.high + .1) === 'Medium' && presetFor('unknown', PROBE_MS.medium + .1) === 'Low' && presetFor('unknown', PROBE_MS.low + .1) === 'Very Low', 'a masked renderer: the probe alone');
 ok(presetFor('software', .1) === 'Very Low', 'software is Very Low whatever the probe');
-ok(presetFor('integrated', P.PROBE_REF.m3, true) === 'Medium' && presetFor('unknown', P.PROBE_REF.m3) === 'High' && presetFor('unknown', P.PROBE_REF.swiftshader) === 'Very Low', 'the measured probes: the M3 (0.3 ms) by its name Medium, masked High; SwiftShader (680 ms) masked → Very Low');
+ok(presetFor('integrated', P.PROBE_REF.m3, true) === 'Medium' && presetFor('integrated', P.PROBE_REF.m3, false) === 'Low' && presetFor('unknown', P.PROBE_REF.m3) === 'High' && presetFor('unknown', P.PROBE_REF.swiftshader) === 'Very Low', 'the measured probes: the M3 (0.3 ms) Medium only when probed strong, Low by its name alone, masked High; SwiftShader (680 ms) masked → Very Low');
+
+// b6 PERF: a detection stored by an older auto rule (no device.rule) is placed again by this one — its own probe kept, only
+// ever down — so a v53–b5 Mac recorded Medium by its name alone gets Low; a record of this rule is used as stored
+{ const M3 = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)', PRO = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)';
+  ok(P.AUTO_RULE === 2, 'the auto rule is version 2');
+  ok(autoPreset({ renderer: M3, tier: 'integrated', strong: true, probeMs: .109, preset: 'Medium' }, M3) === 'Low', 'an old record (M3 → Medium by name) → Low now');
+  ok(autoPreset({ renderer: M3, tier: 'integrated', strong: false, probeMs: .109, preset: 'Medium', rule: 2 }, M3) === 'Medium', 'a record of this rule is used as stored');
+  ok(autoPreset({ renderer: PRO, tier: 'integrated', strong: true, probeMs: .2, preset: 'Medium' }, PRO) === 'Medium', 'an old M3 Pro record stays Medium');
+  ok(autoPreset({ renderer: PRO, tier: 'integrated', strong: true, probeMs: 3, preset: 'Low' }, PRO) === 'Low', 'an old record never moves up (its slow probe: Low stays Low)');
+  ok(autoPreset({ renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002560) Direct3D11 vs_5_0 ps_5_0, D3D11)', preset: 'High' }) === 'High', 'an old dedicated-GPU record stays High');
+  ok(resolveGdPreset({ gdPreset: 'Medium' }, { renderer: M3, preset: 'Low', rule: 2 }, M3) === 'Medium', 'a preset the player set is kept (Settings → Graphics preset Medium)'); }
 
 // ── 2. the setting, the stored detection, the pre-v53 Graphics mode ──
 store.clear(); let d = noteFirstRun(JSON.stringify({ graphics: 'High' }));
@@ -165,6 +180,7 @@ ok(/low: \(\) => !gdPresetNow\(\)\.hudBlur/.test(src('arena-ui.js')), 'the death
 const gx = src('graphics.js'), app = src('app.js');
 ok(/const gdSharp = !!gdLast\?\.sharpen && !software;/.test(gx) && /const outPass = gdSharp \? new SharpenOutputPass\(\) : gdFx \? new FxaaOutputPass\(\) \/\* \(v53 LOOK: GD Medium's edges\) \*\/ : new OutputPass\(\);[\s\S]{0,400}?composer\.addPass\(outPass\)/.test(gx) /* (v53 PERF4X: the last pass held as outPass — the kill tally's blur is patched into it) */ /* (v53 LOOK: GD Medium's FXAA output in between) */, 'graphics.js: the sharpen pass ends the composer only for a GD preset with sharpen, never on a software renderer');
 ok(/if \(!gdSharp \|\| G\.glow\) bloom = new UnrealBloomPass/.test(gx), 'graphics.js: a sharpen-only composer makes no glow buffers');
+ok(/post=rg\.glow\|\|rg\.shadows!=='off'\|\|rg\.aa>0\|\|!!gdRowNow\?\.bloom/.test(app), 'app.js (b6 PERF): GD Medium and up (a composer on every CS2 map) keep the pixel budget — Medium on a Retina laptop 1.41, not 1.5');
 ok(/gdRowNow=gdFrame\?row:null;scene\.userData\.gdPreset=gdRowNow;/.test(app), 'app.js: the preset row only while a GD match is drawn (other modes: null — graphicsCeiling, the scaler and graphics.js as before)');
 ok(/if\(gdRowNow\?\.scale\)return/.test(app) && /gdTgt=gdFrame&&gdRowNow&&gdRowNow\.fps<60\?gdRowNow\.fps:0/.test(app), 'app.js: the render scale and the 30 fps target come from the GD row');
 ok(/preset:\(\)=>gdRowNow\?gdRowNow\.base:preferences\.graphics/.test(app), 'app.js: graphics.js gets the GD preset\'s Graphics mode in GD, the setting elsewhere');

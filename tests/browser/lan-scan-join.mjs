@@ -9,7 +9,7 @@ const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { .
 process.on('exit', () => { try { server.kill(); } catch {} });   // (a test that throws never leaves its room running)
 await new Promise(r => server.stdout.on('data', d => { if (/localhost:\d+/.test(String(d))) r(); }));
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE')), GD_INFRA_IMPORT: 'skip' };
-const app = spawn(path.join(root, 'desktop/node_modules/.bin/electron'), [path.join(root, 'desktop'), '--remote-debugging-port=9361', '--user-data-dir=' + path.join(mkdtempSync(path.join(os.tmpdir(), 'sg-')), 'Global Defensive')], { env, stdio: 'ignore' });
+const app = spawn(path.join(root, 'desktop/node_modules/.bin/electron'), [path.join(root, 'desktop'), '--mute-audio', '--remote-debugging-port=9361', '--user-data-dir=' + path.join(mkdtempSync(path.join(os.tmpdir(), 'sg-')), 'Global Defensive')], { env, stdio: 'ignore' });
 process.on('exit', () => { try { app.kill(); } catch {} });
 let b; for (let i = 0; i < 60 && !b; i++) { try { b = await chromium.connectOverCDP('http://127.0.0.1:9361'); } catch { await new Promise(r => setTimeout(r, 500)); } }
 let p; for (let i = 0; i < 40 && !p; i++) { p = b.contexts()[0]?.pages()[0]; if (!p) await new Promise(r => setTimeout(r, 500)); }

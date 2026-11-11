@@ -53,17 +53,17 @@ ok(roundEndEvent('t', 'spec', null) === null && roundEndEvent('t', null, null) =
 const ALL_MUSIC = ['won', 'lost', 'mvp', 'start', 'action', 'ten', 'bomb', 'bomb10'].map(r => 'music.' + r);
 function rig({ have = [...ALL_MUSIC, 'ui.round.won', 'ui.round.lost', 'radio.start.sas', 'radio.start.phoenix'], voice = s => SIDE_VOICE[s], kit = null } = {}) {
   const played = [], stops = { n: 0 }, files = Array.from({ length: 12 }, (_, i) => 'line' + i), H = new Set(have), st = { cur: null }, asked = [];
-  const rs = createRoundSounds({ play: (id, o) => { played.push({ id, name: o?.name || null, key: o?.key || null }); if (id.startsWith('music.')) st.cur = id.slice(6).replace(/@.*$/, ''); return true; }, has: id => H.has(id),
+  const rs = createRoundSounds({ play: (id, o) => { if (st.fail > 0) { st.fail--; return false; } played.push({ id, name: o?.name || null, key: o?.key || null, off: o?.off || 0 }); if (id.startsWith('music.')) st.cur = id.slice(6).replace(/@.*$/, ''); return true; }, has: id => H.has(id),
     event: id => ({ files, sets: [[0, 1], [0, 1], [2, 3, 4, 5], [2, 3, 4, 5]] }), stop: () => { const was = !!st.cur; st.cur = null; if (was) stops.n++; return was; }, voice, playing: () => st.cur, kit: kit || (role => 'music.' + role), prefetch: r => { asked.push(r.join()); } });
   return { rs, played, stops, st, asked, ids: () => played.map(p => p.id) };
 }
 // a round: frozen 1 … 16 s, 115 s to play, its end at 140 s
 const R = (id, phase, extra = {}) => ({ round: { id, phase, at: 1000, freezeUntil: 16000, endsAt: 131000, overAt: 140000, winner: null, mvp: null, planted: null, ...extra } });
 { // A round seen by a Terrorist, CS2's order: freeze → StartRound (looping) · its end → StartRound stops, StartAction + the
-  // radio line · 10 s left → TenSecCount · the plant → BombPlanted · 10 s to the blast → BombTenSecCount · the end → won.
+  // radio line · 10 s left → TenSecCount · the plant → NO song (b5), TenSecCount stops · 10 s to the blast → BombTenSecCount · the end → won.
   const { rs, played, stops, st, asked, ids } = rig(); let now = 1000;
   rs.update(R('m1.1', 'freeze'), 't', now); ok(ids().join() === 'music.start' && played[0].key === 'mstart:m1.1' && stops.n === 0, 'freeze: your kit\'s StartRound, once');
-  ok(asked.join() === 'ten,bomb,bomb10', 'the freeze asks for the live round\'s tracks (decoded ahead, not at the match\'s start)');
+  ok(asked.join() === 'ten,bomb10', 'the freeze asks for the live round\'s tracks (decoded ahead, not at the match\'s start; no BombPlanted)');
   for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'freeze'), 't', now += 50); ok(played.length === 1, '…once');
   now = 16100; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'live'), 't', now += 50);
   ok(ids().join() === 'music.start,music.action,radio.start.phoenix' && stops.n === 1 && played[1].key === 'maction:m1.1', 'the freeze\'s end: StartRound stops, StartAction plays, then one radio line');
@@ -71,26 +71,40 @@ const R = (id, phase, extra = {}) => ({ round: { id, phase, at: 1000, freezeUnti
   now = 120000; rs.update(R('m1.1', 'live'), 't', now); ok(played.length === 3, '11 s left: nothing yet');
   now = 121000; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'live'), 't', now += 50); ok(ids()[3] === 'music.ten' && played.length === 4 && played[3].key === 'mten:m1.1', '10 s left: TenSecCount, once');
   const P = { x: 0, z: 0, at: 121500, explodeAt: 161500 }; now = 121600; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50);
-  ok(ids()[4] === 'music.bomb' && played.length === 5 && stops.n === 3, 'the plant: TenSecCount stops, BombPlanted, once');
-  now = 151500; for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50); ok(ids()[5] === 'music.bomb10' && played.length === 6 && stops.n === 4, '10 s to the blast: BombPlanted stops, BombTenSecCount, once');
+  ok(played.length === 4 && !ids().includes('music.bomb') && stops.n === 3 && st.cur === null && asked.at(-1) === 'bomb10', 'the plant: NO song (the user\'s rule) — TenSecCount stops; the bomb\'s 10-second track is decoded now');
+  now = 151000; for (let i = 0; i < 9; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50); ok(played.length === 4, '10.05 s to the blast: nothing yet');
+  for (let i = 0; i < 20; i++) rs.update(R('m1.1', 'planted', { planted: P }), 't', now += 50); ok(ids()[4] === 'music.bomb10' && played.length === 5 && played[4].key === 'mbomb10:m1.1' && played[4].off === 0, '10 s to the blast: BombTenSecCount, once, from its start');
   now = 161600; for (let i = 0; i < 30; i++) rs.update(R('m1.1', 'over', { winner: 't', overAt: 161550, planted: P }), 't', now += 50);
-  ok(ids()[6] === 'music.won' && played[6].key === 'round:m1.1' && played.length === 7 && stops.n === 5 && rs.stats.end === 1, 'over (no MVP): the bomb\'s track stops, one end sound — won');
+  ok(ids()[5] === 'music.won' && played[5].key === 'round:m1.1' && played.length === 6 && stops.n === 4 && rs.stats.end === 1, 'over (no MVP): the bomb\'s track stops, one end sound — won');
   // The next round: the round's song plays on into the freeze (the user's rule), StartRound only once it has ended.
   const N = (ph, x = {}) => R('m1.2', ph, { at: 168600, freezeUntil: 183600, endsAt: 298600, overAt: 4e15, ...x });
-  now = 168600; rs.update(N('freeze'), 't', now); for (let i = 0; i < 20; i++) rs.update(N('freeze'), 't', now += 50); ok(played.length === 7 && stops.n === 5 && st.cur === 'won', 'the next freeze: the round\'s song is not cut');
-  st.cur = null; rs.update(N('freeze'), 't', now += 50); ok(ids()[7] === 'music.start' && played.length === 8, '…it ended: StartRound follows, for the rest of the freeze');
-  rs.update(R('m1.1', 'over', { winner: 't' }), 't', now + 50); rs.update(R('m1.1', 'live'), 't', now + 60); ok(played.length === 8 && rs.stats.stale === 2, 'a late frame of the round before: refused, nothing replayed');
+  now = 168600; rs.update(N('freeze'), 't', now); for (let i = 0; i < 20; i++) rs.update(N('freeze'), 't', now += 50); ok(played.length === 6 && stops.n === 4 && st.cur === 'won', 'the next freeze: the round\'s song is not cut');
+  st.cur = null; rs.update(N('freeze'), 't', now += 50); ok(ids()[6] === 'music.start' && played.length === 7, '…it ended: StartRound follows, for the rest of the freeze');
+  rs.update(R('m1.1', 'over', { winner: 't' }), 't', now + 50); rs.update(R('m1.1', 'live'), 't', now + 60); ok(played.length === 7 && rs.stats.stale === 2, 'a late frame of the round before: refused, nothing replayed');
   // A rematch: a new match id; its freeze stops a StartRound left over; a late frame of the old match is refused too.
-  now = 200000; rs.update(R('m2.1', 'freeze', { at: now, freezeUntil: now + 15000 }), 't', now); ok(stops.n === 6 && ids()[8] === 'music.start', 'a new match: the old StartRound stops, its own starts');
-  rs.update(N('over', { winner: 'ct', overAt: now }), 't', now + 10); ok(played.length === 9, 'a late frame of the last match: refused');
+  now = 200000; rs.update(R('m2.1', 'freeze', { at: now, freezeUntil: now + 15000 }), 't', now); ok(stops.n === 5 && ids()[7] === 'music.start', 'a new match: the old StartRound stops, its own starts');
+  rs.update(N('over', { winner: 'ct', overAt: now }), 't', now + 10); ok(played.length === 8, 'a late frame of the last match: refused');
   rs.update(R('m2.1', 'live', { freezeUntil: now + 15000 }), 't', now + 15100); ok(played.at(-1).key === 'radio:m2.1:t' && ids().at(-2) === 'music.action', 'the new match\'s round: its own StartAction and radio line');
 }
 { // Stale or short: a freeze with under 1.5 s left gets no StartRound; a live round first seen late (a stalled page) stops
   // the music but plays no StartAction; joining with 7 s left: no TenSecCount; a plant first seen late: no BombPlanted.
   const a = rig(); a.rs.update(R('m5.1', 'freeze'), 'ct', 15000); ok(a.played.length === 0, 'freeze with 1 s left: no StartRound');
   const b = rig(); b.st.cur = 'start'; b.rs.update(R('m5.2', 'live'), 'ct', 16000 + 6000); ok(b.played.length === 0 && b.stops.n === 1, 'the freeze\'s end seen 6 s late: StartRound stops, nothing plays late');
-  const c = rig(); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 7000); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 6000); ok(!c.played.some(p => p.id === 'music.ten'), '7 s left at first sight (more than `fresh` late): no TenSecCount');
-  const d = rig(); d.rs.update(R('m5.4', 'planted', { planted: { at: 20000, explodeAt: 60000 } }), 'ct', 26000); ok(!d.played.length, 'a plant first seen 6 s late: no BombPlanted'); }
+  const c = rig(); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 5500); c.rs.update(R('m5.3', 'live'), 'ct', 131000 - 5000); ok(!c.played.some(p => p.id === 'music.ten'), '5.5 s left at first sight (more than 4 s late): no TenSecCount');
+  const c2 = rig(); c2.rs.update(R('m5.5', 'live'), 'ct', 131000 - 7000); const t2 = c2.played.find(p => p.id === 'music.ten'); ok(t2 && Math.abs(t2.off - 3) < 1e-9, '7 s left at first sight: TenSecCount 3 s in — on the same bar as every other computer (host clock)');
+  const d = rig(); d.rs.update(R('m5.4', 'planted', { planted: { at: 20000, explodeAt: 60000 } }), 'ct', 26000); ok(!d.played.length, 'a plant first seen 6 s late: nothing (no BombPlanted at all)'); }
+{ // b5: the bomb's 10-second song is for EVERYONE — dead, spectating, during a defuse — and stops with the blast / defuse
+  const P = { x: 0, z: 0, at: 100000, explodeAt: 140000 }, D = { by: 'cy', start: 128000, ms: 10000 };
+  for (const tm of ['t', 'ct', 'spec', null]) { const x = rig(); let now = 99000; x.rs.update(R('m7.1', 'live'), tm, now);
+    for (let i = 0; i < 20; i++) x.rs.update(R('m7.1', 'planted', { planted: P }), tm, now = 100000 + i * 50); ok(!x.played.some(p => p.id.startsWith('music.')) || x.played.every(p => p.id !== 'music.bomb'), (tm || 'no team') + ': the plant plays no song');
+    now = 129000; for (let i = 0; i < 30; i++) x.rs.update(R('m7.1', 'planted', { planted: P, defuse: D }), tm, now += 50);
+    ok(x.played.filter(p => p.id === 'music.bomb10').length === 1 && x.st.cur === 'bomb10', (tm || 'no team') + ': BombTenSecCount at 10 s left, while a defuse runs, once');
+    const s0 = x.stops.n; x.rs.update(R('m7.1', 'over', { winner: 'ct', reason: 'defuse', overAt: now, planted: P }), tm, now + 50);
+    ok(x.stops.n === s0 + 1 && x.st.cur !== 'bomb10', (tm || 'no team') + ': the defuse stops it' + (tm === 't' || tm === 'ct' ? ' (then won / lost)' : ' (a spectator, no MVP: silence)')); }
+  // a track not decoded yet at its moment: tried again (not lost), started late by the time missed
+  const y = rig(); y.st.fail = 2; let now = 129950; for (let i = 0; i < 6; i++) y.rs.update(R('m7.2', 'planted', { planted: P }), 'ct', now += 100);
+  const b = y.played.find(p => p.id === 'music.bomb10'); ok(b && y.rs.stats.retries === 2 && Math.abs(b.off - .25) < 1e-6 && /^mbomb10:m7\.2#2$/.test(b.key), 'not decoded at 10 s: retried, then played 0.25 s in (in sync) · ' + JSON.stringify(b));
+  const z = rig(); z.rs.update(R('m7.3', 'planted', { planted: P }), 'ct', 125000); z.rs.update(R('m7.3', 'planted', { planted: P }), 'ct', 135500); ok(!z.played.some(p => p.id === 'music.bomb10'), '4.5 s left at first sight: too late, no song'); }
 { // Your kit: its own copy of each track; a track your kit lacks → the default kit's.
   const k = rig({ have: [...ALL_MUSIC, 'music.start@halo_01', 'music.won@halo_01', 'music.mvp@halo_01'], kit: role => 'music.' + role + '@halo_01' });
   k.rs.update(R('m6.1', 'freeze'), 't', 1000); k.rs.update(R('m6.1', 'live'), 't', 16100); k.rs.update(R('m6.1', 'over', { winner: 't', mvp: { k: 'cy' } }), 't', 140100);
@@ -213,4 +227,4 @@ const ak = weaponById('ak'), usp = weaponById('usps');
     const mk = JSON.parse(readFileSync(p, 'utf8')).models?.musicKits; if (!mk) console.log('SKIP: no music kits imported (node tools/import-cs2-sounds.mjs --only music --kits all)');
     else ok(mk.length >= 1 && mk.every(k => k === 'valve_cs2_01' || ['won', 'lost', 'mvp'].every(ro => gd['music.' + ro + '@' + k]?.files?.length)), 'imported: every listed kit has its round\'s end');
     const rs = Object.entries(gd).filter(([k]) => k.startsWith('radio.start.')); ok(rs.length >= 2 && rs.every(([, e]) => e.files.length >= 4 && e.sets?.length === 4 && e.sets.flat().every(i => i >= 0 && i < e.files.length)), 'imported: round start radio voices with their concept sets'); } }
-console.log(`PASS: gd-round-sounds · ${n} checks (round-end music rule, MVP, CS2's kit order — StartRound / StartAction / TenSecCount / BombPlanted / BombTenSecCount, the round's song held through the freeze, music kits (choice, ids, play rules), once per round, stale refused, team-only radio, importer with --kits)`);
+console.log(`PASS: gd-round-sounds · ${n} checks (round-end music rule, MVP, CS2's kit order — StartRound / StartAction / TenSecCount / no song on the plant / BombTenSecCount for everyone (host-clock sync, retried until decoded), the round's song held through the freeze, music kits (choice, ids, play rules), once per round, stale refused, team-only radio, importer with --kits)`);

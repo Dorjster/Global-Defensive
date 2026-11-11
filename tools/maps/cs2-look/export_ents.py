@@ -2,6 +2,8 @@
 # (doors, breakable grates and glass, solid props, brush walls) — each model exported once (look + collision, Source 2
 # Viewer) to export/<id>/props/, and export/<id>/entities.json: what each is, where (Hammer origin, angles, scale), its
 # files. import-cs2-map.mjs adds their collision (doors and breakables as the game's movers), convert_world.py their look.
+# glass: a func_breakable of material 0, or a breakable prop whose model is glass (Inferno's shop fronts and apartment windows,
+# Overpass's door glass — prop_dynamic, no material key); speed / slave: a door's swing pace and its double-door leaf.
 import json, os, re, subprocess, sys
 mid = sys.argv[1]; H = os.environ.get('CS2_EXTRACT') or os.path.expanduser('~/CS2-extract'); X = os.environ.get('S2V') or H + '/tools/s2v/Source2Viewer-CLI'; OUT = H + f'/export/{mid}/props'; os.makedirs(OUT, exist_ok=True)
 G = os.environ.get('CS2_GAME') or H + '/game/game/csgo'; PAK = G + '/pak01_dir.vpk'; MAPV = G + f'/maps/de_{mid}.vpk'
@@ -34,7 +36,9 @@ for e in ents():
     if OFF.search(e.get('targetname', '')) or e.get('startdisabled') in ('1', 'true') or e.get('rendermode') in ('kRenderNone', '10'): continue
     keep.append({ 'class': c, 'kind': kind, 'model': model, 'origin': vec(e.get('origin')) or [0, 0, 0], 'angles': vec(e.get('angles')) or [0, 0, 0],
                   'scale': vec(e.get('scales')) or [1, 1, 1], 'name': e.get('targetname', ''), 'distance': float(e.get('distance') or 90), 'health': float(e.get('health') or 0),
-                  'material': e.get('material', ''), 'glass': c == 'func_breakable' and e.get('material', '0') in ('', '0'), 'mass': float(e.get('massscale') or 1) })
+                  'material': e.get('material', ''), 'glass': (c == 'func_breakable' and e.get('material', '0') in ('', '0')) or (kind == 'break' and bool(re.search(r'glass|window', model, re.I))), 'mass': float(e.get('massscale') or 1),
+                  # doors (gd-doors.js): degrees a second (CS2: 200; Inferno's wooden door 160) and the leaf this one moves with (Nuke's double doors)
+                  'speed': float(e.get('speed') or 0), 'slave': e.get('slavename', '') })
 # Each model once: its look (with materials) and its collision.
 done = {}
 for k in keep:

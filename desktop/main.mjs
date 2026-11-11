@@ -2,7 +2,7 @@
 // server as the web package: the room runs in this main process, bound to 127.0.0.1 for Solo and
 // rebound to the LAN only while the player hosts. The player's models, maps, skins and the LAN key live in
 // the per-user app-data folder ("Global Defensive": ~/Library/Application Support/Global Defensive, %APPDATA%\Global Defensive).
-import { app, BrowserWindow, Menu, dialog, ipcMain, shell, powerSaveBlocker } from 'electron';
+import { app, BrowserWindow, Menu, dialog, ipcMain, shell, powerSaveBlocker, screen } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, writeFile, rename, copyFile, stat, lstat, readdir, mkdir, rm } from 'node:fs/promises';
 import { constants as fsConst } from 'node:fs';
@@ -86,6 +86,9 @@ function createWindow(firstUrl) {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false }
   });
   win.once('ready-to-show', () => win.show());
+  // The frame rate limit's Auto follows the refresh of the screen the window is on (displayHz below): told again when the
+  // window moves to another screen (desktop:hz; the page's player-preferences.js noteDisplayHz). Not a Chromium switch.
+  win.on('moved', sendHz);
   // The page reloaded or went to another address (a reload, joining a host, the renderer restarted): whatever match it was in is
   // over — it says so again if it enters one (desktop:in-match) — so the sleep blocker follows (keepAwake).
   win.webContents.on('did-start-navigation', (d, _url, inPlace, isMain) => { if ((d?.isMainFrame ?? isMain) && !(d?.isSameDocument ?? inPlace) && inMatch) { inMatch = false; keepAwake(); } });   // (Electron 33: the details on the event; the positional ones deprecated)
@@ -298,7 +301,12 @@ ipcMain.handle('desktop:find-cs-models', async () => {
 // gpu: Chromium's "Graphics Feature Status" (what chrome://gpu shows: webgl / webgl2 / gpu_compositing / rasterization …
 // 'enabled', 'enabled_on', 'unavailable_software', 'disabled_software' …) — the Global Defensive performance overlay (F9)
 // shows whether WebGL really runs on the graphics card (gd-perf-overlay.js).
-ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu }; });
+// hz: the refresh rate of the window's screen (Electron's displayFrequency; 0 when it can't say — the page then measures it):
+// the frame rate limit's Auto (player-preferences.js fpsDefaultFor: 120–240).
+function displayHz() { try { const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); return Math.round(d?.displayFrequency || screen.getPrimaryDisplay().displayFrequency || 0); } catch { return 0; } }
+let hzSent = 0;
+function sendHz() { const hz = displayHz(); if (!hz || hz === hzSent || !win || win.isDestroyed()) return; hzSent = hz; win.webContents.send('desktop:hz', hz); }
+ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz }; });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {
@@ -320,6 +328,7 @@ app.whenReady().then(async () => {
   // (the room reads them at start-up), on a splash with a progress line.
   if (await infraImportOffered()) { createWindow(splashUrl('Starting…')); await new Promise(r => win.once('ready-to-show', r)); await importFromInfra({ first: true }); }
   await openRoom(); listen();
+  screen.on('display-metrics-changed', () => sendHz()); screen.on('display-removed', () => sendHz());   // (a refresh rate changed in the system settings, a screen unplugged: Auto follows)
   if (win && !win.isDestroyed()) win.loadURL(origin() + '/'); else createWindow();
 });
 app.on('window-all-closed', () => app.quit());

@@ -2,7 +2,7 @@
 // old "1000/cap − 2 ms since the last drawn frame" test gave 48 on 144 Hz, 37.5 on 75 Hz, 50 on 100 Hz, 55 on 165 Hz —
 // a display at most 1.25× the cap is not limited (75 Hz draws 75), stalls never cause a burst of catch-up frames, and the
 // dynamic resolution's late / slow thresholds don't read the schedule's 2-3-2-3 refresh gaps on 144 Hz as overload.
-import { createFrameGate, frameThresholds, createScaler, stepFor, gdPresetFromBench, gpuBudget } from '../dist/frame-gate.js';
+import { createFrameGate, frameThresholds, createScaler, stepFor, gdPresetFromBench, gpuBudget, snapHz, refreshFromGaps, probeRefresh } from '../dist/frame-gate.js';
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 // rAF ticks on a display of `hz` (timestamps with ±0.05 ms noise), `secs` long; returns drawn frame times
 function run(hz, cap, secs = 10, gate = createFrameGate(), jitter = .05, stallAt = -1, auto = true) {
@@ -154,4 +154,16 @@ for (const hz of [60, 144]) { const fps = run(hz, Infinity, 10, createFrameGate(
 { const steps = [1, .85, .72, .6, .5], th = frameThresholds(1000 / 60, 1000 / 60, undefined, 120), sc = createScaler(); let r = .72, t = 0;
   for (let k = 0; k < 200 && r === .72; k++) { t += 500; const nx = sc.decide({ now: t, gd: true, median: 16.7, mean: 16.7, late: 0, th, interval: 1000 / 60, gpu: null, budget: gpuBudget(120, 1000 / 60), cap: 120, current: r, ceiling: 1, steps, hold: false, cpu: 4 }); if (nx !== r) { r = nx; sc.applied(t); } }
   check('60 Hz under the 120 cap, clean 16.7 ms frames: the resolution steps back up', r > .72, 'ratio ' + r + ' after ' + (t / 1000) + ' s'); }
+// b6 FPS: the 60–240 choices on displays faster than them (a chosen cap, auto = false) average the cap within ±3 % — 180 /
+// 200 on 240 Hz, 165 on 240, 144 on 165, 90 on 144 and 60 on 240 — and none is ever drawn faster than the display
+for (const [hz, cap] of [[240, 180], [240, 200], [240, 165], [165, 144], [144, 90], [240, 60], [240, 240], [144, 240]]) { const fps = run(hz, cap, 10, createFrameGate(), .05, -1, false).length / 10, want = Math.min(cap, hz); check(`${hz} Hz, chosen cap ${cap} → ${want} fps (±3 %)`, Math.abs(fps - want) <= want * .03, fps.toFixed(1)); }
+// Auto's refresh (frame-gate.js snapHz / refreshFromGaps / probeRefresh, read by player-preferences.js fpsDefaultFor)
+check('snapHz: 59.94 → 60, 143.86 → 144, 164.8 → 165, 239.8 → 240, junk → 0', snapHz(59.94) === 60 && snapHz(143.86) === 144 && snapHz(164.8) === 165 && snapHz(239.8) === 240 && snapHz('x') === 0 && snapHz(-1) === 0);
+{ const probe = (hz, jitter, miss = 0) => { let t = 0, seed = 5, out = -1; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, q = [];
+    const raf = f => q.push(f); probeRefresh(h => { out = h; }, 64, raf);
+    for (let i = 0; i < 400 && q.length; i++) { const f = q.shift(); t += 1000 / hz * (miss && i % miss === miss - 1 ? 2 : 1); f(t + (rnd() - .5) * 2 * jitter); } return out; };
+  const cases = [[60, .6], [75, .3], [120, .3], [144, .3], [165, .25], [240, .15], [165, .25, 5], [60, .6, 3]].map(([hz, j, m]) => [hz, probe(hz, j, m)]);
+  check('probeRefresh: 64 ticks of jittery rAF (and missed refreshes) → 60 / 75 / 120 / 144 / 165 / 240 Hz exactly (165 not read as 170)', cases.every(([h, r]) => h === r), cases.map(c => c.join('→')).join(' '));
+  check('probeRefresh: no requestAnimationFrame (Node, a worker) → false, nothing called', probeRefresh(() => { throw new Error('called'); }, 64, undefined) === false);
+  check('refreshFromGaps: too few gaps → the fallback', refreshFromGaps(new Float32Array([16.7, 16.7]), 2, 9) === 9); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

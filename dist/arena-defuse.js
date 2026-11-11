@@ -106,6 +106,24 @@ export const DEFUSE_AWARD = 300;
 export const noIncome = (C, loser, reason, k) => loser === 't' && reason === 'time' && !C.down?.[k];
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 export const isDefuse = game => game?.mode === 'arena' && game.arena?.kind === 'defuse';
+// (bot takeover, b5) Whose record a deed goes on: a player controlling a bot plays as that BOT — its kills, damage, assists,
+// MVP, round report, kill money, the plant / defuse and their awards are the bot's, never the controller's (the user's rule;
+// combat-logic.js hurt credits the bot's name the same way). Not controlling (or a bot key): the key itself. No allocation.
+export const creditKey = (d, k) => d?.ctl?.[k]?.b || k;
+// (b5) The plant / defuse in progress, as one clean read for the HUD (gd-hud.js progress bar) and the animations (first /
+// third person): the host's state (r.plant / r.defuse — host-decided, sent in every combat frame) read on the host's clock
+// (hostNow). → st (reused, never allocated per frame): kind 'plant' | 'defuse' | null, by (the body's key: the controller
+// while a bot is controlled), start (host ms), ms (its duration: DEFUSE.plantMs; defuseMs, or kitMs with a kit), kit,
+// left (ms left, ≥ 0), frac (0…1), late (a defuse that cannot finish before the blast: CS2's red bar), bombLeft (ms to the
+// blast, planted only, else −1). A record from a bot (arena-logic.js) may lack ms / kit: they are filled from the rules here.
+export const actState = () => ({ kind: null, by: null, start: 0, ms: 0, kit: false, left: 0, frac: 0, late: false, bombLeft: -1 });
+export function readAct(st, r, now, kits = null) {
+  const p = r?.plant, q = r?.defuse, rec = q && r.phase === 'planted' ? q : p && r.phase === 'live' ? p : null;
+  st.bombLeft = r?.phase === 'planted' && r.planted ? Math.max(0, r.planted.explodeAt - now) : -1;
+  if (!rec) { st.kind = null; st.by = null; st.start = 0; st.ms = 0; st.kit = false; st.left = 0; st.frac = 0; st.late = false; return st; }
+  const def = rec === q, kit = def ? (rec.kit ?? (rec.ms === DEFUSE.kitMs || !!kits?.[rec.by])) : false, ms = def ? (rec.ms > 0 ? rec.ms : kit ? DEFUSE.kitMs : DEFUSE.defuseMs) : (rec.ms > 0 ? rec.ms : DEFUSE.plantMs);
+  const el = Math.max(0, now - rec.start); st.kind = def ? 'defuse' : 'plant'; st.by = rec.by; st.start = rec.start; st.ms = ms; st.kit = !!kit;
+  st.left = Math.max(0, ms - el); st.frac = Math.min(1, el / ms); st.late = def && !!r.planted && r.planted.explodeAt - rec.start < ms; return st; }
 export const teamOf = (game, name) => game?.combat?.d?.teams?.[key(name)] || null;
 const map = game => ARENA_MAPS[game.arena.map];
 const other = t => t === 't' ? 'ct' : 't';
@@ -121,8 +139,8 @@ export function defuseDamage(game, shooter, target, wpn, dmg) {
 // (HUD parity) r.kc beside r.rk: each counted kill's kind and marks (gd-kill-kind.js addKill, 2 chars a kill, ≤ 32), so
 // every computer draws CS2's kill cards (gd-kill-emblem.js) and the team counter's skulls (gd-hud.js) from the round
 // itself — a late joiner, a reconnect and a spectator see the same tally, not one rebuilt from the 6-line kill feed.
-function roundTally(game, d, k, tk, wpn, head = false, how = null) { const r = d.round, vt = d.teams[tk]; if (!r || r.phase === 'warmup' || !vt) return;
-  for (const [x, n] of Object.entries(game.combat.dmg?.[tk] || {})) if (d.teams[x] && d.teams[x] !== vt) (r.rd ??= {})[x] = (r.rd[x] || 0) + n;
+function roundTally(game, d, k, tk, wpn, head = false, how = null, rawTk = tk) { const r = d.round, vt = d.teams[tk]; if (!r || r.phase === 'warmup' || !vt) return;
+  for (const [x0, n] of Object.entries(game.combat.dmg?.[rawTk] || {})) { const x = creditKey(d, x0); if (d.teams[x] && d.teams[x] !== vt) (r.rd ??= {})[x] = (r.rd[x] || 0) + n; }
   if (k !== tk && d.teams[k] && d.teams[k] !== vt && wpn?.id !== 'c4') { (r.rk ??= {})[k] = (r.rk[k] || 0) + 1; (r.kc ??= {})[k] = addKill(r.kc[k], pipKind(wpn?.id, !!head), markBits(how)); } }
 // The round's MVP (CS2's win panel: the star, and the MVP's music kit anthem for everyone — gd-sounds.js): the defuser when
 // the bomb is defused (CS2's MVP reason 3, "bombdefuse"), the planter when it explodes (2, "bombplant"), else the winning
@@ -131,9 +149,10 @@ function roundTally(game, d, k, tk, wpn, head = false, how = null) { const r = d
 // The reasons and their order are CS2's win panel's (panorama hudwinpanel); the kills-then-damage rule is CS:GO's source as
 // published — CS2's own server code is not public. → { k, why: 'defuse' | 'plant' | 'kills', kills } or null.
 export function roundMvp(game, winner, reason) { const C = game.combat, d = C?.d, r = d?.round; if (!r) return null;
-  if (reason === 'defuse' && r.defuse?.by && d.teams[r.defuse.by] === winner) return { k: r.defuse.by, why: 'defuse', kills: r.rk?.[r.defuse.by] || 0 };
-  if (reason === 'bomb' && r.planted?.by && d.teams[r.planted.by] === winner) return { k: r.planted.by, why: 'plant', kills: r.rk?.[r.planted.by] || 0 };
-  const dmg = { ...(r.rd || {}) }; for (const [v, by] of Object.entries(C.dmg || {})) if (d.teams[v] && d.teams[v] !== winner) for (const [x, n] of Object.entries(by || {})) if (d.teams[x] === winner) dmg[x] = (dmg[x] || 0) + n;   // (and the damage to those still standing)
+  const dk = r.defuse?.by ? r.defuse.cr || creditKey(d, r.defuse.by) : null, pk = r.planted?.by ? r.planted.cr || r.planted.by : null;   // (b5: a controlled bot's defuse / plant is the bot's)
+  if (reason === 'defuse' && dk && d.teams[dk] === winner) return { k: dk, why: 'defuse', kills: r.rk?.[dk] || 0 };
+  if (reason === 'bomb' && pk && d.teams[pk] === winner) return { k: pk, why: 'plant', kills: r.rk?.[pk] || 0 };
+  const dmg = { ...(r.rd || {}) }; for (const [v, by] of Object.entries(C.dmg || {})) if (d.teams[v] && d.teams[v] !== winner) for (const [x0, n] of Object.entries(by || {})) { const x = creditKey(d, x0); if (d.teams[x] === winner) dmg[x] = (dmg[x] || 0) + n; }   // (and the damage to those still standing)
   let best = null, bk = 0, bd = 0; for (const [k, t] of Object.entries(d.teams)) { if (t !== winner) continue; const n = r.rk?.[k] || 0, m = dmg[k] || 0; if (n > bk || (n === bk && m > bd)) { best = k; bk = n; bd = m; } }
   return best ? { k: best, why: 'kills', kills: bk } : null; }
 // This round's damage report (CS2's win panel: each player's damage given and taken, with hits) and its head-shot kills and
@@ -153,15 +172,16 @@ const liveOf = r => { let t = LIVE.get(r); if (!t) LIVE.set(r, t = { p: {}, hs: 
 // Every hit that took HP (combat-logic hurt): shooter → victim [damage, hits]; kill: it knocked them out (head: a head shot
 // with a firearm, CS2's HS%). The bomb's blast is nobody's damage here.
 export function defuseHurt(game, shooter, target, dmg, wpn, kill = false, head = false) {
-  const d = game.combat?.d, r = d?.round, k = key(shooter), tk = key(target); if (!r || r.phase === 'warmup' || k === tk || !(dmg > 0) || wpn?.id === 'c4') return;
+  const d = game.combat?.d, r = d?.round, k0 = key(shooter), tk0 = key(target); if (!r || r.phase === 'warmup' || k0 === tk0 || !(dmg > 0) || wpn?.id === 'c4') return;
+  const k = creditKey(d, k0), tk = creditKey(d, tk0); if (k === tk) return;   // (b5: in a controlled bot, dealt and taken are the bot's)
   const L = liveOf(r), row = L.p[k] ??= {}, pr = row[tk] ??= [0, 0]; pr[0] += dmg; pr[1]++;
   if (!d.teams[k] || !d.teams[tk] || d.teams[k] === d.teams[tk]) return; const m = msOf(d), row2 = msRow(m, k); row2[5] += dmg;
   if (kill && head) { L.hs[k] = (L.hs[k] || 0) + 1; row2[4]++; } msTouch(m); }
 // (v53 DEATH) [damage, hits] shooter a dealt victim b this round, from the round's own report (name keys): the death
 // panel's "Damage given / taken" (combat-logic.js deathReport). Host-side, read once per death.
-export function pairDamage(game, a, b) { const r = game.combat?.d?.round, L = r ? LIVE.get(r) : null, p = L?.p?.[a]?.[b]; return p ? [p[0], p[1]] : [0, 0]; }
+export function pairDamage(game, a, b) { const d = game.combat?.d, r = d?.round, L = r ? LIVE.get(r) : null, p = L?.p?.[creditKey(d, a)]?.[creditKey(d, b)]; return p ? [p[0], p[1]] : [0, 0]; }
 // An assist (combat-logic: 41+ damage to someone another player then killed, CS2): counted for this round too.
-export function defuseAssist(game, k) { const d = game.combat?.d, r = d?.round; if (r && r.phase !== 'warmup') { const L = liveOf(r); L.as[k] = (L.as[k] || 0) + 1; const m = msOf(d); msRow(m, k)[1]++; msTouch(m); } }
+export function defuseAssist(game, k) { const d = game.combat?.d, r = d?.round; k = creditKey(d, k); if (r && r.phase !== 'warmup') { const L = liveOf(r); L.as[k] = (L.as[k] || 0) + 1; const m = msOf(d); msRow(m, k)[1]++; msTouch(m); } }
 // The round's report, made once at its end: for each player who dealt or took damage, the enemies they hurt (g: [name key,
 // damage, hits], most first), the enemies who hurt them (f: the same, damage taken — HUD parity: CS2's damage report and
 // the team counter's "X in N" tags list every enemy, so neither is capped at 3 any more: the "Damage Taken from" line of
@@ -175,10 +195,11 @@ export function roundReport(game) { const d = game.combat?.d, r = d?.round; if (
   return out; }
 // head / how: the killing hit was a head shot, its kill-feed marks (combat-logic.js hurt) — the kill tally's kind (r.kc).
 export function defuseKill(game, shooter, target, wpn, head = false, how = null) {
-  const d = game.combat?.d; if (!d) return; roundTally(game, d, key(shooter), key(target), wpn, head, how);
-  { const r = d.round, sk = key(shooter), tk = key(target); if (r && r.phase !== 'warmup' && d.teams[tk]) { const m = msOf(d); msRow(m, d.ctl?.[tk]?.b || tk)[2]++; if (sk !== tk && d.teams[sk] && d.teams[sk] !== d.teams[tk]) msRow(m, sk)[0]++; msTouch(m); } }   // (match stats: CS2's K / D — a controlled bot's body dying is the bot's death: ctlDeath)
+  const d = game.combat?.d; if (!d) return; const self = key(shooter) === key(target), sk = self ? key(shooter) : creditKey(d, key(shooter)), tk = creditKey(d, key(target));   // (b5: kills and deaths in a controlled bot are the bot's)
+  roundTally(game, d, sk, tk, wpn, head, how, key(target));
+  { const r = d.round; if (r && r.phase !== 'warmup' && d.teams[tk]) { const m = msOf(d); msRow(m, tk)[2]++; if (!self && sk !== tk && d.teams[sk] && d.teams[sk] !== d.teams[tk]) msRow(m, sk)[0]++; msTouch(m); } }   // (match stats: CS2's K / D — a controlled bot's body dying is the bot's death: ctlDeath)
   if (d.ctl?.[key(target)]) releaseCtl(game, key(target), 'death');   // (bot takeover: you died in the bot — it is dead for the round)
-  const k = key(shooter), a = d.teams[k], b = d.teams[key(target)]; if (!a || k === key(target)) return;
+  const k = sk, a = d.teams[k], b = d.teams[tk]; if (!a || self || k === tk) return;
   if (a === b && d.rules?.ff === false) return; gain(d, k, a === b ? -300 : ({ he: 300, molotov: 300, incendiary: 300, decoy: 300, c4: 0 })[wpn.id] ?? weaponById(wpn.id)?.reward ?? 300);
 }
 
@@ -308,13 +329,13 @@ export function defuseApply(game, a, name, pose, now, hostPose = null) {
     if (!a.hold) { if (r.plant?.by === k) r.plant = null; return 'Stopped planting'; }
     if (r.phase !== 'live') throw Error('Not now'); if (d.bomb.carrier !== k) throw Error('You don’t have the bomb');
     if (r.plant?.by === k) return 'Planting…';
-    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, x: pose.x, z: pose.z, y: Math.max(0, (pose.y ?? EYE) - EYE), site, ...anchor(hostPose) }; return 'Planting…';
+    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, (pose.y ?? EYE) - EYE), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
     if (!a.hold) { if (r.defuse?.by === k) r.defuse = null; return 'Stopped defusing'; }
     if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
     if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7 || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || pose.y - EYE - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
-    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, x: pose.x, z: pose.z, ...anchor(hostPose) }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
+    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, kit: !!d.kits[k], x: pose.x, z: pose.z, ...anchor(hostPose) }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
   }
   throw Error('Unknown defuse action');
 }
@@ -350,9 +371,9 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
   // Planting: stand still on the site with the bomb.
   // Planting stops only for a real move away (actMoved: past ACT_TOL's grace, 5 units — more than a stop's slide plus position lag), death or losing the bomb.
   if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
-    else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { if (recording(game)) statOf(game, r.plant.by).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, r.plant.by, 300); r.plant = null; r.defuse = null; changed = true; } }
+    else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { const pc = creditKey(d, r.plant.by); if (recording(game)) statOf(game, pc).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(pc !== r.plant.by ? { cr: pc } : {}), ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, pc, 300); r.plant = null; r.defuse = null; changed = true; } }
   if (r.defuse) { const p = posOf(r.defuse.by); if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }
-    else if (now - r.defuse.start >= r.defuse.ms) { if (recording(game)) statOf(game, r.defuse.by).defuses++; gain(d, r.defuse.by, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
+    else if (now - r.defuse.start >= (r.defuse.ms > 0 ? r.defuse.ms : DEFUSE.defuseMs)) { const dc = creditKey(d, r.defuse.by); if (dc !== r.defuse.by) r.defuse.cr = dc; if (recording(game)) statOf(game, dc).defuses++; gain(d, dc, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
   if (r.phase === 'live' || r.phase === 'planted') {
     if (r.phase === 'planted' && now >= r.planted.explodeAt) { hurtAll(r.planted.x, r.planted.z, r.planted.y, 500, DEFUSE.bombRadius); end(game, 't', 'bomb', now); return true; }
     if (alive('ct') === 0 && members(game, players).some(m => d.teams[m.k] === 'ct')) { end(game, 't', 'elim', now); return true; }
@@ -395,8 +416,10 @@ function end(game, winner, reason, now) {
 //  · only while the round is played — live, or after the plant — never in the freeze, warmup, a paused match, after the
 //    round's end (or the match's), in practice or deathmatch;
 //  · once a round each (CS:GO m_bHasControlledBotThisRound), and each bot once a round (released or dead, it is done).
-// What you do in it is yours: kills, damage, assists, the plant or the defuse and their money (CS2: the bot keeps its own
-// wallet; buying is refused while you control it — arena-logic.js). Its death while you control it is the BOT's death in
+// What you do in it is the BOT's (b5, the user's rule): kills, damage, assists, MVP, the round report, the plant or the
+// defuse and every reward — kill money into the bot's own wallet (creditKey above; combat-logic.js hurt names the bot as
+// the shooter in the kill feed); your own stats and money stay as they were. Buying is refused while you control it
+// (arena-logic.js): the bot's money is not yours to spend. Its death while you control it is the BOT's death in
 // the stats (you died already this round: one death each) and the kill feed / board say '<you> (BOT <name>)'.
 // Control ends: your death in it (the body dies: the bot is dead for the round, your body drops its gear); the round's end
 // (the next round: the bot has the body back, alive with what you carried — a survivor keeps its gear — and you are back

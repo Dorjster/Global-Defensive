@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('infraDesktop', {
   setDisplayMode: mode => ipcRenderer.invoke('desktop:display-mode', ['fullscreen', 'borderless', 'windowed'].includes(mode) ? mode : ''),   // (Global Defensive's Display Mode)
   platform: process.platform,
   info: () => ipcRenderer.invoke('desktop:info'),
+  onHz: cb => { if (typeof cb !== 'function') return () => {}; const f = (_e, hz) => cb(+hz || 0); ipcRenderer.on('desktop:hz', f); return () => ipcRenderer.removeListener('desktop:hz', f); },   // (the window's screen changed refresh rate: the frame rate limit's Auto)
   quit: () => ipcRenderer.invoke('desktop:quit'),   // (the main menu's Quit: in a match it asks first, like closing the window)
   importInfra: () => ipcRenderer.invoke('desktop:import-infra'),   // (Settings: copy models and maps from Infra Simulator, as File menu does)
   findCsModels: () => ipcRenderer.invoke('desktop:find-cs-models')

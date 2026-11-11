@@ -9,8 +9,20 @@
 //    (Settings → Global Defensive → Hit marker: Off (CS2) | On, default off — CS2 has none; gd-hit-feedback.js). Both per
 //    user (stored with the preferences, never sent over LAN); absent from the default preferences, so the other modes'
 //    defaults stay as they were.
-import { loadPreferences } from './player-preferences.js';
+import { loadPreferences, noteDisplayHz } from './player-preferences.js';
+import { probeRefresh } from './frame-gate.js';
 export const live = { detail: 1, rim: true, leftHand: false, blood: true, tracers: 'cs2', hitMarker: false };
 const DETAIL = { low: .6, medium: 1, high: 1.6 }, DETAIL_AUTO = { Low: .6, Medium: 1, High: 1.25, Ultra: 1.6 };
 function update(p) { live.detail = DETAIL[p.detail] || DETAIL_AUTO[p.graphics] || 1; live.rim = p.rim !== 'off'; live.leftHand = p.gunHand === 'left'; live.blood = p.blood !== false; live.tracers = p.tracers === 'every' ? 'every' : 'cs2'; live.hitMarker = p.hitMarker === 'on'; }
 update(loadPreferences()); globalThis.addEventListener?.('infra-preferences', e => update(e.detail || loadPreferences()));
+// The display refresh for the frame rate limit's Auto (player-preferences.js noteDisplayHz): the desktop app's (Electron's
+// displayFrequency of the window's screen: desktop:info, then desktop:hz when the window moves to another screen); in a
+// browser (or a desktop that can't say) frame-gate.js's estimate after 64 rAF ticks, again 1.5 s after the window is
+// resized or moved to a screen of another pixel density (a likely display change). Nothing per frame.
+export function watchDisplayHz(g = globalThis) {
+  const D = g.infraDesktop; let t = 0, dpr = g.devicePixelRatio || 1, sw = g.screen?.width || 0;
+  const probe = () => probeRefresh(hz => noteDisplayHz(hz), 64, g.requestAnimationFrame?.bind(g));
+  const browser = () => { if (!probe()) return; g.addEventListener?.('resize', () => { const d = g.devicePixelRatio || 1, w = g.screen?.width || 0; if (d === dpr && w === sw) return; dpr = d; sw = w; clearTimeout(t); t = setTimeout(probe, 1500); }); };
+  if (D?.info) { D.info().then(i => { if (+i?.hz > 0) noteDisplayHz(i.hz); else browser(); }, browser); D.onHz?.(hz => noteDisplayHz(hz)); } else browser();
+}
+if (globalThis.document && typeof globalThis.requestAnimationFrame === 'function') watchDisplayHz();

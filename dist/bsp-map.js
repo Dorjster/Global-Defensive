@@ -6,6 +6,7 @@
 // data of the same map, matched to this file by aligning the spawns and bomb sites (the community ports are often
 // moved, rotated or scaled). The rest (boxes, navigation, routes, radar) is the classic maps' own (finishMap).
 import { modelSurface } from './gd-surface-props.js';
+import { doorSwing, pairDoors } from './gd-doors.js';
 import { solidSpans, solidAt, hullSolid, hullSpans, vec, modelOf } from './bsp30.js';
 import { CELL, MAXF, NONE, SITE, STEP } from './cs-columns.js';
 import { finishMap, mergeSegs, U } from './cs-mapbuild.js';
@@ -216,14 +217,17 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   const movers = [], boxOf = (lo, hi) => { const a = toGame(lo[0], hi[1], lo[2]), c = toGame(hi[0], lo[1], hi[2]); return [a[0], c[0], a[2], c[2], a[1], c[1]].map(v => +v.toFixed(3)); };
   bsp.entities.forEach((e, ei) => { const kind = moverOf(e, bsp.format === 'vbsp' && !bsp.cs2), mi = modelOf(e); if (!kind || mi <= 0 || !bsp.models[mi]) return; const off = e.origin ? vec(e.origin) : [0, 0, 0], b = bounds(bsp.models[mi], off), box = boxOf(b.mins, b.maxs), m = { e: ei, mi, kind, box };
     if (e.cs2) { const sf = modelSurface(e.cs2); if (sf) m.surf = sf; }   // (v53: what a CS2 door or breakable is made of — its model's own surface property, gd-surface-props.js: bullets and impacts treat it as that)
-    if (kind === 'rotdoor') { const h = toGame(off[0], off[1], off[2]), deg = +e.distance || 90; m.hinge = h.map(v => +v.toFixed(3)); m.angle = deg * Math.PI / 180; m.open = {};
+    if (kind === 'rotdoor') { const h = toGame(off[0], off[1], off[2]), deg = +e.distance || 90; m.hinge = h.map(v => +v.toFixed(3)); m.angle = deg * Math.PI / 180; m.open = {}; { const sw = doorSwing(e, deg); if (sw) m.swing = sw; }
+      // (a CS2 door whose box came from its look's bounds — Cache's ch2_door_001 has no collision file — is its handles' depth thick, 8.3 HU: its leaf is CS2's 2-unit slab on the hinge's line, as every door with collision is — Nuke's, Overpass's, Inferno's; the handles never stop a bullet or a body)
+      if (e.cs2) { const thinX = box[1] - box[0] < box[3] - box[2], k = thinX ? 0 : 2, hc = thinX ? h[0] : h[2]; if (box[k + 1] - box[k] > 3 * U && hc > box[k] && hc < box[k + 1]) { box[k] = +(hc - U).toFixed(3); box[k + 1] = +(hc + U).toFixed(3); } }   /* (swings a second: the entity's speed over its distance — CS2's 200°/s, Inferno's wooden door 160: gd-doors.js) */
       for (const sg of [1, -1]) { const t = sg * m.angle, c = Math.cos(t), sn = Math.sin(t), xs = [], zs = []; for (const x of [box[0], box[1]]) for (const z of [box[2], box[3]]) { const dx = x - h[0], dz = z - h[2]; xs.push(h[0] + dx * c + dz * sn); zs.push(h[2] - dx * sn + dz * c); }
         m.open[sg > 0 ? '+' : '-'] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), box[4], box[5]].map(v => +v.toFixed(3)); } }
     else if (kind === 'door') { const ang = +e.angle || 0, d = ang === -1 ? [0, 0, 1] : ang === -2 ? [0, 0, -1] : [Math.cos(ang * Math.PI / 180), Math.sin(ang * Math.PI / 180), 0], size = [0, 1, 2].map(k => b.maxs[k] - b.mins[k]);
       const len = Math.max(0, Math.abs(d[0]) * size[0] + Math.abs(d[1]) * size[1] + Math.abs(d[2]) * size[2] - (+e.lip || 0)), g = [d[0] * len * U, d[2] * len * U, -d[1] * len * U].map(v => +v.toFixed(3)); m.slide = g;
       m.open = { open: [box[0] + g[0], box[1] + g[0], box[2] + g[2], box[3] + g[2], box[4] + g[1], box[5] + g[1]] }; }
-    else { m.glass = !+e.material; m.health = Math.max(1, +e.health || 1); if (e.look === 'bounds') m.lookBounds = true; if (e.pane) m.pane = true; if (e.window) m.window = true; /* (v53 LINEUPS: one of CS2's window props — cs2-map.js) */ if (e.clip) m.clip = true; if (bsp.models[mi].rects) m.rects = bsp.models[mi].rects.map(r => boxOf(r.mins, r.maxs)); }   // (rects: a pane's glass as boxes, its collision — cs2-map.js)   // (its look: the meshes in its box — cs2-render.js)
+    else { m.glass = !+e.material || m.surf === 'glass'; /* (CS2's breakable glass props — Inferno's shop fronts and apartment windows, Overpass's door glass — are filed material 2: glass by their model's own surface, gd-surface-props.js) */ m.health = Math.max(1, +e.health || 1); if (e.look === 'bounds') m.lookBounds = true; if (e.pane) m.pane = true; if (e.window) m.window = true; /* (v53 LINEUPS: one of CS2's window props — cs2-map.js) */ if (e.clip) m.clip = true; if (bsp.models[mi].rects) m.rects = bsp.models[mi].rects.map(r => boxOf(r.mins, r.maxs)); }   // (rects: a pane's glass as boxes, its collision — cs2-map.js)   // (its look: the meshes in its box — cs2-render.js)
     movers.push(m); });
+  pairDoors(movers);   // (double doors: either leaf used swings both — CS2's master / slave doors, gd-doors.js)
   // Grenades fly through the map's real shapes, as in CS — not its player clips (the roofs and edges that stop only
   // players) nor the collision columns (a gap narrower than a column would be shut): a point test on the file. Counter-
   // Strike 1.6: the world and the solid brush entities by their visible hull; Source: its solid brushes and solid props.

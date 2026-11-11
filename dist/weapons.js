@@ -25,6 +25,7 @@ import { seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y,
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
+import { bombSelf, plantPose, holster, PLANT_DONE_MS } from './gd-bomb-anim.js';   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
 import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
 import { live } from './live-settings.js';
@@ -43,6 +44,11 @@ const PATH = new BulletPath();   // (each pellet's way, refilled: no garbage per
 // own weapons.vdata values replace our 450 / 500 / 600 and the karambit's 500). DRAW_BY_KIND only for an id without one.
 const DRAW_BY_KIND = { pistol: 600, smg: 750, rifle: 900, sniper: 1050, shotgun: 850, lmg: 1100 };
 const GUN_FP_KINDS = new Set(['pistol', 'smg', 'rifle', 'sniper', 'shotgun', 'lmg', 'taser']);   // (v53 GUNS8: the Zeus x27)   // (guns: their arms may have an inspect animation)
+// (b6 INSPECT, fix-spec R2/R3) R on a gun with a full magazine or no reserve does what F does — on a fresh key-down only
+// (a held R never latches the loop; only F held does). The Zeus, knives, grenades and the C4 cannot reload: R does nothing
+// on them (medium confidence for both: CS2 behaviour recalled, not in the extract — one line each to change).
+export const R_INSPECTS_WHEN_FULL = true;
+export const R_INSPECT_KINDS = new Set(['pistol', 'smg', 'rifle', 'sniper', 'shotgun', 'lmg']);
 export const DRAW_MS = new Proxy({}, { get: (o, id) => o[id] ?? weaponById(id)?.deployMs ?? DRAW_BY_KIND[weaponById(id)?.kind] ?? 600 });
 const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const LOUD = { taser: [.5, 1], pistol: [.5, 1], smg: [.32, 1.3], shotgun: [.75, .62], rifle: [.5, 1], sniper: [.85, .7], lmg: [.45, .9] };
@@ -102,6 +108,10 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // Shot and reload numbers start somewhere random each session, so a host that saw an older session re-syncs.
   let shots = 1e6 + Math.floor(Math.random() * 4e8), reloads = 1000 + Math.floor(Math.random() * 1e6);
   let inspecting = null, idleT = 0, plantE = 0, rescope = null, lastEnds = null, scope = 0, scopeAt = 0, knife = null, nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }, punch = { pitch: 0, yaw: 0 }, shake = { pitch: 0, yaw: 0 }, wasPlanting = false;
+  // (b5 anim) The plant: its start on the page clock (host-clock aligned), whether the set's own clip plays it, the last t
+  // of the procedural one (eased out after a let-go); the defuse: yours running (the host's r.defuse), its start, how far
+  // the weapon is lowered (0 … 1: gone). PP: plantPose's reused output.
+  let plantT0 = 0, plantClip = false, plantLastT = 0, defusing = false, defuseT0 = 0, defHide = 0; const PP = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 };
   const ammo = new Map(), origin = new THREE.Vector3(), muzzle = new THREE.Vector3(), base = new THREE.Vector3(), tmpD = new THREE.Vector3();
   // CS2 aim (weapons-data createAim: penalty, spray, punch, trigger times) for the gun in hand; wantShot: a semi-automatic
   // click waiting for the gun to be ready (fired then if the button is still held); MV: this frame's movement (reused).
@@ -135,12 +145,15 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (v53 INSPECT) F held loops the inspect (fp-view.js inspectHold): at each turn its sounds start again from the loop's
   // mark. fp-sounds' channel has no seek, so a second one is started that far back and its earlier events stepped
   // through silently (loopMute); clipFire plays an event as fp-sounds.js does for your own clips (it does not export it).
-  let loopMute = false, inspectKey = false, loopsSeen = 0;
+  // (b6) aNow: the ANIMATION clock (ms) — update's view-model dt, what fp-view's clips run on — for every clip's sounds, so
+  // they stay with the arms at any frame rate (gameplay timers stay on the page clock). pendingInspect: a press fp-view
+  // holds (its F5 pending) — its sounds start when it fires.
+  let loopMute = false, inspectKey = false, loopsSeen = 0, aNow = 0, pendingInspect = false, vdtNext = null;
   const clipFire = (e, at, set, src, clip) => { if (loopMute) return; const N = e[1], n = N.length > 1 ? N[Math.random() * N.length | 0] : N[0], vol = Math.min(1.4, e[2]) * (gdOn() ? 1 : .9), rate = e[3] * (1 + (Math.random() * 2 - 1) * e[4]);
     if (gdOn() && gdClip(set, n, vol, rate, at, src, clip, e[0])) return; bankPlay(n, { at, volume: vol, rate, kind: 'handling' }); };
   const loopSnd = createClipChannel(clipFire);
-  const loopFrom = (clip, t, mark) => { if (!fpSet) return; const t0 = now() - t * 1000; loopMute = true; if (loopSnd.start(fpSet, clip, 0, t0)) loopSnd.step(t0 + mark * 1000 - .5); loopMute = false; };
-  const clipStart = (clip, ms = 0, shells = null) => { const ok = !!fpSet && clipSnd.start(fpSet, clip, ms, now(), shells); chanKind = ok ? clip : chanKind; return ok; };   // (shells: v53 GUNS8)
+  const loopFrom = (clip, t, mark) => { if (!fpSet) return; const t0 = aNow - t * 1000; loopMute = true; if (loopSnd.start(fpSet, clip, 0, t0)) loopSnd.step(t0 + mark * 1000 - .5); loopMute = false; };
+  const clipStart = (clip, ms = 0, shells = null) => { const ok = !!fpSet && clipSnd.start(fpSet, clip, ms, aNow, shells); chanKind = ok ? clip : chanKind; return ok; };   // (shells: v53 GUNS8)
   loadFP().then(() => { if (current && fpFor(current.id)) setView(current.id); });
   // A CS2 first-person set that arrives for the weapon in hand: the view swaps to it (no draw: it was already out).
   onFPReady(id => { if (current && (id === current.id || id === knifeFor(current.id, team(), knifeSkin(), true))) setView(current.id); });
@@ -172,7 +185,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   function setView(id, draw = false) {
     if (view) { view.removeFromParent(); view = null; } if (plainM) { unskinObject(plainM); plainM = null; }
     if (draw && id) { drawAt = now(); drawMs = DRAW_MS[id]; }
-    fp = null; clipSnd.stop(); chanKind = ''; fpSet = null; if (!id) return;
+    fp = null; clipSnd.stop(); chanKind = ''; fpSet = null; pendingInspect = false; if (!id) return; if (id === 'knife') knifeSeen = knifeSkin();   // (b6, D6: the knife shown now — update would else swap it again on the next frame without its draw)
     const want = knifeFor(id, team(), knifeSkin(), true); wantFP(want); const kf = want !== id && want !== knifeFor(id, team()) && !hasFP(want) ? knifeFor(id, team()) : want, f = fpFor(id, kf);
     const dn = draw && f?.drawPick ? f.drawPick() : 'draw';   // (v53 KNIVES final: the Skeleton's / Nomad's rare draw 1 in 9 — fp-view.js drawPick; its sounds at its own length)
     promoteFP(carriedSets(kf)); fpSet = kf; if (draw && !clipStart(dn, dn === 'draw' ? DRAW_MS[id] : 0)) sounds.draw(null, id);   // (CS2's draw: its own sounds at its own moments)
@@ -206,8 +219,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // R: reload (time per gun). Rounds move from the reserve at the end; never more than the reserve has.
   // (v53 INSPECT: R with a full magazine, no reserve, a knife or anything that cannot reload does nothing — the inspect
   // playing goes on with its sounds; it used to be cut before these checks. A reload that starts ends it.)
-  function reload() {
-    if (!fire_() || reloading()) return false; const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return false; inspecting = null;
+  function reload(e) {   // (e: the key's event — lab.js; game code's own calls pass none and never inspect)
+    if (!fire_() || defusing || reloading()) return false; const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return !!(e && R_INSPECTS_WHEN_FULL && !e.repeat && R_INSPECT_KINDS.has(current.kind)) && inspectPress('R');   // (b6 R2: as F)
+    inspecting = null; pendingInspect = false; fp?.cancelPending?.();   // (R1: a reload cuts the inspect — fp-view 0.2 s Linear — and any latch or pending press)
     const t0 = now(), cs2Shells = current.shellMs && current.shellIntroMs != null, n = Math.min(current.mag - mag, res);
     reloadMs = !current.shellMs ? current.reloadMs : cs2Shells ? current.shellIntroMs + n * current.shellMs + current.shellOutroMs : current.reloadStartMs + n * current.shellMs;
     if (current.shellMs) shell = { id, start: t0, next: t0 + (cs2Shells ? current.shellIntroMs + current.shellAddMs : current.reloadStartMs) };
@@ -218,6 +232,21 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     const own = (rc !== 'reload' && clipStart(rc, clipMs)) || clipStart('reload', clipMs, sh); if (!own) { sounds.magOut(null, id); setTimeout(() => { if (reloadId === id && current?.id === id) sounds.magIn(null, id); }, Math.max(0, magInAt - t0 - 30)); }
     return true;
   }
+  // Inspect (F, or R where it inspects): fp-view.js decides as CS2's inspects graph (its inspect: > 0 a new inspect or a
+  // restart — ms long; -1 the loop latch, nothing to start: the inspect, its sounds and its end go on; 0 refused, or held
+  // as pending — its sounds start when it fires, update). A set without CS2 clips: the procedural look, as before.
+  function inspectPress(src = 'F') {
+    if (!current || defusing || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
+    fp?.inspectHold?.(inspectKey); const r = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.(src) || 0 : 0;
+    if (r < 0) return true;   // (F2: latched)
+    if (!r && fp?.authored) { if (fp.inspectPending) { pendingInspect = true; return true; } return false; }
+    inspecting = { start: now(), ms: r || (current.kind === 'knife' ? 2400 : current.kind === 'bomb' ? 1400 : 2000), clip: r > 0, tail: 0 }; loopSnd.stop(); loopsSeen = 0; if (r > 0) inspectSounds(r); return true;
+  }
+  // Its sounds from where the clip starts: from 0 at its own length; a time-matched start (the Karambit's, the Talon's
+  // 0.1 s) from that moment, the events before it left out (the loop channel's silent catch-up).
+  const inspectSounds = ms => { const n = fp?.inspectClip || 'inspect', from = fp?.authored ? fp.inspectFrom || 0 : 0; if (from > 0) { clipSnd.stop(); loopFrom(n, from, from); } else clipStart(n, ms); };
+  // A clip inspect is over once fp-view's has passed WPN_ACTION_COMPLETE and its last 0.1 s played out (the animation clock).
+  const inspectOver = () => { if (fp?.inspectActive) { inspecting.tail = 0; return false; } if (!inspecting.tail) inspecting.tail = aNow || 1; return aNow - inspecting.tail >= 100; };
   function finishReload() { const id = reloadId, own = chanKind === 'reload' || chanKind === 'reloadempty';   /* (v53 GUNS final: CS2's empty reload clip has its own slide sound — no extra bolt) */ if (!weaponById(id)) { stopReload(); return; } seatMag(); reloadId = null; reloadUntil = 0; magIn = false; if (!own) setTimeout(() => current?.id === id && sounds.bolt(null, id), 120); }
   // Knife (CS2, KNIFE): left = quick slash, right = slow heavy stab; either locks both buttons for its time. The hit is
   // decided the moment you click (hitMs 0: the swing animation follows), along your aim, within reach, not through walls.
@@ -225,9 +254,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (v53 KNIVES final) The swing's clip by its result (0 miss, 1 hit, 2 backstab): fp-view.js falls back where a set lacks one.
   const LIGHT_CLIP = ['light', 'lighthit', 'backstab'], LIGHT2_CLIP = ['light2', 'lighthit2', 'backstab2'], HEAVY_CLIP = ['heavy', 'heavyhit', 'heavystab']; let lightAlt = false;
   function attack(kind) {
-    const K = KNIFE[kind]; if (knife && now() < knife.until) return false; if (now() - drawAt < drawMs) return false;
+    const K = KNIFE[kind]; if (defusing || (knife && now() < knife.until)) return false; if (now() - drawAt < drawMs) return false;
     const chain = kind === 'light' && !!knife && now() < knife.until + KNIFE.chainMs;
-    inspecting = null; knife = { kind, chain, start: now(), hitAt: now() + K.hitMs, until: now() + K.rateMs, done: false }; lastShot = now();
+    inspecting = null; pendingInspect = false; knife = { kind, chain, start: now(), hitAt: now() + K.hitMs, until: now() + K.rateMs, done: false }; lastShot = now();
     // (v53 KNIVES final) The hit is known at the click (hitMs 0), so the arms play CS2's clip for it, as its knife graph
     // does (viewmodel_knife.vnmgraph: the attack_type selector over LightMiss / LightHit / LightBackstab / HeavyMiss /
     // HeavyHit / HeavyBackstab; LightMiss, LightHit and LightBackstab each a selector on attack_variation over two
@@ -267,7 +296,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // release. The buttons held at the moment you let go pick the throw: both = medium, left = long, right = short.
   // Switching weapons, a menu or leaving the window cancels (cancelUtility).
   function nadeButton(btn, on, at) {
-    if (on) { if (nade.state === 'thrown' || nade.state === 'release') return; nade.buttons.add(btn); if (nade.state === 'idle') { nade.state = 'priming'; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); } return; }
+    if (on) { if (nade.state === 'thrown' || nade.state === 'release' || defusing) return; nade.buttons.add(btn); if (nade.state === 'idle') { nade.state = 'priming'; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); } return; }
     if (!nade.buttons.has(btn)) return; const held = new Set(nade.buttons); nade.buttons.delete(btn);
     const pick = held.size > 1 ? 'medium' : held.has(0) ? 'long' : 'short';
     if (nade.state === 'priming') { if (!nade.buttons.size || held.size > 1) nade.queued = pick; return; }   // let go early: thrown the moment the pin is out (CS2)
@@ -295,7 +324,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // A shot at moment t (ms; the trigger's own time — update() passes when a held trigger's next shot was due, so the
   // cadence and the aim state don't depend on the frame rate).
   function fire(t = now()) {
-    if (!current || !canFire() || t < drawAt + drawMs) return false;
+    if (!current || !canFire() || t < drawAt + drawMs || defusing) return false;   // (b5 anim: no shot while defusing — CS2's weapon is holstered)
     if (current.kind === 'knife') return !reloading() && attack('light');
     if (current.kind === 'bomb' || current.kind === 'nade') return false;   // planting: lab → arena-ui.plant · grenades: nadeButton
     if (t < A.nextAt) return false;
@@ -305,7 +334,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     const alt = !!current.revolver && fanHeld && !heldLeft;   // (v53 GUNS8: the R8 — primary waits for its hammer, REVOLVER.prepMs from the press; the fan fires at once)
     if (current.revolver && !alt) { if (!hammer) { hammer = t; A.nextAt = Math.max(A.nextAt, t + REVOLVER.prepMs); fp?.prepare?.(); clipStart('prepare'); return false; } if (t < hammer + REVOLVER.prepMs) return false; }
     hammer = 0; if (current.revolver) altMode = alt;   // (v53 GUNS8 final: CS2's weapon mode — the last attack's; movement's m_flMaxSpeed[mode])
-    advance(t); inspecting = null; A.nextAt = nextFireAt(A.nextAt, t, alt ? current.altRateMs : current.rateMs); A.lastShot = lastShot = t; shots++; kick = 1; lastFired = id;
+    advance(t); inspecting = null; pendingInspect = false; A.nextAt = nextFireAt(A.nextAt, t, alt ? current.altRateMs : current.rateMs); A.lastShot = lastShot = t; shots++; kick = 1; lastFired = id;
     // CS2's inaccuracy now (penalty + movement), its visual view punch, then the ray: from the eye along the raw look +
     // the aim punch (spray + flinch) + the shot's seeded offset — the host recomputes exactly this (combat-logic.js).
     const zs = alt || scopedMode(), acc = accOf(current, zs), ia = inacc = inaccuracyOf(acc, A, MV);   // (alt: the R8's fan — its second mode, as a scope's)
@@ -372,12 +401,10 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // (v53 INSPECT) CS2's: F re-pressed starts it over with a new roll of its variants; a press CS2 ignores (a
     // WPN_BLOCK_INSPECT window, a clip that may not be cut) leaves the inspect playing as it was — before, it laid the
     // procedural tilt over the clip and cut its sounds 2.4 s later. A CS2 set with its windows may inspect while drawing.
-    inspect() { if (!current || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
-      fp?.inspectHold?.(inspectKey); const clip = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.() || 0 : 0; if (!clip && fp?.authored) return false;
-      inspecting = { start: now(), ms: clip || (current.kind === 'knife' ? 2400 : current.kind === 'bomb' ? 1400 : 2000), clip: clip > 0 }; loopSnd.stop(); loopsSeen = 0; if (clip > 0) clipStart(fp?.inspectClip || 'inspect', clip); return true; },
+    inspect(src = 'F') { return inspectPress(src); },   // (b6: src 'F' the key, 'R' a full-magazine R — reload)
     // F held / let go (lab.js keydown / keyup, blur): CS2 loops a held inspect (fp-view.js inspectHold).
     inspectHeld(on) { inspectKey = !!on; fp?.inspectHold?.(inspectKey); },   // (v53 KNIVES: the inspect CS2 picked — lookat02's own sounds)   // (clip: the arms' own inspect animation plays)
-    get inspecting() { return !!inspecting; },
+    get bombAct() { return defusing ? 'defuse' : wasPlanting ? 'plant' : null; }, get viewShown() { return !!view && view.visible !== false; },   /* (b5 anim: your plant / defuse as your own third-person body shows it — lab.js thirdPerson state act; tests) */ get inspecting() { return !!inspecting; },
     get viewInfo() { return { authored: !!fp?.authored, skinMats: fp?.weaponMats || [], set: fpSet }; },   // (tests: CS2's own set in view? its skinnable materials)
     // What to hold when the current item is gone (a thrown grenade, a planted bomb): the last weapon, else the best one.
     fallback() { const own = arsenal().filter(Boolean); return own.includes(prevWeapon) ? prevWeapon : own.find(i => !['nade', 'bomb'].includes(weaponById(i)?.kind)) || null; },
@@ -395,13 +422,13 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading()) {
         // During the bolt: right click cancels an automatic re-scope, or asks for one (manual) when it is off.
         if (current.mode === 'bolt' && now() - lastShot < current.rateMs) { if (rescope) rescope = null; else rescope = { id: current.id, level: 1, at: lastShot + current.rateMs * .9, manual: true }; return; }
-        scope = (scope + 1) % (current.zoom.length + 1); scopeAt = now(); sounds.scope(current.id, scope === 0); } }
+        scope = (scope + 1) % (current.zoom.length + 1); scopeAt = now(); sounds.scope(current.id, scope === 0); if (scope) { if (inspecting?.clip) fp?.cancelInspect?.(); else fp?.cancelPending?.(); inspecting = null; pendingInspect = false; } } }   // (b6: scoping in cuts an inspect at once — CS2's ironsight / zoom transition, 0 s)
     },
     press(on, at) { this.button(0, on, at); },   // (at: the event's moment, ms — GD grenades)
     // Death, respawn, new round: no scope, no spray, no half-done throws or reloads. Leaving the window, losing the
     // mouse or opening a menu (lab.js blur / pointerlockchange / panelOpen call this too) also lets go of the trigger.
     cancelUtility() { cancelNade(); heldLeft = false; wantShot = false; }, get rescope() { return rescope; },
-    reset() { rescope = null; scope = 0; resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
+    reset() { rescope = null; scope = 0; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
     unscope() { scope = 0; },
     hideView(hidden) { if (view) view.visible = !hidden;
       // Spectating borrowed this CS2 set (spectate-view.js: the sets are shared objects) — shown again: held again for your weapon, skin and side.
@@ -411,10 +438,12 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       for (const [id, a] of Object.entries(h.ammo || {})) { const mine = ammo.get(id); if (!mine || mine[0] !== a[0] || mine[1] !== a[1]) { if (id === 'zeus' && mine && mine[0] <= 0 && a[0] > 0 && gdOn()) gdPlay('gun.zeus.ready'); ammo.set(id, [a[0], a[1]]); changed = true; } } return changed; },   // (v53 ZEUS: its charge back from the host — CS2's Weapon_Taser.ChargeReady + its zap, localplayeronly)
     // Picked up / bought / new round: take these rounds now (the host's numbers follow).
     setAmmo(id, a) { if (a) ammo.set(id, [a[0], a[1]]); else ammo.delete(id); },
-    update(dt) { if (now() - promAt > 500) { promAt = now(); promoteFP(carriedSets()); }   // (3b)
-      if (current?.id === 'knife') { const k = knifeSkin(); if (k !== knifeSeen) { knifeSeen = k; setView('knife'); } }
+    // (b6) viewDt: lab.js — this frame's real dt for the view model (≤ 0.25 s), where gameplay's is clamped to 0.05 s.
+    viewDt(v) { vdtNext = Number.isFinite(v) && v >= 0 ? v : null; },
+    update(dt, vdt = vdtNext ?? dt) { vdtNext = null; aNow += vdt * 1000; if (now() - promAt > 500) { promAt = now(); promoteFP(carriedSets()); }   // (3b)
+      if (current?.id === 'knife') { const k = knifeSkin(); if (k !== knifeSeen) { knifeSeen = k; setView('knife', true); } }   // (b6: a new knife chosen while held — CS2 deploys the new item: its draw)
       { const k = Math.exp(-dt * RECOIL.kickBack); shake.pitch *= k; shake.yaw *= k; }
-      clipSnd.step(now()); loopSnd.step(now()); if (chanKind.startsWith('inspect') && !inspecting) { clipSnd.stop(); chanKind = ''; } if (!inspecting) loopSnd.stop();   // (v53 INSPECT: inspect2 / inspect3 / inspectdraw's sounds end with it too — only 'inspect' did)
+      clipSnd.step(aNow); loopSnd.step(aNow); if (chanKind.startsWith('inspect') && !inspecting) { clipSnd.stop(); chanKind = ''; } if (!inspecting) loopSnd.stop();   // (v53 INSPECT: inspect2 / inspect3 / inspectdraw's sounds end with it too — only 'inspect' did)
       if (fp?.setGloves && fp.root.parent === view) { const gl = glovesOf(), gv = gloveVersion(); if (gl !== glovesSeen || gv !== gloveVSeen) { glovesSeen = gl; gloveVSeen = gv; fp.setGloves(gl, team()); } }   // (your gloves: a pick (the record's identity changes only then) or glove files arriving — two comparisons a frame otherwise)
       if (current && (fp?.weaponMats || plainM)) { const r = skinRev(); if (r !== skinRevSeen || now() - skinAt > 1000) { skinRevSeen = r; skinAt = now(); const sk = skinOf(current.id); if (sk !== skinSeen) { skinSeen = sk; if (fp?.weaponMats) applySkin(fp.weaponMats, sk, ownTint(fpSet)); else skinObject(plainM, sk); } } }   // (the room's skins changed (srev): re-applied at once; else a 1 s look — records keep their identity between changes)   // (an inspect broken off by any action: quiet)
       if (!current) { punch.pitch = punch.yaw = 0; A.t = now(); return; }
@@ -430,7 +459,8 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       advance(T); inacc = gun ? inaccuracyOf(accOf(current, scopedMode()), A, MV) : 0;
       if (fp?.setEmpty && current) { const am = isFirearm(current) ? ammo.get(current.id) : null; fp.setEmpty(!!am && am[0] === 0 && !practiceMag()); }   // (v53 GUNS: an empty magazine held open — CS2's idle_slide_back; no allocation: the stored pair)
       if (fp?.setCharge && current.kind === 'taser') { const am = ammo.get(current.id), full = !am || am[0] > 0 || practiceMag(); fp.setCharge(full ? 1 : zeusCharge(), full); }   // (v53 ZEUS: CS2's chargemeter — $ent_ammo ready, else $taser_charge; fp-view writes the material only on a change)
-      if (fp && view?.visible) fp.update(dt, moveSpeed());
+      if (fp && view?.visible) fp.update(vdt, moveSpeed());   // (b6: the view model's own dt — lab.js: real time up to 0.25 s, so the arms never run in slow motion below 20 fps)
+      if (pendingInspect && !fp?.inspectPending) { pendingInspect = false; if (fp?.inspectActive) { inspecting = { start: now(), ms: 1e9, clip: true, tail: 0 }; loopSnd.stop(); loopsSeen = 0; inspectSounds(fp.inspectMs); } }   // (b6 F5: the held press fired — its sounds now)
       punch.pitch = (A.aimP + A.flP) * D2R; punch.yaw = (A.aimY + A.flY) * D2R;   // (the camera follows RECOIL.view of it: lab.js)
       if (knife && !knife.done && now() >= knife.hitAt) { knife.done = true; if (canFire()) knifeHit(); }
       if (nade.state === 'priming' && now() >= nade.primedAt) { if (nade.queued) { nade.strength = nade.queued; nade.state = 'release'; releaseAt(nade.primedAt); } else nade.state = 'held'; }   // (let go early: released the moment the pin is out)
@@ -456,7 +486,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       idleT += dt; if (current.kind === 'knife' && !knife && !fp?.authored) { kx += Math.sin(idleT * 1.1) * .006; ky += Math.sin(idleT * 2.2) * .004; rz += Math.sin(idleT * 1.1) * .02; }
       // Inspect: raise and turn the hand to show the weapon's side, hold, turn back; the karambit spins round the ring.
       if (inspecting?.clip && fp && fp.inspectLoops > loopsSeen) { loopsSeen = fp.inspectLoops; inspecting.ms += fp.inspectLoopS * 1000; clipSnd.stop(); loopFrom(fp.inspectClip || 'inspect', fp.clipTime, fp.inspectLoopAt); }   // (v53 INSPECT: F held went round the loop — longer, its sounds from the mark)
-      if (inspecting) { const t = (now() - inspecting.start) / inspecting.ms; if (t >= 1) { inspecting = null; fp?.twirl?.(0); } else if (!inspecting.clip) { const ss = v => v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v), e = ss(t / .22) * (1 - ss((t - .78) / .22));
+      if (inspecting) { const t = (now() - inspecting.start) / inspecting.ms; if (inspecting.clip && fp?.authored ? inspectOver() : t >= 1) { inspecting = null; fp?.twirl?.(0); }   /* (b6: a CS2 clip's end is its own, on the animation clock — never the page clock) */ else if (!inspecting.clip) { const ss = v => v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v), e = ss(t / .22) * (1 - ss((t - .78) / .22));
         if (current.kind === 'knife') { ky += e * .06; kx -= e * .07; ry -= e * .35; rz += e * .35; rx -= e * .12; if (current.id === 'karambit') fp?.twirl?.(Math.PI * 2 * ss((t - .34) / .3)); }
         else if (current.kind === 'bomb') { ky += e * .05; ry -= e * .25; rz += e * .15; }
         else { ky += e * .04; kx -= e * .05; ry -= e * .3; rz += e * .35; rx -= e * .08; } } }
@@ -465,8 +495,23 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (current.mode === 'bolt' && !fp?.authored && lastShot && now() - lastShot < current.rateMs) { const t = (now() - lastShot) / current.rateMs, ss = v => v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v), up = ss((t - .1) / .18) * (1 - ss((t - .7) / .25)), pull = Math.sin(Math.max(0, Math.min(1, (t - .3) / .34)) * Math.PI);
         rz += up * .62; ry += up * .16; ky += up * .09; kx -= up * .04; kz += pull * .15; rx += pull * .12; }
       // Planting: the bomb is lowered to the ground in front of you while the plant runs.
-      { const pl = current.kind === 'bomb' && planting(); if (pl && !wasPlanting) fp?.plant?.(); wasPlanting = pl; }   /* (CS2-data sets: their own plant clip) */
-      plantE += ((current.kind === 'bomb' && planting() && !fp?.authored ? 1 : 0) - plantE) * Math.min(1, dt * 7); if (plantE > .001) { ky -= plantE * .22; kz -= plantE * .12; kx -= plantE * .1; rx -= plantE * .7; }
+      // (b5 anim) CS2's plant: the set's own 'plant' clip (typing the code, then the case down to the floor) at its own speed,
+      // started where the host's plant is (bombSelf: r.plant.start on the host clock — a late start never replays the
+      // first keys); a set without it (the built-in packs) the procedural one (gd-bomb-anim plantPose: keypad up, a dip per
+      // key at CS2's key moments, lowered at 2.4–3.0 s). Let go early: back to holding it (stopPlant); let go at the end it
+      // is the plant completing — the pose stays until the bomb leaves your hands.
+      { const pl = current.kind === 'bomb' && planting(), bs = bombSelf();
+        if (pl && !wasPlanting) { const e = bs && bs.plant >= 0 ? bs.plant : 0; plantT0 = now() - e; plantClip = !!fp?.plant?.(e); }
+        else if (!pl && wasPlanting) { if (plantClip && now() - plantT0 < PLANT_DONE_MS) fp?.stopPlant?.(); plantClip = false; }
+        wasPlanting = pl; if (pl) plantLastT = (now() - plantT0) / 1000;
+        if (current.kind !== 'bomb') plantE = 0; plantE += ((pl && !plantClip ? 1 : 0) - plantE) * Math.min(1, dt * 12);   /* (the bomb gone from your hands: the next weapon never inherits the lowered pose) */ if (plantE > .001) { plantPose(plantLastT, PP); kx += PP.kx * plantE; ky += PP.ky * plantE; kz += PP.kz * plantE; rx += PP.rx * plantE; rz += PP.rz * plantE; } }
+      // (b5 anim) CS2's defuse: no view model — the weapon goes down out of view as yours starts (the host's r.defuse), and
+      // comes back with its deploy when it is broken off or done. No shot, swing, throw or inspect meanwhile (fire, attack,
+      // nadeButton, inspect); a reload running is cut as a switch cuts it (catchUp first).
+      { const bs = bombSelf(), df = !!bs && bs.defuse >= 0;
+        if (df && !defusing) { defusing = true; defuseT0 = now() - bs.defuse; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); scope = 0; wantShot = false; if (reloadId) { catchUp(now()); stopReload(); } cancelNade(); }
+        else if (!df && defusing) { defusing = false; defHide = 0; drawAt = now(); drawMs = DRAW_MS[current.id] || 500; setView(current.id, true); }
+        if (defusing) { defHide = holster((now() - defuseT0) / 1000); ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; } }
       // Viewmodel lag (CS2): turning, the weapon trails the view a touch and springs back — a critically damped spring
       // on the look's turn rate, never more than about 2° (a hint of weight; a snap of the mouse doesn't throw it about).
       { const a = aim(); if (swayYaw === null) { swayYaw = a.yaw; swayPitch = a.pitch; } let dy = a.yaw - swayYaw, dp = a.pitch - swayPitch; swayYaw = a.yaw; swayPitch = a.pitch;
@@ -479,6 +524,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       view.rotation.set(kick * .35 * k - rl * .6 - dr * .9 + rx + nr, .04 + ry, rl * .4 + dr * .35 + spin + rz);
       // Swings, inspect and planting turn round the hand (not the eye), so the weapon twists in place on screen.
       if (fp && (rx || ry || rz)) { fp.handIn(view, PIVOT); pivR.setFromEuler(pivE.set(rx, ry, rz)); view.position.add(pivA.copy(PIVOT).sub(pivB.copy(PIVOT).applyQuaternion(pivR))); }
+      if (defusing && defHide >= 1 && view) view.visible = false;   // (b5 anim: holstered while defusing — nothing drawn)
       if (scope && view && current?.hideZoomed) view.visible = false;   // (v53 GUNS: CS2's m_bHideViewModelWhenZoomed — only the AWP and SSG 08; the AUG and SG 553 keep their view model drawn when scoped)
     }
   };

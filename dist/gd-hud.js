@@ -51,7 +51,7 @@ import { hostNow } from './host-clock.js';
 import { BOX, boxCSS, U, ROW_CY, SLOT_NUM_DY, NAME_DY, NADE_PITCH } from './gd-hud-layout.js';
 import { loadHudPrefs, hudColorOf, PLAYER_COLORS, PLAYER_LETTERS, TEAM_COLOR } from './gd-hud-prefs.js';
 import { createHudAlerts } from './gd-hud-alerts.js';
-import { matchStats, ctlBy } from './arena-defuse.js';   // (HUD parity: the round's damage report — the host's own; a LAN client's copy is combat.ms)
+import { matchStats, ctlBy, actState, readAct } from './arena-defuse.js';   // (HUD parity: the round's damage report — the host's own; a LAN client's copy is combat.ms)
 import { roundDamageFor } from './gd-round-panel.js';
 import { SKULL_URL } from './gd-kill-kind.js';   // (CS2's centre-top messages: the plant, the defuse, a draw, match point, warmup…)
 
@@ -134,12 +134,18 @@ ${['health', 'armor', 'ammo', 'reserve', 'money', 'timer', 'scoreCT', 'scoreT', 
 #gd-hud .nades span b{position:absolute;right:${U(-2)};bottom:${U(-2)};font-size:${U(13)};color:#fff}#gd-hud .nades .n{position:absolute;right:${U(-14)};top:${U(-14)};font-size:${U(16)};color:#fff}#gd-hud .nades span>em{position:absolute;left:0;top:${U(-12)};font:600 ${U(11)} 'GD HUD',system-ui;font-style:normal;opacity:.75}
 #gd-hud .bombKit{display:none}#gd-hud .bombKit.on{display:block}#gd-hud .bombKit i{position:absolute;inset:0;background:var(--hc);-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}#gd-hud .bombKit.c4 i{background:#eabe54}#gd-hud .bombKit.kit i{background:#77ddff}#gd-hud .bombKit b{position:absolute;right:${U(-12)};top:${U(-16)};font-size:${U(16)}}
 #gd-hud .tc[hidden]{display:none}
+/* (b5) the plant / defuse progress (CS2's centre progress bar, below the crosshair): what is happening, the seconds left
+   (one decimal) and a bar in the HUD colour — red, with red seconds, when the defuse cannot finish before the blast */
+#gd-hud .act{position:absolute;left:50%;top:63%;width:${U(300)};margin-left:${U(-150)};text-align:center}#gd-hud .act[hidden]{display:none}
+#gd-hud .act .lb{font:600 ${U(18)}/${U(22)} 'GD HUD','Barlow Semi Condensed','Arial Narrow',system-ui,sans-serif;color:#fff}#gd-hud .act .sec{margin-left:${U(8)};font-size:${U(20)};line-height:${U(22)};color:var(--hc);font-variant-numeric:tabular-nums}
+#gd-hud .act .bar{display:block;height:${U(8)};margin-top:${U(4)};border:1px solid #000;background:#00000080;box-sizing:border-box}#gd-hud .act .bar i{display:block;height:100%;background:var(--hc);transform-origin:0 50%;transform:scaleX(0)}
+#gd-hud .act.late .bar i{background:#e0302a}#gd-hud .act.late .sec{color:#ff4b3e}
 #gd-hud .timer{display:grid;place-items:center;background:#000000a0;font-size:${U(28)};line-height:1;color:#fff}#gd-hud .timer.red{color:#f00}#gd-hud .timer.next{color:#c8c8c8}#gd-hud .timer.half b{font-size:${U(13)};line-height:${U(14)};white-space:pre;text-align:center;letter-spacing:${U(1)}}
 #gd-hud .timer .bomb{display:none;width:${U(42)};height:${U(25)};background:#b80000;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}#gd-hud .timer.planted .bomb{display:block;animation:gd-bomb .8s ease-in-out infinite}#gd-hud .timer.planted.m .bomb{animation-duration:.5s}#gd-hud .timer.planted.f .bomb{animation-duration:.3s}#gd-hud .timer.planted b{display:none}
 @keyframes gd-bomb{0%{opacity:.5}50%{opacity:1}100%{opacity:.5}}
 #gd-hud .scoreCT,#gd-hud .scoreT{display:grid;place-items:center;background:linear-gradient(180deg,#000000a0,#00000070);font-size:${U(28)};line-height:1}#gd-hud .aliveCT,#gd-hud .aliveT{background:linear-gradient(180deg,#00000070,#0000)}#gd-hud .scoreCT{color:#b5d4ee}#gd-hud .scoreT{color:#ead18a}
 #gd-hud .aliveCT,#gd-hud .aliveT{display:flex;align-items:center;justify-content:center;gap:${U(3)};font:600 ${U(13)}/1 'GD HUD',system-ui;color:#fff;opacity:.85}#gd-hud .aliveCT i,#gd-hud .aliveT i{width:${U(9)};height:${U(12)};background:#fff;-webkit-mask:url('${OWN.face}') center/contain no-repeat;mask:url('${OWN.face}') center/contain no-repeat}
-#gd-hud.sp .vb>:not(.tc),#gd-hud.sp #gd-x,#gd-hud.sp #gd-scope{visibility:hidden}#gd-hud.dc .vb,#gd-hud.dc #gd-x,#gd-hud.dc #gd-scope,#gd-hud.dc .gd-hm{visibility:hidden}
+#gd-hud.sp .vb>:not(.tc):not(.act),#gd-hud.sp #gd-x,#gd-hud.sp #gd-scope{visibility:hidden}#gd-hud.dc .vb,#gd-hud.dc #gd-x,#gd-hud.dc #gd-scope,#gd-hud.dc .gd-hm{visibility:hidden}
 #gd-hud .avatarsCT,#gd-hud .avatarsT{display:flex;gap:0}#gd-hud .avatarsCT{flex-direction:row-reverse}
 #gd-hud .av{position:relative;width:${U(52)};height:${U(55)};margin:0 ${U(1)};box-sizing:border-box;border:${U(2)} solid var(--pc,#7f7f7f);background:linear-gradient(180deg,#3a4652,#1b2229);display:none}#gd-hud .av.on{display:block}#gd-hud .av.t{background:linear-gradient(180deg,#6b5a3c,#2c2418)}
 #gd-hud .av .pic{position:absolute;inset:${U(6)} ${U(4)} ${U(5)};background:#0006;-webkit-mask:var(--m) center bottom/contain no-repeat;mask:var(--m) center bottom/contain no-repeat}#gd-hud .av.ct .pic{background:#9fb3c4cc}#gd-hud .av.t .pic{background:#d8c191cc}
@@ -176,7 +182,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     <div class="vb"><div id="gd-hp"><div class="health hp"><b class="num">100</b></div><div id="gd-hpbar"><i></i></div><div class="armor arm"><i style="--m:url('${OWN.shield}')"></i><b>0</b></div></div>
     <div id="gd-wp"><div class="ammo"><b class="num"></b></div><div class="reserve"><i class="sep"></i><b></b><span class="bw"><i class="bul" style="--m:url('${OWN.bullet}')"></i></span><span class="mg" style="--m:url('${OWN.bullet}')">${'<i class="bul"></i>'.repeat(MAG_ICONS)}</span></div><div class="clip"><i></i></div>
       <div class="wl">${rows()}<div class="nades util">${nadeHTML}</div><div class="bombKit"><i></i><b>5</b></div></div><b class="name" hidden></b></div>
-    <div class="money"><b>$0</b><i class="dm"></i></div>
+    <div class="money"><b>$0</b><i class="dm"></i></div><div class="act" hidden><b class="lb"></b><b class="sec"></b><i class="bar"><i></i></i></div>
     <div class="tc" hidden><div class="timer"><b>0:00</b><i class="bomb" style="--m:url('${OWN.bomb}')"></i></div><div class="scoreCT">0</div><div class="scoreT">0</div><div class="aliveCT"><i></i><b></b></div><div class="aliveT"><i></i><b></b></div><div class="avatarsCT">${av('ct')}</div><div class="avatarsT">${av('t')}</div></div></div></div>`);
   const $ = s => document.querySelector(s), root = $('#gd-hud'), last = {}; root.classList.add('cs2');
   const qs0 = s => $(s) || $(s.replace(/ b$/, ''));   // (the alive count's number; tolerant of the tests' page stubs)
@@ -184,7 +190,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   const els = { hpBox: $('#gd-hp .hp'), hp: $('#gd-hp .hp .num'), bar: $('#gd-hpbar i'), armBox: $('#gd-hp .arm'), arm: $('#gd-hp .arm b'), armIco: $('#gd-hp .arm i'),
     ammoBox: $('#gd-wp .ammo'), ammo: $('#gd-wp .ammo .num'), res: $('#gd-wp .reserve b'), resBox: $('#gd-wp .reserve'), clip: $('#gd-wp .clip i'), name: $('#gd-wp .name'), util: $('#gd-wp .nades'), bk: $('#gd-wp .bombKit'),
     money: $('#gd-hud .money b'), dm: $('#gd-hud .money .dm'), moneyBox: $('#gd-hud .money'), tc: $('#gd-hud .tc'), timer: $('#gd-hud .timer'), timerB: $('#gd-hud .timer b'), sCT: $('#gd-hud .scoreCT'), sT: $('#gd-hud .scoreT'), aCT: qs0('#gd-hud .aliveCT b'), aT: qs0('#gd-hud .aliveT b'),
-    x: $('#gd-x'), scope: $('#gd-scope'), xt: $('#gd-x .t'), xb: $('#gd-x .b'), xl: $('#gd-x .l'), xr: $('#gd-x .r'), xc: $('#gd-x .c') };
+    act: $('#gd-hud .act'), actLb: $('#gd-hud .act .lb'), actSec: $('#gd-hud .act .sec'), actBar: $('#gd-hud .act .bar i'), x: $('#gd-x'), scope: $('#gd-scope'), xt: $('#gd-x .t'), xb: $('#gd-x .b'), xl: $('#gd-x .l'), xr: $('#gd-x .r'), xc: $('#gd-x .c') };
   const qs = (e, sel) => e?.querySelector?.(sel) || e, kids = e => e?.children ? [...e.children] : [];   // (tolerant of the tests' page stubs)
   const ROWS = [null, ...[1, 2, 3].map(s => { const r = $('#gd-wp .r' + s); return { r, ic: qs(r, '.ic'), nm: qs(r, '.nm') }; })];
   const AV = { ct: [...document.querySelectorAll('#gd-hud .avatarsCT .av')], t: [...document.querySelectorAll('#gd-hud .avatarsT .av')] };
@@ -248,7 +254,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     const C = G.combat || {}, d = C.d, A = G.arena, show = !!(d && d.round && G.arena?.kind !== 'practice' && !A?.practice);
     if (show !== tcOn) { tcOn = show; els.tc.hidden = !show; }
     // arena-ui.js's own top bar and alive tiles give way to CS2's team counter in a defuse match (hidden by style only).
-    if (topHidden !== show) { topHidden = show; for (const id of ['ar-top', 'ar-alive', 'ar-money']) { const e = document.getElementById(id); if (!e) continue; if (show) e.style.setProperty('display', 'none', 'important'); else e.style.removeProperty('display'); } }
+    if (topHidden !== show) { topHidden = show; for (const id of ['ar-top', 'ar-alive', 'ar-money', 'ar-prog']) {   /* (b5: arena-ui.js's plant / defuse bar gives way to this HUD's, below) */ const e = document.getElementById(id); if (!e) continue; if (show) e.style.setProperty('display', 'none', 'important'); else e.style.removeProperty('display'); } }
     if (!show) return;
     const bl = A?.bots || null; if (bl !== botsOf || (bl?.length | 0) !== botsN) { botsOf = bl; botsN = bl?.length | 0; BOTS.clear(); if (bl) for (let i = 0; i < bl.length; i++) BOTS.add(key(bl[i].name)); }
     const k = key(me), mine = d.teams?.[k], now = hostNow(), wk = watched();   // (wk: the team mate you watch while dead — arena-spectate.js watchedKey; CS2 frames his avatar)
@@ -286,7 +292,22 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     if (cls !== timerCls) { timerCls = cls; els.timer.className = cls; timerS = -2; }
     if (t !== timerS) { timerS = t; els.timerB.textContent = t < 0 ? 'WARMUP' : (half ? 'HALFTIME\n' : '') + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   }
+  // (b5) The plant / defuse progress, every frame: yours, or (dead) the watched team mate's — CS2 shows the in-eye player's
+  // bar. The host's record read on its clock (arena-defuse.js readAct, one reused object); the DOM written only when the
+  // label, the tenth of a second, the bar's 0.5 % step or the red changes. A controlled bot's plant / defuse is under its
+  // controller's key (the body): the bar shows for him.
+  const ACT = actState(); let actK = '', actT = -1, actW = -1, actLate = false, actOn = false;
+  const ACT_LB = { plant: 'Planting the bomb', defuse: 'Defusing the bomb', kit: 'Defusing the bomb (kit)' };
+  function progress(G, who) {
+    const r = G.combat?.d?.round, st = r && who ? readAct(ACT, r, hostNow(), G.combat.d.kits) : null, on = !!(st && st.kind && st.by === who);
+    if (on !== actOn) { actOn = on; els.act.hidden = !on; } if (!on) return;
+    const lk = st.kind === 'defuse' && st.kit ? 'kit' : st.kind; if (lk !== actK) { actK = lk; els.actLb.textContent = ACT_LB[lk]; }
+    const t = Math.ceil(st.left / 100); if (t !== actT) { actT = t; els.actSec.textContent = (t / 10).toFixed(1); }
+    const w = Math.round(st.frac * 200); if (w !== actW) { actW = w; els.actBar.style.transform = `scaleX(${w / 200})`; }
+    if (st.late !== actLate) { actLate = st.late; els.act.classList.toggle('late', st.late); } }
   return {
+    // Tests (b5): the progress bar's state as shown.
+    get progress() { return { on: actOn, label: actOn ? ACT_LB[actK] : '', secs: actOn ? actT / 10 : null, frac: actW / 200, late: actLate }; },
     // A hit of yours the host confirmed (lab.js reportHit): marker + sounds (gd-hit-feedback.js).
     hit(kill, head, helmet) { fb.hit(kill, head, helmet); },
     // Tests (v53 FEEDBACK final): the hit feedback's counters (tests/gd-own-wound.mjs — the dead branches).
@@ -301,7 +322,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
       if (dc !== dcOn) { dcOn = dc; root.classList.toggle('dc', dc); }
       if (dc) { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); return; }
       if (sp !== spOn) { spOn = sp; root.classList.toggle('sp', sp); slow = 0; }   // (dead, watching: only the team counter — CS2 keeps it; the watched player's numbers are the spectate view's)
-      if (sp) { const tn = performance.now(); if (tn - slow > 200) { slow = tn; teamCounter(g, name()); } timer(g);
+      if (sp) { const tn = performance.now(); if (tn - slow > 200) { slow = tn; teamCounter(g, name()); } timer(g); progress(g, watched());
         { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); }   // (v53 FEEDBACK: dead too. The killing hit itself is normally taken in the live branch — lab.js runs this before spectator.update, so its first frame is still active — this is for a record that comes a frame later; and, while you watch a team mate in-eye, the hits round them are heard placed (onlookers' CS2 Damage* / Death* .Onlooker, from the listener at their eyes) — CS2's spectator hears the game where the watched player is; its files don't say more)
         return; }
       { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); }   // (v53 S3: hurt sounds, arcs, onlookers' headshots)
@@ -324,7 +345,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
       { const mn = d ? (d.money?.[fbKey] ?? null) : null;   /* (your key, cached per name above: no string per frame) */ if (mn !== moneyN) { const was = moneyN; moneyN = mn; els.moneyBox.hidden = mn === null; if (mn !== null) { els.money.textContent = '$' + mn; if (was !== null && mn !== was) { const add = mn > was; els.dm.textContent = (add ? '+$' : '-$') + Math.abs(mn - was); els.dm.className = 'dm ' + (add ? 'add' : 'rem') + ((dmPar ^= 2) & 2 ? ' a' : ' b');   /* (two identical keyframe names in turn: a change restarts it, no forced layout) */ } } } }
       // 5× a second (and at once when the weapon in hand changes): the weapon list, the team counter.
       const tn = performance.now(); if (tn - slow > 200 || w !== tW) { slow = tn; weaponList(g, me, w); teamCounter(g, me); }
-      timer(g);
+      timer(g); progress(g, d ? fbKey : null);
       // Crosshair: offset to where the next bullet goes (recoil), gap from movement inaccuracy; scope overlay instead when scoped.
       const sc = weapons.scope, f = fov(), sniper = w?.kind === 'sniper';
       set('sc', els.scope, 'class', sc ? (sniper ? 'on' : 'on dot') : '');

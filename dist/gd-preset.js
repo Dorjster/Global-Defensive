@@ -9,8 +9,8 @@
 //   2. a 2-second render probe (runProbe: a small offscreen canvas of its own — the game's renderer and its state are
 //      never touched — drawing a fixed fill-rate shader, timed with a 1-pixel readPixels after each batch) → ms per
 //      1920×1080-sized pass;
-//   3. tier + probe → the preset (presetFor): dedicated → High, integrated → Medium (Iris Xe class) or Low (UHD 620 class,
-//      or a slow probe), software → Very Low. A probe slower than its tier expects moves one step down (never up:
+//   3. tier + probe → the preset (presetFor): dedicated → High, integrated → Medium (Apple M Pro / Max / Ultra) or Low (every
+//      other integrated chip since b6 PERF — see RE_IGPU_STRONG — or a slow probe), software → Very Low. A probe slower than its tier expects moves one step down (never up:
 //      a masked renderer string, "unknown", is placed by the probe alone).
 // The probe's thresholds are ESTIMATES: measured here only on an Apple M3 (Metal) and on SwiftShader (this Mac's CPU),
 // the integrated classes placed between them by their published FP32 throughput (M3 10-core ≈ 3.6 TFLOPS, Iris Xe 96 EU
@@ -24,7 +24,8 @@
 // reads (shadows, glow, smoke march, particle detail, fire, ragdoll cap, sun shadows): Very Low runs as Low there, plus:
 //   scale      render scale of the screen's pixels (× the 1080p pixel cap below), the dynamic resolution's start; floor its
 //              lowest step (Low 0.8 → 0.6, Very Low 0.6 → 0.5); High and up keep v52's own sizing (scale null)
-//   fps        what the dynamic resolution holds: 60, 30 on a software renderer (Very Low)
+//   fps        the dynamic resolution's target (what it scales the picture to hold): 60, 30 on a software renderer
+//              (Very Low) — not a frame rate cap: the cap is the player's (player-preferences.js fpsCap, 60 minimum)
 //   sharpen    the sharpen pass (gd-sharpen.js) on the upscaled picture — Low / Very Low on a GPU; on software: no post at all
 //   hudBlur    the HUD's backdrop blur (CS2's hudWorldBlur gaussian(2,2,2) behind the kill tally, alerts, round banner):
 //              Medium and up; Low / Very Low a flat rgba(0,0,0,.627) fill (= brightness .373) — batch B measured the
@@ -77,7 +78,8 @@ export const GD_PRESETS = Object.freeze({
 // than Medium's own pixel-ratio ceiling (app.js graphicsCeiling: 1.5) — in a small window on a 2× screen the 1080p cap
 // alone let Low (2 × .8 = 1.6) draw more pixels than Medium (1.5) (review).
 export const LOW_PIXEL_CAP = 1920 * 1080, MEDIUM_RATIO = 1.5;
-// What the software tier changes on top of its preset: the 30 fps target, no post-processing at all (no sharpen).
+// What the software tier changes on top of its preset: the dynamic resolution's 30 fps target (not a frame rate cap — the
+// frame rate limit stays the player's, 60 minimum), no post-processing at all (no sharpen).
 export const SOFTWARE = Object.freeze({ fps: 30, sharpen: false });
 
 // ── 1. The renderer string → a tier ──
@@ -87,8 +89,17 @@ const RE_SOFTWARE = /swiftshader|llvmpipe|softpipe|lavapipe|basic render|microso
 const RE_APU = /radeon\(tm\)\s*graphics|radeon graphics|vega\s*\d+\s*graphics|radeon(\(tm\))?\s*\d{3}m\b|radeon\(tm\)\s*r[2-7]\b/i;
 const RE_DEDICATED = /nvidia|geforce|quadro|\brtx\b|\bgtx\b|tesla|radeon\s*(\(tm\)\s*)?(rx|pro|r9|hd\s*[5-8]\d{3}|vii)|firepro|arc\(tm\)\s*a\d{3}|\barc\s*a\d{3}/i;
 const RE_INTEGRATED = /intel|iris|uhd|hd graphics|apple|mali|adreno|powervr|videocore|tegra/i;
-// Integrated chips this game expects to hold Medium (Iris Xe class and up); the rest of the integrated tier starts at Low.
-const RE_IGPU_STRONG = /iris\s*(\(r\)\s*)?(xe|plus|pro)|arc\(tm\)\s*graphics|\barc graphics|radeon(\(tm\))?\s*(6[0-9]0m|7[0-9]0m|8[0-9]0m)|apple/i;
+// Integrated chips this game expects to hold Medium at 60 fps in a 10-player fight on a CS2 map: only Apple's Pro / Max /
+// Ultra chips (2–6× a base M-series GPU). b6 PERF, measured (tests/browser/gd-perf-stress.mjs, the reference M3 MacBook Air,
+// 1470×956 @ 2, Dust II, AC power): Medium 30–55 fps in combat (ratio 1.5 → 0.9, frames over 33 ms every second), Low a
+// steady 60 (no frame over 18 ms) — and an Iris Xe (~0.6× an M3) or a Radeon 680M / 780M (≈ an M3) cannot do better than
+// the M3. So every other integrated chip starts at Low (the dynamic resolution then holds 60); Medium stays one click away.
+// (Before b6: Iris Xe / Plus / Pro, Arc iGPU, Radeon 6x0M–8x0M and every Apple chip → Medium.) Confidence: measured on the
+// M3 only; the others placed by their published GPU throughput.
+const RE_IGPU_STRONG = /apple\s*m\d+\s*(pro|max|ultra)\b/i;
+// The auto rule's version, stored with a detection (device.rule): a record from an older rule that says Medium for an
+// integrated chip this rule starts at Low reads as Low (no new probe; nothing else changed) — a v53–b5 M3 Mac gets Low.
+export const AUTO_RULE = 2;
 export function classifyRenderer(s) {
   const r = String(s || '');
   if (!r.trim() || /^(webkit webgl|unknown|angle)$/i.test(r.trim())) return { tier: 'unknown', strong: false };
@@ -144,11 +155,14 @@ export function resolveGdPreset(prefs = {}, device = null, rendererString = '') 
   return autoPreset(device, rendererString);
 }
 export function autoPreset(device, rendererString = '') {
-  if (device?.preset && PRESET_NAMES.includes(device.preset) && (!rendererString || device.renderer === rendererString)) return device.preset;   // (another GPU since: detect again)
+  if (device?.preset && PRESET_NAMES.includes(device.preset) && (!rendererString || device.renderer === rendererString)) {   // (another GPU since: detect again)
+    if (device.rule === AUTO_RULE || device.preset !== 'Medium') return device.preset;
+    const d = classifyRenderer(device.renderer); return d.tier === 'integrated' && !d.strong ? 'Low' : device.preset;   // (an older rule's record: the one thing rule 2 changed — an integrated chip Medium by its name alone is Low now)
+  }
   const c = classifyRenderer(rendererString); return presetFor(c.tier, null, c.strong);
 }
 export const needsDetection = (device, rendererString) => !device?.preset || device.renderer !== rendererString;
-// The row in use, with the software renderer's changes folded in (no sharpen, 30 fps).
+// The row in use, with the software renderer's changes folded in (no sharpen, 30 fps resolution target).
 const SOFT_ROWS = new Map();
 export function presetRow(name, software = false) {
   const r = GD_PRESETS[name] || GD_PRESETS.Medium; if (!software) return r;
@@ -239,5 +253,5 @@ export async function runProbe({ ms = 2000, W = 640, H = 360, doc = globalThis.d
 export async function detectDevice(rendererString, opts = {}) {
   const c = classifyRenderer(rendererString), probeMs = c.tier === 'software' && opts.probeSoftware === false ? null : await runProbe(opts);
   const preset = presetFor(c.tier, probeMs, c.strong);
-  return saveDevice({ ...(loadDevice() || {}), renderer: String(rendererString || ''), tier: c.tier, strong: c.strong, probeMs, preset, at: new Date().toISOString() });
+  return saveDevice({ ...(loadDevice() || {}), renderer: String(rendererString || ''), tier: c.tier, strong: c.strong, probeMs, preset, rule: AUTO_RULE, at: new Date().toISOString() });
 }

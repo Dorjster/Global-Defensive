@@ -93,9 +93,9 @@ ok('pickW: a weighted pick on the cumulative weights', F.pickW([2, 1, 1], .1) ==
   stub([.1], () => s.inspect()); step(s, .4); const t0 = s.clipTime, r1 = stub([.6], () => s.inspect());
   ok('a press inside the playing clip\'s WPN_BLOCK_INSPECT window (0.3–0.6 s) is ignored: the inspect plays on', r1 === 0 && s.clipNow === 'inspect' && Math.abs(s.clipTime - t0) < 1e-6, s.clipNow + ' ' + s.clipTime);
   step(s, .3); const r2 = stub([.6], () => s.inspect()); step(s, 0.05);
-  ok('pressed again outside it: it starts over with a new roll (lookat03 here) — ForceRestart', r2 > 0 && s.clipNow === 'inspect2' && s.clipTime < .1, s.clipNow + ' ' + s.clipTime);
-  const r3 = stub([.6], () => s.inspect()); step(s, .05);
-  ok('a re-press that rolls the same clip restarts it too (a twin action takes the 0.3 s blend: three.js cannot fade an action into itself)', r3 > 0 && s.clipNow === 'inspect2' && s.clipTime < .1, s.clipTime);
+  ok('(b6) pressed again outside it: CS2\'s inspect_should_loop latch (-1) — no restart, no re-roll, the clip plays on', r2 === -1 && s.inspectLatched && s.clipNow === 'inspect' && s.clipTime > .7, s.clipNow + ' ' + s.clipTime);
+  F.setInspectRepressForTest('restart'); const r3 = stub([.6], () => s.inspect()); step(s, .05); const r4 = stub([.6], () => s.inspect()); step(s, .05); F.setInspectRepressForTest('loop');
+  ok('INSPECT_REPRESS \'restart\': a re-press is a ForceRestart with a new roll, the same clip rolled again too (a pooled twin takes the blend: three.js cannot fade an action into itself)', r3 > 0 && r4 > 0 && s.clipNow === 'inspect2' && s.clipTime < .1 && s.liveActions.size >= 2, s.clipTime);
   s.hold('zz', { draw: false }); s.update(0); s.inspectHold(true); stub([.1], () => s.inspect()); step(s, 2.5);
   ok('F held: at the outro mark (2.0 s) back to the loop mark (1.0 s), no blend — the clip still playing past its end, a loop counted', s.clipNow === 'inspect' && s.clipTime > 1 && s.clipTime < 2 && s.inspectLoops >= 1 && Math.abs(s.inspectLoopS - 1) < 1e-9 && s.inspectLoopAt === 1, s.clipTime + ' loops ' + s.inspectLoops);
   step(s, 3); const loops = s.inspectLoops; s.inspectHold(false); step(s, 4.2);
@@ -104,10 +104,10 @@ ok('pickW: a weighted pick on the cumulative weights', F.pickW([2, 1, 1], .1) ==
   ok('not held: once, then idle', s.clipNow === 'idle' && s.inspectLoops === 0);
   s.hold('zz', { draw: true, drawClip: 'draw' }); s.update(0); step(s, .1); const dv = s.canInspectDraw(); stub([.1], () => s.inspect());
   ok('inside the draw\'s USE_DRAW_VERSION window (0–0.3 s): the draw version', dv && s.inspectClip === 'inspectdraw' && s.clipNow === 'inspectdraw');
-  s.hold('zz', { draw: true, drawClip: 'draw' }); s.update(0); step(s, .45); const b = s.inspect(); step(s, .1); const late = stub([.6], () => s.inspect());
-  ok('during the draw: refused inside its block window (0.4–0.5 s), after it the plain inspect (CS2 lets F cut a deploy outside its blocks)', b === 0 && !s.canInspectDraw() && late > 0 && s.clipNow === 'inspect2' && s.inspectWhileDrawing() && s.cs2Windows);
-  s.hold('zz', { draw: false }); s.update(0); s.fire(); step(s, .1); const fb = s.inspect(); step(s, .15); const fa = stub([.1], () => s.inspect());
-  ok('a shot\'s WPN_BLOCK_INSPECT (its first 0.2 s) holds a press off; after it F cuts into the shot', fb === 0 && fa > 0 && s.clipNow === 'inspect'); }
+  s.hold('zz', { draw: true, drawClip: 'draw' }); s.update(0); step(s, .45); const b = s.inspect(), pend = s.inspectPending; stub([.6], () => step(s, .1));
+  ok('(b6) during the draw: a press inside its block window (0.4–0.5 s) is held (pending) and fires as it ends — the plain inspect (CS2 lets F cut a deploy outside its blocks)', b === 0 && pend && !s.inspectPending && !s.canInspectDraw() && s.clipNow === 'inspect2' && s.inspectWhileDrawing() && s.cs2Windows, s.clipNow);
+  s.hold('zz', { draw: false }); s.update(0); s.fire(); step(s, .1); const fb = s.inspect(), fp2 = s.inspectPending; stub([.1], () => step(s, .15));
+  ok('a shot\'s WPN_BLOCK_INSPECT (its first 0.2 s) holds a press off (pending); after it the inspect cuts into the shot', fb === 0 && fp2 && s.clipNow === 'inspect'); }
 { const s = mk(['idle', 'draw', 'drawrare', 'inspect', 'inspect2'], null, 'm9');
   ok('a set from before (no variants): the rare draw 1 in 9 and lookat02 1 in 3 as before', stub([.05, .5, .95], () => [s.drawPick(), s.drawPick(), s.drawPick()]).join() === 'drawrare,draw,draw' && (s.hold('m9', { draw: false }), s.update(0), stub([.9], () => s.inspect()), s.inspectClip === 'inspect2') && !s.cs2Windows);
   s.hold('m9', { draw: false }); s.update(0); s.inspectHold(true); stub([.1], () => s.inspect()); step(s, .5); const re = stub([.1], () => s.inspect()); step(s, 4.3);
@@ -117,28 +117,28 @@ ok('pickW: a weighted pick on the cumulative weights', F.pickW([2, 1, 1], .1) ==
 const { createWeapons } = await import('../dist/weapons.js'), W = await import('../dist/weapons-data.js');
 function rig(id, set) { F.setAuthoredForTest(id, set); const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(74, 1.6, .1, 1000); scene.add(camera);
   const P = createWeapons({ scene, camera, effects: { shoot() {}, shootAt() {} }, arsenal: () => [id, 'knife'], report: () => {}, canFire: () => true, targets: () => [], move: () => ({ speed: 0, max: 215 * W.HU, onGround: true, landedAgo: 9 }) });
-  P.equip(id); T += (W.weaponById(id).deployMs || 1000) + 50; P.update(.016); return P; }
+  P.equip(id); const dm = Math.max((W.weaponById(id).deployMs || 1000) + 50, 2000);   /* (past the longest draw, draw2's 1.5 s) */ T += dm; P.update(dm / 1000); return P; }   // (b6: the draw ends on the animation clock)
 const frames = (P, sec) => { for (let left = sec * 1000; left > 1e-6; left -= 1000 / 60) { const dt = Math.min(left, 1000 / 60); T += dt; P.update(dt / 1000); } };
 { const s = mk(['idle', 'draw', 'draw2', 'fire', 'reload', 'inspect', 'inspect2', 'inspect3', 'inspectdraw'], META, 'ak'), P = rig('ak', s);
   ok('weapons.js holds the CS2 set (authored)', P.viewInfo.authored && s.clipNow === 'idle', s.clipNow);
   stub([.1], () => P.inspect()); frames(P, .4); const refused = stub([.6], () => P.inspect()); frames(P, 2.6);
   ok('a re-press CS2 ignores (block window) returns false and leaves the inspect playing — 3 s in, past the 2.4 s procedural one that used to replace it, to its own 4 s (no procedural tilt laid over it, its sounds not cut)', refused === false && P.inspecting && s.clipNow === 'inspect', P.inspecting + ' ' + s.clipNow);
   frames(P, 1.1); ok('…and it ends with its clip', !P.inspecting && s.clipNow === 'idle');
-  stub([.1], () => P.inspect()); frames(P, 1); const again = stub([.6], () => P.inspect()); frames(P, 2.8);
-  ok('pressed again it starts over (a new roll: inspect2, 3 s from the press)', again === true && P.inspecting && s.clipNow === 'inspect2'); frames(P, .4); ok('…its end is the new clip\'s', !P.inspecting);
+  stub([.1], () => P.inspect()); frames(P, 1); const again = stub([.6], () => P.inspect()); frames(P, 3.6);
+  ok('(b6) pressed again: the loop latch — the same clip (no re-roll), one more time round its loop (4 s + 1 s)', again === true && P.inspecting && s.clipNow === 'inspect' && s.inspectLoops === 1, s.clipNow + ' ' + s.inspectLoops); frames(P, .5); ok('…then its outro and the end', !P.inspecting && s.clipNow === 'idle');
   P.inspectHeld(true); stub([.1], () => P.inspect()); frames(P, 6);
   ok('F held (inspectHeld): it goes round the loop and the inspect lasts as long (6 s into a 4 s clip)', P.inspecting && s.clipNow === 'inspect' && s.inspectLoops >= 4, s.inspectLoops);
   P.inspectHeld(false); frames(P, 3.1); ok('let go: the outro, then done', !P.inspecting && s.clipNow === 'idle');
-  stub([.1], () => P.inspect()); frames(P, .8); const full = P.reload();
-  ok('R with a full magazine does nothing: the inspect plays on (it was cut before the checks)', full === false && P.inspecting && s.clipNow === 'inspect');
+  stub([.1], () => P.inspect()); frames(P, .8); const full = P.reload(), held = P.reload({ repeat: true }), lat0 = s.inspectLatched, rk = P.reload({ repeat: false });
+  ok('(b6) R with a full magazine: game code\'s reload() and a held R do nothing; a fresh R key-down does as F — the latch, the inspect plays on', full === false && held === false && !lat0 && rk === true && s.inspectLatched && P.inspecting && s.clipNow === 'inspect');
   P.fire(); frames(P, .5); P.inspect(); frames(P, .7); const rl = P.reload(); frames(P, .05);
   ok('a reload that starts ends the inspect', rl === true && !P.inspecting && s.clipNow === 'reload', s.clipNow);
   F.setAuthoredForTest('ak', null); }
 { const s = mk(['idle', 'draw', 'inspect', 'inspect2', 'light'], META, 'knife'), P = rig('knife', s); stub([.1], () => P.inspect()); frames(P, .8);
-  ok('R on a knife does nothing: the inspect plays on', P.reload() === false && P.inspecting && s.clipNow === 'inspect'); F.setAuthoredForTest('knife', null); }
+  ok('R on a knife does nothing (a fresh key-down too): the inspect plays on, no latch', P.reload() === false && P.reload({ repeat: false }) === false && !s.inspectLatched && P.inspecting && s.clipNow === 'inspect'); F.setAuthoredForTest('knife', null); }
 { const src = readFileSync(ROOT + 'dist/weapons.js', 'utf8'), lab = readFileSync(ROOT + 'dist/lab.js', 'utf8');
   ok('weapons.js: every inspect clip\'s sounds (inspect2, inspect3, inspectdraw) end with the inspect, not only \'inspect\'', src.includes("chanKind.startsWith('inspect') && !inspecting") && !src.includes("chanKind === 'inspect'"));
-  ok('lab.js: F down holds the inspect (inspectHeld(true) before inspect()), F up, a lost window or mouse let it go', lab.includes("pistol.inspectHeld?.(true);pistol.inspect?.()") && lab.includes("if(k==='inspect'||hk==='inspect')pistol.inspectHeld?.(false)") && lab.includes("addEventListener('blur',()=>{releaseHeld();pistol.inspectHeld?.(false)") && lab.includes('releaseHeld(true);pistol.inspectHeld?.(false);')); }
+  ok('lab.js: F down holds the inspect (inspectHeld(true) before inspect()), F up, a lost window or mouse let it go', lab.includes("pistol.inspectHeld?.(true);pistol.inspect?.('F')") && lab.includes("if(k==='inspect'||hk==='inspect')pistol.inspectHeld?.(false)") && lab.includes("addEventListener('blur',()=>{releaseHeld();pistol.inspectHeld?.(false)") && lab.includes('releaseHeld(true);pistol.inspectHeld?.(false);')); }
 
 // ── 4. the loop's sounds: fp-sounds' channel back-dated, its earlier events silent ──
 { const S = await import('../dist/fp-sounds.js'); S.setClipSounds({ zz: { inspect: { dur: 4, ev: [[.2, ['a'], 1, 1, 0], [1.1, ['b'], 1, 1, 0], [1.6, ['c'], 1, 1, 0], [2.5, ['d'], 1, 1, 0]] } } }); S.setClipReady(() => true);
@@ -146,4 +146,6 @@ const frames = (P, sec) => { for (let left = sec * 1000; left > 1e-6; left -= 10
   const t = 5000, clipT = 1.02, mark = 1; const t0 = t - clipT * 1000; mute = true; ch.start('zz', 'inspect', 0, t0); ch.step(t0 + mark * 1000 - .5); mute = false;
   ch.step(t); ch.step(t + 100); const a = heard.join(); ch.step(t + 600); ch.step(t + 2000);
   ok('back at the loop mark (1.0 s): the loop\'s sounds again (1.1, 1.6 s), the outro\'s after, nothing from before the mark', a === 'b' && heard.join() === 'b,c,d', heard.join()); }
+// (b6) the CS2-exact draw / inspect checks (N1–N20) — run from here until package.json's test list names them itself
+{ const pkg = JSON.parse(readFileSync(ROOT + 'package.json', 'utf8')); if (!String(pkg.scripts?.test || '').includes('gd-fp-inspect-cs2')) { execFileSync(process.execPath, [ROOT + 'tests/gd-fp-inspect-cs2.mjs'], { stdio: 'inherit', timeout: 600000 }); } }
 console.log(`PASS: gd-fp-inspect · ${n} checks${skipped ? ` (${skipped} part skipped)` : ''} (CS2's variants read from its graphs and clips, weighted picks per press and deploy, block windows, restart, F held loops, R leaves it, weapons.js / lab.js wiring, the loop's sounds)`);

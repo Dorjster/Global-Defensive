@@ -35,7 +35,7 @@ for (const id of ids) if (!FILE_MAP_IDS.includes(id)) { console.error(`${id}: no
 const H = path.resolve(o.extract || process.env.CS2_EXTRACT || path.join(os.homedir(), 'CS2-extract'));
 const env = { ...process.env, CS2_EXTRACT: H, CS2_GAME: path.resolve(o.game || process.env.CS2_GAME || path.join(H, 'game/game/csgo')), S2V: path.resolve(o.s2v || process.env.S2V || path.join(H, 'tools/s2v/Source2Viewer-CLI')),
   BLENDER: path.resolve(o.blender || process.env.BLENDER || '/Applications/Blender.app/Contents/MacOS/Blender'), TEX: String(+(o.tex || process.env.TEX) || 1024),
-  TRIS: String(Math.max(0, +(o.tris ?? process.env.TRIS ?? 3000000) || 0)), LOW: noLow ? '0' : String(process.env.LOW ?? 1), LOW_TRIS: String(+(o.lowTris || process.env.LOW_TRIS) || 500000), KEEP_MAPS: noNormals ? '0' : String(process.env.KEEP_MAPS ?? 1) };
+  TRIS: String(Math.max(0, +(o.tris ?? process.env.TRIS ?? 3000000) || 0)), LOW: noLow ? '0' : String(process.env.LOW ?? 1), LOW_TRIS: String(+(o.lowTris || process.env.LOW_TRIS) || 500000), ...(+(o.lowTris || process.env.LOW_TRIS) ? { LOW_TRIS_FIXED: '1' } : {}), KEEP_MAPS: noNormals ? '0' : String(process.env.KEEP_MAPS ?? 1) };
 // Blender's own Python (OpenImageIO, numpy): the newest Resources/<version>/python/bin/python3.* beside the Blender binary.
 if (!env.BLENDER_PY) { const R = path.join(path.dirname(path.dirname(env.BLENDER)), 'Resources'); let best = null;
   try { for (const v of readdirSync(R).filter(v => /^\d+\.\d+$/.test(v)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) { const bin = path.join(R, v, 'python', 'bin'); for (const f of existsSync(bin) ? readdirSync(bin) : []) if (/^python3\.\d+$/.test(f)) best = path.join(bin, f); } } catch {}
@@ -57,7 +57,7 @@ const map = id => [path.join(H, 'staged-maps'), path.join(repo, 'user-maps'), pa
 const run = (what, cmd, args, extra = {}) => { console.log(`  ${what}: ${[cmd, ...args].map(a => /\s/.test(a) ? JSON.stringify(a) : a).join(' ')}`); if (dry) return true;
   const r = spawnSync(cmd, args, { stdio: 'inherit', env: { ...env, ...extra } }); if (r.status !== 0) console.error(`  ${what} failed (${r.error?.message || 'exit ' + r.status})`); return r.status === 0; };
 const sh = (f, ...a) => [path.join(LOOK, f), ...a], has = (...p) => existsSync(path.join(H, ...p));
-console.log(`CS2 map looks: ${ids.join(', ')} · full ${env.TEX} px, ${+env.TRIS ? env.TRIS + ' triangles' : 'every triangle'}${env.KEEP_MAPS !== '0' ? ', normal maps kept' : ''} · ${env.LOW !== '0' ? 'low ' + env.LOW_TRIS + ' triangles, 512 px' : 'no low look'} · work folder ${H} · game ${env.CS2_GAME} · into ${targets.join(', ')}${dry ? ' (dry run)' : ''}`);
+console.log(`CS2 map looks: ${ids.join(', ')} · full ${env.TEX} px, ${+env.TRIS ? env.TRIS + ' triangles' : 'every triangle'}${env.KEEP_MAPS !== '0' ? ', normal maps kept' : ''} · ${env.LOW !== '0' ? 'low ' + env.LOW_TRIS + (env.LOW_TRIS_FIXED ? '' : ' (dense ' + (process.env.LOW_DENSE || 'dust2 inferno ancient') + ': ' + (process.env.LOW_DENSE_TRIS || 1200000) + ')') + ' triangles, 512 px' : 'no low look'} · work folder ${H} · game ${env.CS2_GAME} · into ${targets.join(', ')}${dry ? ' (dry run)' : ''}`);
 let done = 0;
 for (const id of ids) {
   console.log(`== ${id}`); const mapsDir = map(id);

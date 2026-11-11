@@ -25,7 +25,7 @@ const pipe = (from, to) => { let last = 0; from.on('data', buf => { if (W.down) 
 const relay = net.createServer(c => { if (W.down) return c.destroy(); const s = net.connect(port, lanIp); W.socks.add(c); W.socks.add(s); const end = () => { c.destroy(); s.destroy(); W.socks.delete(c); W.socks.delete(s); }; c.on('error', end); s.on('error', end); c.on('close', end); s.on('close', end); pipe(c, s); pipe(s, c); });
 const relayPort = await new Promise(r => relay.listen(0, lanIp, () => r(relay.address().port)));
 const hostUrl = `http://localhost:${port}/`, guestUrl = `http://${lanIp}:${relayPort}/`;
-const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
+const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); }; const errs = [];
 // Stream bytes per page (CDP: every server-sent event's data) and request bodies sent.
 async function open(who, url, w = 1280, h = 760) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: w, height: h } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());

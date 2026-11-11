@@ -11,7 +11,7 @@ const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { .
 process.on('exit', () => { try { server.kill(); } catch {} });
 let serr = ''; server.stderr.on('data', d => { serr += d; });
 const base = await new Promise((r, j) => { const t = setTimeout(() => j(Error('no server: ' + serr.slice(-300))), 120000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); r('http://127.0.0.1:' + m[1]); } }); });
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal'] });
 const errs = [], report = { views: [], shots: [] };
 // Views (Hammer units): eye [x, y, z], target [x, y, z]
 const VIEWS = [

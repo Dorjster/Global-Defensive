@@ -73,6 +73,22 @@ d.ctl = { tester: { b: 'bo', n: 'Bo', at: hostNow() } }; d.bomb = { carrier: 'te
 ok(T[1].classList.contains('c4') && !T[1].classList.contains('dead') && T[1].__hb.style.transform === 'scaleX(0.57)' && T[0].classList.contains('dead') && !T[0].classList.contains('c4'), "bot takeover: the C4 on the controlled bot's portrait (alive, your HP), not on your dead one", T[0].className + ' / ' + T[1].className);
 delete d.ctl; d.bomb = { carrier: 'tester' }; delete G.combat.down.tester; await tick(); ok(T[0].classList.contains('c4') && !T[1].classList.contains('c4'), 'no takeover: the C4 on its carrier', T[0].className);
 delete d.bomb; G.combat.hp.tester = 100;
+// b5: the plant / defuse progress bar (CS2's): label, seconds left (one decimal), the bar, red when the defuse is too late
+{ const now = hostNow(), bar = Q.get('#gd-hud .act .bar i'), box = Q.get('#gd-hud .act');
+  d.round = { id: 'm.5', phase: 'live', endsAt: now + 60000, plant: { by: 'tester', start: now - 1600, ms: 3200 } }; hud.update(); let p = hud.progress;
+  ok(p.on && p.label === 'Planting the bomb' && Math.abs(p.secs - 1.6) < .11 && Math.abs(p.frac - .5) < .02 && !box.hidden && /^scaleX\(0\.[45]/.test(bar.style.transform), 'planting: "Planting the bomb", 1.6 s left, the bar half full', JSON.stringify(p));
+  d.round.plant.by = 'bo'; hud.update(); ok(!hud.progress.on && box.hidden, 'someone else planting: no bar of yours');
+  d.round = { id: 'm.5', phase: 'planted', planted: { explodeAt: now + 30000, at: now - 10000 }, defuse: { by: 'tester', start: now - 1000, ms: 5000, kit: true } }; hud.update(); p = hud.progress;
+  ok(p.on && p.label === 'Defusing the bomb (kit)' && Math.abs(p.secs - 4) < .11 && !p.late && !box.classList.contains('late'), 'defusing with a kit: 4.0 s left, not late', JSON.stringify(p));
+  d.round.defuse = { by: 'tester', start: now - 1000, ms: 10000 }; d.round.planted.explodeAt = now + 6000; hud.update(); p = hud.progress;
+  ok(p.on && p.label === 'Defusing the bomb' && Math.abs(p.secs - 9) < .11 && p.late && box.classList.contains('late'), 'no kit, 6 s on the bomb, 9 s to go: red (cannot finish)', JSON.stringify(p));
+  { const w0 = writes; hud.update(); hud.update(); ok(writes === w0, 'the same tenth of a second: nothing rewritten', writes - w0); }
+  d.round = { id: 'm.5', phase: 'over', winner: 'ct', overAt: now }; hud.update(); ok(!hud.progress.on && box.hidden, 'the round ends: the bar goes');
+  { const h2 = createGdHud({ world: { operations: { game: G } }, name: () => 'Tester', weapons: { current: null }, recoil: () => ({ pitch: 0, yaw: 0 }), fov: () => 70, move: () => ({ speed: 0, max: 250, onGround: true, landedAgo: 9, ducked: false }), active: () => false, spectating: () => true, watched: () => 'bo' });
+    d.round = { id: 'm.6', phase: 'planted', planted: { explodeAt: now + 30000, at: now - 10000 }, defuse: { by: 'bo', start: now - 1000, ms: 5000, kit: true } }; h2.update();
+    ok(h2.progress.on && h2.progress.label === 'Defusing the bomb (kit)', 'dead, watching a mate who defuses: the bar is theirs', JSON.stringify(h2.progress));
+    ok(/#gd-hud\.sp \.vb>:not\(\.tc\):not\(\.act\)/.test(src) && !/#gd-hud\.sp \.vb>:not\(\.tc\),/.test(src), 'spectating: the CSS that hides the HUD keeps the progress bar (.act) visible'); d.round = { id: 'm.6', phase: 'over', winner: 'ct', overAt: now }; h2.update(); }
+  ok(src.includes("'ar-top', 'ar-alive', 'ar-money', 'ar-prog'"), "arena-ui.js's old bar gives way to this one in a Defuse match"); }
 
 if (fails) { console.error(`FAIL: gd-hud-teamcounter · ${fails} of ${n}`); process.exit(1); }
-console.log(`PASS: gd-hud-teamcounter · ${n} checks (kill skulls per portrait from r.rk, dead keeps them, past five the count, your damage dealt / taken under the enemies from the round's end through the next freeze, gone when live, no writes on unchanged ticks, next-round countdown and HALFTIME)`);
+console.log(`PASS: gd-hud-teamcounter · ${n} checks (kill skulls per portrait from r.rk, dead keeps them, past five the count, your damage dealt / taken under the enemies from the round's end through the next freeze, gone when live, no writes on unchanged ticks, next-round countdown and HALFTIME, b5 plant / defuse progress bar with seconds left and the late red)`);

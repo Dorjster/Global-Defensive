@@ -218,7 +218,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
         if (br !== M.broken) { M.broken = br; M.g.visible = !br; if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && x.role === 'shut'); if (b) shatter(b, false); } }   // a door a grenade blew off: gone (back next round)
         if (br) continue;
         const goal = d?.open ? 1 : 0, sign = d?.open ? (d.side < 0 ? -1 : 1) : M.sign || 1; if (d?.open) M.sign = sign;
-        const step = first ? 1 : dt * (DOOR_SWING[M.m.kind] || DOOR_SWING.door); M.at = goal > M.at ? Math.min(goal, M.at + step) : Math.max(goal, M.at - step);
+        const step = first ? 1 : dt * (M.m.swing || DOOR_SWING[M.m.kind] || DOOR_SWING.door); M.at = goal > M.at ? Math.min(goal, M.at + step) : Math.max(goal, M.at - step);
         const e = M.at * M.at * (3 - 2 * M.at); if (M.m.kind === 'rotdoor') M.g.rotation.y = (M.sign || 1) * M.m.angle * e; else M.g.position.set(M.base.x + M.m.slide[0] * e, M.base.y + M.m.slide[1] * e, M.base.z + M.m.slide[2] * e); }
       if (shAlive) { let alive = 0; for (let i = 0; i < SH; i++) { if (shL[i] <= 0) continue; shL[i] -= dt; if (shL[i] <= 0) { shM.makeScale(0, 0, 0); shards.setMatrixAt(i, shM); continue; } alive++;
           shV[i * 3 + 1] -= 30 * dt; shP[i * 3] += shV[i * 3] * dt; shP[i * 3 + 1] = Math.max(0, shP[i * 3 + 1] + shV[i * 3 + 1] * dt); shP[i * 3 + 2] += shV[i * 3 + 2] * dt;

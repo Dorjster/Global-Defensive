@@ -1,4 +1,4 @@
-# Global Defensive 1.1.0
+# Global Defensive 1.5.0
 
 A CS2-style tactical shooter for the Mac, Windows and the browser: 5 vs 5 Defuse, Deathmatch and Practice, with bots or
 with friends on your local network (up to 12 players in a room).
@@ -7,7 +7,7 @@ Created by **Darja**.
 
 Global Defensive started as a mode inside Infra Simulator (v40 to 53.0.1). Since 1.0.0 it is its own game, with its own
 app, settings folder and LAN port, so both games can be installed and played on the same computer.
-What's new: [UPDATE-1.1.0.md](UPDATE-1.1.0.md) (and [UPDATE-1.0.0.md](UPDATE-1.0.0.md)). Earlier notes, from the Infra Simulator days: [docs/history](docs/history).
+What's new: [UPDATE-1.5.0.md](UPDATE-1.5.0.md) (and [UPDATE-1.1.0.md](UPDATE-1.1.0.md), [UPDATE-1.0.0.md](UPDATE-1.0.0.md)). Earlier notes, from the Infra Simulator days: [docs/history](docs/history).
 
 ## Install and play
 

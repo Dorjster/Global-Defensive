@@ -154,6 +154,7 @@ function hitMarks(game, out, shooter, helm, wpn = null, kev = false, tk = null, 
 // anyone else who did 41+ damage to the victim in this life (CS2).
 // `how`: CS2 kill-feed marks { wallbang, smoke, noscope, air, blind, far (metres) }.
 export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = Date.now(), headKill = false, how = null) {
+  const body = shooter; { const cs = game.combat?.d?.ctl?.[key(shooter)]; if (cs && key(targetName) !== key(shooter)) shooter = cs.n; }   // (bot takeover, b5: what you do in a bot is the BOT's — kills, damage, assists, money, the feed's name: arena-defuse.js creditKey; body: who fired, for the death cam)
   if (!game.combat?.d && (game.combat?.safe?.[key(targetName)] || 0) > now) return { message: 'Spawn protection', dmg: 0, hp: hpOf(game, targetName), safe: true };   // deathmatch: just (re)spawned
   if (game.mode === 'arena' && game.arena?.practice?.god?.[key(targetName)]) return { message: 'God mode', dmg: 0, hp: hpOf(game, targetName), safe: true };   // (v53 S2: Global Defensive practice, the console's god)
   if (game.combat?.d && !headKill) dmg = defuseDamage(game, shooter, targetName, wpn, dmg);   // friendly fire: reduced, not off
@@ -166,7 +167,7 @@ export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = 
   if (c.d && me !== tk) defuseHurt(game, shooter, targetName, shown, wpn, hp <= 0, zone === 'head' && isFirearm(wpn));   // (the round's damage report and head shots: arena-defuse.js)
   if (me !== tk && recording(game) && !friendly(game, shooter, targetName)) { const st = statOf(game, shooter), util = wpn.id === 'he' || wpn.id === 'molotov' || wpn.id === 'incendiary'; st.dmg += shown; if (util) st.util += shown; else if (isFirearm(wpn)) { st.hits++; if (zone === 'head') st.hsHits++; } if (hp <= 0 && zone === 'head' && isFirearm(wpn)) st.hsKills++; }
   if (hp > 0) return { message: 'Hit ' + targetName + ' · −' + shown + ' HP', dmg: shown, hp, zone, head: zone === 'head' };
-  c.down[tk] = { until: now + respawnMs(game), by: shooter, weapon: wpn.name, wid: wpn.id, head: zone === 'head', at: now };
+  c.down[tk] = { until: now + respawnMs(game), by: body, cr: shooter, weapon: wpn.name, wid: wpn.id, head: zone === 'head', at: now };
   const sb = c.d?.ctl?.[me]?.n, vb = c.d?.ctl?.[tk]?.n;   // (bot takeover: the bots a killer / victim controls — the feed's '<player> (BOT <name>)'; read before the death ends it)
   deathReport(game, c, me, tk, wpn);   // (v53 DEATH: dg / dt on the down record; o: the gun's owner)
   const teamKill = c.d && c.d.teams[me] && c.d.teams[me] === c.d.teams[tk];

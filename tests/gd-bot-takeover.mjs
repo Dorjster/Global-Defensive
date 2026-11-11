@@ -4,7 +4,8 @@
 //    round, a bot controlled before this round, the freeze, warmup, a paused match, the round's end, Deathmatch / practice.
 //  · The body's exact state is yours: spot, look, HP, armour, its gun with its rounds (and its pistol), the bomb, a kit.
 //  · The bot's AI stops: not simulated, not in the roster, nobody's target, counted once.
-//  · Credit: kills, damage, money are yours; the bot's wallet is its own; buying refused; feed '<you> (BOT <name>)'.
+//  · Credit (b5, the user's rule): kills, damage, assists, the round report, MVP, the plant / defuse and every reward are
+//    the BOT's while you control it — your own stats and money unchanged; buying refused; the kill feed names the bot.
 //  · Your death in it: the bot is dead (the bot's death, not yours twice), its gear dropped by your body.
 //  · Control ends at the next round (the bot keeps what you carried, you are back as yourself), on leaving (the bot goes
 //    on from where you were), at halftime and on a rematch / map change.
@@ -14,7 +15,7 @@
 //   node tests/gd-bot-takeover.mjs
 import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const { startArena, arenaApply, arenaTick, botRoster, rematch } = await import('../dist/arena-logic.js');
-const { DEFUSE, matchStats, takeoverError } = await import('../dist/arena-defuse.js');
+const { DEFUSE, matchStats, takeoverError, creditKey, defuseTick, roundReport, pairDamage, actState, readAct } = await import('../dist/arena-defuse.js');
 const { hurt } = await import('../dist/combat-logic.js');
 const { weaponById, MAX_HP } = await import('../dist/weapons-data.js');
 const { ARENA_MAPS } = await import('../dist/arena-maps.js');
@@ -90,14 +91,20 @@ function deadAnn(o = {}) { const S = game(o); S.join('Ann'); S.tick(200); S.live
   ok(!botRoster(S.G).some(r => r.name === mate.name), 'it is not in the roster (not drawn, not hit) — Ann is the body');
   ok(/Already down/.test(hurt(S.G, foe.name, mate.name, AK, 30, 'chest', S.t).message), 'a hit on the parked bot does nothing');
   ok(/No buying/.test(S.act('Ann', { type: 'buy-armor', kind: 'vest' }).error || ''), 'buying refused while controlling · ' + S.act('Ann', { type: 'buy-armor', kind: 'vest' }).error);
-  // credit
-  const foeK = key(foe.name), m0 = d.money.ann, mb = d.money[bk], k0 = C.kills.ann || 0;
+  // credit (b5): everything done in the bot is the bot's
+  const foeK = key(foe.name), m0 = d.money.ann, mb = d.money[bk], k0 = C.kills.ann || 0, kb0 = C.kills[bk] || 0, msA0 = [...(matchStats(S.G)?.p.ann || [0, 0, 0, 0, 0, 0])], msB0 = [...(matchStats(S.G)?.p[bk] || [0, 0, 0, 0, 0, 0])];
+  ok(creditKey(d, 'ann') === bk && creditKey(d, bk) === bk && creditKey(d, foeK) === foeK, 'creditKey: the controller → the bot; anyone else → themselves');
+  const hr = hurt(S.G, 'Ann', foe.name, AK, 30, 'chest', S.t); const rep0 = roundReport(S.G);
+  ok(hr.dmg === 30 && rep0[bk]?.d === 30 && !rep0.ann?.d && rep0[foeK]?.f?.[0]?.[0] === bk && pairDamage(S.G, 'ann', foeK)[0] === 30 && pairDamage(S.G, bk, foeK)[0] === 30, 'damage dealt in the bot: the bot’s round report (and the foe’s “taken from” names the bot) · ' + JSON.stringify(rep0[bk]));
+  ok(C.dmg?.[foeK]?.[bk] === 30 && !C.dmg?.[foeK]?.ann, 'the assist record names the bot');
   const kr = hurt(S.G, 'Ann', foe.name, AK, 500, 'head', S.t);
   const ms = matchStats(S.G), f = C.feed[0];
-  ok(kr.down && C.kills.ann === k0 + 1 && (ms.p.ann?.[0] || 0) >= 1 && !(C.kills[bk] > 0), 'the kill is Ann’s (kills and the match stats)');
-  ok(d.money.ann === m0 + AK.reward && d.money[bk] === mb, 'the kill money is Ann’s; the bot keeps its own · +' + (d.money.ann - m0));
-  ok(f.by === 'Ann' && f.bb === mate.name && f.target === foe.name, "kill feed: 'Ann (" + mate.name + ")' · " + JSON.stringify({ by: f.by, bb: f.bb }));
-  ok(d.round.rk?.ann === 1, 'the round’s tally (kill cards, MVP) is Ann’s');
+  ok(kr.down && C.kills[bk] === kb0 + 1 && (C.kills.ann || 0) === k0, 'the kill is the bot’s (combat kills), not Ann’s · bot ' + C.kills[bk] + ' Ann ' + (C.kills.ann || 0));
+  ok(ms.p[bk][0] === msB0[0] + 1 && (ms.p.ann?.[0] || 0) === msA0[0] && ms.p[bk][4] === msB0[4] + 1 && ms.p[bk][5] >= msB0[5] + 30 && (ms.p.ann?.[5] || 0) === msA0[5], 'match stats: kill, head-shot kill, damage on the bot; Ann’s row unchanged · ' + JSON.stringify({ bot: ms.p[bk], ann: ms.p.ann }));
+  ok(d.money[bk] === Math.min(d.rules.max, mb + AK.reward) && d.money.ann === m0, 'the kill money goes into the bot’s wallet; Ann’s untouched · bot +' + (d.money[bk] - mb));
+  ok(f.by === mate.name && !f.bb && f.target === foe.name, 'kill feed: the bot’s name (its skulls), not Ann’s · ' + JSON.stringify({ by: f.by, bb: f.bb }));
+  ok(d.round.rk?.[bk] === 1 && !d.round.rk?.ann && (d.round.kc?.[bk] || '').length === 2, 'the round’s tally (kill cards, team-counter skulls, MVP) is the bot’s');
+  ok(C.down[foeK]?.by === 'Ann', 'the victim’s death cam still follows the body that fired (down.by)');
   // Ann dies in the bot
   const dA = C.deaths.ann || 0, dB = C.deaths[bk] || 0, msD = { ann: ms.p.ann?.[2] || 0, bot: ms.p[bk]?.[2] || 0 }, alive2 = S.foes('Ann').find(b => !C.down[key(b.name)]);
   const pos = { x: S.P[0].pose.x, z: S.P[0].pose.z }, gun = mate.weapon; hurt(S.G, alive2.name, 'Ann', AK, 500, 'chest', S.t); const f2 = C.feed[0];
@@ -171,6 +178,35 @@ function deadAnn(o = {}) { const S = game(o); S.join('Ann'); S.tick(200); S.live
 { const S = game(); S.join('Ann'); S.tick(200); S.live(); const C = S.C(), d = S.d(), b = S.G.arena.bots.find(x => d.teams[key(x.name)] === 't'); d.bomb.carrier = key(b.name);
   S.act('Ann', { type: 'move-spec', name: b.name }); const c4 = C.ground.find(it => it.item === 'c4');
   ok(d.bomb.carrier === null && c4 && Math.hypot(c4.x - b.x, c4.z - b.z) < .01, 'move-spec on a carrying bot: the C4 at its feet'); }
+
+// ── b5: the plant / defuse, MVP and damage taken in a controlled bot are the bot's ─────────────────────────────────────
+for (const want of ['t', 'ct']) { const S = game(); S.join('Ann'); S.tick(200); S.d().teams.ann = want; S.live(); const foe = S.foes('Ann')[0]; S.kill('Ann', foe.name); S.tick(50); const mate = S.mates('Ann').find(b => !S.C().down[key(b.name)]);
+  const C = S.C(), d = S.d(), r = d.round, bk = key(mate.name), side = S.side('Ann'), fk = key(foe.name);
+  S.act('Ann', { type: 'takeover', bot: mate.name }); S.tick(50); const pose = S.P[0].pose, m0 = { ann: d.money.ann, bot: d.money[bk] };
+  const posOf = k => k === 'ann' ? pose : null, hooks = { hurtAll() {}, posOf };
+  // taken: a foe's hit on the controlled body goes in the report as damage taken by the bot
+  hurt(S.G, foe.name, 'Ann', AK, 20, 'chest', S.t); const rep = roundReport(S.G);
+  ok(rep[bk]?.t === 20 && rep.ann?.t === 100 && rep[fk]?.g?.some(x => x[0] === bk && x[1] === 20), 'damage taken in the bot is the bot’s (round report) · ' + JSON.stringify(rep[bk]));
+  if (side === 't') { const M2 = ARENA_MAPS[S.G.arena.map], g = M2.siteGoals?.A || M2.sites.A.slice(0, 2), p = at(g); Object.assign(pose, p); d.bomb.carrier = 'ann';
+    const res = S.act('Ann', { type: 'plant', hold: true }); const st = readAct(actState(), r, S.t + 1600);
+    ok(/Planting/.test(res) && r.plant?.ms === DEFUSE.plantMs && st.kind === 'plant' && st.by === 'ann' && Math.abs(st.left - (DEFUSE.plantMs - 1600)) < 1 && Math.abs(st.frac - 1600 / DEFUSE.plantMs) < 1e-9, 'readAct: the plant in progress — by, duration 3.2 s, time left · ' + JSON.stringify(st));
+    let t = S.t; for (let i = 0; i < 70 && r.phase !== 'planted'; i++) { t += 50; defuseTick(S.G, S.P, t, hooks); }
+    ok(r.phase === 'planted' && r.planted.by === 'ann' && r.planted.cr === bk && d.money[bk] === Math.min(d.rules.max, m0.bot + 300) && d.money.ann === m0.ann, 'the plant: its $300 into the bot’s wallet, credited to the bot (planted.cr) · ' + JSON.stringify({ cr: r.planted?.cr, bot: d.money[bk] - m0.bot }));
+    const st2 = readAct(actState(), r, r.planted.at + 1000); ok(st2.kind === null && Math.abs(st2.bombLeft - (DEFUSE.bombMs - 1000)) < 1, 'readAct after the plant: nothing in progress; the bomb’s time left · ' + st2.bombLeft);
+    defuseTick(S.G, S.P, r.planted.explodeAt + 1, hooks); ok(r.phase === 'over' && r.mvp?.k === bk && r.mvp.why === 'plant', 'the bomb goes off: the MVP is the bot · ' + JSON.stringify(r.mvp)); }
+  else { const M2 = ARENA_MAPS[S.G.arena.map], g = M2.siteGoals?.A || M2.sites.A.slice(0, 2), p = at(g); Object.assign(pose, p); d.kits.ann = true;
+    r.phase = 'planted'; r.planted = { x: p.x + 2, z: p.z, y: p.y - 9.7, site: 'A', at: S.t, explodeAt: S.t + 6000, by: fk };
+    const res = S.act('Ann', { type: 'defuse', hold: true }); const st = readAct(actState(), r, S.t + 1000);
+    ok(/Defusing with kit/.test(res) && r.defuse?.kit === true && st.kind === 'defuse' && st.kit && st.ms === DEFUSE.kitMs && Math.abs(st.left - 4000) < 1 && !st.late, 'readAct: the defuse in progress — kit, 5 s, time left · ' + JSON.stringify(st));
+    let t = S.t; for (let i = 0; i < 120 && r.phase === 'planted'; i++) { t += 50; defuseTick(S.G, S.P, t, hooks); }
+    ok(r.phase === 'over' && r.reason === 'defuse' && r.mvp?.k === bk && r.mvp.why === 'defuse', 'the defuse: the MVP is the bot · ' + JSON.stringify(r.mvp));
+    ok(d.money.ann === Math.min(d.rules.max, m0.ann + 3500), 'Ann gets only the team’s round win money · +' + (d.money.ann - m0.ann)); ok(d.money[bk] === Math.min(d.rules.max, m0.bot + 300 + 3500), 'the defuse award ($300) goes to the bot, on top of its win money · +' + (d.money[bk] - m0.bot)); }
+  const sum = matchStats(S.G).sum; ok(sum?.[bk]?.t === 20 && sum.ann?.t === 100, 'the after-round damage panel (match stats sum): the 20 taken in the bot are the bot’s; Ann keeps only her own death’s 100 · ' + JSON.stringify({ bot: sum?.[bk], ann: sum?.ann })); }
+{ // readAct: a late defuse (no kit, 10 s, 6 s left on the bomb) is red; a bot's record without ms gets the rule's time
+  const r = { phase: 'planted', planted: { explodeAt: 6000 }, defuse: { by: 'x', start: 0 } }, st = readAct(actState(), r, 2000);
+  ok(st.kind === 'defuse' && st.ms === DEFUSE.defuseMs && st.late && Math.abs(st.left - 8000) < 1 && Math.abs(st.bombLeft - 4000) < 1, 'readAct: a defuse that cannot finish is late (CS2’s red bar) · ' + JSON.stringify(st));
+  const r2 = { phase: 'live', plant: { by: 'b', start: 1000 } }, s2 = readAct(st, r2, 1000 + DEFUSE.plantMs + 50); ok(s2 === st && s2.kind === 'plant' && s2.left === 0 && s2.frac === 1, 'readAct reuses its object; a bot plant without ms: 3.2 s');
+  ok(DEFUSE.plantMs === 3200 && DEFUSE.defuseMs === 10000 && DEFUSE.kitMs === 5000 && DEFUSE.bombMs === 40000, 'CS2 timings: plant 3.2 s, defuse 10 s / 5 s with a kit, C4 40 s'); }
 
 // ── LAN: through the real room ────────────────────────────────────────────────────────────────────────────────────────
 { const CODE = 'TKTEST';

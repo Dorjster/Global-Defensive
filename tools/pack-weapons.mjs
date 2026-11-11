@@ -13,7 +13,7 @@ const JOBS = {
 };
 // Loose parts left out (spare magazines lying next to the gun).
 const DROP = { sniper: ['Magazine'], pistol: ['Magazine'], luger: ['Clip'] };
-const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio'] });
 const p = await b.newPage(); p.on('pageerror', e => console.error(e.message));
 await p.route('http://assets.local/**', r => { try { r.fulfill({ body: readFileSync(path.join(src, decodeURIComponent(new URL(r.request().url()).pathname))) }); } catch { r.fulfill({ status: 404 }); } });
 await p.setContent(`<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>`);

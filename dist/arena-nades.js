@@ -174,7 +174,7 @@ export function throwNade(game, name, kind, a, now = Date.now()) {
   for (const f of ['x', 'y', 'z', 'dx', 'dy', 'dz', 'vx', 'vy', 'vz', 'pitch', 'yaw', 'frac']) if (a[f] !== undefined && a[f] !== null && !Number.isFinite(+a[f])) throw Error('Bad throw');   // (pitch / yaw / frac: v53's sub-tick release, throwPacket)
   const bx = solidsOf?.(game) || null, boxes = bx?.length ? bx : null, bounds = boundsOf(game);
   if (i >= 0 && !again && !P?.nades) list.splice(i, 1); const C = game.combat; C.nades ??= []; C.nadeSeq = (C.nadeSeq || 0) + 1; const ar = cs2Release(a, THROW_DELAY, boxes, bounds), v = launch(ar), s0 = throwStart(ar, boxes, bounds), id = 'n' + C.nadeSeq;   // (v53 S2: CS2's throw delay — cs2Release, with the map's collision)
-  const g = { id, kind, by: String(name).slice(0, 40), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
+  const g = { id, kind, by: String(name).slice(0, 40), ...(game.combat?.d?.ctl?.[key(name)] ? { cb: game.combat.d.ctl[key(name)].n } : {}), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
   if (kind === 'decoy') { const team = game.combat?.d?.teams?.[key(name)] || null; g.gun = l.primary || l.secondary || defaultPistol(team); g.team = team; g.seed = (C.nadeSeq * 7919 + (now % 100003)) % 2147483646 + 1; }   // (the thrower's primary, else pistol; the side whose enemies hear it)
   C.nades.push(g); traceStart(game, g);
   return 'Threw a ' + NADES[kind].name;
@@ -317,7 +317,7 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
     if (propHit !== null && g.kind && propHit(x, y, z, R, g, PROP_N)) { const nx = PROP_N[0], ny = PROP_N[1], nz = PROP_N[2]; let px = x + nx * PROP_N[3], py = y + ny * PROP_N[3], pz = z + nz * PROP_N[3];   // (v53 PROPS: off a physics prop — pushed by the host's own flight only)
       if (M && meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; }
       g.x = px; g.y = py; g.z = pz; note(px, py, pz, nx, ny, nz, 7); if (probe !== null) probe(g, ox, oy, oz);
-      if (bounce(g, nx, ny, nz, BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; continue; }
+      if (bounce(g, nx, ny, nz, g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; continue; }
     if (bodies && bodies.length && bodyHit(bodies, g.by, x, y, z)) { const nx = N[0], ny = N[1], nz = N[2], d = g.vx * nx + g.vy * ny + g.vz * nz; let px = x + nx * DEPTH, py = y + ny * DEPTH, pz = z + nz * DEPTH;
       if (M && meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; }   // (pushed off a body into a wall: stays where it was)
       g.x = px; g.y = py; g.z = pz; note(px, py, pz, nx, ny, nz, 4); if (probe !== null) probe(g, ox, oy, oz);
@@ -336,14 +336,14 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
         if (meshHit(boxes, bounds, px, py, pz) && !(hitMover && hitMover.mat === 'glass')) { px += N[0] * DEPTH; py += N[1] * DEPTH; pz += N[2] * DEPTH; }
         if (meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; } }   // (a tight corner: it stays where it was this substep)
       g.x = px; g.y = py; g.z = pz; if (probe !== null) probe(g, ox, oy, oz);
-      if (hit) { note(px, py, pz, nx, ny, nz, hit); if (bounce(g, nx, ny, nz, BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
+      if (hit) { note(px, py, pz, nx, ny, nz, hit); if (bounce(g, nx, ny, nz, g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
       if (g.y < voidY) { g.void = true; g.vx = g.vy = g.vz = 0; break; }   // (under the world's lowest surface: out of the world)
       continue; }
     if (!solid(boxes, bounds, x, y, z)) { g.x = x; g.y = y; g.z = z; if (probe !== null) probe(g, ox, oy, oz); continue; }
     // A glass pane in the way: it breaks and the grenade goes on through, slowed (GLASS_KEEP, above; g.glass: which pane —
     // the host breaks it for everyone; a copy of a flight, g.view, only goes on through it).
     if (hitMover && hitMover.mat === 'glass') { if (!g.view) { (g.glass ??= []).push(hitMover.mover); hitMover.off = true; } else if (hitMover.off) keepPanes = g.panes = g.panes.filter(id => id !== hitMover.mover); else if (g.pastGlass === hitMover) { g.x = x; g.y = y; g.z = z; continue; } else g.pastGlass = hitMover; { const k = hitMover.win ? 1 : GLASS_KEEP; g.vx *= k; g.vy *= k; g.vz *= k; } continue; }
-    normalAt(boxes, bounds, x, y, z); note(g.x, g.y, g.z, N[0], N[1], N[2], hitMover ? 2 : 5); if (bounce(g, N[0], N[1], N[2], BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
+    normalAt(boxes, bounds, x, y, z); note(g.x, g.y, g.z, N[0], N[1], N[2], hitMover ? 2 : 5); if (bounce(g, N[0], N[1], N[2], g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
   keepPanes = null; if (!Number.isFinite(g.x + g.y + g.z + g.vx + g.vy + g.vz)) g.bad = true;
   const speed = Math.hypot(g.vx, g.vy, g.vz); g.still = speed < STILL ? (g.still || 0) + dt : 0; return hitFloor;
 }
@@ -356,10 +356,17 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
 // the world: it lies where it was dropped. Returns { x, y (its floor), z, ms, glass }.
 export const TOSS_DT = 1 / 32, TOSS_MAX = 3;
 export const TOSS_GRAVITY = 800 * HU;
-export function tossFlight(boxes, bounds, fly, view = false) { const g = { x: fly.x, y: fly.y, z: fly.z, vx: fly.vx, vy: fly.vy, vz: fly.vz, still: 0, grav: TOSS_GRAVITY, ...(view ? { view: true, panes: Array.isArray(fly.glass) ? fly.glass : null } : {}) }; let t = 0;
-  for (; t < TOSS_MAX && !g.rest && !g.void && !g.bad; t += TOSS_DT) stepNade(g, boxes, bounds, TOSS_DT);
-  if (g.void || g.bad) { const f = groundUnder(boxes, num(fly.x), num(fly.z), num(fly.y)); return { x: num(fly.x), y: Math.max(0, f ?? 0), z: num(fly.z), ms: 0, glass: g.glass || null }; }
-  return { x: g.x, y: Math.max(0, g.y - (boxes.nadeMesh ? NADE_H : R)), z: g.z, ms: Math.round(t * 1000), glass: g.glass || null }; }
+// (b5 DROP: an item keeps TOSS_KEEP of its speed per touch — a weapon on the map, VPhysics metal: it lands, hops a few
+// units and skids to a stop, gd-drop-phys.js; a grenade's BOUNCE is .45. t1: the first touch of a floor, for the tumble.)
+export const TOSS_KEEP = .3;
+export const tossState = (fly, view = false) => ({ x: num(fly.x), y: num(fly.y), z: num(fly.z), vx: num(fly.vx), vy: num(fly.vy), vz: num(fly.vz), still: 0, grav: TOSS_GRAVITY, keep: TOSS_KEEP, ...(view ? { view: true, panes: Array.isArray(fly.glass) ? fly.glass : null } : {}) });
+export function tossFlight(boxes, bounds, fly, view = false) { const g = tossState(fly, view); let t = 0, t1 = null;
+  for (; t < TOSS_MAX && !g.rest && !g.void && !g.bad; t += TOSS_DT) if (stepNade(g, boxes, bounds, TOSS_DT) && t1 === null) t1 = t + TOSS_DT;
+  if (g.void || g.bad) { const f = groundUnder(boxes, num(fly.x), num(fly.z), num(fly.y)); return { x: num(fly.x), y: Math.max(0, f ?? 0), z: num(fly.z), ms: 0, t1: 0, glass: g.glass || null }; }
+  const reach = boxes.nadeMesh ? NADE_H : R, f = groundUnder(boxes, g.x, g.z, g.y), y = Number.isFinite(f) && f <= g.y && f >= g.y - reach * 3 ? f : g.y - reach;   // (the floor right under it — on a slope the ball's reach along the normal is not straight down: no float, no sink)
+  return { x: g.x, y: Math.max(0, y), z: g.z, ms: Math.round(t * 1000), t1: t1 === null ? null : Math.round(t1 * 1000) / 1000, glass: g.glass || null }; }
+// The floor under (x, z) from height y down (null: nothing) — gd-drop-phys restPlane's sampler for a lying item.
+export const floorUnder = (boxes, x, z, y) => groundUnder(boxes, x, z, y);
 // When does it go off? (age in ms since the throw) A molotov / incendiary on the first floor flat enough (CS:GO's
 // weapon_molotov_maxdetonateslope 30°: CS2's assumed the same) — on a steeper one it bounces on — else in the air after
 // its fuse; a smoke and a decoy once at rest (no faster than STILL for 0.2 s: Source checks every 0.2 s for a speed of
@@ -927,7 +934,7 @@ export function nadesTick(game, players, dt, now, { boxes = [], bounds = null } 
       if (g.kind === 'flash') { const tm = game.combat.d?.teams || {}, mine = tm[key(g.by)], rec = recording(game) && mine;
         for (const t of people(game, players)) { const dir = Math.cos(t.pitch), B = flashBlind(boxes, g.x, g.y, g.z, t.x, t.y + t.e, t.z, -Math.sin(t.yaw) * dir, Math.sin(t.pitch), -Math.cos(t.yaw) * dir, game, FBO), ms = B.dur; if (B.s <= 0) continue;
           if (t.bot) t.bot.blindUntil = Math.max(t.bot.blindUntil || 0, now + B.blindMs);
-          if (rec && tm[key(t.name)] && tm[key(t.name)] !== mine && ms >= 1960) { const st = statOf(game, g.by); st.flashed++; st.blindMs += Math.round(ms); } } }
+          if (rec && tm[key(t.name)] && tm[key(t.name)] !== mine && ms >= 1960) { const st = statOf(game, g.cb || g.by); st.flashed++; st.blindMs += Math.round(ms); } } }
     } else if (g.phase === 'fire') {
       // Burning (INFERNO above): a hit every FIRE.hit ms to everyone in lit flames, 1 damage the first hit, one more each
       // hit up to FIRE.ramp (then 40 a second — weapons.vdata m_nDamage 40; the ramp from 1 and the 200 ms beat are ours,
@@ -942,12 +949,12 @@ export function nadesTick(game, players, dt, now, { boxes = [], bounds = null } 
         for (const t of people(game, players)) { const k = key(t.name); if (!inFire(cells, t.x, t.z, t.y, g, now)) continue;
           const h = heat[k], n = h && now - h.at < FIRE.rest ? Math.min(FIRE.ramp, h.n + 1) : 1; heat[k] = { n, at: now };
           const arm = C.armor?.[k] || null, ar = hitDamage(FIRE_WPN[g.kind] || FIRE_WPN.molotov, 'chest', 0, 1, arm, n); if (arm && ar.armor) { arm.kevlar = Math.max(0, arm.kevlar - ar.armor); if (!arm.kevlar) arm.helmet = false; }   // (kevlar: the generic hit group is covered)
-          const r = hurt(game, g.by, t.name, { id: g.kind, name: N.name }, ar.hp, 'legs', now); changed = true;
+          const r = hurt(game, g.cb || g.by, t.name, { id: g.kind, name: N.name }, ar.hp, 'legs', now); changed = true;
           if (r?.dmg > 0) { const b = (C.burns ??= {})[k] ??= { d: 0, f: 1, at: 0 }; b.d = (b.d + r.dmg) % 1e9; b.f = FIRE_FLINCH[g.kind] ?? 1; b.at = now; } } }   // (each body's running burn total, sent with its HP: a client tags a drop by it — burnTag)
     } else if (g.phase === 'decoy' && now - g.firedAt >= DECOY.lasts) {
       // The decoy's end: a small pop (ours: up to DECOY.dmg HP within DECOY.radius, through the air only).
       g.phase = 'fizz'; g.firedAt = now; changed = true;
-      for (const t of people(game, players)) { const cy = t.y + 5 * t.h / BODY_H, d = Math.hypot(t.x - g.x, t.z - g.z, cy - g.y); if (d > DECOY.radius || !blastClear(boxes, g.x, g.y + HU, g.z, t.x, cy, t.z)) continue; /* (the chest, lower when crouched: as the HE's) */ const dmg = Math.round(DECOY.dmg * (1 - d / DECOY.radius)); if (dmg > 0) hurt(game, g.by, t.name, { id: 'decoy', name: N.name }, dmg, 'chest', now); }
+      for (const t of people(game, players)) { const cy = t.y + 5 * t.h / BODY_H, d = Math.hypot(t.x - g.x, t.z - g.z, cy - g.y); if (d > DECOY.radius || !blastClear(boxes, g.x, g.y + HU, g.z, t.x, cy, t.z)) continue; /* (the chest, lower when crouched: as the HE's) */ const dmg = Math.round(DECOY.dmg * (1 - d / DECOY.radius)); if (dmg > 0) hurt(game, g.cb || g.by, t.name, { id: 'decoy', name: N.name }, dmg, 'chest', now); }
     }
   }
   const n = C.nades.length;
