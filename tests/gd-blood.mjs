@@ -139,8 +139,8 @@ send([mk({ d: 70 })]); blood.update(); blood.update(); G = { ...G, arena: { map:
   const h1 = blood.stats.hits; send([mk({ d: 70 })]); blood.update(); check('…and no new blood while off', blood.stats.hits === h1 && blood.stats.decals === 0);
   savePreferences({ ...loadPreferences(), blood: true }); blood.update(); check('back on: the record seen while off is not replayed', blood.stats.hits === h1);
   send([mk({ d: 70 })]); blood.update(); check('…new hits draw again', blood.stats.hits === h1 + 1 && blood.spray.visible);
-  const ui = readFileSync(path.join(root, 'dist/gd-menu.js'), 'utf8'); const gd = ui.indexOf('<h3>Global Defensive</h3>'), at = ui.indexOf('data-set="blood"');
-  check('the checkbox is in Settings → Global Defensive, checked unless turned off (saved like the other prefs)', gd > 0 && at > gd && at - gd < 2000 && /data-set="blood" \$\{p\.blood !== false \? 'checked' : ''\}/.test(ui)); }
+  const ui = readFileSync(path.join(root, 'dist/gd-menu.js'), 'utf8'); const gd = ui.indexOf('<h3>Game</h3>')   /* (b11 settings: CS2's Game page — was "Global Defensive") */, at = ui.indexOf('data-set="blood"');
+  check('the checkbox is in Settings → Game, checked unless turned off (saved like the other prefs)', gd > 0 && at > gd && at - gd < 2000 && /data-set="blood" \$\{p\.blood !== false \? 'checked' : ''\}/.test(ui)); }
 // no garbage per frame: blood alive, the list unchanged
 { for (let k = 0; k < 6; k++) { send([mk({ z: 'head', d: 100 })]); blood.update(); }
   const frames = m => { for (let k = 0; k < m; k++) { T += 16; blood.update(); } };

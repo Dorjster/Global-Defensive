@@ -332,10 +332,14 @@ const NADES = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy']
 // false: the Butterfly's and Talon's cannot be forced while one runs), drawOut (out of a draw past its USE_DRAW window),
 // drawIn (inside it: the Draw version; drawInT — the Talon's starts 0.1 s in; drawInMatch — the Karambit's at the draw's
 // time + 0.18 s), fix (the Transition Fix version), exit (inspect → idle at WPN_ACTION_COMPLETE).
+// (b11 inspect) atk: out of a shot still on screen (its block window over) — every gun graph (viewmodel_gun, _revolver,
+// _cz75, _elites; the Zeus is viewmodel_gun+taser) holds Attack beside Actions, and Attack → Actions is the outer
+// 'GLOBAL -> Actions 0.10 s Linear' with Actions' entry rule going straight to Inspect (no inner 0.3 s InOutQuad).
+// Knives, grenades and the C4 have one flat machine: GLOBAL -> Inspect, their enter blend from a swing as from idle.
 export const INSPECT_PROFILES = {
-  gun:       { enter: [.3, 'ioq'], re: [.3, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
-  r8:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.1, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
-  cz:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'] },
+  gun:       { enter: [.3, 'ioq'], re: [.3, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'], atk: [.1, 'lin'] },
+  r8:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.1, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'], atk: [.1, 'lin'] },
+  cz:        { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.2, 'lin'], atk: [.1, 'lin'] },
   knife:     { enter: [.2, 'lin'], re: [.3, 'ioq'], reForce: true,  drawOut: [.65, 'lin'], drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
   butterfly: { enter: [.2, 'lin'], re: [.2, 'ioq'], reForce: false, drawOut: [.2, 'lin'],  drawIn: [.2, 'lin'], fix: [.2, 'lin'], exit: [.3, 'ioq'] },
   talon:     { enter: [.3, 'lin'], re: [.2, 'ioq'], reForce: false, drawOut: [.4, 'lin'],  drawIn: [.1, 'lin'], drawInT: .1, fix: [.15, 'lin'], exit: [.3, 'ioq'] },
@@ -489,14 +493,14 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     // before v53 has only 'light' and 'heavy'), else its fire clip. Returns the clip played (its sounds: weapons.js).
     swing(kind) { let n = kind; while (n && !clip(n)) n = SWING_FALLBACK[n]; n = n || 'fire'; const cut = isInsp(curName()); unlatch(); until = cnow() + play(n, { once: true, fade: cut ? 0 : .05 }); return n; },
     // Grenades: the pin pulled (held at its end until thrown), then the throw (overhand; a short throw underhand).
-    prime() { if (!clip('prime')) return this.fire(); unlatch(); play('prime', { once: true, fade: .08 }); until = Infinity; },
+    prime() { if (!clip('prime')) return this.fire(); unlatch(); play('prime', { once: true, fade: V.cs2 ? 0 : .08 }); until = Infinity; },   // (b11 inspect: viewmodel_grenade GLOBAL -> Attack 0.00 s FORCED, entry Charge = pull_pin — the pin comes out at once, an inspect cut on the spot)
     throw(strength) { const n = strength === 'short' && clip('throwlow') ? 'throwlow' : 'throw'; unlatch(); until = clip(n) ? cnow() + play(n, { once: true, fade: .05 }) : 0; },
     // The bomb: planting.
     // (b5 anim) CS2's v_c4 'plant' at its own speed (gd-bomb-anim.js: its motion is over at 3.0 s, the host arms at 3.2 s),
     // started fromMs into it — the host's clock (r.plant.start), so a late start or a spectated plant is where it should be.
     // → false when the set has no plant clip (weapons.js then animates it: plantPose). stopPlant: let go early — back to
     // holding the bomb (a short blend), as CS2's arms do.
-    plant(fromMs = 0) { const c = clip('plant'); if (!c) return false; unlatch(); play('plant', { once: true, fade: fromMs > 150 ? .05 : .1 }); const t = Math.min(c.duration, Math.max(0, (+fromMs || 0) / 1000)); cur.time = t; until = cnow() + (c.duration - t) * 1000; return true; },
+    plant(fromMs = 0) { const c = clip('plant'); if (!c) return false; unlatch(); play('plant', { once: true, fade: fromMs > 150 ? .05 : V.cs2 ? .2 : .1 });   /* (b11 inspect: CS2's C4 graph GLOBAL -> Plant 0.20 s Linear — from idle or an inspect alike) */ const t = Math.min(c.duration, Math.max(0, (+fromMs || 0) / 1000)); cur.time = t; until = cnow() + (c.duration - t) * 1000; return true; },
     stopPlant() { const c = clip('plant'); if (!c || !cur || curName() !== 'plant') return false; until = 0; play(idleName(this), { fade: .2 }); return true; },
     get planting() { return !!cur && !!until && cur.getClip().name === 'plant'; },
     reload(ms, emptyMag = false, sh = null) { const n = emptyMag && clip('reloadempty') ? 'reloadempty' : 'reload', c = clip(n);
@@ -545,7 +549,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
         if (inW(w.useFix) && hasVer('inspectfix')) return this._startInspect(P.fix, { suffix: 'inspectfix' });
         if (inW(w.useDraw)) return this._startInspect(P.drawIn, { suffix: 'inspectdraw', at: P.drawInMatch != null ? t + P.drawInMatch : P.drawInT || 0 });
         return this._startInspect(P.drawOut, {}); }
-      return this._startInspect(P.enter, {}); },
+      return this._startInspect(P.atk && until - INSPECT_COMPLETE * 1000 > cnow() && cn.startsWith('fire') ? P.atk : P.enter, {}); },   // (b11: a shot's clip on screen — the gun graphs' Attack → Actions, 0.10 s Linear; review: only before the Attack state's WPN_ACTION_COMPLETE (0.1 s left), after it the action is idle and F is the inner idle → inspect blend)
     // One roll (inspect_variation, fresh on every new inspect); the Draw / Transition Fix version of the clip rolled
     // where the set has it, else that clip itself. Ends (until) at WPN_ACTION_COMPLETE: 0.1 s before the clip's end.
     _startInspect([fade, ease], { suffix = 'inspect', at = 0, restart = false } = {}) {

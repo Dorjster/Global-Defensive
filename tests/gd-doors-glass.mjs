@@ -64,11 +64,17 @@ if (file('cache')) { const { M, boxes, G, gy, toH } = load('cache');
   // Long A's two doorways (the panes' glass round them: one 310 × 110 box over the open door, one 210 × 206): walked standing,
   // the windows whole.
   for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut';
-  const rows = [['east doorway (pane over x 727…1037, y 2058)', [920, 936, 952].map(hx => [hx, 2058]), 1702], ['west doorway (pane over y 2056…2266, x 514; just either side of it)', [[506, 2120], [506, 2160], [522, 2120], [522, 2180]], 1700]];
+  const rows = [['east doorway (pane over x 727…1037, y 2058)', [920, 936, 952].map(hx => [hx, 2058]), 1702], ['west doorway (pane over y 2056…2266, x 514; just either side of it — its open span y 2118…2214, where CS2\'s 32-unit hull stands at y 2134…2198: b11 maps · entries)', [[506, 2140], [506, 2160], [522, 2144], [522, 2180]], 1700]];
   for (const [name, pts, fz] of rows) { const bad = [];
     for (const [hx, hy] of pts) { const [x, z] = G(hx, hy), g = MV.groundAt(boxes, x, z, gy(fz + 20)); if (Math.abs(toH(0, 0, g)[2] - fz) > 12 || MV.blocked(boxes, null, x, z, g)) bad.push([hx, hy, +toH(0, 0, g)[2].toFixed(1)]); }
     ok('cache: Long A ' + name + ' walked standing, the window whole', !bad.length, JSON.stringify(bad)); }
-  const rp = M.movers.filter(m => m.rects); ok('cache: the doorway panes keep their glass as collision (boxes to break)', rp.length >= 2 && rp.every(m => m.rects.length >= 2 && boxes.movers.filter(b => b.mover === M.movers.indexOf(m) && b.role === 'shut').length === m.rects.length), rp.length + ' panes');
+  // (b11 maps · entries: the "glass" round those doorways is CS2's bullets-only detail mesh — collision attribute "exclude
+  // player, csgo_thrown_grenade", real surface metal: tools/maps/phys-surfaces.mjs --attrs — no breakable pane, no wall for
+  // players. The importer made 613 such "panes" on Cache; a file made since keeps only real glass. An older file's doorway
+  // panes keep their glass as collision, boxes to break, as before.)
+  const rp = M.movers.filter(m => m.rects), panes = M.movers.filter(m => m.pane).length;
+  if (panes > 200) ok('cache: the doorway panes keep their glass as collision (boxes to break)', rp.length >= 2 && rp.every(m => m.rects.length >= 2 && boxes.movers.filter(b => b.mover === M.movers.indexOf(m) && b.role === 'shut').length === m.rects.length), rp.length + ' panes');
+  else ok('cache: no breakable pane made of the bullets-only detail mesh (real glass only: ≤ 140 panes)', panes <= 140, panes + ' panes');
 }
 
 if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
@@ -121,11 +127,17 @@ if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
   // sill to its top), the run at the Observation window stays in the room, and bullets and sight still go through it.
   { const PC = (await import(REPO + '/dist/cs-maps/cs2-pane-clips.js')).default.nuke || [], U = M.hammer.U, world = { boxes, bounds: null, ladders: [], others: [] };
     for (const b of boxes.movers) b.off = true;   // (every door open, every pane broken)
-    const tall = M.movers.map((m, id) => ({ m, id })).filter(({ m }) => m.kind === 'break' && m.pane && m.box[5] - m.box[4] >= 12 * U && Math.min(m.box[1] - m.box[0], m.box[3] - m.box[2]) <= 16 * U);
+    // (b11 maps · entries: Nuke's twelve window props CS2 breaks — the Observation windows over B (nuke_window_93x76), the two
+    // nuke_window_63x76 at y −796 and the eight nuke_window_84x68 in the roofs: prop_data health 1, a 1-unit glass slab — are
+    // open to CS2's crouched hull once broken (its own triangles, the slab gone: e.g. a crouch-jump through the Observation
+    // window, feet on its sill at −598); the earlier check kept the slab as wall. A file made since lets a body through those,
+    // as CS2 does; every other standing pane stays shut.)
+    const ENT = (await import(REPO + '/dist/cs2-map.js')).parseCs2Map(file('nuke')).entities, propWin = m => /nuke_window_/.test(ENT[m.e]?.cs2 || '');
+    const tall = M.movers.map((m, id) => ({ m, id })).filter(({ m }) => m.kind === 'break' && m.pane && m.box[5] - m.box[4] >= 12 * U && Math.min(m.box[1] - m.box[0], m.box[3] - m.box[2]) <= 16 * U && !propWin(m));
     const through = []; for (const { m, id } of tall) { const [x0, x1, z0, z1, y0, y1] = m.box, thinX = x1 - x0 < z1 - z0, c = thinX ? (x0 + x1) / 2 : (z0 + z1) / 2; let at = null;
       for (let u = thinX ? z0 : x0; u <= (thinX ? z1 : x1) && !at; u += 2 * U) for (let f = y0 - 54 * U; f < y1 - 26 * U && !at; f += 2 * U) { const [x, z] = thinX ? [c, u] : [u, c]; if (!MV.blocked(boxes, null, x, z, f, MV.MOVE.duckHeight)) at = toH(x, z, f).map(Math.round); }
       if (at) through.push([id, ...at]); }
-    ok('nuke: every standing pane, broken, still keeps players out as CS2\'s collision does (no body fits through any)', tall.length >= 36 && !through.length && PC.length >= 29, tall.length + ' panes, ' + through.length + ' let a body through · e.g. ' + JSON.stringify(through.slice(0, 4)));
+    ok('nuke: every standing pane, broken, still keeps players out as CS2\'s collision does (no body fits through any)', tall.length >= 34 && !through.length && PC.length >= 29, tall.length + ' panes, ' + through.length + ' let a body through · e.g. ' + JSON.stringify(through.slice(0, 4)));
     const [ox, oz] = G(1230, -400), s = MV.createMoveState(MV.groundAt(boxes, ox, oz, gy(-600))); s.x = ox; s.z = oz;
     for (let t = 0; t < 128 * 2; t++) MV.moveStep(s, { wish: [0, -1], look: [0, -1], weapon: 'knife', jump: t % 40 < 3, duck: t > 128 }, world, 1 / 128);
     const end = toH(s.x, s.z, s.y); ok('nuke: running and jumping at the broken Observation window (y −354) stays in the room', end[1] < -350, end.map(Math.round).join(','));

@@ -127,19 +127,24 @@ export function applyDisplayMode(mode, g = globalThis) {
   return 'asked';
 }
 
-// Settings → Global Defensive → Video. env: { sw, sh (the display's physical pixels), desktop, mac }.
-export function videoSettingsHTML(p, env) {
-  const n = normalize(p, env.sw, env.sh), nk = aspectKeyOf(env.sw, env.sh), A = n.aspect === 'native' ? env.sw / env.sh : ASPECTS[n.aspect];
+// Settings → Video → Display (b11 settings: CS2's Video tab, its "Display" rows — settings_video.vxml: Display Mode, Aspect Ratio,
+// Resolution; Scaling is GD's). env: { sw, sh (the display's physical pixels), desktop, mac }. The rows only (labels).
+export function displayRowsHTML(p, env) {
+  const n = normalize(p, env.sw, env.sh), nk = aspectKeyOf(env.sw, env.sh);
   const opt = (v, t, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${t}</option>`;
   const aspects = [['native', 'Native' + (nk ? ' · ' + nk : ' · ' + (env.sw / env.sh).toFixed(2) + ':1')], ['4:3', '4:3 (Normal)'], ['16:9', '16:9 (Widescreen)'], ['16:10', '16:10 (Widescreen)']];
   const res = resolutionList(n.aspect, env.sw, env.sh), cur = n.res ? resKey(n.res[0], n.res[1]) : 'auto';
   const modes = [['', 'As it is (F11 / View menu)'], ['fullscreen', 'Fullscreen']].concat(env.desktop && env.mac ? [['borderless', 'Fullscreen windowed']] : env.desktop ? [['borderless', 'Fullscreen windowed (same as fullscreen here)']] : []).concat([['windowed', 'Windowed']]);
-  return `<h3>Video</h3><div class="set-grid gd-video">`
+  return `<label>Display mode<select data-set="gdDisplay">${modes.map(([v, t]) => opt(v, t, n.mode)).join('')}</select></label>`
     + `<label title="CS2's ratios: 4:3 shows less to the sides (90° across), 16:9 the most (106°); up and down stays the same">Aspect ratio<select data-set="gdAspect">${aspects.map(([v, t]) => opt(v, t, n.aspect)).join('')}</select></label>`
-    + `<label title="The picture's real pixels (the dynamic resolution scales this, not the window)">Resolution<select data-set="gdRes">${opt('auto', 'Auto (the window · Graphics mode)', cur)}${res.map(([w, h]) => opt(resKey(w, h), w + ' × ' + h, cur)).join('')}</select></label>`
-    + `<label title="A ratio that isn't the screen's: black bars keep the picture's shape; stretched fills the screen (the 4:3 stretched look)">Scaling<select data-set="gdScale"${n.aspect === 'native' ? ' disabled' : ''}>${opt('bars', 'Black bars', n.scale)}${opt('stretched', 'Stretched', n.scale)}</select></label>`
-    + `<label>Display mode<select data-set="gdDisplay">${modes.map(([v, t]) => opt(v, t, n.mode)).join('')}</select></label>`
-    + `</div><p class="cp-muted">Field of view as CS2: ${hfovOf(GD_VFOV, A).toFixed(1)}° across × ${GD_VFOV.toFixed(1)}° up and down at this ratio. Saved on this computer; takes effect at once in a match.</p>`
-    // (v53 GUNS: CS2's sensitivity — the console's `sensitivity` too; Global Defensive only)
-    + `<h3>Mouse</h3><div class="set-grid gd-mouse"><label title="CS2's sensitivity: each mouse count turns the view sensitivity × 0.022° (m_yaw / m_pitch); CS2's default 1.25. The console's sensitivity command sets the same value">Sensitivity (CS2)<input data-set="gdSens" type="number" min="${SENS_RANGE[0]}" max="${SENS_RANGE[1]}" step="0.01" value="${sensOf(p)}"></label></div>`;
+    + `<label title="The picture's real pixels (the dynamic resolution scales this, not the window). A chosen resolution above the window's costs frames on Medium">Resolution<select data-set="gdRes">${opt('auto', 'Auto (the window · Graphics quality)', cur)}${res.map(([w, h]) => opt(resKey(w, h), w + ' × ' + h, cur)).join('')}</select></label>`
+    + `<label title="A ratio that isn't the screen's: black bars keep the picture's shape; stretched fills the screen (the 4:3 stretched look)">Scaling<select data-set="gdScale"${n.aspect === 'native' ? ' disabled' : ''}>${opt('bars', 'Black bars', n.scale)}${opt('stretched', 'Stretched', n.scale)}</select></label>`;
+}
+export function fovNoteHTML(p, env) { const n = normalize(p, env.sw, env.sh), A = n.aspect === 'native' ? env.sw / env.sh : ASPECTS[n.aspect]; return `<p class="cp-muted">Field of view as CS2: ${hfovOf(GD_VFOV, A).toFixed(1)}° across × ${GD_VFOV.toFixed(1)}° up and down at this ratio. Saved on this computer; takes effect at once in a match.</p>`; }
+// (v53 GUNS: CS2's sensitivity — the console's `sensitivity` too; Global Defensive only) Settings → Keyboard / Mouse.
+export const mouseRowHTML = p => `<label title="CS2's sensitivity: each mouse count turns the view sensitivity × 0.022° (m_yaw / m_pitch); CS2's default 1.25. The console's sensitivity command sets the same value">Mouse sensitivity (CS2)<input data-set="gdSens" type="number" min="${SENS_RANGE[0]}" max="${SENS_RANGE[1]}" step="0.01" value="${sensOf(p)}"></label>`;
+// The whole Video + Mouse block (before b11's pages; kept for the tests and any caller).
+export function videoSettingsHTML(p, env) {
+  return `<h3>Video</h3><div class="set-grid gd-video">` + displayRowsHTML(p, env) + `</div>` + fovNoteHTML(p, env)
+    + `<h3>Mouse</h3><div class="set-grid gd-mouse">${mouseRowHTML(p)}</div>`;
 }

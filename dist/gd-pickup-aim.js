@@ -21,8 +21,9 @@ export function walkSlotFree(slot, l) { l = l || {}; return slot === 'primary' ?
 // What E would do (the prompt's verb): 'pickup' (room for it), 'swap' (your gun in that slot drops — CS2 "Swap for"),
 // 'lookat' (CS2 shows only its name: you cannot take it — a second Zeus, a grenade over the limit, the bomb as a CT).
 // slot: arena-logic slotOf(item); l: your loadout; side 't' | 'ct' | null; nadeWhy(list, id) → '' when it fits.
-export function pickupVerb(it, slot, l, side, nadeWhy) {
+export function pickupVerb(it, slot, l, side, nadeWhy, hasKit = false) {
   if (!it || !slot) return null; l = l || {};
+  if (slot === 'kit') return side === 'ct' && !hasKit ? 'pickup' : 'lookat';   // (b11 KIT: a defuse kit — a CT without one; hasKit: combat.d.kits[you])
   if (slot === 'bomb') return side === 't' ? 'pickup' : 'lookat';
   if (slot === 'zeus') return l.zeus ? 'lookat' : 'pickup';
   if (slot === 'nades') return nadeWhy && nadeWhy(l.nades || [], it.item) || (l.nades || []).length >= 4 ? 'lookat' : 'pickup';

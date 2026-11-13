@@ -29,6 +29,8 @@
 //       byte re-voted from the triangles round it (header.pens extended with any exact CS2 name), every grid, the
 //       grenade mesh and the rest kept byte for byte (tests/gd-wallbangs.mjs checks the result).
 //   --stats  print what changes (triangles per old → new surface) and write nothing.
+//   node tools/maps/phys-surfaces.mjs <id> --attrs   → export/<id>/world_physics_attrs.json: whom each triangle is not solid to
+//       (CS2's collision attributes — below, ATTR_SIDECAR); the importer leaves those out of the players' / grenades' layers.
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -139,6 +141,30 @@ export function relabelFromSidecar(meshes, dir) { const f = path.join(dir, SIDEC
   const labels = decodeLabels(meshes, side); if (!labels) { console.log(`  ${SIDECAR}: does not fit this export (re-run phys-surfaces.mjs ${path.basename(dir)}) — surfaces as exported`); return meshes; }
   const out = splitMeshes(meshes, labels); console.log(`  real surfaces (${SIDECAR}): ${meshes.length} → ${out.length} collision groups`); return out; }
 
+// ── who each triangle keeps out (b11 maps · entries) ────────────────────────────────────────────────────────────────
+// CS2's collision attributes (m_collisionAttributes: m_InteractExcludeStrings) say whom a shape is NOT solid to: "player"
+// (a bullets-only detail mesh — players move on the simpler player clips round it) and "csgo_thrown_grenade". The glb
+// export drops them, so the importer made every one of them a wall for players: Cache 430 k triangles (its vents, the
+// 613 "panes" of its bullets-only mesh), Ancient 270 k, Anubis 196 k, Inferno 160 k, Dust II 16 k, Nuke 11 k, Overpass 14 k.
+// The sidecar export/<id>/world_physics_attrs.json: per glb mesh (file order) its triangles' bits run-length coded
+// [[bits, count], …] — 1: not solid to players, 2: not solid to thrown grenades. Mesh triangles are matched by their
+// corners (as the surfaces above), hull faces by all three corners being one tagged hull's.
+export const ATTR_SIDECAR = 'world_physics_attrs.json', NOPLAYER = 1, NOGRENADE = 2;
+export const attrBits = a => !a ? 0 : (a.ex.includes('player') ? NOPLAYER : 0) | (a.ex.includes('csgo_thrown_grenade') ? NOGRENADE : 0);
+export function attrRuns(meshes, phys) { const { T, HV } = triangleTable(phys, true); let tagged = 0;
+  const out = meshes.map(m => { const P = m.pos, r = [];
+    for (let t = 0, n = m.idx.length / 3; t < n; t++) { const a = m.idx[t * 3] * 3, b = m.idx[t * 3 + 1] * 3, c = m.idx[t * 3 + 2] * 3, ka = vkey(P[a], P[a + 1], P[a + 2]), kb = vkey(P[b], P[b + 1], P[b + 2]), kc = vkey(P[c], P[c + 1], P[c + 2]);
+      let h = T.get(tkey(ka, kb, kc)); if (h === undefined && HV.size) { const ea = HV.get(ka); if (ea && HV.get(kb) === ea && HV.get(kc) === ea) h = ea; }
+      const bits = h === undefined ? 0 : attrBits(phys.attrs?.[h[1]]); if (bits) tagged++; const last = r[r.length - 1]; if (last && last[0] === bits) last[1]++; else r.push([bits, 1]); }
+    return { name: m.name, tris: m.idx.length / 3, runs: r }; });
+  return { v: 1, meshes: out, tagged }; }
+// The importer's hook: per glb mesh a Uint8Array of those bits (all 0 without the sidecar, or when it doesn't fit).
+export function attrFlags(meshes, dir) { const f = path.join(dir, ATTR_SIDECAR); let side = null; try { if (existsSync(f)) side = JSON.parse(readFileSync(f, 'utf8')); } catch {}
+  const ok = side && side.v === 1 && side.meshes.length === meshes.length && side.meshes.every((s, i) => s.name === meshes[i].name && s.tris === meshes[i].idx.length / 3);
+  if (side && !ok) console.log(`  ${ATTR_SIDECAR}: does not fit this export (re-run phys-surfaces.mjs ${path.basename(dir)} --attrs) — every triangle solid to all`);
+  let np = 0, ng = 0; const out = meshes.map((m, i) => { const F = new Uint8Array(m.idx.length / 3); if (!ok) return F; let o = 0; for (const [b, n] of side.meshes[i].runs) { if (b) { F.fill(b, o, o + n); if (b & NOPLAYER) np += n; if (b & NOGRENADE) ng += n; } o += n; } return F; });
+  if (ok) console.log(`  collision attributes (${ATTR_SIDECAR}): ${np} triangles not solid to players, ${ng} not to grenades`); return out; }
+
 // ── glb reading (as import-cs2-map.mjs readGlb) ─────────────────────────────────────────────────────────────────────
 export function readGlb(file) {
   const b = readFileSync(file), n = b.readUInt32LE(12), g = JSON.parse(b.subarray(20, 20 + n).toString()), bin = b.subarray(20 + n + 8);
@@ -208,10 +234,12 @@ export function writeRevoted(buf, L, surf, pens) { const p4 = n => n + (4 - n % 
 // ── CLI ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; }, id = argv[0];
-  if (!id || id.startsWith('--')) { console.log('usage: node tools/maps/phys-surfaces.mjs <id> [--kv3 <file>] [--stats] [--map <in.bsp> --out <out.bsp>]'); process.exit(1); }
+  if (!id || id.startsWith('--')) { console.log('usage: node tools/maps/phys-surfaces.mjs <id> [--kv3 <file>] [--stats] [--map <in.bsp> --out <out.bsp>] [--attrs]'); process.exit(1); }
   const H = process.env.CS2_EXTRACT || path.join(os.homedir(), 'CS2-extract'), dir = path.join(H, 'export', id), glb = path.join(dir, 'world_physics_physics.glb');
   if (!existsSync(glb)) { console.log('no ' + glb + ' (tools/maps/cs2-look/export_map.sh ' + id + ' first)'); process.exit(1); }
   const t0 = Date.now(), phys = await readPhys(physLines(id, opt('--kv3'))), names = await hashNames(), meshes = readGlb(glb);
+  if (argv.includes('--attrs')) { const A = attrRuns(meshes, phys), f = path.join(dir, ATTR_SIDECAR); writeFileSync(f, JSON.stringify({ v: A.v, meshes: A.meshes }));
+    console.log(`${id}: ${A.tagged} triangles carry an attribute that keeps players or grenades out · attrs ${phys.attrs.map(a => a.group + (a.ex.length ? ' ex[' + a.ex + ']' : '')).join(', ')} → ${f}`); process.exit(0); }
   const { labels, matched, total, changed } = labelMeshes(meshes, phys, names);
   console.log(`${id}: ${phys.meshes.length} mesh shapes, ${phys.hashes.length} surfaces · glb ${total} triangles, ${matched} matched (${(100 * matched / Math.max(1, total)).toFixed(1)} %), ${changed} change surface · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   const moves = new Map(); meshes.forEach((m, i) => labels[i].forEach(g => { if (g && g !== m.name) { const k = m.name + ' → ' + g; moves.set(k, (moves.get(k) || 0) + 1); } }));

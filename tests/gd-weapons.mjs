@@ -47,7 +47,7 @@ assert.throws(() => combatApply(g, { type: 'hit', target: 'b', weapon: 'ak', zon
 // Buying another rifle: the AK drops with its rounds where Ann stands; she holds the new one, full.
 takeReload(g, 'Ann', 10, 'ak'); const before = ammoOf(g, 'Ann', 'ak');
 let msg = arenaApply(g, { type: 'loadout', primary: 'm4' }, 'Ann', P, t + 4000); ok('buying a second rifle drops the first', /dropped your AK-47/.test(msg), msg);
-const dropped = g.combat.ground.find(it => it.item === 'ak'); ok('the dropped AK lies at her feet with its rounds', dropped && JSON.stringify(dropped.ammo) === JSON.stringify(before) && Math.hypot(dropped.x - P[0].pose.x, dropped.z - P[0].pose.z) < 1, JSON.stringify(dropped));
+const dropped = g.combat.ground.find(it => it.item === 'ak'); ok('the dropped AK leaves her hands as G throws it (b11 DROP: CS2), with its rounds', dropped && JSON.stringify(dropped.ammo) === JSON.stringify(before) && !!dropped.fly && Math.hypot(dropped.x - P[0].pose.x, dropped.z - P[0].pose.z) < 40, JSON.stringify(dropped));
 ok('one primary only: the M4A4, full', loadoutOf(g, 'Ann').primary === 'm4' && JSON.stringify(ammoOf(g, 'Ann', 'm4')) === '[30,90]'   /* (v53 RESERVE: the default Bullets model's classic 30 | 90; CS2's 4 magazines = 120 in the host's Magazines model — tests/gd-reserve-modes.mjs) */ && arenaArsenalOf(g, 'Ann').filter(id => weaponById(id)?.kind === 'rifle').length === 1);
 arenaApply(g, { type: 'loadout', secondary: 'deagle' }, 'Ann', P, t + 4100); msg = arenaApply(g, { type: 'loadout', secondary: 'p250' }, 'Ann', P, t + 4200);
 ok('buying a second pistol drops the first', /dropped your Desert Eagle/.test(msg) && g.combat.ground.some(it => it.item === 'deagle') && loadoutOf(g, 'Ann').secondary === 'p250');

@@ -54,7 +54,7 @@ assert(isDown(g2, 'A2', t + 5000)); assert.equal(g2.combat.d.money.a1, 700, 'tea
 const c = g2.combat.d.bomb.carrier; assert(c); const carrier = pl2.find(p => p.name.toLowerCase() === c);
 for (let i = 0; i < 6 && !isDown(g2, carrier.name, t + 9000); i++) applyHit(g2, 'B1', carrier.name, weaponById('ak'), 'head', 10, 1, t + 6000 + i * 200);
 arenaTick(g2, pl2, .05, t + 9100); const bombIt = g2.combat.ground.find(it => it.item === 'c4'); assert(bombIt, 'bomb on the ground'); assert.equal(g2.combat.d.bomb.carrier, null);
-const ct = { name: 'B1', pose: { ...carrier.pose } }, tt = pl2.find(p => p.name !== carrier.name && teamOf(g2, p.name) === 't'); tt.pose = { ...carrier.pose };
+const ct = { name: 'B1', pose: { ...carrier.pose, x: bombIt.x, z: bombIt.z } }, tt = pl2.find(p => p.name !== carrier.name && teamOf(g2, p.name) === 't'); tt.pose = { ...carrier.pose, x: bombIt.x, z: bombIt.z };   // (b11 DROP: thrown from the carrier's hands as CS2's death drop — stood over where it lies)
 assert.throws(() => arenaApply(g2, { type: 'pickup', id: bombIt.id }, 'B1', [ct], t + 9200), /Only Terrorists/);
 if (!isDown(g2, tt.name, t + 9300)) { assert.match(arenaApply(g2, { type: 'pickup', id: bombIt.id }, tt.name, [tt], t + 9300), /bomb/); assert.equal(g2.combat.d.bomb.carrier, tt.name.toLowerCase()); }
 // The bomb explodes after 40 s: Terrorists win, everyone near is killed.

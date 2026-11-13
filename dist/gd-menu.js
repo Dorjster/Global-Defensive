@@ -32,7 +32,9 @@ import { loadCrosshair, saveCrosshair, crosshairEditorHTML, crosshairHTML, CROSS
 import { radarEditorHTML, wireRadarEditor } from './gd-radar-prefs.js';   // (Global Defensive's radar options: CS2's five, live)
 import { hudEditorHTML, wireHudEditor } from './gd-hud-prefs.js';   // (v53 stage 4: Global Defensive's HUD options — scale, colour, letters, reduce flashes)
 import { COLLISION_VIEW } from './gd-collision-view.js';
-import { videoSettingsHTML as gdVideoHTML } from './gd-display.js';   // (Global Defensive → Video: CS2's aspect ratio, resolution, scaling, display mode)
+import { videoSettingsHTML as gdVideoHTML, displayRowsHTML as gdDisplayRowsHTML, fovNoteHTML as gdFovNoteHTML, mouseRowHTML as gdMouseRowHTML } from './gd-display.js';   // (Global Defensive → Video: CS2's aspect ratio, resolution, scaling, display mode)
+import { tabOf as gdTabOf, tabsHTML as gdTabsHTML, fpsTargetHTML as gdFpsTargetHTML, qualityHTML as gdQualityHTML, autoStatusHTML as gdAutoStatusHTML, isCustom as gdIsCustom, resetAdvanced as gdResetAdvanced, SETTINGS_TABS as GD_SETTINGS_TABS } from './gd-settings-pages.js';   // (b11 settings: CS2's settings pages)
+import { AUTOQ_LIVE } from './gd-auto-quality.js';
 const gdVideoEnv = () => { const d = globalThis.devicePixelRatio || 1, D = globalThis.infraDesktop; return { sw: Math.round((globalThis.screen?.width || innerWidth) * d), sh: Math.round((globalThis.screen?.height || innerHeight) * d), desktop: !!D?.setDisplayMode, mac: D?.platform === 'darwin' }; };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,6 +79,7 @@ export function createCampaignUI(ctx) {
     const meter = () => { const el = document.getElementById('vc-level'); if (!el) return; el.style.width = Math.min(100, (ctx.voice?.().micLevel || 0) * 900) + '%'; requestAnimationFrame(meter); }; meter(); };
   const { world, lan, enter, settings } = ctx;
   const ops = world.operations, $ = id => document.getElementById(id);
+  let setTab = 'video';   // (b11 settings: the page shown — Video first, as CS2 opens its settings; kept while the game runs)
   let open = false, tab = 'settings', startOpen = true, fromStart = false, lastHUD = 0, sub = '';
   const actor = () => lan.selfID || 'ENGINEER-01';
   const g = () => ops.game;
@@ -154,8 +157,18 @@ export function createCampaignUI(ctx) {
     const close = (then = back) => { loView?.destroy?.(); loView = null; el.hidden = true; if (then) then(); else $('start-screen').querySelector('[data-start=loadout]')?.focus({ preventScroll: true }); };
     const web = /^https?:$/.test(location.protocol), squares = () => !web ? null : fetch('/user-assets/icons/hud/hud.json').then(r => r.ok ? r.json() : null).then(m => { const I = m?.icons, q = '?h=' + encodeURIComponent(m?.hash || ''), f = n => I?.[n] ? '/user-assets/icons/hud/' + encodeURIComponent(I[n]) + q : null; return I?.agent_ct || I?.agent_t ? { ct: f('agent_ct'), t: f('agent_t') } : null; }).catch(() => null);
     loView = V.mountLoadout(el, { side, onClose: () => close(), portrait: s => art?.sidePortrait?.(s) ?? null, silhouette: s => art?.SILHOUETTE?.(s) || '', agentSquares: squares,
+      // (skins: the screen saves them on this computer — gd-skin-prefs.js; in a match they go to the host at once, else on the next join: multiplayer.js)
+      knifeNow: () => (g()?.arena && lan.connected ? g().arena.knives?.[myKey] : null) || null, defaultKnife: /^darja$/.test(myKey) ? 'karambit' : 'default',
+      onSkin: (slot, rec) => sendSkins({ slot, rec }), onKnifeModel: k => sendSkins({ knife: k }),
       onMusicKit: () => { const atStart = startOpen; close(() => {}); if (atStart) { showStart(false); fromStart = true; } panel('settings'); },
       onKnife: !startOpen && g()?.arena && globalThis.__infra?.lab?.arenaUI?.teamMenu ? () => { close(() => {}); const AU = globalThis.__infra?.lab?.arenaUI; AU?.teamMenu?.(true); document.querySelector('#ar-team [data-tab="skins"]')?.click(); } : null });   // (the knife slot: the match's skins chooser, Team menu → Skins)
+  }
+  // A skin or knife picked on the Loadout screen, sent to the room you play in (the host checks it: arena-logic 'skin' / 'knife');
+  // once it took it, no longer pending (gd-skin-prefs.js). Not in a match: kept for the next join.
+  async function sendSkins({ slot, rec, knife }) {
+    if (!lan.connected || !g()?.arena) return; const P = await import('./gd-skin-prefs.js');
+    const action = knife ? { type: 'knife', knife } : slot === 'gloves' ? (rec ? { type: 'skin', weapon: 'gloves', skin: rec } : { type: 'skin', weapon: 'gloves', clear: true }) : rec ? { type: 'skin', weapon: slot, skin: rec } : { type: 'skin', weapon: slot, clear: true };
+    try { const r = await lan.act({ type: 'arena', action }); if (r?.error) notify(r.error); else { P.clearPending(knife ? [] : [slot], !!knife); if (typeof r === 'string' || r?.message) notify(typeof r === 'string' ? r : r.message); } } catch (e) { notify('Skin: ' + e.message); }
   }
   async function joinLocalRoom() { if (lan.connected) return true; const info = await roomInfo(); return info?.localHost ? lan.join({ name: localStorage.getItem('infra-name') || 'Player', code: info.roomCode, hostKey: info.hostKey }, true) : false; }
   // The match form: Deathmatch / Defuse / Practice on a map, with bots (solo) or friends (LAN).
@@ -311,12 +324,16 @@ export function createCampaignUI(ctx) {
     leave.dataset.role = role; leave.innerHTML = role === 'host' ? 'Stop hosting <small>ends the match for everyone</small>' : role === 'guest' ? 'Leave game <small>the others play on</small>' : 'Leave match';
     invEl.hidden = !(role === 'host' && inv); if (!invEl.hidden) invEl.innerHTML = 'Friends join with ' + (inv.addrs.length ? inv.addrs.map(a => `<code>${esc(a)}</code>`).join(' or ') : 'this computer\'s address') + ' · passcode <code>' + esc(inv.code) + '</code>';
     if (document.pointerLockElement) document.exitPointerLock(); m.querySelector('[data-gm=resume]').focus(); }
-  function panel(which = 'settings') { if (gdMode()) which = 'settings';   // Global Defensive: the settings, the only panel
+  function panel(which = 'settings') { if (GD_SETTINGS_TABS.some(t => t[0] === which)) setTab = which; if (gdMode()) which = 'settings';   // Global Defensive: the settings, the only panel
     tab = which; open = true; if (document.pointerLockElement) document.exitPointerLock(); $('campaign-panel').hidden = false; document.body.classList.add('cp-open'); render(); }
   function close() { open = false; $('campaign-panel').hidden = true; document.body.classList.remove('cp-open'); }
   // Closing Settings: back to the start screen when it was opened there, else back into the match.
   const closeBack = () => { close(); if (fromStart) { fromStart = false; showStart(true); } else if (!startOpen) enter(); };
   $('cp-close').onclick = closeBack;
+  // (b11 settings) the pages along the top, and "Use the quality's values" (Custom → the preset's own: CS2's preset row)
+  $('campaign-panel').addEventListener('click', e => { const b = e.target.closest?.('[data-stab],[data-vadv]'); if (!b) return;
+    if (b.dataset.stab) { setTab = gdTabOf(b.dataset.stab); capturing = null; render(); $('cp-body').scrollTop = 0; return; }
+    if (b.dataset.vadv === 'reset') { gdResetAdvanced(settings); savePreferences(settings); render(); } });
 
   // Controls screen state: which context is shown, the search text, and the action waiting for a key.
   let ctlCtx = 'arena', ctlFilter = '', capturing = null;
@@ -333,52 +350,63 @@ export function createCampaignUI(ctx) {
 
   function settingsView() {
     const p = settings; ctlCtx = 'arena';   // Global Defensive's settings only (no walking pace, guidance or Infra controls)
-    // (v53 GUNS final: Global Defensive turns by CS2's sensitivity — the Mouse rows under Video below and the console's sensitivity; Infra Simulator's look slider is not here)
-    return `<h2>Settings</h2><div class="set-grid">
-     <label>Field of view · ${p.fov}°<input data-set="fov" type="range" min="60" max="100" value="${p.fov}"></label>
-     <label>Text size<select data-set="uiScale">${[1, 1.15, 1.3].map(v => `<option ${p.uiScale === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-     ${gdPresetHTML(p)}
-     ${(() => { const sel = (k, label, opts, title = '') => `<label${title ? ` title="${title}"` : ''}>${label}<select data-set="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(p[k] ?? 'auto') === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`, A = [['auto', 'Auto (Graphics mode)']];
-       return [sel('shadows', 'Shadows', [...A, ['off', 'Off (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Real shadows from the sun and lamps: the higher, the sharper (and the more the GPU works)'),
+    // (b11 settings) CS2's settings pages (gd-settings-pages.js: Video · Audio · Game · Keyboard / Mouse · Crosshair / Scopes —
+    // its tab names and order, settings.vxml). Every row is the one it was, under the tab CS2 puts it in; nothing saved changes.
+    // (v53 GUNS final: Global Defensive turns by CS2's sensitivity — Keyboard / Mouse below and the console's sensitivity; Infra Simulator's look slider is not here)
+    const sel = (k, label, opts, title = '') => `<label${title ? ` title="${title}"` : ''}>${label}<select data-set="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(p[k] ?? 'auto') === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`, A = [['auto', 'Auto (Graphics quality)']];
+    const env = gdVideoEnv(), d = loadGdDevice(), kept = gdKeptGraphics(d), cur = GD_PRESET_NAMES.includes(p.gdPreset) ? p.gdPreset : p.gdPreset === 'auto' || !kept ? 'auto' : kept;
+    const pages = {
+      video: () => `<h3>Video</h3><div class="set-grid gd-video">${gdDisplayRowsHTML(p, env)}
+     <label>Brightness · ${Math.round((+p.brightness || 1) * 100)} %<input data-set="brightness" type="range" min="0.6" max="1.6" step="0.05" value="${+p.brightness || 1}"></label></div>
+     ${gdFovNoteHTML(p, env)}
+     <h3>Frame rate and graphics</h3><div class="set-grid gd-quality">
+     <label title="${fpsTitle(p)}">Maximum FPS in game<select data-set="fpsCap">${fpsOptionsHTML(p)}</select></label>
+     ${gdFpsTargetHTML(p, displayHz() || +p.fpsHz || 0)}
+     ${gdQualityHTML(cur, { preset: AUTOQ_LIVE.q?.status?.preset || gdAutoPreset(d), target: AUTOQ_LIVE.target })}</div>
+     ${gdAutoStatusHTML(cur, gdIsCustom(p))}
+     <details class="gd-adv" data-key="vid-adv"><summary>Advanced video</summary><div class="set-grid">
+     ${[sel('shadows', 'Shadows', [...A, ['off', 'Off (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High (sharpest)']], 'Real shadows from the sun and lamps: the higher, the sharper (and the more the GPU works)'),
          sel('shadowEdges', 'Shadow edges', [['soft', 'Soft'], ['sharp', 'Sharp (faster)']]),
          sel('glow', 'Glow', [...A, ['on', 'On'], ['off', 'Off (faster)']], 'A soft glow round lamps, neon, screens and muzzle flashes'),
-         sel('antialias', 'Anti-aliasing', [...A, ['0', 'Standard'], ['2', 'MSAA 2×'], ['4', 'MSAA 4× (smoothest edges)']], 'Smooth edges on the glow / shadow picture (costs most on Retina screens)'),
-         sel('reflections', 'Reflections', [['auto', 'Auto (Quality modes)'], ['on', 'On'], ['off', 'Off (faster)']]),
+         sel('antialias', 'Anti-aliasing', [...A, ['0', 'Standard'], ['2', 'MSAA 2×'], ['4', 'MSAA 4× (smoothest edges)']], 'Smooth edges on the glow / shadow picture (costs most on Retina screens: MSAA 2× alone can cost a third of the frames on Medium)'),
+         sel('reflections', 'Reflections', [['auto', 'Auto (Graphics quality)'], ['on', 'On'], ['off', 'Off (faster)']]),
          sel('textures', 'Texture quality', [...A, ['low', 'Low · 512 px'], ['medium', 'Medium · 1024 px'], ['high', 'High · 2048 px (more video memory)']], 'Pictures on guns, players and map files — takes effect on the next map or restart'),
          sel('filtering', 'Texture filtering', [...A, ['2', '2×'], ['4', '4×'], ['8', '8×'], ['16', '16× (sharpest at a slant)']]),
          sel('detail', 'Map detail', [...A, ['low', 'Near (faster)'], ['medium', 'Normal'], ['high', 'Far']], 'How far map props keep their full model and stay drawn'),
          sel('tonemap', 'Tone mapping', [['off', 'Off (colours as they are)'], ['filmic', 'Filmic (ACES)'], ['agx', 'AgX (soft highlights)']], 'How bright colours roll off: like a camera instead of clipping'),
          sel('rim', 'Player outline', [['on', 'On (players stand out in the dark)'], ['off', 'Off']]),
-         `<label>Brightness · ${Math.round((+p.brightness || 1) * 100)} %<input data-set="brightness" type="range" min="0.6" max="1.6" step="0.05" value="${+p.brightness || 1}"></label>`,
-         `<label title="How strong the sun shines on a CS2 map: sunlit walls and floors brighter or dimmer, the shade as it is">Sun light · ${Math.round((+p.sunLight || 1) * 100)} %<input data-set="sunLight" type="range" min="0.3" max="1.5" step="0.05" value="${+p.sunLight || 1}"></label>`].join('\n     '); })()}
-     <label>Resolution scale<select data-set="resolutionScale">${[[1, '100 %'], [.85, '85 %'], [.7, '70 % (fastest)']].map(([v, t]) => `<option value="${v}" ${+(p.resolutionScale ?? 1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-     <label title="${fpsTitle(p)}">Frame rate limit<select data-set="fpsCap">${fpsOptionsHTML(p)}</select></label>
-     ${['invertY', 'showFPS', 'showControls'].map(k => `<label class="chk"><input type="checkbox" data-set="${k}" ${p[k] ? 'checked' : ''}> ${({ invertY: 'Invert mouse Y', showFPS: 'Show FPS', showControls: 'Show control hints' })[k]}</label>`).join('')}</div>
-     <h3>Controls</h3>
-     <input id="ctl-search" class="ctl-search" placeholder="Search controls…" value="${esc(ctlFilter)}"><table class="ctl"><tbody><tr><td><kbd>Mouse</kbd></td><td>Look</td><td></td></tr>${actionsIn(ctlCtx).filter(a => !ctlFilter || a.label.toLowerCase().includes(ctlFilter.toLowerCase())).map(a => `<tr><td><button class="ctl-key${capturing === a.id ? ' wait' : ''}" data-rebind="${a.id}">${capturing === a.id ? 'Press a key… (Esc cancels)' : esc(labelOf(ctlCtx, a.id))}</button></td><td>${esc(a.label)}</td><td><button class="ctl-x" data-unbind="${a.id}" title="Unbind">×</button></td></tr>`).join('')}<tr><td><kbd>Esc</kbd></td><td>Menu (fixed)</td><td></td></tr></tbody></table>
-     <div class="cp-row"><button data-ctl="reset">Reset ${esc(CONTEXTS[ctlCtx].split(' (')[0])}</button><button data-ctl="reset-all">Reset all</button><button data-ctl="export">Export controls</button><button data-ctl="import">Import controls</button></div><p class="cp-muted">Controls are saved on this computer only. Joining a LAN room never changes them.</p>
-     <h3>Global Defensive</h3><div class="set-grid"><label class="chk"><input type="checkbox" data-set="autoRescope" ${p.autoRescope !== false ? 'checked' : ''}> Auto re-scope after a sniper shot <small>(default: on)</small></label><label class="chk"><input type="checkbox" data-set="viewBob" ${p.viewBob !== false ? 'checked' : ''}> Gun bob while moving <small>(default: on)</small></label><label class="chk" title="CS2's jump-throw without a bind: pressing Jump while you hold a grenade's pin also lets it go on the same tick (a bindable Jump-throw is in Controls)"><input type="checkbox" data-set="jumpRelease" ${p.jumpRelease ? 'checked' : ''}> Jump + release: Jump while holding a grenade is a jump-throw <small>(default: off)</small></label><label>Gun hand<select data-set="gunHand"><option value="right" ${p.gunHand !== 'left' ? 'selected' : ''}>Right</option><option value="left" ${p.gunHand === 'left' ? 'selected' : ''}>Left</option></select></label><label class="chk"><input type="checkbox" data-set="gdPerf" ${p.gdPerf ? 'checked' : ''}> Performance overlay <small>(F9 in a match)</small></label><label class="chk" title="CS2's blood: a spray where a bullet or knife hits, and splats on the walls and floor behind (cleared each round)"><input type="checkbox" data-set="blood" ${p.blood !== false ? 'checked' : ''}> Blood <small>(default: on)</small></label>${/* (v53 FEEDBACK, spec addendum 15: Global Defensive only — per user, stored with the preferences; live-settings.js) */ ''}<label title="CS2: each gun's own tracer frequency from CS2's files (rifles and SMGs every third bullet, pistols, snipers and shotguns every bullet, silenced guns none). Every bullet: a tracer on every shot">Bullet tracers<select data-set="tracers"><option value="cs2" ${p.tracers !== 'every' ? 'selected' : ''}>CS2</option><option value="every" ${p.tracers === 'every' ? 'selected' : ''}>Every bullet</option></select></label><label title="CS2 has no hit marker; On: a white X on a hit (red for a kill, an extra tick for a headshot). The headshot sounds play either way">Hit marker<select data-set="hitMarker"><option value="off" ${p.hitMarker !== 'on' ? 'selected' : ''}>Off (CS2)</option><option value="on" ${p.hitMarker === 'on' ? 'selected' : ''}>On</option></select></label></div><p class="cp-muted">On: after an AWP / SSG 08 shot the scope comes back by itself once the bolt is worked. Off: right-click to scope again.</p>
-     ${gdVideoHTML(p, gdVideoEnv())}
-     ${crosshairEditorHTML(loadCrosshair())}
-     ${radarEditorHTML()}
+         `<label title="How strong the sun shines on a CS2 map: sunlit walls and floors brighter or dimmer, the shade as it is">Sun light · ${Math.round((+p.sunLight || 1) * 100)} %<input data-set="sunLight" type="range" min="0.3" max="1.5" step="0.05" value="${+p.sunLight || 1}"></label>`,
+         `<label>Resolution scale<select data-set="resolutionScale">${[[1, '100 %'], [.85, '85 %'], [.7, '70 % (fastest)']].map(([v, t]) => `<option value="${v}" ${+(p.resolutionScale ?? 1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`,
+         `<label>Field of view · ${p.fov}°<input data-set="fov" type="range" min="60" max="100" value="${p.fov}"></label>`].join('\n     ')}</div>
+     <p class="cp-muted">"Auto" follows the Graphics quality. Picking a quality sets these back to Auto, as CS2's presets do.</p></details>`,
+      audio: () => `<h3>Audio</h3><div class="set-grid">${(() => { const v = getVolumes(); return [['master', 'Master'], ['effects', 'Game effects'], ['voice', 'Team voice'], ['music', 'Music'], ['ui', 'Interface']].map(([k, l]) => `<label>${l} · ${Math.round(v[k] * 100)}%<input type="range" data-vol="${k}" id="vol-${k}" min="0" max="1" step=".05" value="${v[k]}"></label>`).join(''); })()}</div>
+     <h3>Music</h3><div class="set-grid">${musicKitHTML(p, undefined, () => { if (open) render(); })}</div>
+     ${voiceHTML()}`,
+      game: () => `<h3>Game</h3><div class="set-grid"><label class="chk"><input type="checkbox" data-set="autoRescope" ${p.autoRescope !== false ? 'checked' : ''}> Auto re-scope after a sniper shot <small>(default: on)</small></label><label class="chk"><input type="checkbox" data-set="viewBob" ${p.viewBob !== false ? 'checked' : ''}> Gun bob while moving <small>(default: on)</small></label><label class="chk" title="CS2's jump-throw without a bind: pressing Jump while you hold a grenade's pin also lets it go on the same tick (a bindable Jump-throw is in Controls)"><input type="checkbox" data-set="jumpRelease" ${p.jumpRelease ? 'checked' : ''}> Jump + release: Jump while holding a grenade is a jump-throw <small>(default: off)</small></label><label>Gun hand<select data-set="gunHand"><option value="right" ${p.gunHand !== 'left' ? 'selected' : ''}>Right</option><option value="left" ${p.gunHand === 'left' ? 'selected' : ''}>Left</option></select></label><label class="chk"><input type="checkbox" data-set="gdPerf" ${p.gdPerf ? 'checked' : ''}> Performance overlay <small>(F9 in a match)</small></label><label class="chk" title="CS2's blood: a spray where a bullet or knife hits, and splats on the walls and floor behind (cleared each round)"><input type="checkbox" data-set="blood" ${p.blood !== false ? 'checked' : ''}> Blood <small>(default: on)</small></label>${/* (v53 FEEDBACK, spec addendum 15: Global Defensive only — per user, stored with the preferences; live-settings.js) */ ''}<label title="CS2: each gun's own tracer frequency from CS2's files (rifles and SMGs every third bullet, pistols, snipers and shotguns every bullet, silenced guns none). Every bullet: a tracer on every shot">Bullet tracers<select data-set="tracers"><option value="cs2" ${p.tracers !== 'every' ? 'selected' : ''}>CS2</option><option value="every" ${p.tracers === 'every' ? 'selected' : ''}>Every bullet</option></select></label><label title="CS2 has no hit marker; On: a white X on a hit (red for a kill, an extra tick for a headshot). The headshot sounds play either way">Hit marker<select data-set="hitMarker"><option value="off" ${p.hitMarker !== 'on' ? 'selected' : ''}>Off (CS2)</option><option value="on" ${p.hitMarker === 'on' ? 'selected' : ''}>On</option></select></label>${['showFPS', 'showControls'].map(k => `<label class="chk"><input type="checkbox" data-set="${k}" ${p[k] ? 'checked' : ''}> ${({ showFPS: 'Show FPS', showControls: 'Show control hints' })[k]}</label>`).join('')}<label>Text size<select data-set="uiScale">${[1, 1.15, 1.3].map(v => `<option ${p.uiScale === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div><p class="cp-muted">On: after an AWP / SSG 08 shot the scope comes back by itself once the bolt is worked. Off: right-click to scope again.</p>
      ${hudEditorHTML()}
+     ${radarEditorHTML()}
      <h3>Arena characters</h3><div class="cp-row"><button data-csimp="t">Import Terrorist models…</button><button data-csimp="ct">Import Counter-Terrorist models…</button><button data-csimp="clear">Remove imported</button></div><p class="cp-muted">Counter-Strike 1.6 player models (.mdl, or a .zip with .mdl files inside) from your own computer. They stay on this computer only. Imported now: ${(ctx.characters?.counts?.() || { t: 0, ct: 0 }).t} Terrorist · ${(ctx.characters?.counts?.() || { t: 0, ct: 0 }).ct} Counter-Terrorist. The desktop app also finds them by itself in a Steam install of CS 1.6. Without them the arena uses the built-in Terrorist / Counter-Terrorist gear.</p>
      <h3>Models and maps</h3><div class="cp-row"><button data-pack="import">Import asset pack (.zip)…</button></div><p class="cp-muted">Counter-Strike 2 agents, guns, knives and the maps from one asset pack — “Global Defensive Assets.zip” (or an older “Infra Simulator Assets.zip”), made by tools/import-cs2-models.mjs on the computer they were downloaded on. Or the Global Defensive assets folder (“Global Defensive Assets …”, or an older “Infra Simulator Assets …”) zipped whole: Finder → Compress. Installed for this room: everyone who joins sees them. They stay on this computer; the game never ships them.</p>${desktop?.importInfra ? `
      <div class="cp-row"><button data-go="import-infra">Copy models and maps from Infra Simulator…</button></div><p class="cp-muted">Infra Simulator's models and maps (and your gun skins) copied into Global Defensive's own folder, as File → Copy models and maps from Infra Simulator… does. Infra Simulator's folder is never changed. Leave the match first: the game room restarts.</p>` : ''}
-     <h3>Audio</h3><div class="set-grid">${(() => { const v = getVolumes(); return [['master', 'Master'], ['effects', 'Game effects'], ['voice', 'Team voice'], ['music', 'Music'], ['ui', 'Interface']].map(([k, l]) => `<label>${l} · ${Math.round(v[k] * 100)}%<input type="range" data-vol="${k}" id="vol-${k}" min="0" max="1" step=".05" value="${v[k]}"></label>`).join(''); })()}${musicKitHTML(p, undefined, () => { if (open) render(); })}</div>
-     ${voiceHTML()}
-     <div class="cp-row"><button data-go="diagnostics">Copy performance diagnostics</button></div><p class="cp-muted">Diagnostics contain the graphics hardware, settings, frame times and mode, never names, passwords, room codes or saves. Turn on “Show FPS” for the live overlay.</p>`;
+     <div class="cp-row"><button data-go="diagnostics">Copy performance diagnostics</button></div><p class="cp-muted">Diagnostics contain the graphics hardware, settings, frame times and mode, never names, passwords, room codes or saves. Turn on “Show FPS” for the live overlay.</p>`,
+      kbm: () => `<h3>Keyboard &amp; Mouse Settings</h3><div class="set-grid gd-mouse">${gdMouseRowHTML(p)}<label class="chk"><input type="checkbox" data-set="invertY" ${p.invertY ? 'checked' : ''}> Reverse mouse <small>(invert Y)</small></label></div>
+     <h3>Keys</h3>
+     <input id="ctl-search" class="ctl-search" placeholder="Search controls…" value="${esc(ctlFilter)}"><table class="ctl"><tbody><tr><td><kbd>Mouse</kbd></td><td>Look</td><td></td></tr>${actionsIn(ctlCtx).filter(a => !ctlFilter || a.label.toLowerCase().includes(ctlFilter.toLowerCase())).map(a => `<tr><td><button class="ctl-key${capturing === a.id ? ' wait' : ''}" data-rebind="${a.id}">${capturing === a.id ? 'Press a key… (Esc cancels)' : esc(labelOf(ctlCtx, a.id))}</button></td><td>${esc(a.label)}</td><td><button class="ctl-x" data-unbind="${a.id}" title="Unbind">×</button></td></tr>`).join('')}<tr><td><kbd>Esc</kbd></td><td>Menu (fixed)</td><td></td></tr></tbody></table>
+     <div class="cp-row"><button data-ctl="reset">Reset ${esc(CONTEXTS[ctlCtx].split(' (')[0])}</button><button data-ctl="reset-all">Reset all</button><button data-ctl="export">Export controls</button><button data-ctl="import">Import controls</button></div><p class="cp-muted">Controls are saved on this computer only. Joining a LAN room never changes them.</p>`,
+      crosshair: () => crosshairEditorHTML(loadCrosshair()),
+    };
+    return (pages[gdTabOf(setTab)] || pages.video)();
   }
 
   function render() {
     if (!open) return; setTimeout(() => { if (document.getElementById('vc-in')) fillVoice(); });
     tab = 'settings';
-    $('cp-title').textContent = 'SETTINGS'; $('cp-context').textContent = 'Global Defensive'; $('cp-nav').innerHTML = '';   // no tabs, money or room
+    $('cp-title').textContent = 'SETTINGS'; $('cp-context').textContent = 'Global Defensive'; { const nav = $('cp-nav'), h = gdTabsHTML(setTab); if (nav.innerHTML !== h) nav.innerHTML = h; }   // (b11 settings: CS2's pages along the top; no money or room)
     const el = $('cp-body');
     // Keep what the player opened or chose (sections, scroll) across the live refresh.
-    const keep = {}; el.querySelectorAll?.('[data-key]').forEach(x => keep[x.dataset.key] = x.tagName === 'DETAILS' ? x.open : x.value); const scroll = el.scrollTop, same = el.dataset.tab === tab;
+    const keep = {}; el.querySelectorAll?.('[data-key]').forEach(x => keep[x.dataset.key] = x.tagName === 'DETAILS' ? x.open : x.value); const scroll = el.scrollTop, same = el.dataset.tab === tab + ':' + gdTabOf(setTab);
     el.innerHTML = settingsView();
-    el.dataset.tab = tab;
+    el.dataset.tab = tab + ':' + gdTabOf(setTab);
     if (same) { el.querySelectorAll?.('[data-key]').forEach(x => { const v = keep[x.dataset.key]; if (v === undefined) return; if (x.tagName === 'DETAILS') x.open = v; else x.value = v; }); el.scrollTop = scroll; }
   }
   $('campaign-panel').addEventListener('click', e => { if (e.target.closest?.('[data-xh-reset]')) { saveCrosshair({ ...CROSSHAIR_DEFAULT }); render(); return; }
@@ -422,14 +450,16 @@ export function createCampaignUI(ctx) {
     if (a === 'import') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = async () => { try { importBindings(await f.files[0].text()); notify('Controls imported'); } catch (err) { notify('Could not import: ' + err.message + ' · your current controls are kept'); } render(); }; f.click(); }
     render();
   });
-  $('campaign-panel').addEventListener('input', e => { if (e.target.id === 'ctl-search') { ctlFilter = e.target.value; const pos = e.target.selectionStart; render(); const el = $('ctl-search'); el?.focus(); el?.setSelectionRange(pos, pos); return; } const xk = e.target.dataset?.xh; if (xk) { const c = loadCrosshair(); c[xk] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; saveCrosshair(c); const pv = document.querySelector('#campaign-panel .xh-preview'); if (pv) pv.innerHTML = crosshairHTML(c); const lab = e.target.closest('label'); if (lab && e.target.type === 'range') lab.firstChild.textContent = lab.firstChild.textContent.replace(/· [\d.]+/, '· ' + e.target.value); return; } const k = e.target.dataset.set; if (!k) return; if (k === 'fpsCap') { const v = e.target.value; settings.fpsCapAuto = v === 'auto'; if (v !== 'auto') settings.fpsCap = fpsCapOf(+v); savePreferences(settings); render(); return; }   /* (Auto: savePreferences sets the display's cap) */ settings[k] = e.target.type === 'checkbox' ? e.target.checked : ['look', 'speed', 'fov', 'uiScale', 'resolutionScale', 'fpsCap', 'brightness', 'sunLight'].includes(k) ? +e.target.value : e.target.value; savePreferences(settings); if (k === 'fov' || k === 'brightness' || k === 'sunLight' || k === 'gdAspect') render(); });
+  $('campaign-panel').addEventListener('input', e => { if (e.target.id === 'ctl-search') { ctlFilter = e.target.value; const pos = e.target.selectionStart; render(); const el = $('ctl-search'); el?.focus(); el?.setSelectionRange(pos, pos); return; } const xk = e.target.dataset?.xh; if (xk) { const c = loadCrosshair(); c[xk] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; saveCrosshair(c); const pv = document.querySelector('#campaign-panel .xh-preview'); if (pv) pv.innerHTML = crosshairHTML(c); const lab = e.target.closest('label'); if (lab && e.target.type === 'range') lab.firstChild.textContent = lab.firstChild.textContent.replace(/· [\d.]+/, '· ' + e.target.value); return; } const k = e.target.dataset.set; if (!k) return; if (k === 'fpsCap') { const v = e.target.value; settings.fpsCapAuto = v === 'auto'; if (v !== 'auto') settings.fpsCap = fpsCapOf(+v); savePreferences(settings); render(); return; }   /* (b11 settings: a quality picked sets the advanced options back to Auto, as CS2's presets do; the FPS target is a number) */ if (k === 'gdPreset') { settings.gdPreset = e.target.value; gdResetAdvanced(settings); savePreferences(settings); render(); return; } if (k === 'gdFpsTarget') { settings.gdFpsTarget = +e.target.value; savePreferences(settings); render(); return; }   /* (Auto: savePreferences sets the display's cap) */ settings[k] = e.target.type === 'checkbox' ? e.target.checked : ['look', 'speed', 'fov', 'uiScale', 'resolutionScale', 'fpsCap', 'brightness', 'sunLight'].includes(k) ? +e.target.value : e.target.value; savePreferences(settings); if (k === 'fov' || k === 'brightness' || k === 'sunLight' || k === 'gdAspect' || ['shadows', 'glow', 'antialias', 'reflections', 'textures', 'filtering', 'detail'].includes(k)) render(); });
   // A fresh copy saved elsewhere (the console's fps_max, Auto following a display change: player-preferences.js): lab's
   // Settings object — saved whole by this panel — takes its frame rate fields (app.js copies fpsCap only), and an open
   // Settings panel shows the new Auto value.
   addEventListener('infra-preferences', e => { const d = e.detail; if (!d || d === settings || !('fpsCap' in d)) return; const hz = settings.fpsHz; settings.fpsCap = d.fpsCap; if ('fpsCapAuto' in d) settings.fpsCapAuto = d.fpsCapAuto === true; if (d.fpsCapV) settings.fpsCapV = d.fpsCapV; if (d.fpsHz) settings.fpsHz = d.fpsHz; if (open && tab === 'settings' && hz !== settings.fpsHz) render(); });
 
   // Every frame (lab.js): the host's invite bar kept in step with the room, and the click-to-look hint.
+  let lastAQ = 0;
   function update() {
+    if (open && setTab === 'video' && performance.now() - lastAQ > 1000) { lastAQ = performance.now(); const q = document.querySelector('#cp-body [data-autoq]'); if (q && !q.matches(':hover')) { const cur = q.outerHTML, nx = gdAutoStatusHTML(settings.gdPreset === 'auto' || !GD_PRESET_NAMES.includes(settings.gdPreset) && !gdKeptGraphics(loadGdDevice()) ? 'auto' : GD_PRESET_NAMES.includes(settings.gdPreset) ? settings.gdPreset : gdKeptGraphics(loadGdDevice()), gdIsCustom(settings)); if (cur !== nx) q.outerHTML = nx; } }   // (b11 settings: what Auto chose, live)
     if (performance.now() - lastHUD > 400) { lastHUD = performance.now(); if (inviteBar.hidden === (!!invite && lan.connected && lan.canManageWorld)) renderInvite(); }
     $('resume-hint').hidden = !(document.body.classList.contains?.('walking') && !document.pointerLockElement && !open && !startOpen && !lan.isOpen);
   }

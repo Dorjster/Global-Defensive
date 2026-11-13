@@ -296,10 +296,13 @@ function bodyHit(bodies, thrower, x, y, z) {
 let reflected = false;   // (set by bounce: this touch was the tick's full reflection)
 function bounce(g, nx, ny, nz, keep, full = true, body = false) {
   const d = g.vx * nx + g.vy * ny + g.vz * nz; reflected = false; if (d >= 0) return false; if (ny > lastNy && !body) lastNy = ny;
-  if (!full) return ny > .7 && !body;
-  g.vx = (g.vx - 2 * d * nx) * keep; g.vy = (g.vy - 2 * d * ny) * keep; g.vz = (g.vz - 2 * d * nz) * keep; reflected = true;
+  if (!full && (g.mu === undefined || body)) return ny > .7 && !body;   // (b11 DROP: a dropped item — a VPhysics body, not a PhysicsToss grenade — answers every touch: a floor under it and a wall beside it both hold it)
+  if (g.mu !== undefined && !body) { const tx = g.vx - d * nx, ty = g.vy - d * ny, tz = g.vz - d * nz, tl = Math.hypot(tx, ty, tz), k = tl > 1e-9 ? Math.max(0, 1 - g.mu * (1 + g.e) * -d / tl) : 0;   // (b11 DROP: a dropped item — a VPhysics body: its normal speed back by the pair's elasticity, its slide slowed by the friction impulse, Coulomb)
+    g.vx = tx * k - g.e * d * nx; g.vy = ty * k - g.e * d * ny; g.vz = tz * k - g.e * d * nz; }
+  else { g.vx = (g.vx - 2 * d * nx) * keep; g.vy = (g.vy - 2 * d * ny) * keep; g.vz = (g.vz - 2 * d * nz) * keep; }
+  reflected = true;
   const sp = Math.hypot(g.vx, g.vy, g.vz); if (ny > .7 && !body) { if (sp < STOP) { g.vx = g.vy = g.vz = 0; g.rest = true; } return true; }
-  if (sp < STOP) g.vx = g.vy = g.vz = 0; return false; }
+  if (sp < STOP) { g.vx = g.vy = g.vz = 0; if (g.mu !== undefined && !body && ++g.wedge >= 4) g.rest = true; } return false; }   // (b11 DROP: an item stopped against a steep face tick after tick — wedged in a groove — is at rest there, not hopping in place to the toss's end)
 // The last contact (the host's development log of a grenade that went wrong: nadesTick → NADE_LOG).
 const LC = new Float64Array(7); let lcSet = false;
 const note = (x, y, z, nx, ny, nz, what) => { LC[0] = x; LC[1] = y; LC[2] = z; LC[3] = nx; LC[4] = ny; LC[5] = nz; LC[6] = what; lcSet = true; };   // what: 1 mesh, 2 door / breakable, 3 map edge, 4 body, 5 box, 6 crossing caught by the sweep, 7 a physics prop (v53 PROPS)
@@ -313,6 +316,7 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
   if (g.rest && !solid(boxes, bounds, g.x, g.y - R * 1.2, g.z)) g.rest = false;   // (the floor went: a door opened, a crate broke)
   const n = g.rest ? 0 : Math.max(1, Math.ceil((sp + Math.abs(grav) * dt) * dt / SUB)), h = dt / Math.max(1, n);
   let rk = -1;   // (the tick of this step's last full reflection)
+  const sx = g.x, sy = g.y, sz = g.z;   // (b11 DROP: where a dropped item began this step — see the end)
   for (let s = 0; s < n; s++) {
     const ox = g.x, oy = g.y, oz = g.z, tk = Math.floor(s * h * NADE_HZ + 1e-9);   // (tk: which 1/64 s tick of this step the substep starts in — one full reflection each, bounce)
     const gh = grav * h, x = g.x + g.vx * h, y = g.y + (g.vy - gh * .5) * h, z = g.z + g.vz * h; g.vy -= gh;   // (half the step's gravity before the move, half after: Source's PhysicsAddGravityMove — the exact arc, whatever the step; g.grav: a dropped gun falls at the full 800)
@@ -338,15 +342,18 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
         if (meshHit(boxes, bounds, px, py, pz) && !(hitMover && hitMover.mat === 'glass')) { px += N[0] * DEPTH; py += N[1] * DEPTH; pz += N[2] * DEPTH; }
         if (meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; } }   // (a tight corner: it stays where it was this substep)
       g.x = px; g.y = py; g.z = pz; if (probe !== null) probe(g, ox, oy, oz);
-      if (hit) { note(px, py, pz, nx, ny, nz, hit); if (bounce(g, nx, ny, nz, g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
+      if (hit) { note(px, py, pz, nx, ny, nz, hit); if (bounce(g, nx, ny, nz, g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break;
+        if (g.mu !== undefined && px === ox && py === oy && pz === oz) { g.vx = g.vy = g.vz = 0; if (++g.wedge >= 4) { g.rest = true; break; } } }   // (b11 DROP: a dropped item held fast in a tight corner — it could not move this substep — has no speed there: wedged, at rest, never gaining speed it cannot use)
       if (g.y < voidY) { g.void = true; g.vx = g.vy = g.vz = 0; break; }   // (under the world's lowest surface: out of the world)
       continue; }
     if (!solid(boxes, bounds, x, y, z)) { g.x = x; g.y = y; g.z = z; if (probe !== null) probe(g, ox, oy, oz); continue; }
     // A glass pane in the way: it breaks and the grenade goes on through, slowed (GLASS_KEEP, above; g.glass: which pane —
     // the host breaks it for everyone; a copy of a flight, g.view, only goes on through it).
     if (hitMover && hitMover.mat === 'glass') { if (!g.view) { (g.glass ??= []).push(hitMover.mover); hitMover.off = true; } else if (hitMover.off) keepPanes = g.panes = g.panes.filter(id => id !== hitMover.mover); else if (g.pastGlass === hitMover) { g.x = x; g.y = y; g.z = z; continue; } else g.pastGlass = hitMover; { const k = hitMover.win ? 1 : GLASS_KEEP; g.vx *= k; g.vy *= k; g.vz *= k; } continue; }
-    normalAt(boxes, bounds, x, y, z); note(g.x, g.y, g.z, N[0], N[1], N[2], hitMover ? 2 : 5); if (bounce(g, N[0], N[1], N[2], g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break; }
+    normalAt(boxes, bounds, x, y, z); note(g.x, g.y, g.z, N[0], N[1], N[2], hitMover ? 2 : 5); if (bounce(g, N[0], N[1], N[2], g.keep || BOUNCE, rk !== tk)) hitFloor = true; if (reflected) rk = tk; if (g.rest) break;
+    if (g.mu !== undefined && !reflected) { g.vx = g.vz = 0; if (g.vy > 0) g.vy = 0; if (++g.wedge >= 8) { g.vy = 0; g.rest = true; break; } } }   // (b11 DROP: a dropped item that met the map without moving into its face — a corner the face's normal misreads — stays put with no speed: wedged)
   keepPanes = null; if (!Number.isFinite(g.x + g.y + g.z + g.vx + g.vy + g.vz)) g.bad = true;
+  if (g.mu !== undefined && !g.rest && n > 0) { if (Math.abs(g.x - sx) + Math.abs(g.y - sy) + Math.abs(g.z - sz) < 1e-4 && Math.hypot(g.vx, g.vy, g.vz) > 0) { if (++g.stall >= 2) { g.vx = g.vy = g.vz = 0; if (++g.wedge >= 4) g.rest = true; } } else g.stall = 0; }   // (b11 DROP: a dropped item that did not move at all this step though it had speed is held fast where it is — wedged: no speed, then at rest, never gaining speed it cannot use)
   const speed = Math.hypot(g.vx, g.vy, g.vz); g.still = speed < STILL ? (g.still || 0) + dt : 0; return hitFloor;
 }
 // A dropped gun's toss (CS2: thrown forward with your run, it bounces and slides to a stop): the same flight as a
@@ -361,7 +368,15 @@ export const TOSS_GRAVITY = 800 * HU;
 // (b5 DROP: an item keeps TOSS_KEEP of its speed per touch — a weapon on the map, VPhysics metal: it lands, hops a few
 // units and skids to a stop, gd-drop-phys.js; a grenade's BOUNCE is .45. t1: the first touch of a floor, for the tumble.)
 export const TOSS_KEEP = .3;
-export const tossState = (fly, view = false) => ({ x: num(fly.x), y: num(fly.y), z: num(fly.z), vx: num(fly.vx), vy: num(fly.vy), vz: num(fly.vz), still: 0, grav: TOSS_GRAVITY, keep: TOSS_KEEP, ...(view ? { view: true, panes: Array.isArray(fly.glass) ? fly.glass : null } : {}) });
+// b11 DROP — CS2's own physics numbers for a dropped item meeting the map (FILES: surfaceproperties.vsurf_c of the owner's
+// install — the weapons' "weapon" / "WeaponRifle" / "Defuser" surfaces elasticity 0.95, friction 0.8; the map's "concrete"
+// 0.2 / 0.8, "default" 0.25 / 0.8; the models' PHYS m_flLinearDamping = m_flAngularDamping = 0: no drag in the air), paired
+// as Source's VPhysics pairs two surfaces — the product (SDK: physics surface pairs, from memory; CS2's Rubikon assumed the
+// same — its max would bounce a gun off concrete at 0.95, never what CS2 shows). TOSS_E: the normal speed kept at a touch;
+// TOSS_MU: the friction impulse's limit (Coulomb: the slide loses at most μ·(1 + e)·the normal speed per touch — at rest on
+// the floor that is μ·g: a skid that stops). The old TOSS_KEEP (.3 of everything) stays for nothing else.
+export const TOSS_E = .95 * .2, TOSS_MU = .8 * .8;
+export const tossState = (fly, view = false) => ({ x: num(fly.x), y: num(fly.y), z: num(fly.z), vx: num(fly.vx), vy: num(fly.vy), vz: num(fly.vz), still: 0, grav: TOSS_GRAVITY, keep: TOSS_KEEP, e: TOSS_E, mu: TOSS_MU, wedge: 0, stall: 0, ...(view ? { view: true, panes: Array.isArray(fly.glass) ? fly.glass : null } : {}) });
 export function tossFlight(boxes, bounds, fly, view = false) { const g = tossState(fly, view); let t = 0, t1 = null;
   for (; t < TOSS_MAX && !g.rest && !g.void && !g.bad; t += TOSS_DT) if (stepNade(g, boxes, bounds, TOSS_DT) && t1 === null) t1 = t + TOSS_DT;
   if (g.void || g.bad) { const f = groundUnder(boxes, num(fly.x), num(fly.z), num(fly.y)); return { x: num(fly.x), y: Math.max(0, f ?? 0), z: num(fly.z), ms: 0, t1: 0, glass: g.glass || null }; }

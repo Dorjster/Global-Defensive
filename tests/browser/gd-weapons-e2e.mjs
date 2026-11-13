@@ -54,7 +54,11 @@ await p.screenshot({ path: path.join(out, 'gd-ak.png') });
 await p.evaluate(() => __infra.lab.arenaUI.buy(true)); await p.evaluate(() => document.querySelector('#ar-buy [data-pick="m4"]').click()); await p.waitForTimeout(900);
 const drop = await p.evaluate(() => { const g = __infra.lab.world.operations.game, it = g.combat.ground.find(x => x.item === 'ak'); return { it, primary: g.arena.loadout.tester.primary }; });
 check('second rifle: the AK lies on the ground with its rounds, the M4A4 in the slot', drop.it && drop.it.ammo?.[0] === 30 && drop.primary === 'm4', JSON.stringify(drop));
-check('…and it lies within reach to pick up (E)', await p.evaluate(() => __infra.lab.arenaUI.nearbyGround().includes('AK-47')));
+// (b11 kit: the replaced gun is thrown as CS2's CSWeaponDrop tosses it — ~100 u ahead, not at the feet — so the player
+// stands next to where it landed, as one walks there, before the E reach check)
+await p.evaluate(() => __infra.lab.arenaUI.buy(false)); await p.waitForTimeout(200);
+const reached = await p.evaluate(async () => { const L = __infra.lab, c = __infra.camera, it = L.world.operations.game.combat.ground.find(x => x.item === 'ak'); if (!it) return false; if (!L.arenaUI.nearbyGround().includes('AK-47')) { const a = Math.atan2(it.z - c.position.z, it.x - c.position.x); L.look(it.x - Math.cos(a) * 2, it.z - Math.sin(a) * 2, it.x, c.position.y - 6, it.z); await new Promise(r => setTimeout(r, 600)); } return L.arenaUI.nearbyGround().includes('AK-47'); });
+check('…and it lies within reach to pick up (E)', reached);
 await p.evaluate(() => __infra.lab.arenaUI.pickNearest('AK-47')); await p.waitForTimeout(900);
 check('picking it up from the menu swaps it back (M4 drops)', await p.evaluate(() => { const g = __infra.lab.world.operations.game; return g.arena.loadout.tester.primary === 'ak' && g.combat.ground.some(x => x.item === 'm4'); }));
 await p.keyboard.press('Escape');

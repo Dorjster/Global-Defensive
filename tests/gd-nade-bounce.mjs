@@ -84,7 +84,9 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
   const got = {}; for (const id of ['nuke', 'anubis']) { const f = ((await import('./lib/maps-dir.mjs')).mapsDir() || 'user-maps') + '/' + id + '.bsp';   // (v53 LINEUPS A: tests/lib/maps-dir.mjs)
     if (!existsSync(f)) continue; const P = parseCs2Map(readFileSync(f)), ws = P.entities.filter(e => e.window);
     got[id] = ws.length + (ws.every(e => e.pane && e.classname === 'func_breakable') ? '' : ' (not all breakable panes)'); }
-  check('…on the user\'s CS2 maps they become breakable glass panes (Nuke 8, Anubis 15)', String(got.nuke ?? 8) === '8' && String(got.anubis ?? 15) === '15', JSON.stringify(got)); }
+  // (b11 maps · entries: a file made since files every breakable window prop as a window pane itself — Nuke's twelve
+  // nuke_window_* (the 8 found here before, the 2 Observation windows and the 2 at y −796), Anubis' 15 — so 12 on Nuke)
+  check('…on the user\'s CS2 maps they become breakable glass panes (Nuke 8, or 12 from the window props, Anubis 15)', /^(8|12)$/.test(String(got.nuke ?? 8)) && String(got.anubis ?? 15) === '15', JSON.stringify(got)); }
 // 7b · glass: a breakable pane breaks and the grenade flies on at 0.4 of its velocity (Source's breakthrough); a CS2
 //      window prop's pane breaks and it flies on unslowed (FITTED to CS2's lineups through them).
 for (const win of [false, true]) { const pane = { minX: 5, maxX: 5.3, minZ: -5, maxZ: 5, y0: 0, y1: 20, mat: 'glass', mover: 3, off: false, win }, bx = [pane]; bx.movers = [pane]; bx.nadeSolid = () => false;

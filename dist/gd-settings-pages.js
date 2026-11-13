@@ -1,0 +1,40 @@
+// Global Defensive's Settings in pages, as CS2's settings screen (b11 settings step). The tabs, their names and order are CS2's
+// (FILES: pak01_dir.vpk panorama/layout/settings/settings.vxml_c, the "SettingsNavBar" radio buttons, English names from
+// resource/csgo_english.txt): [Search] · New · Video · Audio · Game · Keyboard / Mouse · Crosshair / Scopes. GD keeps the five
+// it has rows for (no search, no "New" promotions). Inside each tab CS2's own sections (settings_video.vxml: "Video" with
+// Display Mode / Aspect Ratio / Resolution / Brightness, then "Advanced Video" with the presets, frame pacing and the
+// per-effect options; settings_audio.vxml: Audio · Voice · Music; settings_game.vxml: Game · Hud · Radar …;
+// settings_kbmouse.vxml: "Keyboard & Mouse Settings" (Reverse Mouse, Mouse Sensitivity) then the keys;
+// settings_crosshair.vxml). The Video tab is kept simple (the owner): the few rows that matter, the per-effect options
+// folded under "Advanced video".
+import { PRESET_NAMES } from './gd-preset.js';
+import { FPS_TARGETS, targetOf, AUTOQ_LIVE } from './gd-auto-quality.js';
+export const SETTINGS_TABS = Object.freeze([['video', 'Video'], ['audio', 'Audio'], ['game', 'Game'], ['kbm', 'Keyboard / Mouse'], ['crosshair', 'Crosshair / Scopes']]);
+export const tabOf = id => SETTINGS_TABS.some(t => t[0] === id) ? id : 'video';
+export const tabsHTML = cur => SETTINGS_TABS.map(([id, t]) => `<button type="button" data-stab="${id}" aria-pressed="${tabOf(cur) === id}">${t}</button>`).join('');
+// The per-effect options under Advanced video: 'auto' follows the graphics quality. Picking a quality sets them all back to
+// it, as CS2's preset does (settings_video.vxml: a preset row with "Custom" when a value differs).
+export const ADVANCED_KEYS = Object.freeze(['shadows', 'glow', 'antialias', 'textures', 'filtering', 'detail']);
+export const REFLECT_AUTO = 'auto';
+export const isCustom = p => ADVANCED_KEYS.some(k => p?.[k] !== undefined && String(p[k]) !== 'auto') || (p?.reflections !== undefined && p.reflections !== 'auto');
+export function resetAdvanced(p) { for (const k of ADVANCED_KEYS) if (p[k] !== undefined) p[k] = 'auto'; if (p.reflections !== undefined) p.reflections = 'auto'; return p; }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// "FPS target": what Auto keeps the game at (gd-auto-quality.js). Above the display's refresh: greyed, as the frame rate limit's.
+export function fpsTargetHTML(p, hz = 0) {
+  const t = targetOf(p), list = FPS_TARGETS.includes(t) ? FPS_TARGETS : [...FPS_TARGETS, t].sort((a, b) => a - b);
+  return `<label title="Graphics quality Auto picks the highest quality that holds this many frames per second on this computer (it measures your matches). Never above your display's refresh or your FPS limit">FPS target<select data-set="gdFpsTarget">${list.map(v => { const up = hz > 0 && v > hz + 1; return `<option value="${v}" ${v === t ? 'selected' : ''}${up ? ' style="color:#8b949b"' : ''}>${v} FPS${up ? ' · above your display' : ''}</option>`; }).join('')}</select></label>`;
+}
+// "Graphics quality": Auto (the FPS target decides — the preset it chose shown) or one quality, which is respected.
+// cur: the saved choice ('auto' or a preset); auto: { preset (in use / to start with), target, state, fps }.
+export function qualityHTML(cur, auto = {}) {
+  const a = auto.preset || 'Medium', opts = [['auto', `Auto · ${a} (target ${auto.target || 60} FPS)`], ...PRESET_NAMES.map(n => [n, n + ({ Ultra: ' (desktop GPU)', Low: ' · no graphics card', 'Very Low': ' · software rendering' }[n] || '')])];
+  return `<label title="Auto: measures your matches and picks the highest quality that holds your FPS target (steps down quickly when frames are missed, up slowly when there is room, at a quiet moment — freeze time or a round's end). A quality you pick stays as you picked it">Graphics quality<select data-set="gdPreset">${opts.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+}
+// The line under the quality row: what Auto is doing now.
+export function autoStatusHTML(cur, custom) {
+  const q = AUTOQ_LIVE.q, s = q?.status, auto = cur === 'auto';
+  const last = s?.changes?.length ? s.changes[s.changes.length - 1] : null;
+  const what = !auto ? `${esc(cur)} as you picked it.` : !s ? 'Auto: measured in your next match.'
+    : `Auto: <b>${esc(s.preset)}</b> for ${s.target} FPS${s.pending ? ` · switching to ${esc(s.pending)} at the next quiet moment` : s.state === 'holding' ? ' · holding' : s.state === 'missing' ? ' · frames missed' : s.state === 'paused' || s.state === 'measuring' ? ' · measured in a match' : ''}${s.fps && auto ? ` (last ${s.fps} FPS)` : ''}${last ? ` · last change ${esc(last.from)} → ${esc(last.to)}` : ''}.`;
+  return `<p class="cp-muted gd-autoq" data-autoq>${what}${custom ? ' Some advanced options are set by hand (Custom) <button type="button" data-vadv="reset">Use the quality\'s values</button>' : ''}</p>`;
+}

@@ -133,6 +133,12 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     if (zs !== lastZs) { if (zs && a && w.acc) { const f0 = accFloor(w.acc, MV.ducked, MV.ladder), f1 = accFloor(a, MV.ducked, MV.ladder); A.pen = Math.max(f1, A.pen - Math.max(0, f0 - f1)); } lastZs = zs; }
     if (a) { accuracyDecay(A, a, dt, MV.ducked, MV.ladder); const rest = (t - A.lastShot - restAfterMs(w)) / 1000; if (rest > 0) recoilRest(A, w, Math.min(dt, rest)); }
     flinchRest(A, dt); A.t = t; }
+  // b11 feel (S2 — CS2's sub-tick shot): a click fires at its own moment (the event's timeStamp, ms on performance.now()'s
+  // clock), not when a busy frame let its handler run — at 30 fps up to 33 ms later. That moment drives the inaccuracy
+  // recovery (advance), the spray's rest, the trigger cadence (nextFireAt) and the R8's hammer; the aim is already the
+  // click's (mouse moves turn the view in their own handlers, before the click). Never before the aim state's last update
+  // (A.t), never in the future, never older than 100 ms (else now).
+  const clickAt = at => { const n = now(); return Number.isFinite(at) && at <= n && n - at < 100 ? Math.max(A.t, at) : n; };
   function resetAim() { A.pen = 0; A.ri = 0; A.aimP = A.aimY = 0; A.nextAt = 0; A.lastShot = -1e9; A.t = now(); wantShot = false; hammer = 0; fanHeld = false; altMode = false; }   // (v53 GUNS8: the R8's hammer let go, and its fan — a right button held over a weapon switch fires nothing when the R8 comes back)
   const now = () => performance.now(), w = () => current, fire_ = () => current && isFirearm(current);
   const left = id => (ammo.get(id) || fullAmmo(id, reserveMode()) || [0, 0]);
@@ -236,7 +242,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // restart — ms long; -1 the loop latch, nothing to start: the inspect, its sounds and its end go on; 0 refused, or held
   // as pending — its sounds start when it fires, update). A set without CS2 clips: the procedural look, as before.
   function inspectPress(src = 'F') {
-    if (!current || defusing || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
+    if (!current || defusing || (current.kind === 'bomb' && planting()) || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
     fp?.inspectHold?.(inspectKey); const r = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.(src) || 0 : 0;
     if (r < 0) return true;   // (F2: latched)
     if (!r && fp?.authored) { if (fp.inspectPending) { pendingInspect = true; return true; } return false; }
@@ -296,7 +302,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // release. The buttons held at the moment you let go pick the throw: both = medium, left = long, right = short.
   // Switching weapons, a menu or leaving the window cancels (cancelUtility).
   function nadeButton(btn, on, at) {
-    if (on) { if (nade.state === 'thrown' || nade.state === 'release' || defusing) return; nade.buttons.add(btn); if (nade.state === 'idle') { nade.state = 'priming'; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); } return; }
+    if (on) { if (nade.state === 'thrown' || nade.state === 'release' || defusing) return; nade.buttons.add(btn); if (nade.state === 'idle') { nade.state = 'priming'; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; inspecting = null; pendingInspect = false; loopSnd.stop();   /* (b11 inspect: the pin cuts an inspect at once — CS2's GLOBAL -> Attack 0.00 s, its sounds with it) */ if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); } return; }
     if (!nade.buttons.has(btn)) return; const held = new Set(nade.buttons); nade.buttons.delete(btn);
     const pick = held.size > 1 ? 'medium' : held.has(0) ? 'long' : 'short';
     if (nade.state === 'priming') { if (!nade.buttons.size || held.size > 1) nade.queued = pick; return; }   // let go early: thrown the moment the pin is out (CS2)
@@ -416,9 +422,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (current.kind === 'nade') return nadeButton(btn, on, at);
       // Left: a press fires now if the gun is ready; else a semi-automatic gun's press waits and fires the moment it is,
       // as long as the button is still held (CS2); an automatic one fires on while held (update).
-      if (btn === 0) { heldLeft = on; wantShot = false; if (!on) { letHammerGo(); return; } readMove(); advance(now()); if (!fire() && isFirearm(current) && left(current.id)[0] > 0) wantShot = true; return; }   // (an empty gun clicks once per press, as before: nothing to wait for)
+      if (btn === 0) { heldLeft = on; wantShot = false; if (!on) { letHammerGo(); return; } readMove(); const ct = clickAt(at); advance(ct); if (!fire(ct) && isFirearm(current) && left(current.id)[0] > 0) wantShot = true; return; }   // (an empty gun clicks once per press, as before: nothing to wait for)
       if (btn === 2 && !on) fanHeld = false;   // (v53 GUNS8: any right release ends the R8's fan, whatever is in hand)
-      if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); advance(now()); fire(); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
+      if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); const ct = clickAt(at); advance(ct); fire(ct); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
       if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading()) {
         // During the bolt: right click cancels an automatic re-scope, or asks for one (manual) when it is off.
         if (current.mode === 'bolt' && now() - lastShot < current.rateMs) { if (rescope) rescope = null; else rescope = { id: current.id, level: 1, at: lastShot + current.rateMs * .9, manual: true }; return; }
@@ -501,7 +507,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       // key at CS2's key moments, lowered at 2.4–3.0 s). Let go early: back to holding it (stopPlant); let go at the end it
       // is the plant completing — the pose stays until the bomb leaves your hands.
       { const pl = current.kind === 'bomb' && planting(), bs = bombSelf();
-        if (pl && !wasPlanting) { const e = bs && bs.plant >= 0 ? bs.plant : 0; plantT0 = now() - e; plantClip = !!fp?.plant?.(e); }
+        if (pl && !wasPlanting) { const e = bs && bs.plant >= 0 ? bs.plant : 0; plantT0 = now() - e; if (inspecting || pendingInspect) { inspecting = null; pendingInspect = false; fp?.cancelPending?.(); loopSnd.stop(); }   /* (b11 inspect: the plant takes over from an inspect — CS2's C4 graph GLOBAL -> Plant on action_c4_plant, the action replacing action_inspect; no F while it runs, inspectPress) */ plantClip = !!fp?.plant?.(e); }
         else if (!pl && wasPlanting) { if (plantClip && now() - plantT0 < PLANT_DONE_MS) fp?.stopPlant?.(); plantClip = false; }
         wasPlanting = pl; if (pl) plantLastT = (now() - plantT0) / 1000;
         if (current.kind !== 'bomb') plantE = 0; plantE += ((pl && !plantClip ? 1 : 0) - plantE) * Math.min(1, dt * 12);   /* (the bomb gone from your hands: the next weapon never inherits the lowered pose) */ if (plantE > .001) { plantPose(plantLastT, PP); kx += PP.kx * plantE; ky += PP.ky * plantE; kz += PP.kz * plantE; rx += PP.rx * plantE; rz += PP.rz * plantE; } }

@@ -75,8 +75,9 @@ body.gd-bars #ar-buy>div.bm-root{left:var(--gd-view-left,0px);top:var(--gd-view-
 #ar-buy .tile .pr s{margin-right:${u(6)};color:rgb(128,128,128);font-weight:400}
 #ar-buy .tile .cv{position:absolute;top:calc(50% + ${u(8)});transform:translateY(-50%);width:${u(20)};font:500 ${u(18)} 'Stratum2 Medium Condensed',${FC};font-stretch:condensed;font-style:normal;color:#000;text-align:center;z-index:1}#ar-buy .tile .cv.kevlar{left:${u(57)}}#ar-buy .tile .cv.helmet{left:${u(68)}}
 #ar-buy .card.own .tile{border-color:#fff}
-#ar-buy .card.poor .tile .pr{color:rgb(128,128,128)}
-#ar-buy .card.no .tile{background:rgba(43,43,43,.897);cursor:default}#ar-buy .card.no .tile:hover{filter:none}#ar-buy .card.no .tile .ic{background:rgb(64,64,64)}#ar-buy .card.poor .tile .pr,#ar-buy .card.no .tile .pr{transition:none}#ar-buy .card.no .tile .pic{filter:brightness(0) invert(.25)}#ar-buy .card.no .tile .nm,#ar-buy .card.no .tile .pr{color:rgb(128,128,128)}
+#ar-buy .tile .nm{transition:color .2s ease-out}#ar-buy .tile .ic{transition:background-color .2s ease-out}#ar-buy .tile .pic{transition:filter .2s ease-out}
+#ar-buy .card.poor .tile{background:rgba(43,43,43,.897)}#ar-buy .card.poor .tile .ic{background:rgb(64,64,64)}#ar-buy .card.poor .tile .pic{filter:brightness(0) invert(.25)}#ar-buy .card.poor .tile .nm,#ar-buy .card.poor .tile .pr{color:rgb(128,128,128)}#ar-buy .card.poor .tile .nm,#ar-buy .card.poor .tile .ic,#ar-buy .card.poor .tile .pic{transition:none}
+#ar-buy .card.no .tile{background:rgba(43,43,43,.897);cursor:default}#ar-buy .card.no .tile .ic{background:rgb(64,64,64)}#ar-buy .card.poor .tile .pr,#ar-buy .card.no .tile .pr{transition:none}#ar-buy .card.no .tile .pic{filter:brightness(0) invert(.25)}#ar-buy .card.no .tile .nm,#ar-buy .card.no .tile .pr{color:rgb(128,128,128)}
 #ar-buy .card.bought .tile{animation:bmBought .5s ease-in-out}@keyframes bmBought{from{filter:brightness(2)}to{filter:brightness(1)}}
 #ar-buy .undo{position:absolute;left:${u(8)};bottom:${u(5)};width:${u(20)};height:${u(20)};margin:0;padding:0;border:0;background:none;color:rgb(133,133,133);cursor:pointer;z-index:2}#ar-buy .undo:hover{color:#fff}#ar-buy .undo svg{width:100%;height:100%;display:block}#ar-buy .undo .um{display:block;width:100%;height:100%;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
 #ar-buy .swap{position:absolute;left:${u(6)};bottom:${u(4)};z-index:2;padding:0 ${u(4)};border:0;background:none;color:#fff;opacity:.4;font:600 ${u(14)} ${F};cursor:pointer}#ar-buy .swap:hover,#ar-buy .swap.on{opacity:1}
@@ -102,8 +103,11 @@ body.gd-bars #ar-buy>div.bm-root{left:var(--gd-view-left,0px);top:var(--gd-view-
 body.buy-open #gd-hud{z-index:45}body.buy-open #gd-hud #gd-scope,body.buy-open #gd-hud #gd-x,body.buy-open #gd-hud #gd-hp,body.buy-open #gd-hud #gd-wp>:not(.wl),body.buy-open #gd-hud .act,body.buy-open #gd-hud .tc{visibility:hidden}body.buy-open #game-notifications{z-index:43}
 `;
 
-// A tile's state (CS2 classes): 'no' (buywheel-cant-buy: side, limit, buy block — the reason), 'poor' (cant-afford: only
-// the price greyed; still clickable, the banner says how much is missing), 'own' (already-own: white border), ''.
+// A tile's state (CS2 classes): 'no' (buywheel-cant-buy: side, limit, buy block — the reason), 'poor' (cant-afford: drawn
+// greyed out with CS2's cant-buy look — dark tile, icon rgb(64,64,64), name and price rgb(128,128,128) (buymenu.vcss) — as
+// CS2 shows a gun you can't afford; still clickable: the banner says how much is missing), 'own' (white border), ''.
+// Live: arena-ui redraws on any money / gear change (bmSig, 4× a second) through morphInto, so the same nodes change class
+// and CS2's 0.2 s ease-out back to normal plays when the money rolls up (going grey is instant, as CS2's .wont-afford).
 // ctx: { price, money, owned, full (armour full), refusal (GD text: side / limit), block (GD text: buy time / zone), free }
 export function tileState(item, ctx = {}) {
   const why = ctx.block || ctx.refusal || '';
@@ -163,6 +167,15 @@ export function renderBuyMenu(model) {
     + `<div class="bm-body">${renderColumns(model)}</div><div class="bm-ground"></div></div>`
     + `<div class="bm-right"><div class="bm-fail hide"></div><div class="bm-desc"></div></div></div><div class="bm-nav">${renderNav(model.nav || { d: model.d })}</div>`;
 }
+// (b11 buy) Rewrite a part of the menu without replacing its nodes: same-shaped markup only changes attributes and text,
+// so class changes animate (CS2's price wash transition), the hovered tile stays hovered and images never reload.
+export function morphInto(el, html) { if (!el) return; const t = el.ownerDocument.createElement('template'); t.innerHTML = html; morphKids(el, t.content); }
+function morphKids(a, b) { const A = a.childNodes, B = b.childNodes; if (A.length !== B.length) { a.replaceChildren(...[...B]); return; } for (let i = B.length - 1; i >= 0; i--) morphNode(a, A[i], B[i]); }
+function morphNode(parent, x, y) { if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { parent.replaceChild(y, x); return; }
+  if (x.nodeType === 3) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; } if (x.nodeType !== 1) return;
+  for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+  for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+  morphKids(x, y); }
 // The info bar, written in place (only what changed). info: { free, money ('$1,234' digits), label, time, wide, min }
 const DIGITS = ' $0123456789';
 export function syncInfo(root, info) {

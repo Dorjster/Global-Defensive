@@ -105,12 +105,12 @@ B = await menu();
 check('the next buy menu: the SCAR-20 in rifle 5, no AWP (no reload)', B.cols[3]?.[4] === 'scar20' && !B.cols[3].includes('sniper'), JSON.stringify(B.cols[3]));
 check('…and the host follows: the AWP refused, the SCAR-20 sold', /not in your loadout/.test(await act({ type: 'loadout', primary: 'sniper' })) && !/not in your loadout|error/i.test(await act({ type: 'loadout', primary: 'scar20' })));
 await p.screenshot({ path: path.join(out, 'buy-after-midmatch-edit.png') });
-// the knife slot (in a match): the Team menu's skins chooser
+// the knife slot (in a match too): its kind and finishes on the Loadout screen itself (b11: gd-loadout-skins.js)
 await p.evaluate(() => __infra.lab.arenaUI.buy(false)); await p.waitForTimeout(200);
 if (!await p.evaluate(() => !!document.querySelector('#gd-menu [data-gm="loadout"]'))) { await p.keyboard.press('Escape'); await p.waitForTimeout(400); }
 await p.evaluate(() => document.querySelector('#gd-menu [data-gm="loadout"]').click()); await p.waitForFunction(() => document.querySelector('#gd-loadout .lo-team.on'), null, { timeout: 60000 }); await p.waitForTimeout(300);
 await p.evaluate(() => document.querySelector('#gd-loadout .lo-team.on [data-lo-row="knife"]').click()); await p.waitForTimeout(500);
-check('the knife slot opens the match\'s skins chooser (Team menu → Skins)', await p.evaluate(() => document.getElementById('gd-loadout').hidden && !document.getElementById('ar-team').hidden && !!document.getElementById('sk-root')));
+check('the knife slot opens its kinds and finishes on the Loadout screen', await p.evaluate(() => !document.getElementById('gd-loadout').hidden && !!document.querySelector('#gd-loadout .lk-kn [data-lk-knife]') && !!document.querySelector('#gd-loadout .lk-grid')));
 await p.evaluate(() => __infra.lab.arenaUI.teamMenu(false)); await p.waitForTimeout(200);
 check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 console.log(`${ok}/${n} passed`); await b.close(); server.kill(); process.exit(ok === n ? 0 : 1);

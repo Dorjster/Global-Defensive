@@ -480,3 +480,12 @@ body.gd-lo #start-screen .ss-sub,#start-screen.ss-lo .ss-sub{-webkit-backdrop-fi
 #gd-menu .gm-invite{font:600 14px/1.5 var(--ui-font)}
 
 @media (prefers-reduced-motion:reduce){#start-screen *,#start-screen .ss-bg-grad,#gd-menu *{animation:none!important;transition:none!important}}
+
+/* b11 settings: CS2's settings pages (gd-settings-pages.js) — the tabs centred along the top as CS2's content-navbar, Advanced video folded */
+#campaign-panel #cp-nav:has([data-stab]){justify-content:center;gap:2px}
+#cp-nav [data-stab]{text-align:center;justify-content:center;text-transform:uppercase;letter-spacing:.06em;font-size:13px;color:#b9c9d0}
+#cp-nav [data-stab][aria-pressed=true]{color:#fff}
+#campaign-panel details.gd-adv{margin:14px 0 6px;border:1px solid var(--cp-line);border-radius:8px;padding:8px 12px}
+#campaign-panel details.gd-adv>summary{cursor:pointer;font-weight:600;color:#c3d5dd;padding:4px 0}
+#campaign-panel details.gd-adv[open]>summary{margin-bottom:10px}
+#campaign-panel .gd-autoq button{padding:4px 10px;margin-left:6px;font-size:12px}

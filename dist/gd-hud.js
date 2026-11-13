@@ -53,7 +53,8 @@ import { loadHudPrefs, hudColorOf, PLAYER_COLORS, PLAYER_LETTERS, TEAM_COLOR } f
 import { createHudAlerts } from './gd-hud-alerts.js';
 import { matchStats, ctlBy, actState, readAct } from './arena-defuse.js';   // (HUD parity: the round's damage report — the host's own; a LAN client's copy is combat.ms)
 import { roundDamageFor } from './gd-round-panel.js';
-import { SKULL_URL } from './gd-kill-kind.js';   // (CS2's centre-top messages: the plant, the defuse, a draw, match point, warmup…)
+import { SKULL_URL } from './gd-kill-kind.js';
+import { createBombBar, previewFor, PREVIEW_CSS } from './gd-c4-preview.js';   // (b11 c4hud: CS2's ExpectedBombHealthBar — the planted bomb's damage on the health bar)   // (CS2's centre-top messages: the plant, the defuse, a draw, match point, warmup…)
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 // Each grenade's own mark, and the key that draws it (slots 6–10: input.js; the two fire grenades share slot 10).
@@ -169,7 +170,7 @@ html body:has(#gd-hud.cs2:not([hidden])) #game-notifications{left:calc(var(--gd-
 const MOVE_S = { scoped: false };
 // v53 PERF4X: the crosshair gap's CSS values, made once (the gap is a whole number of pixels, 0 … 40).
 const XG_PX = Array.from({ length: 41 }, (_, i) => i + 'px');
-export function createGdHud({ world, name, weapons, recoil, fov, move, active, spectating = () => false, watched = () => null }) {   // (spectating / watched: lab.js — dead and watching a team mate, CS2's in-eye; the watched player's key)
+export function createGdHud({ world, name, weapons, recoil, fov, move, active, spectating = () => false, watched = () => null, where = () => null, feet = () => null, watchedAt = () => null }) {   /* (where: your eye, camera.position; watchedAt: the watched player's { x, y (eye), z, fy (feet) } — b11 c4hud) */   // (spectating / watched: lab.js — dead and watching a team mate, CS2's in-eye; the watched player's key)
   let tW = null, tS = null, tK = -1, tC = '', tTitle = '';   // (the weapon title, made again only when the weapon, its skin or the host's CS2 catalogue — the finish names — changes)
   const css = document.createElement('style'); css.textContent = CSS_TEXT() + `
 #gd-x{position:absolute;inset:0}#gd-x i{position:absolute;background:#7dff8e;box-shadow:0 0 1px #000,0 0 2px #000}#gd-x .t,#gd-x .b{width:2px;height:7px;left:-1px}#gd-x .l,#gd-x .r{height:2px;width:7px;top:-1px}#gd-x .c{width:2px;height:2px;left:-1px;top:-1px}#gd-x[hidden]{display:none}
@@ -191,6 +192,11 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     ammoBox: $('#gd-wp .ammo'), ammo: $('#gd-wp .ammo .num'), res: $('#gd-wp .reserve b'), resBox: $('#gd-wp .reserve'), clip: $('#gd-wp .clip i'), name: $('#gd-wp .name'), util: $('#gd-wp .nades'), bk: $('#gd-wp .bombKit'),
     money: $('#gd-hud .money b'), dm: $('#gd-hud .money .dm'), moneyBox: $('#gd-hud .money'), tc: $('#gd-hud .tc'), timer: $('#gd-hud .timer'), timerB: $('#gd-hud .timer b'), sCT: $('#gd-hud .scoreCT'), sT: $('#gd-hud .scoreT'), aCT: qs0('#gd-hud .aliveCT b'), aT: qs0('#gd-hud .aliveT b'),
     act: $('#gd-hud .act'), actLb: $('#gd-hud .act .lb'), actSec: $('#gd-hud .act .sec'), actBar: $('#gd-hud .act .bar i'), x: $('#gd-x'), scope: $('#gd-scope'), xt: $('#gd-x .t'), xb: $('#gd-x .b'), xl: $('#gd-x .l'), xr: $('#gd-x .r'), xc: $('#gd-x .c') };
+  // b11 c4hud: CS2's ExpectedBombHealthBar over the health bar (gd-c4-preview.js); the watched player's under the spectator's numbers.
+  css.textContent += PREVIEW_CSS('#gd-hpbar') + PREVIEW_CSS('#gd-sp-bb') + '\n#gd-sp-bb{position:fixed;left:24px;bottom:12px;width:130px;height:8px;z-index:37;pointer-events:none;border:1px solid #000;box-sizing:border-box;background:linear-gradient(270deg,#ff00001a,#f00 50%,#f00);opacity:0;transition:opacity .3s}#gd-sp-bb.on{opacity:1}#gd-sp-bb>i{display:block;height:100%;width:100%;background:#fff;transform-origin:0 50%;transition:transform .15s}';
+  const bombBar = createBombBar($('#gd-hpbar')), BB_AT = { x: 0, fy: 0, z: 0 }, BB_EYE = 64.0626 * 2.54 / 16.5, BB_DUCK = 46.045 * 2.54 / 16.5; let spBB = null, spBBon = false, spHp = -1;   // (the eye over the feet, standing / crouched: arena-move.js EYE_GD)
+  const spBombBar = () => { if (spBB || typeof document?.createElement !== 'function' || !document.body?.appendChild) return spBB; const w = document.createElement('div'); w.id = 'gd-sp-bb'; w.innerHTML = '<i></i>'; document.body.appendChild(w); spBB = createBombBar(w); spBB.box = w; spBB.fill = w.firstChild; return spBB; };
+  const spBomb = v => { if (!v && !spBBon) return; const B = v ? spBombBar() : spBB; if (!B?.box) return; B.update(v); if (!!v !== spBBon) { spBBon = !!v; B.box.className = v ? 'on' : ''; } if (v && v.upper !== spHp) { spHp = v.upper; B.fill.style.transform = `scaleX(${v.upper / 100})`; } };
   const qs = (e, sel) => e?.querySelector?.(sel) || e, kids = e => e?.children ? [...e.children] : [];   // (tolerant of the tests' page stubs)
   const ROWS = [null, ...[1, 2, 3].map(s => { const r = $('#gd-wp .r' + s); return { r, ic: qs(r, '.ic'), nm: qs(r, '.nm') }; })];
   const AV = { ct: [...document.querySelectorAll('#gd-hud .avatarsCT .av')], t: [...document.querySelectorAll('#gd-hud .avatarsT .av')] };
@@ -315,7 +321,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
     // Tests: the boxes as laid out now (CSS px), by name.
     rect(name) { const e = { health: els.hp, healthBar: $('#gd-hpbar'), armor: els.armBox, ammo: els.ammoBox, reserve: els.resBox, money: els.moneyBox, timer: els.timer, scoreCT: els.sCT, scoreT: els.sT, avatarsCT: $('#gd-hud .avatarsCT'), avatarsT: $('#gd-hud .avatarsT'), wpn1: ROWS[1].r, wpn2: ROWS[2].r, wpn3: ROWS[3].r, nades: els.util, bombKit: els.bk }[name]; return e?.getBoundingClientRect?.() || null; },
     update() {
-      const g = world.operations.game, act = g.mode === 'arena' && active(), dead = !act && g.mode === 'arena' && spectating(), sp = dead && !!g.combat?.d, dc = dead && !sp, on = act || sp || dc; if (root.hidden === on) root.hidden = !on; alerts.update(act || sp, g, hostNow()); if (!on) return;
+      const g = world.operations.game, act = g.mode === 'arena' && active(), dead = !act && g.mode === 'arena' && spectating(), sp = dead && !!g.combat?.d, dc = dead && !sp, on = act || sp || dc; if (root.hidden === on) root.hidden = !on; alerts.update(act || sp, g, hostNow()); if (spBBon && !sp) spBomb(null); if (!act) bombBar.update(null); if (!on) return;   /* (b11 c4hud review: your own bomb bar off once you are dead / out — it is not left on under the spectator's view) */
       // (v53 FEEDBACK final) dc: dead in a respawn mode (Deathmatch, practice: no combat.d) — the death cam until you respawn. Only CS2's
       // damage indicator shows (class dc: the boxes, the crosshair, the scope and the hit marker hidden; the alerts as before), so the hit
       // that killed you keeps its red segments through their fade (before, the HUD — the indicator in it — went display:none the next frame).
@@ -323,12 +329,15 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
       if (dc) { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); return; }
       if (sp !== spOn) { spOn = sp; root.classList.toggle('sp', sp); slow = 0; }   // (dead, watching: only the team counter — CS2 keeps it; the watched player's numbers are the spectate view's)
       if (sp) { const tn = performance.now(); if (tn - slow > 200) { slow = tn; teamCounter(g, name()); } timer(g); progress(g, watched());
+        { const k = watched(), w = k ? watchedAt() : null; let v = null; if (w) { BB_AT.x = w.x; BB_AT.z = w.z; BB_AT.fy = Number.isFinite(w.fy) ? w.fy : w.y - BB_EYE; v = previewFor(g, w.name || k, BB_AT, hostNow(), hpOf, armorOf); } spBomb(v); }   // (b11 c4hud: the watched player's bomb damage, CS2's spectator sees the watched HUD)
         { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); }   // (v53 FEEDBACK: dead too. The killing hit itself is normally taken in the live branch — lab.js runs this before spectator.update, so its first frame is still active — this is for a record that comes a frame later; and, while you watch a team mate in-eye, the hits round them are heard placed (onlookers' CS2 Damage* / Death* .Onlooker, from the listener at their eyes) — CS2's spectator hears the game where the watched player is; its files don't say more)
         return; }
       { const nm = name(); if (nm !== fbName) { fbName = nm; fbKey = key(nm); } fb.update(g, fbKey, hostNow()); }   // (v53 S3: hurt sounds, arcs, onlookers' headshots)
       const me = name(), hp = hpOf(g, me), arm = armorOf(g, me), w = weapons.current, d = g.combat?.d;
       // Health: the number, the bar, the low glow (≤ 20, CS2's HUD--health--low) and a jitter on each loss.
       if (hp !== hpN) { if (hp < hpN && hpN >= 0) { els.hpBox.className = 'health hp' + (hp <= 20 ? ' low' : '') + ((dmPar ^= 1) ? ' hit' : ' hit2'); } else els.hpBox.className = 'health hp' + (hp <= 20 ? ' low' : ''); hpN = hp; els.hp.textContent = hp; els.bar.style.transform = `scaleX(${Math.max(0, hp) / MAX_HP})`; }
+      // b11 c4hud: the planted bomb's damage where you stand (CS2's ExpectedBombHealthBar) — your body's centre as the host measures it (feet + 36 HU).
+      { const e = where(); let v = null; if (e) { BB_AT.x = e.x; BB_AT.z = e.z; { const f = feet(); BB_AT.fy = Number.isFinite(f) ? f : e.y - (move?.()?.ducked ? BB_DUCK : BB_EYE); } v = previewFor(g, me, BB_AT, hostNow(), hpOf, armorOf); } bombBar.update(v); }
       // Armour: shown only above 0 (CS2), the helmet icon when there is one.
       { const sig = (arm.kevlar | 0) * 2 + (arm.helmet ? 1 : 0); if (sig !== armSig) { armSig = sig; els.armBox.className = 'armor arm' + (arm.kevlar ? ' on' : ''); els.arm.textContent = arm.kevlar | 0; els.armIco.style.setProperty('--m', `url('${(arm.helmet ? HUDI?.('armor_helmet') : HUDI?.('armor')) || (arm.helmet ? OWN.helmet : OWN.shield)}')`); } }
       // Ammo: magazine big, "| reserve" small with the bullet icon, the clip bar; red glow at ≤ 20 % of the magazine.

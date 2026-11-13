@@ -9,11 +9,11 @@
 //   NADE_MESH_ONLY=1 …: only (re)write the grenades' triangle mesh into the map file already there (its grids kept).
 //   HEADER_ONLY=1 …: only bring the header of the map file already there up to v52 (its spawns' enabled / priority /
 //   name, modeOff) — everything else kept byte for byte; the file before goes to ~/CS2-extract/backup/<id>-before-v52.bsp.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
 import { meshSolids } from '../../dist/mesh-solids.js';
 import { surfaceOf, SURFACES } from '../../dist/map-light.js';
 import { surfaceName as cs2Surface, SURFACE_HASH, MAT_SURFACE } from '../../dist/gd-surface-props.js';
-import { relabelFromSidecar } from './phys-surfaces.mjs';
+import { relabelFromSidecar, attrFlags, NOPLAYER, NOGRENADE } from './phys-surfaces.mjs';
 import { radarMask } from './radar-mask.mjs'; import { buildNadeMesh, cs2mBodyEnd } from './nade-mesh.mjs'; import { modeProps } from './mode-props.mjs';
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), [id, dir, outDir = path.join(repo, 'user-maps')] = process.argv.slice(2);
 if (!id || !dir) { console.log('usage: node tools/maps/import-cs2-map.mjs <id> <export dir> [out dir]'); process.exit(1); }
@@ -36,6 +36,11 @@ const join = list => { const n = list.reduce((s, m) => s + m.pos.length, 0), pos
 function readEnts(file) { return readFileSync(file, 'utf8').split(/\n====\d+====\n/).map(b => { const kv = {}; for (const line of b.split('\n')) { const m = /^(\S+)\s+(.*)$/.exec(line.trim()); if (m && !(m[1] in kv)) kv[m[1]] = m[2].trim().replace(/^"(.*)"$/, '$1'); } return kv; }).filter(e => e.classname); }
 const vec3 = s => (String(s || '').match(/-?[\d.]+(e-?\d+)?/g) || []).slice(0, 3).map(Number);
 const meshes = readGlb(path.join(dir, 'world_physics_physics.glb')), ents = readEnts(path.join(dir, 'ents.txt')), bounds = JSON.parse(readFileSync(path.join(dir, 'ent_bounds.json'), 'utf8'));
+// Whom each triangle is not solid to (CS2's collision attributes — phys-surfaces.mjs --attrs, world_physics_attrs.json): a
+// bullets-only detail mesh is no wall for players (Cache's vents and the 613 "panes" of its bullets-only mesh were); per
+// mesh a byte a triangle (NOPLAYER | NOGRENADE), kept in step when the panes' triangles leave a mesh (below).
+attrFlags(meshes, dir).forEach((F, i) => { meshes[i].attr = F; });
+const without = (m, bit) => { const F = m.attr; if (!F || !F.some(f => f & bit)) return m; const keep = []; for (let t = 0; t < F.length; t++) if (!(F[t] & bit)) keep.push(m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]); return { name: m.name, pos: m.pos, idx: Uint32Array.from(keep) }; };
 // The map's own entities (export_ents.py → entities.json): solid props and brush walls join the collision; doors and
 // breakables become the game's movers (bsp-map.js: a door opens with E, a grate or a pane breaks); placed as Source does
 // (angles: pitch, yaw, roll; then the origin).
@@ -49,12 +54,31 @@ const entList = existsSync(path.join(dir, 'entities.json')) ? JSON.parse(readFil
 // a breakable here, not a wall for good. The look has no node of its own for it: the game takes its meshes by its box
 // (look 'bounds': cs2-render.js).
 for (const e of entList) if (e.kind === 'solid' && /nuke_vent_slats/.test(e.model || '')) { e.kind = 'break'; e.health = 25; e.lookBounds = true; }
+// Every other solid prop CS2 breaks (b11 maps · entries): its model's prop_data has health and break pieces — Cache's two
+// vent covers (models/de_cache_s2/newvent: prop_data health 1, ten pieces, @OnBreak Cache.VentBreak) closed its vent
+// for good. Read from the model itself (Source2Viewer-CLI, the DATA block of <model>_c in the map's vpk or pak01);
+// Each joins the map's movers after the ones the look already names (its look: the meshes in its box, as Nuke's grille —
+// cs2-render.js). A breakable window prop (Nuke's nuke_window_*, Anubis' anubis_window_*: a 1-unit glass slab, prop_data
+// health 1) is a glass pane like the world's (pane: its look the look's glass in its box): it was a wall for players for
+// good — the pane cs2-map.js adds there broke and the slab stayed (Nuke's Observation windows over B, which CS2's hull
+// crouch-jumps through once broken).
+const propBreak = model => { const H = process.env.CS2_EXTRACT || path.join(os.homedir(), 'CS2-extract'), X = process.env.S2V || path.join(H, 'tools', 's2v', 'Source2Viewer-CLI'), G = process.env.CS2_GAME || path.join(H, 'game', 'game', 'csgo');
+  if (!existsSync(X)) return null; for (const vpk of [path.join(G, 'maps', `de_${id}.vpk`), path.join(G, 'pak01_dir.vpk')]) { if (!existsSync(vpk)) continue; let t = ''; try { t = execFileSync(X, ['-i', vpk, '-f', model + '_c', '-b', 'DATA'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { continue; }
+    if (!/Data for block "DATA"/.test(t)) continue;   // (not in this package)
+    const pd = /prop_data\s*=\s*\{([^}]*)\}/.exec(t); if (!pd) return null; const hp = +(/\bhealth\s*=\s*(-?[\d.]+)/.exec(pd[1])?.[1] ?? 0); return hp > 0 && /break_list\s*=\s*\[\s*\{/.test(t) ? hp : null; } return null; };
+{ const seen = new Map(); for (const e of entList) { if (e.kind !== 'solid' || !e.physics || !/\.vmdl$/.test(e.model || '') || /lantern|lamp|light/i.test(e.model)) continue;   // (hanging lanterns: no way through)
+  if (!seen.has(e.model)) seen.set(e.model, propBreak(e.model)); const hp = seen.get(e.model); if (!hp) continue; e.kind = 'break'; e.health = hp; e.late = true; if (/glass|window/i.test(e.model)) { e.glass = true; e.paneProp = true; } else e.lookBounds = true; }
+  const late = entList.filter(e => e.late); if (late.length) console.log(`  breakable props (their prop_data): ${late.map(e => path.basename(e.model) + ' ' + e.health).join(', ')}`); }
+// A func_button CS2 makes non-solid (spawnflags 16384 — Nuke's vent button, a sheet over the vent's whole opening: its
+// grille is opened by +use on it, players pass through it): no collision (export_ents files every button solid).
+for (const e of entList) if (e.kind === 'solid' && e.class === 'func_button') { const o = e.origin || [0, 0, 0], src = ents.find(x => x.classname === 'func_button' && (q => q.length === 3 && Math.hypot(q[0] - o[0], q[1] - o[1], q[2] - o[2]) < 1)(vec3(x.origin)));
+  if (src && (+src.spawnflags & 16384)) e.kind = 'look'; }
 const solidEnts = entList.filter(e => e.kind === 'solid' && e.physics).flatMap(e => placed(readGlb(e.physics), e));
 // Every window breaks (shots, a knife, an HE's blast, any grenade thrown into it): each piece of CS2's glass collision
 // (its triangles joined where they share corners) shaped like a pane — thin (≤ 12 units), 12 to 400 units across, a few
 // hundred triangles at most — becomes a breakable pane (glass, one hit), its triangles out of the players' and grenades'
 // collision (the pane's own box stands for them until it breaks). Bottles and glass that isn't pane-shaped stay as they are.
-const glassPanes = []; let backedN = 0, doorN = 0; { const isGlass = m => /^physics_(group|window|passbullets)_glass$/.test(m.name);
+const glassPanes = []; let backedN = 0, doorN = 0, noplayerN = 0; { const isGlass = m => /^physics_(group|window|passbullets)_glass$/.test(m.name);
   // (a window with a wall right behind it — glass over plaster, a painted building front — is no window: broken, the wall
   // would show, and its gap could open the wall. Five points over the pane, 10 units out either way along its thin side:
   // a surface of the rest of the collision there and it stays as it is)
@@ -78,12 +102,13 @@ const glassPanes = []; let backedN = 0, doorN = 0; { const isGlass = m => /^phys
       p.tris.push(t); for (let c = 0; c < 3; c++) { const v = m.idx[t * 3 + c]; for (let k = 0; k < 3; k++) { p.lo[k] = Math.min(p.lo[k], m.pos[v * 3 + k]); p.hi[k] = Math.max(p.hi[k], m.pos[v * 3 + k]); } } }
     const drop = new Uint8Array(nt);
     for (const p of pieces.values()) { const e = [0, 1, 2].map(k => p.hi[k] - p.lo[k]).sort((a, b) => a - b); if (e[0] > 12 || e[1] < 12 || e[2] > 400 || p.tris.length > 300) continue;
+      if (m.attr && p.tris.every(t => m.attr[t] & NOPLAYER)) { noplayerN++; continue; }   // (bullets-only glass — CS2 keeps no player out with it: no pane box for players)
       if (backed(p.lo, p.hi)) { backedN++; continue; }
       // (glass standing on a floor, door-high, is a doorway — Cache's CT spawn, an open doorway in the look with invisible
       // glass in the collision — no window: it stays as it was, the doorway as walkable as before)
       { const mid = [(p.lo[0] + p.hi[0]) / 2, (p.lo[1] + p.hi[1]) / 2, p.lo[2] + .5]; if (p.hi[2] - p.lo[2] >= 80 && hitRay(mid, [0, 0, -1], 8)) { doorN++; continue; } }
       glassPanes.push({ mins: p.lo.map(v => +v.toFixed(2)), maxs: p.hi.map(v => +v.toFixed(2)) }); for (const t of p.tris) drop[t] = 1; }
-    if (drop.some(Boolean)) { const keep = []; for (let t = 0; t < nt; t++) if (!drop[t]) keep.push(m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]); m.idx = Uint32Array.from(keep); } } }
+    if (drop.some(Boolean)) { const keep = [], kf = []; for (let t = 0; t < nt; t++) if (!drop[t]) { keep.push(m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]); if (m.attr) kf.push(m.attr[t]); } m.idx = Uint32Array.from(keep); if (m.attr) m.attr = Uint8Array.from(kf); } } }
 // (a grid over the panes, 64 units a cell: the grenades' triangles inside one are its own — left out, below)
 const paneGrid = new Map(); glassPanes.forEach((g, i) => { for (let x = Math.floor((g.mins[0] - 2) / 64); x <= Math.floor((g.maxs[0] + 2) / 64); x++) for (let y = Math.floor((g.mins[1] - 2) / 64); y <= Math.floor((g.maxs[1] + 2) / 64); y++) { const k = x + ',' + y; (paneGrid.get(k) || paneGrid.set(k, []).get(k)).push(i); } });
 const inPane = (x, y, z) => { for (const i of paneGrid.get(Math.floor(x / 64) + ',' + Math.floor(y / 64)) || []) { const g = glassPanes[i]; if (x >= g.mins[0] - 2 && x <= g.maxs[0] + 2 && y >= g.mins[1] - 2 && y <= g.maxs[1] + 2 && z >= g.mins[2] - 2 && z <= g.maxs[2] + 2) return true; } return false; };
@@ -91,8 +116,9 @@ const inPane = (x, y, z) => { for (const i of paneGrid.get(Math.floor(x / 64) + 
 const isLadder = m => /ladder/.test(m.name), isSky = m => /physics_sky/.test(m.name);
 // Players: everything but grenade clips and ladders; grenades: everything but player clips, ladders and the sky (a high
 // lob comes back down) — fences and grates stop them too (they only let bullets through).
-const players = join([...meshes.filter(m => !/grenadeclip/.test(m.name) && !isLadder(m)), ...solidEnts.filter(m => !/grenadeclip/.test(m.name))]);
-const nades = join([...meshes.filter(m => !/playerclip/.test(m.name) && !isLadder(m) && !isSky(m)), ...solidEnts.filter(m => !/playerclip/.test(m.name))]);
+// (and neither takes the triangles CS2 makes not solid to it: collision attributes, above)
+const players = join([...meshes.filter(m => !/grenadeclip/.test(m.name) && !isLadder(m)).map(m => without(m, NOPLAYER)), ...solidEnts.filter(m => !/grenadeclip/.test(m.name))]);
+const nades = join([...meshes.filter(m => !/playerclip/.test(m.name) && !isLadder(m) && !isSky(m)).map(m => without(m, NOGRENADE)), ...solidEnts.filter(m => !/playerclip/.test(m.name))]);
 // The grenades' own collision as triangles (nade-mesh.mjs, dist/nade-mesh.js): the world's from nade_mesh.bin (made by
 // ~/CS2-extract/build/nade_mesh.py: the same surfaces, flat stretches merged, the finest detail within a unit) and the
 // solid entities' as they are. None without nade_mesh.bin (the grid stands in, as before).
@@ -155,18 +181,18 @@ const lookBox = file => { if (!file) return []; const b = readFileSync(file), n 
   if (!Number.isFinite(lo[0])) return []; const M = 39.3701, pos = new Float32Array(24); let i = 0; for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) { pos[i++] = x * M; pos[i++] = z * M; pos[i++] = y * M; }
   return [{ name: 'look', pos, idx: new Uint32Array(0) }]; };
 const moverLooks = [];
-for (const e of entList.filter(e => (e.kind === 'door' || e.kind === 'break') && (e.physics || e.look))) {
+for (const e of [...entList.filter(e => !e.late), ...entList.filter(e => e.late)].filter(e => (e.kind === 'door' || e.kind === 'break') && (e.physics || e.look))) {
   // (no collision file: its look's bounds — a door's look is in metres, across = x, along = z, up = y — as a box)
   const src = e.physics ? readGlb(e.physics) : lookBox(e.look), pm = placed(src, e); let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const m of pm) for (let i = 0; i < m.pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[i + k]); hi[k] = Math.max(hi[k], m.pos[i + k]); }
   if (!Number.isFinite(lo[0])) continue;
   const hinge = e.kind === 'door' ? e.origin : [0, 0, 0]; models.push({ mins: lo.map((v, k) => v - hinge[k]), maxs: hi.map((v, k) => v - hinge[k]) });
   out.push(e.kind === 'door' ? { classname: 'func_door_rotating', model: '*' + (models.length - 1), origin: hinge.join(' '), distance: String(e.distance || 90), speed: String(e.speed || 0), spawnflags: '0', cs2: e.model }
-    : { classname: 'func_breakable', model: '*' + (models.length - 1), origin: '0 0 0', material: e.glass ? '0' : '2', health: String(Math.max(1, e.health || 1)), spawnflags: '0', cs2: e.model, ...(e.lookBounds ? { look: 'bounds' } : {}) });
-  moverLooks.push({ ent: out.length - 1, kind: e.kind, look: e.look, physics: e.physics, origin: e.origin, angles: e.angles, scale: e.scale, through: !!e.lookBounds }); }
+    : { classname: 'func_breakable', model: '*' + (models.length - 1), origin: '0 0 0', material: e.glass ? '0' : '2', health: String(Math.max(1, e.health || 1)), spawnflags: '0', cs2: e.model, ...(e.lookBounds || e.paneProp ? { look: 'bounds' } : {}), ...(e.paneProp ? { pane: 1, window: 1 } : {}) });   // (window: CS2's window layer — their slab is physics_window_glass: a grenade breaks it and flies on, arena-nades.js)
+  moverLooks.push({ ent: out.length - 1, kind: e.kind, look: e.paneProp ? undefined : e.look, physics: e.paneProp ? undefined : e.physics, origin: e.origin, angles: e.angles, scale: e.scale, through: !!e.lookBounds }); }   // (a window prop: a pane — the look's glass in its box, no node of its own)
 // The panes (above): breakables after the map's own movers (their numbers unchanged — the look's mover nodes are named by them).
 for (const g of glassPanes) { models.push({ mins: g.mins, maxs: g.maxs }); out.push({ classname: 'func_breakable', model: '*' + (models.length - 1), origin: '0 0 0', material: '0', health: '1', spawnflags: '0', look: 'bounds', pane: 1 }); moverLooks.push({ ent: out.length - 1, kind: 'break', through: false }); }
-if (glassPanes.length || backedN || doorN) console.log(`  windows: ${glassPanes.length} glass panes made breakable, ${backedN} with a wall right behind and ${doorN} in doorways left as they are`);
+if (glassPanes.length || backedN || doorN || noplayerN) console.log(`  windows: ${glassPanes.length} glass panes made breakable, ${backedN} with a wall right behind, ${doorN} in doorways and ${noplayerN} not solid to players left as they are`);
 // Physics props (pots, cans, bottles, stools, cinder blocks — prop_physics): no collision for players (CS2 pushes them
 // about); the game moves their look (cs2-render.js / arena-physprops.js). Each: where it stands and its box (Hammer).
 const props = [];
@@ -283,7 +309,14 @@ const LOOK = lookFloors(path.join(dir, 'world2', 'world.glb'));
 // (clips and sound blockers say nothing: their floors take their neighbours' in the game).
 const surfClass = (x, y, top, g) => { const nm = LOOK?.(x, y, top); if (nm) return surfaceOf(nm); const pg = SURF[g]; return g === 255 || !pg || /clip|block|pass|sky|default|unknown/.test(pg) ? 255 : surfaceOf(pg); };   // (no face of the look there — collision only, under or outside the play space: the collision's group)
 const underFlatPane = (x, y, z) => { for (const i of paneGrid.get(Math.floor(x / 64) + ',' + Math.floor(y / 64)) || []) { const g = glassPanes[i]; if (g.maxs[2] - g.mins[2] <= 2 && x >= g.mins[0] - 2 && x <= g.maxs[0] + 2 && y >= g.mins[1] - 2 && y <= g.maxs[1] + 2 && z >= g.mins[2] - 12 && z <= g.maxs[2] + 2) return true; } return false; };   // (a floor at most 12 under a flat window, or just over it)
-const DEEP = 60; let deepN = 0, voidN = 0, outN = 0, dryN = 0, realN = 0, landN = 0, glassN = 0;
+const DEEP = 60; let deepN = 0, voidN = 0, outN = 0, dryN = 0, realN = 0, landN = 0, glassN = 0, steepN = 0;
+// A line's top on a near-vertical face (the solid without its wall cells, 2 units either way along x and along y: the
+// three heights in a line, rising more than 3 units a unit — 72°): a face no body stands on, not a floor (a step's edge,
+// where the middle height is one of the other two, is no such face).
+const steepTop = (S, x, y, tp) => { const top = (px, py) => { let b = null; for (const s of S.solidSpans(px, py, tp - 80, tp + 40, true)) if (s[1] < tp + 39 && (b === null || Math.abs(s[1] - tp) < Math.abs(b - tp))) b = s[1]; return b; };
+  const m = top(x, y); if (m === null) return false;
+  for (const [dx, dy] of [[2, 0], [0, 2]]) { const a = top(x - dx, y - dy), b = top(x + dx, y + dy); if (a === null || b === null) continue; const d = Math.abs(b - a); if (d / 4 > 3 && d < 60 && Math.abs(m - (a + b) / 2) < d / 4) return true; } return false; };
+
 // By a ladder's top (within 64 units of it, a floor from a body's height under its top to a step over it): its landing.
 const ladderTopNear = (x, y, z) => ladderBoxes.some(L => x > L.mins[0] - 64 && x < L.maxs[0] + 64 && y > L.mins[1] - 64 && y < L.maxs[1] + 64 && z > L.maxs[2] - 76 && z < L.maxs[2] + 14);
 // The play space: CS2's radar of the map (radar-mask.mjs; export/radar, extracted from the game), 128 units round its
@@ -326,6 +359,10 @@ function grid(soup, ladderCut = false, pens = false) { const F = openFlags(soup)
         // (nor a floor under a window lying flat — Nuke's B site: a clip slab under its floor windows; the look's glass is
         // not counted as drawn, so it read as a floor over nothing and filled solid up to B's ceiling, pillars all over B)
         if (underFlatPane(x, y, tp)) { glassN++; continue; }
+        // (nor the top of a near-vertical face — no floor anyone stands on: Nuke's clip ramp beside the rafters beam over A,
+        // 104 up over 12 across; filled, it stood 160 units up to the clip at z 32 once the bullets-only flange over it left
+        // the players' layer — b11 maps · entries review)
+        if (steepTop(S, x, y, tp)) { steepN++; continue; }
         if (!LOOK.drawnIn(x, y, tp - 200, tp + 12)) { sp[k] = [sp[k][0], k + 1 < sp.length ? sp[k + 1][1] : Z1, k + 1 < sp.length ? sp[k + 1][2] : 255]; if (k + 1 < sp.length) sp.splice(k + 1, 1); k--; voidN++; } }
       // (the floor you step onto at the ladder's top — a top within a body's height under it with room to stand over it —
       // stays, its top 16 units: cleared, Nuke's vent shaft, roofs and Heaven had nothing to step off onto)
@@ -333,7 +370,7 @@ function grid(soup, ladderCut = false, pens = false) { const F = openFlags(soup)
       for (const k of cuts) if (!k.fill && x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1) sp = sp.flatMap(([b, tp, g], j) => tp <= k.z0 || b >= k.z1 ? [[b, tp, g]] : [...(b < k.z0 ? [[b, k.z0, 255]] : []), ...(tp > k.z1 ? [[k.z1, tp, g]] : tp >= k.top - 64 && (sp[j + 1]?.[0] ?? Z1) - tp >= 54 ? [[Math.max(b, k.z0, tp - 16), tp, g]] : [])]);
       for (const [b, tp, g] of sp) { vals.push(Math.max(-32768, Math.round(b * 2)), Math.min(32767, Math.round(tp * 2))); surf.push(ladderCut ? surfClass(x, y, tp, g ?? 255) : pens ? Math.max(0, penOf(g ?? 255)) : 255); } offs[r * cols + c + 1] = vals.length; }
     if (Date.now() - t > 5000) { t = Date.now(); console.log(`  ${Math.round(100 * r / rows)}%`); } }
-  if (ladderCut && deepN) console.log(`  deep water: ${deepN} lines walled off`); if (ladderCut && dryN) console.log(`  dry land over water kept open: ${dryN} lines`); if (ladderCut && voidN) console.log(`  floors over nothing filled: ${voidN}`); if (ladderCut && realN) console.log(`  floors of a real surface kept: ${realN}`); if (ladderCut && landN) console.log(`  ladders' landings kept: ${landN}`); if (ladderCut && glassN) console.log(`  floors under flat windows kept: ${glassN}`); if (ladderCut && outN) console.log(`  off the radar: ${outN} lines solid`);
+  if (ladderCut && deepN) console.log(`  deep water: ${deepN} lines walled off`); if (ladderCut && dryN) console.log(`  dry land over water kept open: ${dryN} lines`); if (ladderCut && voidN) console.log(`  floors over nothing filled: ${voidN}`); if (ladderCut && realN) console.log(`  floors of a real surface kept: ${realN}`); if (ladderCut && landN) console.log(`  ladders' landings kept: ${landN}`); if (ladderCut && glassN) console.log(`  floors under flat windows kept: ${glassN}`); if (ladderCut && steepN) console.log(`  tops of near-vertical faces kept: ${steepN}`); if (ladderCut && outN) console.log(`  off the radar: ${outN} lines solid`);
   return { offs, vals: Int16Array.from(vals), surf: Uint8Array.from(surf) }; }
 console.log(`grid ${cols} × ${rows} (8 units) over x ${X0}…${X0 + cols * 8}, y ${Y0}…${Y0 + rows * 8}, z ${Z0.toFixed(0)}…${Z1.toFixed(0)}`);
 const P = grid(players, true), N = grid(nades), B = grid(bullets, false, true), NM = (s => s && buildNadeMesh(s.soup, s.sight))(nadeMeshSoup());

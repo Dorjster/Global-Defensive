@@ -75,7 +75,7 @@ for (const [w, h] of [[1920, 1080], [1280, 720]]) {
   check('options live: "Radar map zoom" 0.35 → twice the map across', Math.abs(o.view35 / o.d0.view - 2) < .01, o.view35 + ' / ' + o.d0.view);
   check('options live: "Radar HUD size" 1.3 → the panel 1.3× (its dots canvas follows)', Math.abs(o.w13 / o.d0.w - 1.3) < .02 && o.cv13 >= o.w13, o.w13 + ' / ' + o.d0.w + ' canvas ' + o.cv13);
   check('options live: "Toggle radar shape with scoreboard" No → Tab leaves the radar; Yes → the whole map', !o.bigOff && o.bigOn, JSON.stringify(o));
-  await p.evaluate(() => __infra.lab.campaignUI.panel('settings')); await p.waitForTimeout(600);
+  await p.evaluate(() => __infra.lab.campaignUI.panel('game')); await p.waitForTimeout(600);   // (b11 settings: the radar options are on CS2's Game page)
   const s = await p.evaluate(async () => { const box = document.querySelector('#campaign-panel .rd-edit'); if (!box) return null; const sel = box.querySelector('select[data-rd=rotate]'); sel.value = '0'; sel.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 150));
     const mode = __infra.lab.radar.mode, cv = box.querySelector('.rd-preview'), px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let lit = 0; for (let i = 3; i < px.length; i += 4) if (px[i]) lit++;
     document.querySelector('#campaign-panel [data-rd-reset]').click(); await new Promise(r => setTimeout(r, 300)); return { controls: box.querySelectorAll('[data-rd]').length, mode, lit, after: __infra.lab.radar.mode }; });

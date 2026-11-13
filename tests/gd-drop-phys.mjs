@@ -40,7 +40,7 @@ const flat = (who, extra = {}, map = 'yard') => { const g = { levels: {} }, t = 
   const Rj = reach({ vy: 301.993 * HU }); ok('open ground: a standing jump-throw goes ≈ 2× a plain drop', Rj > R0 * 1.7, m(Rj) + ' vs ' + m(R0));
   ok('open ground: standing ≈ 2.4 m to the first touch, running ≈ 5 m, a running jump-throw ≈ 11 m (much farther: CS2\'s jump-throw)', R0 / HU > 110 && R0 / HU < 140 && R1 > R0 * 1.8 && R2 > R1 * 1.8, [R0, R1, R2].map(m).join(' / '));
   ok('it lands ahead where you look (yaw 0: −z)', s.it.z < cz + 50 - 10 && Math.abs(s.it.x - cx) < 1);
-  ok('…the tumble starts at your facing (fly.w) and the lying yaw is where it came down (no turn on landing)', s.it.fly.w === 0 && Math.abs(((s.it.yaw - restYaw(s.it.fly, s.it.id) % (2 * Math.PI)) + 4 * Math.PI) % (2 * Math.PI)) < 1e-2, s.it.yaw + ' vs ' + restYaw(s.it.fly, s.it.id).toFixed(3));
+  ok('…the tumble starts at your facing (fly.w) and the lying yaw is where it came down (no turn on landing)', s.it.fly.w === 0 && (a => Math.min(a, 2 * Math.PI - a))(Math.abs(((s.it.yaw - restYaw(s.it.fly, s.it.id) % (2 * Math.PI)) + 4 * Math.PI) % (2 * Math.PI))) < 1e-2 /* (b11: the angle either way round — 2π − ε is no turn) */, s.it.yaw + ' vs ' + restYaw(s.it.fly, s.it.id).toFixed(3));
   ok('on flat ground it lies flat (no tilt)', !s.it.tn, JSON.stringify(s.it.tn));
   // LAN: the room sends only the spawn state and the rest pose; a client's replay (arena-ui: tossState + stepNade at TOSS_DT) lands on it
   const M = ARENA_MAPS.yard, boxes = mapBoxes(M, cx, cz), bounds = { minX: cx - M.size[0] / 2, maxX: cx + M.size[0] / 2, minZ: cz - M.size[1] / 2, maxZ: cz + M.size[1] / 2 };

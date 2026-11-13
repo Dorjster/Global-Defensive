@@ -39,7 +39,7 @@ import { sidePortrait, portraitSource, SILHOUETTE } from './gd-team-art.js';   /
 import { createTeamLoadout, TEAM_LOADOUT_CSS, sideRoom, autoTeam, teamPickDue } from './gd-team-loadout.js';   // (CS2's freeze-time team equipment; the team pick's side rule as shown)
 import { createTeamTags, TEAM_TAGS_CSS, MAX as TAG_MAX } from './gd-team-tags.js';   // (CS2's team mate name + health tags)
 import { TEAM_COLORS } from './gd-radar.js';
-import { BUYMENU_CSS, TARGETID_CSS, BUY_NADE_ORDER, BUY_STRINGS, GEAR_DESC, tileState, cs2BuyError, nextRoundMin, renderBuyMenu, renderColumns, renderNav, syncInfo, flashBanner, descHTML, statLines, renderGroundStrip, pickupPromptHTML } from './gd-buymenu-view.js';   // (b6 UI: CS2's buy menu, drawn)
+import { BUYMENU_CSS, TARGETID_CSS, BUY_NADE_ORDER, BUY_STRINGS, GEAR_DESC, tileState, cs2BuyError, nextRoundMin, renderBuyMenu, renderColumns, renderNav, syncInfo, flashBanner, descHTML, statLines, renderGroundStrip, pickupPromptHTML, morphInto } from './gd-buymenu-view.js';   // (b6 UI: CS2's buy menu, drawn)
 import { groundLanes, stripSignature, trackGone, shortTitle } from './gd-ground-strip.js';   // (b6 UI: the menu's Dropped Weapons strip)
 import { aimedItem, pickupVerb, walkSlotFree } from './gd-pickup-aim.js';   // (b6 UI: the item under the crosshair — E takes it; the host's aim test, gd-use.js)
 
@@ -224,7 +224,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   function nearby() { const at = where(); if (!at) return []; return (g().combat?.ground || []).filter(it => slotOf(it.item) && slotOf(it.item) !== 'bomb' && Math.hypot(it.x - at.x, it.z - at.z) <= PICK_R + 3).map(it => ({ it, d: Math.hypot(it.x - at.x, it.z - at.z) })).sort((a, b) => a.d - b.d); }
   // (b6 UI) Pick up: E sends the AIMED item with your view (use: 1 — the host's contract, arena-logic.js 'pickup': its aim
   // test and reach); the strip's click and the tools send the plain request (reach + line of sight). CS2 shows no toast.
-  async function pickUp(it, aimed = false) { const d = aimed ? lookDir() : null, v = d ? aim() || {} : null; const r = await send({ type: 'pickup', id: it.id, swap: true, ...(d ? { use: 1, dx: d.x, dy: d.y, dz: d.z, vx: v.vx, vy: v.vy, vz: v.vz } : {}) }); if (r?.error) { if (buyOpen) bmFail(r.error); else notify(r.error); return false; } setAmmo?.(it.item, it.ammo); equip(it.item); return true; }
+  async function pickUp(it, aimed = false, menu = false) { const d = aimed ? lookDir() : null, v = d ? aim() || {} : null; const r = await send({ type: 'pickup', id: it.id, swap: true, ...(d ? { use: 1, dx: d.x, dy: d.y, dz: d.z, vx: v.vx, vy: v.vy, vz: v.vz } : {}), ...(menu ? { menu: 1 } : {}) }); if (r?.error) { if (buyOpen) bmFail(r.error); else notify(r.error); return false; } setAmmo?.(it.item, it.ammo); equip(it.item); return true; }
   // CS2's buy menu: five columns — Equipment · Pistols · Mid-Tier (SMGs, shotguns, machine guns: two cards a row) ·
   // Rifles · Grenades — a numbered card per item with its picture (CS2's own icons when the room has them: user-assets/
   // icons, models.icons — Valve's, never shipped; else dist/icons, rendered from the game's models), its name and price.
@@ -352,13 +352,13 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   function buy(open = !buyOpen) {
     if (open && !buyOpen && inArena() && buyBlock()) { notify(cs2BuyError(buyBlock(), { buyS: DEFUSE.buyMs / 1000 })); return; }   // (CS2: B does nothing after buy time / outside the buy zone)
     const was = buyOpen; buyOpen = !!open && inArena(); $('ar-buy').hidden = !buyOpen; document.body.classList.toggle('buy-open', buyOpen);   /* (b8: the HUD money and weapon list over the menu, as CS2's) */ if (was !== buyOpen) teamLoadout();   /* (the team equipment panel follows the buy menu at once) */
-    if (!buyOpen) { if (was && col >= 0) gdPlay('ui.menu'); col = -1; slotPick = null; bmHover = null; clearInterval(buyTick); buyTick = 0; $('ar-buy').classList.remove('catsel'); if (was) onBuyClose(); return; } document.exitPointerLock?.();
+    if (!buyOpen) { if (was && col >= 0) gdPlay('ui.menu'); col = -1; slotPick = null; bmHover = null; bmDesc(null); /* (b11 integrate: the redraw now keeps the box's node — a closed menu must not reopen with the last hover's box) */ clearInterval(buyTick); buyTick = 0; $('ar-buy').classList.remove('catsel'); if (was) onBuyClose(); return; } document.exitPointerLock?.();
     // Open: the clock counts down; when buy time runs out (or you walk out of your spawn) the menu closes.
     if (!buyTick) buyTick = setInterval(() => { if (!buyOpen) return; if (buyBlock()) { const why = buyBlock(); buy(false); notify(cs2BuyError(why, { buyS: DEFUSE.buyMs / 1000 })); return; } if (bmSig() !== bmLast) { buy(true); return; } const d = D(), r = d?.round; if (d && r && r.buyUntil - hostNow() <= 36e5) { bmInfo.time = bmClock(r.buyUntil - hostNow()); syncInfo(bmRoot(), bmInfo); } }, 250);   // (warmup: no buy clock — its rounds' buy end is "never", 4e15)
     if (!was) { gPrev.clear(); gGone.clear(); }   // (no ghosts of what went while the menu was shut)
     setUndoIcon(cs2UiIcon('undo')); const M = bmModel(), root = bmRoot(), R = $('ar-buy'); bmInfo = M.info; bmLast = bmSig();
     if (!bmBuilt || !root.querySelector('.bm-body')) { root.className = 'bm-root'; root.innerHTML = renderBuyMenu(M); if (!bmBuilt) bmWire(root); bmBuilt = true; gStrip = ''; }
-    else { root.querySelector('.bm-body').innerHTML = renderColumns(M); root.querySelector('.bm-nav').innerHTML = renderNav(M.nav); }
+    else { morphInto(root.querySelector('.bm-body'), renderColumns(M)); morphInto(root.querySelector('.bm-nav'), renderNav(M.nav)); }   // (b11 buy: in place — a tile going grey / back as the money changes keeps its nodes, so CS2's price transition plays)
     syncInfo(root, M.info); R.classList.toggle('catsel', col >= 0); R.classList.toggle('dots', !!(bmDots || cs2Dots())); if (bmDots) R.style.setProperty('--bm-dots', `url('${bmDots}')`); R.style.setProperty('--bm-wash', hudColorOf(loadHudPrefs(), myTeam() === 'ct' ? 'ct' : 't'));   /* (b8: CS2's hud-colorize-wash — cl_hud_color, Team Color by default) */
     R.classList.toggle('spec', !canPickNow()); if (slotPick) bmDesc(null); else if (bmHover && !bmHover.startsWith('g:')) bmDesc(bmHover);
     groundStrip(!was); if (!was) bmAgent();
@@ -387,11 +387,13 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   const groundReach = gr => { const at = where(); return !!(gr && at && canPickNow() && Math.hypot(gr.nearest.x - at.x, gr.nearest.z - at.z) <= PICK_R + 3 && Math.abs((gr.nearest.y || 0) - feet()) <= 4); };   // (the host accepts PICK_R + 4 with a clear line: arena-logic.js reachable)
   function groundLines(gr) { const at = where(), it = gr.nearest, d = at ? Math.hypot(it.x - at.x, it.z - at.z) / 6.06 : 0, nm = by => g().combat?.names?.[key(by)] || by;
     const dr = gr.droppers.slice(0, 3).map(x => nm(x.by) + (x.team === 't' ? ' (T)' : x.team === 'ct' ? ' (CT)' : '')).join(', ') + (gr.droppers.length > 3 ? ' +' + (gr.droppers.length - 3) : '');
-    return [(gr.count > 1 ? gr.count + 'x ' : '') + gr.title, [it.ammo ? it.ammo[0] + ' / ' + it.ammo[1] : '', Math.max(1, Math.round(d)) + ' m away'].filter(Boolean).join(' · '), dr ? 'Dropped by ' + dr : '', { cls: 'hint', text: groundReach(gr) ? 'Click to pick up' : 'Walk over it to pick up · click to mark it' }].filter(Boolean); }
+    return [(gr.count > 1 ? gr.count + 'x ' : '') + gr.title, [it.ammo ? it.ammo[0] + ' / ' + it.ammo[1] : '', Math.max(1, Math.round(d)) + ' m away'].filter(Boolean).join(' · '), dr ? 'Dropped by ' + dr : '', { cls: 'hint', text: groundReach(gr) || groundMenuReach(gr) ? 'Click to pick up' : 'Walk over it to pick up · click to mark it' }].filter(Boolean); }
   function groundDesc(k) { const el = bmRoot()?.querySelector('.bm-desc'), gr = groupOf(k); if (!el || slotPick) return; if (!gr) { el.classList.remove('on'); return; } const L = groundLines(gr);
     el.innerHTML = descHTML(L[0], L.slice(1).map(l => typeof l === 'string' ? l : { cls: l.cls, html: esc(l.text) })); el.classList.add('on'); }
-  // A pill clicked: in reach → the host-checked pickup (it turns .gone through the tick); else → marked in the world 2 s.
-  function groundClick(k) { const gr = groupOf(k); if (!gr || !canPickNow()) return; if (groundReach(gr)) { pickUp(gr.nearest).then(ok => { if (ok) gdPlay('ui.buy'); }); return; } gMarks.set(gr.nearest.id, performance.now()); gdPlay('ui.menu'); }
+  // A pill clicked (b11 buy): taken and equipped — in reach, or (Defuse, while you may buy) anywhere in your spawn's buy zone,
+  // the host's 'pickup' with menu: 1 (arena-logic.js menuReach); it turns .gone through the tick. Else → marked in the world 2 s.
+  const groundMenuReach = gr => { const d = D(), side = myTeam(), mp = ARENA_MAPS[g().arena.map]; return !!(gr && d && loSide(side) && mp && !buyBlock() && buyZoneAt(mp, side, gr.nearest.x - ARENA.cx, gr.nearest.z - ARENA.cz, DEFUSE.buyRadius)); };
+  function groundClick(k) { const gr = groupOf(k); if (!gr || !canPickNow()) return; if (groundReach(gr) || groundMenuReach(gr)) { pickUp(gr.nearest, false, true).then(ok => { if (ok) { gdPlay('ui.buy'); if (buyOpen) buy(true); } }); return; } gMarks.set(gr.nearest.id, performance.now()); gdPlay('ui.menu'); }
   // The mark: the ground model pulses 1 → 1.15 → 1, twice, over 2 s (client-only; nothing is sent).
   function markPulse() { if (!gMarks.size) return; const now = performance.now(); for (const [id, t0] of gMarks) { const m = groundMeshes.get(id), t = (now - t0) / 1000; if (!m) { gMarks.delete(id); continue; } if (m.userData.bmS === undefined) m.userData.bmS = m.scale.x;
       if (t >= 2) { m.scale.setScalar(m.userData.bmS); delete m.userData.bmS; gMarks.delete(id); continue; } const s = Math.sin(Math.PI * t); m.scale.setScalar(m.userData.bmS * (1 + .15 * s * s)); } }
@@ -757,7 +759,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
   // item's size as seen from you), not the nearest: E takes that one (use: 1, your view — arena-logic.js judges it).
   const AIM_O = { now: 0, ok: it => !!slotOf(it.item), mine: '', keyOf: key }, NO_LOAD = {};
   function lookedAt() { const at = where(); if (!at) return null; AIM_O.now = hostNow(); AIM_O.mine = me(); return aimedItem(g().combat?.ground, at, lookDir(), AIM_O); }
-  const verbOf = it => pickupVerb(it, slotOf(it.item), g().arena.loadout?.[me()] || NO_LOAD, myTeam(), nadeRefusal);
+  const verbOf = it => pickupVerb(it, slotOf(it.item), g().arena.loadout?.[me()] || NO_LOAD, myTeam(), nadeRefusal, !!D()?.kits?.[me()]);
   // E: pick up the item you aim at; a full slot's gun is swapped out (the host tosses it). Not one you cannot take (CS2 shows its name only).
   async function use() { const it = lookedAt(); if (!it || verbOf(it) === 'lookat') return false; await pickUp(it, true); return true; }
   const skinRarity = s => !s || s.finish === 'none' || isCs2(s) ? 'default' : FINISHES[s.finish]?.rarity || 'default';   // (a CS2 kit's grade is not in GD's catalogue: the stock colour — L)
@@ -773,7 +775,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
   function lookPrompt() { { const c = D()?.ctl?.[me()], t = c ? 'Controlling ' + c.n : ''; if (t !== ctlKey) { ctlKey = t; $('ar-ctl').textContent = t; $('ar-ctl').hidden = !t; } }
     const tb = takeoverBot(); if (tb) { const text = 'E · take control of ' + tb.name; if (text !== lookKey) { lookKey = text; $('ar-look').textContent = text; $('ar-look').hidden = false; } return; }
     // (b6 UI) CS2's prompt (hudreticle #TargetID): "[E] Pick up AK-47 | Redline" / "[E] Swap for …" / the name alone.
-    const it = !isDownNow(name()) && !buyOpen ? lookedAt() : null, w = it && weaponById(it.item); let text = '';
+    const it = !isDownNow(name()) && !buyOpen ? lookedAt() : null, w = it && (weaponById(it.item) || it.item === 'kit'); let text = '';   /* (b11 KIT: "[E] Pick up Defuse Kit") */
     if (w) { const vb = verbOf(it), pk = it.id + '|' + vb + '|' + (g().arena?.srev ?? 0); if (pk === promptKey) text = promptHTML; else { const sk = groundSkin(g().arena, it); promptKey = pk; text = promptHTML = pickupPromptHTML({ key: useKey(), verb: vb, name: itemTitle(it.item, sk), rarity: skinRarity(sk) }); } } else promptKey = '';   // (built only when the item, the verb or a skin changed)
     if (text !== lookKey) { lookKey = text; if (text) $('ar-look').innerHTML = text; $('ar-look').hidden = !text; } }
 

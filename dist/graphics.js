@@ -18,7 +18,7 @@ import { UnrealBloomPass } from './post/UnrealBloomPass.js';
 import { OutputPass } from './post/OutputPass.js';
 import { SharpenOutputPass } from './gd-sharpen.js';
 import { HUD_BLUR, hudBlurPatch, hudBlurFrame } from './gd-hud-blur.js';   // (v53 PERF4X, GD only: the kill tally badge's world blur drawn in the composer's last pass)
-import { ExposurePass, GD_LOOK, BAKED_LIGHTS_U, BAKED_LIGHT_N, setBakedLight /* (v53 PERF4X) */ } from './gd-exposure.js'; import { SSAOPass } from './gd-ssao.js'; import { C4WavePass } from './gd-c4-wave-pass.js' /* (b9: the C4's explosion wave, GD only) */; import { DeathContrastPass } from './gd-deathcam-post.js' /* (v53 DETAILS: the death cam's local contrast, GD only) */; import { FxaaOutputPass } from './gd-fxaa.js';   // (v53 LOOK: GD only — CS2's auto exposure and bloom per map, SSAO on High / Ultra, lights on the baked map)   // (v53 stage 6: Global Defensive's Low / Very Low presets only — scene.userData.gdPreset)
+import { ExposurePass, GD_LOOK, BAKED_LIGHTS_U, BAKED_LIGHT_N, setBakedLight /* (v53 PERF4X) */ } from './gd-exposure.js'; import { createGdDrawOrder } from './gd-render-sort.js'; /* (b11 PERF: a GD match's opaque draws by program, the map lights' arrays once per program) */ import { SSAOPass } from './gd-ssao.js'; import { C4WavePass } from './gd-c4-wave-pass.js' /* (b9: the C4's explosion wave, GD only) */; import { DeathContrastPass } from './gd-deathcam-post.js' /* (v53 DETAILS: the death cam's local contrast, GD only) */; import { FxaaOutputPass } from './gd-fxaa.js';   // (v53 LOOK: GD only — CS2's auto exposure and bloom per map, SSAO on High / Ultra, lights on the baked map)   // (v53 stage 6: Global Defensive's Low / Very Low presets only — scene.userData.gdPreset)
 import { AVATAR_SHADOW } from './avatar.js';
 import { anisotropy, applyFiltering } from './texture-quality.js';
 
@@ -61,9 +61,10 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   renderer.toneMapping = THREE.LinearToneMapping;
   // Worked out again only when a setting changes (no garbage per frame).
   let dirty = true, lastPreset = null, lastBaked = 0, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, gdWavePass = null /* (b9) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
+  const gdOrder = createGdDrawOrder(renderer, [BAKED_LIGHTS_U.uBPLp, BAKED_LIGHTS_U.uBPLc]);   // (b11 PERF, GD only — gd-render-sort.js)
   let gdOutPass = null;   // (v53 PERF4X, GD only: the composer's last pass, patched to draw the kill tally badge's world blur — gd-hud-blur.js)
   function apply() {
-    if (!dirty && preset() === lastPreset && (scene.userData.gdPreset ?? null) === gdLast) return; dirty = false; lastPreset = preset(); gdLast = scene.userData.gdPreset ?? null;
+    if (!dirty && preset() === lastPreset && (scene.userData.gdPreset ?? null) === gdLast) return; dirty = false; lastPreset = preset(); gdLast = scene.userData.gdPreset ?? null; gdOrder.set(!!gdLast);
     // v53 stage 6 (GD only): scene.userData.gdPreset — the Global Defensive preset's row (gd-preset.js), set by app.js only while
     // a GD match is drawn, null elsewhere. Its `sharpen` (Low / Very Low on a GPU) makes the composer end in the sharpen pass;
     // never on a software renderer (no post-processing there at all). Every other mode: gdLast null, gdSharp false — as before.
@@ -237,6 +238,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     get post() { return !!composer; },
     get settings() { return G; },
     get passes() { return composer?.passes || []; },
+    get drawOrder() { return gdOrder; },   // (b11 PERF: tests, the perf harness)
     setSize(w, h) { if (composer) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); composer.setSize(w, h); composer.setPixelRatio?.(renderer.getPixelRatio()); bloom?.resolution.set(s.x / 2, s.y / 2); } },
     // scene.userData.renderOnly(o): draw only the top-level objects it keeps (Global Defensive hides the Infra world this
     // way: the children list is swapped for the frame's draw and put back, so no module ever sees a change).
@@ -246,7 +248,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   };
   function draw() {
       if (!!scene.userData.baked + 2 * !!scene.userData.graded !== lastBaked) { lastBaked = !!scene.userData.baked + 2 * !!scene.userData.graded; dirty = true; }   // (entering / leaving a baked map: shadows off / on)
-      apply(); frame++; updatePool(performance.now()); if (gdLast && scene.userData.baked) gdLights(); if (composer) gdBloomSync();   // (v53 LOOK: GD only)
+      apply(); frame++; if (gdLast) gdOrder.frame(); updatePool(performance.now()); if (gdLast && scene.userData.baked) gdLights(); if (composer) gdBloomSync();   // (v53 LOOK: GD only)
       { const O = scene.userData.outdoor || null; if (O !== lastOutdoor) { lastOutdoor = O; sun.color.copy(O ? new THREE.Color(O.sun) : base.sunColor);
           // Outdoors (a Global Defensive map): the shadow box covers what you see around you (buildings cast across the
           // streets), the sun far out; the hall's tight box comes back indoors.

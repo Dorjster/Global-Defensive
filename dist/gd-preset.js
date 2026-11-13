@@ -78,6 +78,12 @@ export const GD_PRESETS = Object.freeze({
 // than Medium's own pixel-ratio ceiling (app.js graphicsCeiling: 1.5) — in a small window on a 2× screen the 1080p cap
 // alone let Low (2 × .8 = 1.6) draw more pixels than Medium (1.5) (review).
 export const LOW_PIXEL_CAP = 1920 * 1080, MEDIUM_RATIO = 1.5;
+// (b11 PERF) Medium's pixel budget through its composer (app.js graphicsCeiling): a 1080p screen's pixels (was v52's 2.8 M,
+// High's). Measured (gd-plans/b11/graphics/perf.md, the reference M3 MacBook Air at 1470×956 @ 2, a 10-player fight on
+// the CS2 maps): at 2.8 M px (ratio 1.41) the GPU had no headroom once the laptop was warm — the dynamic resolution fell to
+// ratio 1.0 – 0.75 in fights with frames over 33 ms; at 1080p's pixels (ratio 1.21 there: 1786×1161, still more than a
+// 1080p screen's height) it holds 60. A 1920×1080 screen at 1× is unchanged (ratio 1); High and Ultra keep theirs.
+export const MEDIUM_PIXEL_BUDGET = 1920 * 1080;
 // What the software tier changes on top of its preset: the dynamic resolution's 30 fps target (not a frame rate cap — the
 // frame rate limit stays the player's, 60 minimum), no post-processing at all (no sharpen).
 export const SOFTWARE = Object.freeze({ fps: 30, sharpen: false });
@@ -152,8 +158,14 @@ export function resolveGdPreset(prefs = {}, device = null, rendererString = '') 
   const set = prefs?.gdPreset;
   if (PRESET_NAMES.includes(set)) return set;
   const kept = set !== 'auto' ? keptGraphics(device) : null; if (kept) return kept;
+  if (AUTO_OVR.name) return AUTO_OVR.name;   // (b11 settings: Auto follows the FPS target — gd-auto-quality.js, set by app.js)
   return autoPreset(device, rendererString);
 }
+// (b11 settings) The preset Auto's FPS-target controller chose (gd-auto-quality.js; app.js sets it), or null: the detected one.
+// Read only under Auto — a preset picked by hand, or a High / Ultra kept from before v53, is never overridden.
+export const AUTO_OVR = { name: null };
+export function setAutoOverride(name) { AUTO_OVR.name = PRESET_NAMES.includes(name) ? name : null; return AUTO_OVR.name; }
+export const isAutoPreset = (prefs = {}, device = null) => !PRESET_NAMES.includes(prefs?.gdPreset) && !(prefs?.gdPreset !== 'auto' && keptGraphics(device));
 export function autoPreset(device, rendererString = '') {
   if (device?.preset && PRESET_NAMES.includes(device.preset) && (!rendererString || device.renderer === rendererString)) {   // (another GPU since: detect again)
     if (device.rule === AUTO_RULE || device.preset !== 'Medium') return device.preset;

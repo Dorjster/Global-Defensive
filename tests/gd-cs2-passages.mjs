@@ -17,9 +17,9 @@ const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const AM = await import(REPO + '/dist/arena-maps.js'), MV = await import(REPO + '/dist/arena-move.js'), { parseCs2Map } = await import(REPO + '/dist/cs2-map.js'), { boxesNear } = await import(REPO + '/dist/box-grid.js');
 const MAPS = ['nuke', 'ancient', 'anubis', 'cache', 'dust2', 'inferno', 'mirage', 'overpass'];   // (Nuke first: the report's map)
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' + d : '')); };
-const file = id => { const f = REPO + '/user-maps/' + id + '.bsp'; if (!existsSync(f)) return null; const b = readFileSync(f); return b.subarray(0, 4).toString() === 'CS2M' ? b : null; };
+const { mapFile, skipLoud } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;   // (user-maps/, $GD_MAPS or the app's maps folder: tests/lib/maps-dir.mjs)
 const have = MAPS.filter(file);
-if (!have.length) { console.log('SKIP: Global Defensive CS2 passages · no CS2 map files in user-maps'); process.exit(0); }
+if (!have.length) { skipLoud('Global Defensive CS2 passages'); process.exit(0); }
 
 // ── glass floors: the fill's signature, on every map file ──
 for (const id of have) { const raw = parseCs2Map(file(id)); if (!raw.bulletSpans) continue; let lines = 0, at = null;

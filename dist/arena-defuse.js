@@ -282,7 +282,7 @@ export function newRound(game, players, now) {
 // A bot's gun, full: magazine and reserve.
 const arm = (b, id) => { const w = weaponById(id); b.weapon = w.id; b.ammo = w.mag; b.reserve = reserveFor(w, b.rm); b.reloadUntil = 0; };   // (v53 RESERVE: b.rm, the host's reserve model)
 function botBuy(game, b) {
-  const d = game.combat.d, k = key(b.name), t = d.teams[k], money = d.money[k] ?? (d.rules || DEFAULT_RULES).start; if (b.weapon !== defaultPistol(t)) return;
+  const d = game.combat.d, k = key(b.name), t = d.teams[k], money = d.money[k] ?? (d.rules || DEFAULT_RULES).start; if (b.weapon !== defaultPistol(t)) return botKit(d, k, t, b);
   // v53 GUNS8: CS2's bot buy preferences (botprofile.db of the user's install, its "Template" WeaponPreference lists in
   // order — Rifle m4a1, ak47, famas, galilar, mp7 · Punch aug, sg556, famas, galilar, mp7 · Sniper awp, scar20, g3sg1,
   // ssg08, famas, galilar, mp7 · Power m249, xm1014, nova, famas, galilar, mp7 · Shotgun xm1014, nova, famas, galilar,
@@ -293,7 +293,12 @@ function botBuy(game, b) {
   const pick = pref.find(id => side(id) && PRICE[id] + (PRICE[id] >= 2000 ? 650 : 0) <= money);
   const want = pick || (money >= 3100 ? (t === 't' ? 'ak' : 'm4') : money >= 2050 ? (t === 't' ? 'galil' : 'famas') : money >= 1250 ? (t === 't' ? 'mac10' : 'mp9') : null);
   if (want) { gain(d, k, -PRICE[want]); arm(b, want); }
+  botKit(d, k, t, b);
 }
+// b11 KIT: a CT bot buys a defuse kit about half its rounds when $400 is left after its gun (CS's bot BuyState: a 50 % chance
+// for a CT — Source SDK cs_bot state_buy buyDefuseKitChance, from memory). Seeded by bot and round, not Math.random.
+function botKit(d, k, t, b) { if (t !== 'ct' || d.kits[k]) return; const money = d.money[k] ?? (d.rules || DEFAULT_RULES).start; let h = d.n || 0; for (const c of String(b.id || k)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  if (money >= PRICE.kit && (h >>> 3) % 2 === 0) { gain(d, k, -PRICE.kit); d.kits[k] = true; } }
 // (v53 GUNS8) botprofile.db's templates, in GD ids (m4a1 = the M4A4 'm4', galilar 'galil', sg556 'sg553', awp 'sniper',
 // m249 'lmg', nova 'shotgun'); which template each bot plays: ours (CS2 gives one per bot in its profile list).
 const BOT_PREF = { rifle: ['m4', 'ak', 'famas', 'galil', 'mp7'], punch: ['aug', 'sg553', 'famas', 'galil', 'mp7'], sniper: ['sniper', 'scar20', 'g3sg1', 'ssg08', 'famas', 'galil', 'mp7'], power: ['lmg', 'xm1014', 'shotgun', 'famas', 'galil', 'mp7'], shotgun: ['xm1014', 'shotgun', 'famas', 'galil', 'mp7'], spray: ['p90', 'mp9', 'mac10', 'mp7'] };

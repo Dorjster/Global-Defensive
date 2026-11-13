@@ -112,7 +112,7 @@ function deadAnn(o = {}) { const S = game(o); S.join('Ann'); S.tick(200); S.live
   ok(C.deaths.ann === dA && C.deaths[bk] === dB + 1 && (matchStats(S.G).p.ann?.[2] || 0) === msD.ann && matchStats(S.G).p[bk][2] === msD.bot + 1, 'it is the bot’s death (Ann already died this round)');
   ok(f2.target === 'Ann' && f2.tb === mate.name, "kill feed: '… Ann (" + mate.name + ")'");
   S.tick(100);
-  ok(C.ground.some(it => it.item === gun && Math.hypot(it.x - pos.x, it.z - pos.z) < 8) && (side !== 't' || C.ground.some(it => it.item === 'c4')), 'the gear drops where Ann fell (once)' + (side === 't' ? ' — the bomb too' : ''));
+  ok(C.ground.some(it => it.item === gun && Math.hypot(it.x - pos.x, it.z - pos.z) < 30) &&   /* (b11 DROP: thrown from the hands as a G drop — CS2's death drop) */ (side !== 't' || C.ground.some(it => it.item === 'c4')), 'the gear drops where Ann fell (once)' + (side === 't' ? ' — the bomb too' : ''));
   ok(!mate.weapon && C.ground.filter(it => it.item === gun).length === 1 && !C.ground.some(it => it.by === mate.name) && !botRoster(S.G).some(r => r.name === mate.name), 'nothing doubled; the dead bot stays out of the roster this round');
   S.endRound(); ok(!C.down[bk] && botRoster(S.G).some(r => r.name === mate.name) && !mate.ctl, 'next round: the bot is back, playing'); }
 

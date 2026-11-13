@@ -90,7 +90,7 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
     sbMotion.dead = true; m.update(dt, sbMotion); }
   // Who you watch, for the radar (GDUI-06) and the name tags (lab.js): their eye and the way they face. One reused
   // record; null while nobody is watched.
-  const watched = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, name: '', key: '' }; let watching = false;
+  const watched = { x: 0, y: 0, z: 0, fy: 0, yaw: 0, pitch: 0, name: '', key: '' }; let watching = false;
   const body = createBodyHider();
   // What the first-person view needs from them this frame (spectate-view.js), refilled.
   const skinFor_ = { id: null, w: null, at: -1e9 };
@@ -116,7 +116,7 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
     o.yaw = Number.isFinite(m.iyaw) ? m.iyaw : pose?.yaw ?? m.g.rotation.y; o.pitch = clampPitch(Number.isFinite(m.ipitch) ? m.ipitch : +pose?.shot?.pitch || 0);
     o.weapon = pose?.gun === false ? null : pose?.weapon || null; o.crouched = !!(m.crouch ?? pose?.crouched); o.eye = eyeOf(m.iey, pose?.ey, o.crouched); }
   // The eye camera from them, and the record the radar / name tags read.
-  function eyeFrom(t) { watched.x = t.pos.x; watched.y = t.pos.y + t.eye; watched.z = t.pos.z; watched.yaw = t.yaw; watched.pitch = t.pitch; eyeCamera(camera, t.pos.x, t.pos.y, t.pos.z, t.eye, t.yaw, t.pitch); }
+  function eyeFrom(t) { watched.x = t.pos.x; watched.fy = t.pos.y; watched.y = t.pos.y + t.eye; watched.z = t.pos.z; watched.yaw = t.yaw; watched.pitch = t.pitch; eyeCamera(camera, t.pos.x, t.pos.y, t.pos.z, t.eye, t.yaw, t.pitch); }
   let cur = null;   // (the record watched this frame: follow() re-reads it)
   const byId = id => { const l = alive(); for (let i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; };
   function pick(step) { target = cycleTarget(alive(), target, step); }
