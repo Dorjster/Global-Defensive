@@ -20,6 +20,8 @@ const DECALS = {
 };
 // Fixed views (game units: eye, target) — places to check by eye; filled from the auto see-through probe's finds.
 const VIEWS = { dust2: [], mirage: [] };
+// (env VIEWS_JSON: more fixed views, {map: [{id, eye, to, iso?}]} — the same spots drawn from two assets folders, before / after)
+if (process.env.VIEWS_JSON) for (const [m, vs] of Object.entries(JSON.parse(process.env.VIEWS_JSON))) VIEWS[m] = [...(VIEWS[m] || []), ...vs];
 const { startRoom } = await import(path.resolve(root) + '/lan/room.mjs');
 const room = await startRoom({ port: 0, bind: '127.0.0.1', savePath: path.join(os.tmpdir(), 'gd-surf-' + Date.now() + '.json'), roomCode: 'GDSURF', hostKey: 'k', assetsDir, mapsDir, log: () => {}, error: () => {} });
 const base = 'http://127.0.0.1:' + room.port;
@@ -33,7 +35,8 @@ try {
     if (process.env.NOCUT) await p.addInitScript(ks => { for (const k of ks) globalThis[k] = true; }, process.env.NOCUT.split(','));   // (debugging: __noDedupe, __noPropCut, __noModeCut)
     const r = report[preset + '-' + map] = { preset, map, views: {} };
     try {
-      await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
+      await p.goto(base + '/', { timeout: 300000 });   // (GD 1.5 mapfix3: a busy machine — a map build running beside it — loads the page slowly)
+      await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
       await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
       await p.selectOption('#ss-ar-kind', 'practice'); await p.selectOption('#ss-ar-map', map); await p.selectOption('#ss-ar-bots', '0'); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
       await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 400000 });

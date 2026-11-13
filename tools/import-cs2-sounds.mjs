@@ -20,6 +20,10 @@
 // --only <id,id…>: import just those GD events (e.g. c4.beep,c4.disarm.start), keeping the other events as they are.
 //   The round sounds: --only music.won,music.lost,music.mvp,radio.start (radio.start: the round start radio of the
 //   voices of this computer's agents — models.agents — and of the sides' defaults, gd-sounds.js roundStartVoices).
+//   The grenade-throw voice lines ("Fire in the hole!", "Flashbang out!" …): --only vo.nade (the same voices; or
+//   vo.nade.<voice>,… for named ones — gd-sounds.js RADIO_VOICES).
+//   The radio (every CS2 radio command and chat-wheel option, in the agent's voice): --only vo.radio; the bots' chatter:
+//   --only vo.bot; all the voice lines at once (radio.start, vo.nade, vo.radio, vo.bot): --only vo. Same voices.
 // Options: --cs2 <dir> (default ~/CS2-extract: tools/s2v/Source2Viewer-CLI, game/game/csgo/pak01_dir.vpk),
 // --assets <dir> (default <repo>/user-assets), --events <dir> (decompiled *.vsndevts — flat, or at their depot paths with
 // soundevents/music/…, soundevents/vo/agents/… and scripts/talker/*.vrr; default: decompiled from the depot),
@@ -36,11 +40,15 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const EVENT_FILES = ['weapons', 'footsteps', 'player', 'physics', 'world', 'ui', 'music/valve_cs2_01/game_sounds_music'];   // (the last: CS2's default music kit — its round-end events)
 export const MAX_TAKES = 8;   // (CS2 has up to 17 takes of a footstep; 8 keep the variety at half the memory)
 export const MAX_LINES = 40;  // (a voice's round start radio: every line of CS2's four concepts — at most 29 in CS2's sets, ~1 s each)
+export const MAX_VO_LINES = 400;   // (a voice's radio commands + chat wheel, or its bot chatter: some 100–250 playable lines in CS2's sets)
 // CS2's round start radio (talker concepts, scripts/talker/<voice>.vrr): when the freeze ends one player of each team says
 // one of these on the team radio, in their agent's voice (the four concepts every voice's response rules list).
 export const ROUND_START_CONCEPTS = ['radio.go', 'radio.letsgo', 'radio.locknload', 'radio.moveout'];
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : d; };
 const has = k => process.argv.includes(k);
+// --only aliases that expand to every agent voice the game can use (this computer's agents and the sides' defaults); 'vo'
+// is all of them: the round start radio, the grenade lines, the radio commands + chat wheel, and the bots' chatter.
+export const VO_ALIASES = ['radio.start', 'vo.nade', 'vo.radio', 'vo.bot'];
 // A kit's roles → CS2's event names, Music.<Role>.<kit> (dist/gd-sounds.js MUSIC_ROLES: the same table — tests check).
 export const MUSIC_ROLES = { won: 'WonRound', lost: 'LostRound', mvp: 'MVPAnthem', start: 'StartRound', action: 'StartAction', ten: 'TenSecCount', bomb: 'BombPlanted', bomb10: 'BombTenSecCount', death: 'DeathCam' };
 export const DEFAULT_KIT = 'valve_cs2_01';
@@ -59,19 +67,45 @@ export function eventFile(rel, { dir = null, cs2 = join(homedir(), 'CS2-extract'
 export function loadEvents({ dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) {
   return mergeEvents(...EVENT_FILES.map(f => eventFile(relOf(f), { dir, cs2 })).filter(Boolean).map(p => parseKV3(readFileSync(p, 'utf8'))));
 }
-// A voice's lines for some talker concepts, from CS2's response rules (scripts/talker/<voice>.vrr: the group whose rule
-// requires TLK_<concept>, its RESPONSE groups expanded to their SPEAK lines): [[sound event…] per concept].
+// A voice's lines for some talker concepts, from CS2's response rules (scripts/talker/<voice>.vrr): [[sound event…] per
+// concept]. A concept is matched with its exact case (TLK_radio.takingfire, TLK_Radio.Affirmitive) and EVERY rule that
+// requires it is read (a concept can have several: '(1)' groups, conditional variants), each rule's RESPONSE groups
+// expanded to their SPEAK lines. 'Concept' alone takes the rules with no other criterion; 'Concept@Crit' (or
+// 'Concept@A+B') takes the conditional variant whose rule also needs exactly those criteria (Radio.NeedBackup@IsSaidBombPlant:
+// CS2 picks it, the better match, once the bomb is planted). Criteria that always hold here are not counted: Is<voice>,
+// IsTalk<voice> (the 1 s block: gd-vo.js), IsNottraining1 / IsNotar_shoots (not those maps) and the Not<context><voice>
+// guards the host keeps itself (gd-vo.js voCtx: SaidRoundEnd, SaidPepTalkScared); a rule for a map we don't have
+// (Isde_bank) never matches. A rule with no responses is an empty set (silent, as CS2).
+export const TALK_ALWAYS = /^(Is(Talk)?[a-z_0-9]+|IsNottraining1|IsNotar_shoots|NotSaid(RoundEnd|PepTalkScared)[a-z_0-9]+)$/;
+const TALK_KEEP = /^(Is(BombSite[ABC]?|SaidBombPlant|AllAlive|OneLeft|EarlyInRound|BDamage|BlindFromFlashbang)$|Is(de|cs|ar|gd)_|TDM_)/;   // (real conditions, never 'always': a map's own rule — Isde_bank — never matches here)
 export function talkerLines(vrr, concepts = ROUND_START_CONCEPTS) { const G = {}; for (const g of vrr?.m_ResponseGroups || []) G[g.m_name] = g;
   const speak = (rs, d) => (rs || []).flatMap(r => r.m_type === 'SPEAK' ? [r.m_value] : r.m_type === 'RESPONSE' && d < 5 ? speak(G[r.m_value]?.m_responses, d + 1) : []);
-  return concepts.map(c => { const g = Object.values(G).find(g => (g.m_pEmbeddedRule?.m_Requirements || []).includes('TLK_' + c)); return g ? speak(g.m_responses, 0) : []; }); }
-// A voice's round start radio, resolved: the files of every line (deduplicated, at most MAX_LINES) and, per concept, the
+  const rules = Object.values(G).filter(g => g.m_pEmbeddedRule?.m_Requirements?.length);
+  return concepts.map(c => { const at = c.indexOf('@'), base = at < 0 ? c : c.slice(0, at), want = at < 0 ? '' : c.slice(at + 1).split('+').sort().join('+'), out = [];
+    for (const g of rules) { const R = g.m_pEmbeddedRule.m_Requirements; if (!R.includes('TLK_' + base)) continue;
+      const extra = R.filter(r => !r.startsWith('TLK_') && (TALK_KEEP.test(r) || !TALK_ALWAYS.test(r))).sort().join('+'); if (extra !== want) continue;
+      for (const e of speak(g.m_responses, 0)) if (!out.includes(e)) out.push(e); }
+    return out; }); }
+// The agent voices' sound events as one table (every vo/agents/game_sounds_*.vsndevts there is): some rules speak another
+// voice's line (16 of CS2's: sas's Bombsite A! is seal's ctmap_de_aztec04). Cached per folder.
+const AGENT_EV = new Map();
+export function agentEvents(voice, { dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) {
+  const own = eventFile(`soundevents/vo/agents/game_sounds_${voice}.vsndevts`, { dir, cs2 }); if (!own) return null; eventFile('soundevents/vo/agents/game_sounds_seal.vsndevts', { dir, cs2 });
+  const folder = dirname(own); let EV = AGENT_EV.get(folder);
+  if (!EV) { EV = {}; for (const f of readdirSync(folder).filter(f => /^game_sounds_[\w]+\.vsndevts$/.test(f)).sort()) try { Object.assign(EV, parseKV3(readFileSync(join(folder, f), 'utf8'))); } catch {} AGENT_EV.set(folder, EV); }
+  return EV; }
+// A voice's lines for some concepts, resolved: the files of every line (deduplicated, at most `max`) and, per concept, the
 // indices of its lines in them (sets: the game picks a concept, then one of its lines — as CS2 does), plus the tuning of
-// the first line. null when the voice's response rules or sound events are not there.
-export function loadTalker(voice, { dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}) {
-  const vp = eventFile(`scripts/talker/${voice}.vrr`, { dir, cs2 }), ep = eventFile(`soundevents/vo/agents/game_sounds_${voice}.vsndevts`, { dir, cs2 }); if (!vp || !ep) return null;
-  const EV = parseKV3(readFileSync(ep, 'utf8')), per = talkerLines(parseKV3(readFileSync(vp, 'utf8'))), files = []; let first = null;
-  const sets = per.map(evs => { const s = []; for (const n of evs) { const r = resolveEvent(EV, n); if (!r?.files?.length) continue; first ??= r; let i = files.indexOf(r.files[0]); if (i < 0 && files.length < MAX_LINES) { files.push(r.files[0]); i = files.length - 1; } if (i >= 0 && !s.includes(i)) s.push(i); } return s; });
-  return first ? { voice, concepts: ROUND_START_CONCEPTS, files, sets, r: first } : null; }
+// the first line; skipped: the lines CS2's rules name that are no sound event in the install (2.8k of them across the
+// voices — newer voices' rules list lines never shipped: CS2 can't play them either). null when the voice's response
+// rules or sound events are not there.
+// concepts: the talker concepts to read (default the round start's; a grenade throw's: gd-nade-vo.js NADE_VO_CONCEPTS;
+// the radio's and bot chatter's: gd-radio.js RADIO_VO_CONCEPTS / BOT_VO_CONCEPTS — max MAX_VO_LINES for those).
+export function loadTalker(voice, { dir = null, cs2 = join(homedir(), 'CS2-extract') } = {}, concepts = ROUND_START_CONCEPTS, max = MAX_LINES) {
+  const vp = eventFile(`scripts/talker/${voice}.vrr`, { dir, cs2 }), EV = agentEvents(voice, { dir, cs2 }); if (!vp || !EV) return null;
+  const per = talkerLines(parseKV3(readFileSync(vp, 'utf8')), concepts), files = []; let first = null, skipped = 0;
+  const sets = per.map(evs => { const s = []; for (const n of evs) { const r = resolveEvent(EV, n); if (!r?.files?.length) { skipped++; continue; } first ??= r; let i = files.indexOf(r.files[0]); if (i < 0 && files.length < max) { files.push(r.files[0]); i = files.length - 1; } if (i >= 0 && !s.includes(i)) s.push(i); } return s; });
+  return first ? { voice, concepts, files, sets, r: first, skipped } : null; }
 // ── Music kits ──
 // The kits in a depot listing (Source2Viewer-CLI -l -f soundevents/music/: 'soundevents/music/<kit>/game_sounds_music.vsndevts_c CRC:… size:…').
 export const parseKitList = text => [...new Set([...String(text).matchAll(/soundevents\/music\/([\w.-]+)\/game_sounds_music\.vsndevts(?:_c)?\b/g)].map(m => m[1]))].sort();
@@ -125,9 +159,10 @@ export function refModule(EV, EVENTS) { const out = {}, miss = [];
 // A CS2 file path → this computer's name and file for it ('sounds/weapons/c4/c4_disarmstart' → cs2:weapons/c4/c4_disarmstart).
 export const nameOf = path => 'cs2:' + path.replace(/^sounds\//, ''), fileOf = path => 'sounds/cs2/' + path.replace(/^sounds\//, '') + '.ogg';
 // What one event needs: CS2's event, its files (at most MAX_TAKES) and tuning.
-// talk(voice): loadTalker, for the events that are a voice's round start radio (e.talker).
+// talk(voice, concepts): loadTalker, for the events that are a voice's talker lines (e.talker: the round start radio,
+// e.concepts: another set of concepts — vo.nade.<voice>, the grenade-throw lines).
 export function plan(EV, EVENTS, talk = null) { const out = {};
-  for (const e of Object.values(EVENTS)) { if (e.talker) { const T = talk?.(e.talker); out[e.id] = T?.files.length ? { cs2: `${e.talker}.vrr: TLK_${T.concepts.join('|')}`, files: T.files, sets: T.sets, ...tuning(T.r) } : { cs2: `${e.talker}.vrr`, files: [], missing: 'voice not in this install' }; continue; }
+  for (const e of Object.values(EVENTS)) { if (e.talker) { const T = talk?.(e.talker, e.concepts || ROUND_START_CONCEPTS, e.maxLines || MAX_LINES); out[e.id] = T?.files.length ? { cs2: `${e.talker}.vrr: TLK_${T.concepts.length > 8 ? T.concepts.slice(0, 3).join('|') + `|… (${T.concepts.length} concepts)` : T.concepts.join('|')}`, files: T.files, sets: T.sets, ...(T.skipped ? { skipped: T.skipped } : {}), ...tuning(T.r) } : { cs2: `${e.talker}.vrr`, files: [], missing: 'voice not in this install' }; continue; }
     if (!e.cs) continue; const r = resolveEvent(EV, e.cs); if (!r || !r.files.length) { out[e.id] = { cs2: e.cs, files: [], missing: r ? 'no files in the event' : 'event not in these soundevents' }; continue; }
     out[e.id] = { cs2: e.cs, files: r.files.slice(0, MAX_TAKES), ...tuning(r) }; }
   return out; }
@@ -151,6 +186,8 @@ export function importSounds({ EV, EVENTS, assets, cs2, dry = false, only = null
   const paths = [...new Set(Object.values(P).flatMap(p => p.files))]; log(`${Object.keys(P).length} GD events with a CS2 event · ${paths.length} CS2 files (${paths.filter(p => byFrom.has(p)).length} already imported)`);
   if (dry) return { plan: P, paths };
   log('backup:', backup(assets, cs2));
+  { const d = new Date(), z = v => String(v).padStart(2, '0'), bak = join(assets, `manifest.bak-sounds-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.json`);
+    cpSync(manP, bak); log('manifest backup:', bak); }   // (every run: the one-time sounds-v50 copy above is the first import's only)
   const done = new Map(); let n = 0;
   for (const p of paths) { if (byFrom.has(p) && existsSync(join(assets, snd[byFrom.get(p)].file))) { done.set(p, byFrom.get(p)); continue; }
     if (extract(p, cs2, assets, cache)) { const name = nameOf(p); snd[name] = { file: fileOf(p), from: 'CS2: ' + p }; done.set(p, name); } if (++n % 25 === 0) log(`  ${n} decoded…`); }
@@ -163,12 +200,16 @@ export function importSounds({ EV, EVENTS, assets, cs2, dry = false, only = null
     man.models.musicKits = [...new Set([...(only ? man.models.musicKits || [] : []), ...got])].sort((a, b) => (b === DEFAULT_KIT) - (a === DEFAULT_KIT) || a.localeCompare(b));
     if (names) man.models.musicKitNames = { ...(man.models.musicKitNames || {}), ...names }; log(`music kits: ${man.models.musicKits.length}`); }
   man.hash = (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 12);
+  // (the manifest read again just before writing, and only this import's parts changed in it: another tool — the map
+  // import — may have written it while the files decoded; its changes are kept)
+  { let cur = null; try { cur = JSON.parse(readFileSync(manP, 'utf8')); } catch {} if (cur && cur !== man) { cur.models ??= {}; cur.models.sounds = { ...(cur.models.sounds || {}), ...snd }; cur.models.gdSounds = only ? { ...(cur.models.gdSounds || {}), ...gd } : man.models.gdSounds;
+      if (kits) { cur.models.musicKits = man.models.musicKits; if (names) cur.models.musicKitNames = man.models.musicKitNames; } cur.hash = man.hash; Object.keys(man).forEach(k => delete man[k]); Object.assign(man, cur); } }
   writeFileSync(manP, JSON.stringify(man, null, 1)); log(`installed ${Object.keys(gd).length} GD events · ${Object.keys(missing).length} without files · manifest hash ${man.hash}`);
   return { gd, missing }; }
 // docs/GD-SOUNDS.md: every event, CS2's event and file(s), whether this computer's import covers it, and what is missing.
 export function docText(EV, EVENTS, gd = {}) { const rows = [], miss = [];
   const cat = e => e.cat === 'ui' ? 'UI 2D' : e.cat === 'own' ? 'own 2D' : e.cat === 'music' ? 'music 2D' : e.cat === 'radio' ? 'team radio 2D' : 'world (yours 2D)';
-  for (const e of Object.values(EVENTS)) { if (e.talker) { const have = gd[e.id]?.files?.length || 0; rows.push(`| \`${e.id}\` | ${cat(e)} | ${e.talker}.vrr: TLK_radio.go / letsgo / locknload / moveout | \`sounds/vo/agents/${e.talker}/…\` | silent | | ${have ? `yes (${have})` : 'not imported'} |`); continue; }
+  for (const e of Object.values(EVENTS)) { if (e.talker) { const have = gd[e.id]?.files?.length || 0; rows.push(`| \`${e.id}\` | ${cat(e)} | ${e.talker}.vrr: TLK_${(e.concepts || ROUND_START_CONCEPTS).join(' / ')} | \`sounds/vo/agents/${e.talker}/…\` | silent | | ${have ? `yes (${have})` : 'not imported'} |`); continue; }
     const r = e.cs ? resolveEvent(EV, e.cs) : null, files = r?.files || [], have = gd[e.id]?.files?.length || 0;
     const status = !e.cs ? 'no CS2 event' : !r ? 'CS2 event not found' : have ? `yes (${have})` : 'missing';
     if (e.cs && !have) miss.push(`- \`${e.id}\` — ${e.cs}: ${files.length ? files.slice(0, MAX_TAKES).map(f => '`' + f + '.vsnd_c`').join(', ') : '(no files in the event)'}`);
@@ -185,10 +226,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     console.log('docs/GD-SOUNDS.md written:', rows.length, 'events,', miss.length, 'missing'); }
   else { const dir = arg('--events', null), EV = loadEvents({ dir, cs2 }), { roundStartVoices } = await import('../dist/gd-sounds.js');
     const man = existsSync(join(assets, 'manifest.json')) ? JSON.parse(readFileSync(join(assets, 'manifest.json'), 'utf8')) : {};
-    const voices = roundStartVoices(man.models?.agents), only = arg('--only', null)?.split(',').flatMap(id => id === 'radio.start' ? voices.map(v => 'radio.start.' + v) : [id]) || null;   // (radio.start: the voices of this computer's agents and the sides' defaults)
+    const voices = roundStartVoices(man.models?.agents), only = arg('--only', null)?.split(',').flatMap(id => id === 'vo' ? VO_ALIASES : [id]).flatMap(id => id === 'radio.start' || VO_ALIASES.includes(id) ? voices.map(v => id + '.' + v) : [id]) || null;   // (radio.start / vo.nade / vo.radio / vo.bot — and vo: all four — the voices of this computer's agents and the sides' defaults)
     const events = only ? EVENTS : Object.fromEntries(Object.entries(EVENTS).filter(([, e]) => !e.talker || voices.includes(e.talker)));   // (a full import: those voices only, not all of CS2's)
     const kitArg = arg('--kits', only ? (only.some(id => id === 'music' || id.startsWith('music.')) ? 'all' : 'none') : 'all'), kitIds = kitsWanted(kitArg, kitArg === 'none' ? [] : listKits({ dir, cs2 }));   // (--kits: all on a full import — the user's own install, every kit)
     const kits = kitIds.length ? Object.fromEntries(kitIds.map(k => [k, loadKit(k, { dir, cs2 })]).filter(([, e]) => e)) : null, names = kits ? kitNames({ dir, cs2 }) : null;
     const onlyIds = only?.filter(id => id !== 'music') || null;   // ('music' alone: the kits' tracks, no other event)
-    importSounds({ EV, EVENTS: events, assets, cs2, dry: has('--dry'), only: onlyIds, cache: arg('--cache', undefined), talk: v => loadTalker(v, { dir, cs2 }), kits, names }); }
+    importSounds({ EV, EVENTS: events, assets, cs2, dry: has('--dry'), only: onlyIds, cache: arg('--cache', undefined), talk: (v, c, m) => loadTalker(v, { dir, cs2 }, c, m), kits, names }); }
 }

@@ -88,7 +88,7 @@ export const respawnCap = dn => Number.isFinite(dn?.until) && Number.isFinite(dn
 export const canSkip = t => CAM.skippable && t >= CAM.deathanim + CAM.lock;
 // Who killed you, as CS2's death panel and cam treat it: 'killer' (another player), 'self' (your own grenade, a fall,
 // the world), 'bomb' (the C4), 'fire' (burnt by your own or a world fire).
-export function deathKind(dn, me) { if (!dn) return null; if (!dn.by) return 'self'; if (dn.by === 'C4' || dn.wid === 'c4') return 'bomb'; if (key(dn.by) === me) return dn.wid === 'molotov' || dn.wid === 'incendiary' ? 'fire' : 'self'; return 'killer'; }
+export function deathKind(dn, me) { if (!dn) return null; if (!dn.by) return 'self'; if (dn.by === 'C4' || dn.by === '#C4' || dn.wid === 'c4') return 'bomb'; if (key(dn.by) === me) return dn.wid === 'molotov' || dn.wid === 'incendiary' ? 'fire' : 'self'; return 'killer'; }
 
 // Live state of the cam, read by the death panel (gd-death-panel.js) and the HUD: one record, refilled.
 export const DEATHCAM = { on: false, phase: 'alive', t: 0, skip: false, canSkip: false, at: 0, kind: null };

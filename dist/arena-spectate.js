@@ -19,6 +19,8 @@ import { skinFor } from './skins.js';
 import { hostNow } from './host-clock.js';   // (who is down until when: the host's clock)
 import { createDeathCam } from './gd-deathcam.js';   // (v53 DEATH: CS2's death cam before spectating)
 import { gdWatch } from './gd-sounds.js';   // (v53 DETAILS, open-B#25: the watched player's clip sounds heard as your own)
+// The killer's name on the bar: the bomb (b9: the world attacker '#C4', combat-logic.js WORLD_BY) reads as CS2's "the C4 explosion".
+const byName = d => d?.wid === 'c4' && (d.by === '#C4' || d.by === 'C4') ? 'the C4 explosion' : d?.by || '';
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 const NO_P = [];
@@ -158,11 +160,11 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
       if (performance.now() - barAt > 200) { barAt = performance.now();
         const left = Math.max(0, Math.ceil((d.until - hostNow()) / 1000)), next = G.combat?.d ? 'back next round' : 'respawn in ' + left;
         if (t) { const w = t.weapon ? weaponById(t.weapon) : null, hp = hpOf(G, t.name), ar = armorOf(G, t.name), a = w && isFirearm(w) ? G.combat?.ammo?.[key(t.name)]?.[w.id] : null;
-          put(bar, `<small>SPECTATING</small><b>${esc(t.name)}</b><span>✚ ${hp}</span>${w ? `<span>${esc(w.name)}</span>` : ''}<small>click: next player</small><small class="k">killed by ${esc(d.by)} · ${next}</small>`);
+          put(bar, `<small>SPECTATING</small><b>${esc(t.name)}</b><span>✚ ${hp}</span>${w ? `<span>${esc(w.name)}</span>` : ''}<small>click: next player</small><small class="k">killed by ${esc(byName(d))} · ${next}</small>`);
           put(hpEl, `<div class="v hp${hp <= 20 ? ' low' : ''}"><span class="ico">✚</span><b>${hp}</b><small>HP</small></div><div class="v arm${ar.kevlar > 0 ? '' : ' none'}"><span class="ico">${ar.helmet ? '⛑' : '⛨'}</span><b>${ar.kevlar | 0}</b><small>ARMOR</small></div>`);
           put(wpEl, w ? `<div class="name">${esc(w.name)}</div>${a ? `<div class="ammo">${a[0]}<small> / ${wholeMags(w, reserveModeOf(G)) ? '</small>' + SP_MAGS[Math.min(SP_MAGS.length - 1, magsIn(w, a[1]))] + '<small>' : a[1]}</small></div>` : ''}` : '');   // (v53 RESERVE final: in the host's Magazines model one icon per magazine left and no number — CS2's in-eye view shows the watched player's own HUD, .show-mags / .reserve-ammo-as-icons)
           hud.hidden = false; }
-        else { put(bar, `<small>killed by</small><b class="k">${esc(d.by)}</b><small>${next}</small>`); hud.hidden = true; }
+        else { put(bar, `<small>killed by</small><b class="k">${esc(byName(d))}</b><small>${next}</small>`); hud.hidden = true; }
         bar.hidden = false; }
       return true;
     },

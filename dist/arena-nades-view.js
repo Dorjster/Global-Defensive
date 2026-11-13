@@ -8,6 +8,7 @@ import { smokeHoleBytes, smokeLocalCut, smokeCutsNow, SMOKE_CUTS, TUNNEL as CUT_
 import { flyNade, NADE_DT, GRAVITY as NADE_G } from './arena-nades.js';   // (v53: copies fly the host's own 1/64 s steps)
 import { createSmokePass } from './arena-smoke-pass.js';
 import { createFireView } from './gd-fire-view.js';   // (v53 FIRE: every fire, bottle in flight, burst, extinguish and scorch in one draw)
+import { createFlashOverlay, burnAlpha } from './gd-flash-view.js';   // (b10: the flashbang's burn-in and white, CS2's way)
 import { gdPlay, gdFlashRing } from './gd-sounds.js';   // (v53 FIRE: CS2's own grenade sound events — Molotov.Start, Inferno.Loop, Molotov.Extinguish, BaseSmokeEffect.Sound … — when the room has them)
 import { flightFrame, frameClock, drawFixed } from './phys-smooth.js';
 // A flight's correction (the host's word on where your copy of it flies) eased out with this time constant (s): ~95 %
@@ -148,7 +149,7 @@ export const liesAfter = phase => phase === 'decoy' || phase === 'smoke';
 export function restNade(model, kind, g) { const r = groundRest(kind), s = model.scale.x || 1, id = parseInt(String(g.id).replace(/\D/g, ''), 10) || 0, floor = g.phase === 'smoke' || g.phase === 'fire' ? g.y : g.y - NADE_R;
   model.rotation.set(r.x, (id * 2.39996) % (2 * Math.PI), r.z, 'YXZ'); model.position.set(g.x, floor + r.lift * s, g.z); return model; }
 
-export function createNadeView({ scene, camera, world, boxes = () => [], bounds = () => null, quality = () => 'Medium', hostNow = () => Date.now() }) {
+export function createNadeView({ scene, camera, world, boxes = () => [], bounds = () => null, quality = () => 'Medium', hostNow = () => Date.now(), flashable = () => true }) {   // (b10 flashable: whether a flash at your camera whites you out — alive, or watching a team mate in-eye; not the death cam)
   const group = new THREE.Group(); group.name = 'nades'; group.userData.gd = true; scene.add(group);
   // The effects (fire, flames, sparks, puffs, blast balls) on their own top-level group, flagged fx: while a smoke is up
   // they are drawn after it (arena-smoke-pass.js), so a fire in front of a cloud isn't painted over by it.
@@ -160,6 +161,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
   const live = new Map(), fire = createFireView({ scene, quality, hostNow, boxes, onFlame, drawnAt: id => { const v = live.get(id); return v && v.model.visible !== false ? v.model.position : null; } });
   // Sounds (v53 FIRE): an event of CS2's (gd-sounds.js, placed, with walls and distance) when the room has it, else ours.
   const SO = { at: null, src: null, loop: 0, key: null }, snd = (id, at, o = null) => { SO.at = at; SO.src = null; SO.loop = o?.loop || 0; SO.key = o?.key || null; try { return gdPlay(id, SO); } catch { return false; } };
+  let fov = null; const flashView = () => fov ??= (() => { const r = globalThis.__infra?.renderer; if (!r) return null; const o = createFlashOverlay(r); if (o) scene.userData.gdFlash = o; return o; })();   // (b10: gd-flash-view.js, drawn by graphics.js after the frame)
   let pass = null; const smokes = () => pass ??= (() => { const renderer = globalThis.__infra?.renderer; if (!renderer) return null; const p = createSmokePass({ renderer, scene, camera, quality }); scene.userData.gdSmoke = p; return p; })();   // (made once a renderer is there)
   cutClock = hostNow; cutGame = () => world?.operations?.game;
   const FM = new THREE.Matrix4(), FQ = new THREE.Quaternion(), FV = new THREE.Vector3(), FS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -192,7 +194,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
       // tier and how long — under 3 s it never goes solid), stacked on any you still have — a weaker second flash never
       // shortens or dims a stronger one (stackFlash). Cosmetic, yours only: the host's own copy blinds the bots.
       camera.getWorldDirection(dir); const B = flashBlind(boxes(), g.x, g.y, g.z, camera.position.x, camera.position.y, camera.position.z, dir.x, dir.y, dir.z, world.operations.game, FB);
-      if (B.dur > 30) { stackFlash(FL, B, performance.now()); if (B.dur > 1900) { const ms = B.dur; if (!gdFlashRing(ms)) ring(1 + 2.5 * Math.min(1, ms / FLASH.max)); } } }   /* (v53 HITS: CS2's Flashbang.Ring.Long / .Medium / .Short by how long you are blinded — gd-sounds.js flashRingEvent; our sine only without them) */
+      if (B.dur > 30 && flashable()) { const fe0 = FL.fadeEnd; stackFlash(FL, B, performance.now()); if (FL.fadeEnd > fe0) flashView()?.capture();   /* (b10: a flash that lengthens your white-out grabs this frame for the burn-in) */ if (B.dur > 1900) { const ms = B.dur; if (!gdFlashRing(ms)) ring(1 + 2.5 * Math.min(1, ms / FLASH.max)); } } }   /* (v53 HITS: CS2's Flashbang.Ring.Long / .Medium / .Short by how long you are blinded — gd-sounds.js flashRingEvent; our sine only without them) */
     if (g.phase === 'fizz') { FXP.spark(g.x, g.y, g.z, 10, { speed: 6, up: 3, life: .35, size: .5 }); FXP.puff(g.x, g.y, g.z, 3, { color: 0xb8b8b8, size: 1.2, grow: 1.5, life: .9, rise: .8, spread: .5, alpha: .5 }); burst(at, { len: .25, decay: 3, freq: 1500, vol: .35, type: 'bandpass' }); }   // the decoy's end: a small pop
     let slot = -1;
     if (g.phase === 'smoke') { // CS2's volume (a slot of the smoke pass: its cells); without the map's boxes: an opaque core wrapped in soft puffs (fewer on Low)
@@ -277,12 +279,14 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
       fire.update(list, hostNow());   // (v53 FIRE: every fire, bottle in flight, burst and scorch — one draw)
       for (const [id, v] of live) if (!seen.has(id)) { v.model.removeFromParent(); if (v.fx) disposeFx(v.fx, pass); live.delete(id); }
       // Flashbang white-out: the tier's white while more than 3 s is left, then down as the square of the time left (arena-nades.js flashWhite).
-      { const w = flashWhite(FL, now), o = w <= .002 ? '0' : w.toFixed(3); if (white.style.opacity !== o) white.style.opacity = o; }
+      { const w = flashWhite(FL, now), ov = flashView(); if (ov?.active()) { ov.set(w, burnAlpha(w, FL.peak, globalThis.__infra?.flashBurnExp ?? 1.5)); if (white.style.opacity !== '0') white.style.opacity = '0'; } else { const o = w <= .002 ? '0' : w.toFixed(3); if (white.style.opacity !== o) white.style.opacity = o; } }   // (b10: in WebGL with the burn-in, gd-flash-view.js; the white div only without it)
     },
     // Leaving the match: every grenade, effect and smoke slot let go of (nothing left in the scene, no textures kept).
-    clear() { fire.clear(); for (const v of live.values()) { v.model.removeFromParent(); if (v.fx) disposeFx(v.fx, pass); } live.clear(); while (mine.length) dropMine(mine.length - 1); FXP.clear(); pass?.clear(); white.style.opacity = '0'; FL.peak = FL.holdUntil = FL.fadeEnd = 0; this.preview(null); },
+    clear() { fire.clear(); for (const v of live.values()) { v.model.removeFromParent(); if (v.fx) disposeFx(v.fx, pass); } live.clear(); while (mine.length) dropMine(mine.length - 1); FXP.clear(); pass?.clear(); if (fov) { fov.dispose(); if (scene.userData.gdFlash === fov) scene.userData.gdFlash = null; fov = null; } white.style.opacity = '0'; FL.peak = FL.holdUntil = FL.fadeEnd = 0; this.preview(null); },
     // The smoke pass's shaders and textures built now (the match's loading): post = the HDR buffer is on (graphics.post).
-    warm(post) { return smokes()?.warm(post) || Promise.resolve(); },
+    // How white the flash has your screen now, 0…1 (weapons.js: a kill made while more than half white is a blind kill).
+    blind() { return flashWhite(FL, performance.now()); },
+    warm(post) { flashView()?.warm(); return smokes()?.warm(post) || Promise.resolve(); },
     get smokePass() { return pass; },
     // Where the grenade in your hand will go (points from arena-nades predictThrow), or null to hide.
     preview(pts) { if (!pts || pts.length < 2) { if (path) path.visible = landRing.visible = false; return; }
@@ -297,9 +301,15 @@ export function beep(at, pitch = 1) { try { const c = audioCtx(), t = c.currentT
 export function defuseClick(at) { try { const c = audioCtx(), t = c.currentTime, out = outAt(c, at, 'defuse');
   for (const [dt, f, g] of Math.random() < .35 ? [[0, 3200, .32], [.045, 1500, .2]] : [[0, 2600 + Math.random() * 900, .3]]) { const n = c.createBufferSource(), len = .03, b = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 6);
     n.buffer = b; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 3; const gg = c.createGain(); gg.gain.value = g; n.connect(bp).connect(gg).connect(out); n.start(t + dt); } } catch {} }
-export function explosion(parent, p, scale = 1) {
+export function explosion(parent, p, scale = 1, quiet = false, noWave = false) {   // (b9: quiet — CS2's own shockwave sounds play instead, gd-c4-wave-view.js; noWave — that module draws the wave)
   const b = new THREE.Mesh(BALL, MAT.boom.clone()), t0 = performance.now(); b.position.set(p.x, (p.y || 0) + 2, p.z); parent.add(b);
-  { const at = { x: p.x, y: (p.y || 0) + 2, z: p.z }; if (rec('bomb', { at, kind: 'explosion', volume: 2, wet: 1.2, lowpass: dull(at) })) { rec('bomblow', { at, kind: 'explosion', volume: 2 }); rec('he', { at, kind: 'explosion', volume: 1.2, rate: .7, delay: .08 }); burst(at, { len: 1.5, decay: 2, freq: 300, vol: .8, thump: 1.5 }); } else burst(at, { len: 3, decay: 1.8, freq: 500, vol: 2.5, thump: 1.5 }); }
-  if (FXS) { const y = (p.y || 0); FXS.fire(p.x, y + 2, p.z, 20, { size: 10, grow: 1.6, life: 1.1, rise: 5, spread: 6 }); FXS.spark(p.x, y + 1.5, p.z, 90, { speed: 40, up: 16, life: 1.3, size: 1.3 }); FXS.puff(p.x, y + 2, p.z, 16, { color: 0x2a2622, size: 8, grow: 2, life: 5, rise: 4, spread: 6 }); FXS.puff(p.x, y + .3, p.z, 8, { color: 0x9a8a70, size: 5, grow: 2.5, life: 2.4, rise: .6, spread: 12, alpha: .5 }); FXS.wave(p.x, y, p.z, 40 * scale, .7); }
-  const step = () => { const t = (performance.now() - t0) / 1000; b.scale.setScalar(1 + Math.min(1, t / .5) * 9 * scale); b.material.opacity = Math.max(0, 1 - t / .9); if (t < .9) requestAnimationFrame(step); else { b.removeFromParent(); b.material.dispose(); } }; requestAnimationFrame(step);
+  if (!quiet) { const at = { x: p.x, y: (p.y || 0) + 2, z: p.z }; if (rec('bomb', { at, kind: 'explosion', volume: 2, wet: 1.2, lowpass: dull(at) })) { rec('bomblow', { at, kind: 'explosion', volume: 2 }); rec('he', { at, kind: 'explosion', volume: 1.2, rate: .7, delay: .08 }); burst(at, { len: 1.5, decay: 2, freq: 300, vol: .8, thump: 1.5 }); } else burst(at, { len: 3, decay: 1.8, freq: 500, vol: 2.5, thump: 1.5 }); }
+  // (b9) the C4 (noWave: its wave is gd-c4-wave-view.js's): CS2's fiery cloud — the whole flame pool, big, billowing and
+  // rising for 1.7 s over a short white-hot core, then a tall dark plume — instead of the old solid orange dome (the recording
+  // 7.15–7.6 s: a bright ragged cloud ~2× the bomb site's crates, no hard edge). The pools are fixed: nothing more allocated.
+  const c4 = noWave;
+  if (FXS) { const y = (p.y || 0); FXS.fire(p.x, y + 2, p.z, c4 ? 28 : 20, c4 ? { size: 17, grow: 2.2, life: 1.7, rise: 9, spread: 16 } : { size: 10, grow: 1.6, life: 1.1, rise: 5, spread: 6 }); FXS.spark(p.x, y + 1.5, p.z, c4 ? 160 : 90, c4 ? { speed: 70, up: 26, life: 1.6, size: 1.6 } : { speed: 40, up: 16, life: 1.3, size: 1.3 }); FXS.puff(p.x, y + 2, p.z, c4 ? 26 : 16, c4 ? { color: 0x221e1b, size: 15, grow: 2.4, life: 7, rise: 6, spread: 14 } : { color: 0x2a2622, size: 8, grow: 2, life: 5, rise: 4, spread: 6 }); FXS.puff(p.x, y + .3, p.z, 8, { color: 0x9a8a70, size: 5, grow: 2.5, life: 2.4, rise: .6, spread: 12, alpha: .5 }); if (!noWave) FXS.wave(p.x, y, p.z, 40 * scale, .7); }
+  const pk = c4 ? .16 : .5, gr = c4 ? 3.2 : 9, end = c4 ? .4 : .9;   // (the C4: a short white-hot core under the flames, not a dome)
+  if (c4) b.material.color?.setRGB?.(1, .93, .75);
+  const step = () => { const t = (performance.now() - t0) / 1000; b.scale.setScalar(1 + Math.min(1, t / pk) * gr * scale); b.material.opacity = Math.max(0, 1 - t / end); if (t < end) requestAnimationFrame(step); else { b.removeFromParent(); b.material.dispose(); } }; requestAnimationFrame(step);
 }

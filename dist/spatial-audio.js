@@ -66,6 +66,10 @@ export function duck(depth, secs) { if (!duckF || !ctx) return; const d = Math.m
   const f = Math.max(600, ny * Math.pow(600 / ny, d)), g = Math.pow(10, -9 * d / 20); duckF.frequency.cancelScheduledValues(t); duckG.gain.cancelScheduledValues(t);
   duckF.frequency.setValueAtTime(Math.min(duckF.frequency.value, f), t); duckF.frequency.setTargetAtTime(f, t, .02); duckG.gain.setTargetAtTime(g, t, .02);
   duckF.frequency.setTargetAtTime(ny, t + secs * .35, secs * .25); duckG.gain.setTargetAtTime(1, t + secs * .35, secs * .25); }
+// (b9) CS2's "Shockwave" mix layer (scripts/soundmixers.txt: Ambient, Weapons, World, Physics, Foley and Footsteps to 0
+// while it is up — c4.shockwave.boom / .hit set it): the world's input before the Effects bus, its gain through the points
+// [[s from now, gain]…] (linear between them). The shockwave's own sounds go to ringBus (after the duck), so they stay.
+export function duckLayer(points) { if (!duckG || !ctx || !points?.length) return false; const t = ctx.currentTime; duckG.gain.cancelScheduledValues(t); duckG.gain.setValueAtTime(duckG.gain.value, t); for (const [s, g] of points) duckG.gain.linearRampToValueAtTime(Math.max(0, Math.min(1, g)), t + Math.max(.005, s)); return true; }
 export const ducking = () => !!duckF && !!ctx && duckF.frequency.value < ctx.sampleRate / 2 - 1;   // (tests)
 export function uiBus(c) { buses(c); return busUI; }
 export function musicBus(c) { buses(c); return busMusic; }

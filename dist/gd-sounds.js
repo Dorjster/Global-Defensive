@@ -15,6 +15,8 @@ import { userAssets } from './user-assets.js';
 import { WEAPONS, isFirearm, GD_ONLY_GUNS } from './weapons-data.js';   // (GD_ONLY_GUNS: v53 GUNS8)
 import { REF } from './gd-sounds-ref.js';
 import { loadPreferences } from './player-preferences.js';   // (musicKit: your music kit — Settings → Audio)
+import { NADE_VO_CONCEPTS } from './gd-nade-vo.js';   // (CS2's grenade-throw voice lines: the talker concepts, in the import's order)
+import { RADIO_VO_CONCEPTS, BOT_VO_CONCEPTS } from './gd-radio.js';   // (CS2's radio commands + chat wheel, and the bots' chatter: the talker concepts, in the import's order)
 import { RELOAD_REF, RELOAD_SND } from './gd-reload-ref.js';   // (v53 RELOAD: CS2's reload sound events, the silent reload)
 export const HU = HU_UNITS;
 const take = (n, k = FX[n] || 1) => Array.from({ length: k }, (_, i) => `fx-${n}-${i}`), steps = s => [0, 1, 2, 3, 4].map(i => `step-${s}-${i}`);
@@ -170,6 +172,13 @@ E('c4.flash', 'C4.LightFlash', [], { mix: 'bomb', pr: 1, tvol: [[0, 0], [1, 1]] 
 E('c4.trip', 'C4.ExplodeTriggerTrip', [], { mix: 'bomb', pr: 4, syn: 'c4.trip', pv: .7 }); E('c4.explodewarn', 'C4.ExplodeWarning', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .7 });
 E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', pr: 4 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', pr: 4 });
 E('c4.explode', 'c4.explode', take('bomb'), { mix: 'boom', pr: 3, pv: 2, with: 'c4.explode.close', wet: 1.2, syn: 'blast' }); E('c4.explode.close', 'c4.explode.close', take('bomblow'), { mix: 'boom', pr: 3, pv: 2, layer: 1 });
+// (b9) CS2's C4 shockwave (game_sounds_weapons.vsndevts, the new explosion): c4.shockwave.boom (c4_thump_01, heard from 557
+// to 1435 HU; its child c4.explode.close near the bomb) and c4.shockwave.hit (c4_shockwave_hit_02 / _03, heard from 579 to
+// 1100 HU — its file carries its own 0.5 s build-up, the "hit" as the wave arrives; child c4.shockwave.debris, delay .1).
+// Both set the Shockwave mix layer (gd-c4-wave-view.js: spatial-audio duckLayer). Only CS2's files (tools/import-cs2-sounds.mjs
+// --only c4.shockwave.boom,c4.shockwave.hit,c4.shockwave.debris,c4.explode.close): without them gdPlay is false and the
+// old c4.explode + synth plays (arena-nades-view.js explosion).
+E('c4.shockwave.boom', 'c4.shockwave.boom', [], { mix: 'boom', pr: 4, wet: 1.2, with: 'c4.explode.close' }); E('c4.shockwave.hit', 'c4.shockwave.hit', [], { mix: 'boom', pr: 4, wet: 1, with: 'c4.shockwave.debris' }); E('c4.shockwave.debris', 'c4.shockwave.debris', [], { mix: 'boom', pr: 2, layer: 1, wet: 1 });
 E('c4.drop', 'weapon.C4.Impact', take('bounce'), { mix: 'impact', pv: .5, prate: .7 });
 E('player.death', 'Player.Death', take('death'), { pr: 2, pv: .7 }); E('hurt.fall', 'Player.DamageFall', take('land'), { pr: 2, pv: .6 }); E('hurt.burn', 'Player.BurnDamage', [], { pr: 1 });
 // ── Hit and headshot feedback (v53 S3, spec 2.2): the only sounds v53 adds. CS2's events, read in the local
@@ -264,6 +273,22 @@ export const voiceOfModel = from => { const m = /agents\/models\/([a-z0-9_]+)\/(
 export const roundStartVoices = (agents = {}) => [...new Set([voiceOfModel(agents?.ct?.from), voiceOfModel(agents?.t?.from), SIDE_VOICE.ct, SIDE_VOICE.t].filter(Boolean))];
 export const RADIO_VOICES = [...new Set([...Object.values(VOICE_OF), ...Object.values(VOICE_VARIANT), 'professional_epic'])];
 for (const v of RADIO_VOICES) E(`radio.start.${v}`, null, [], { cat: 'radio', mix: 'radio', pr: 3, talker: v });
+// A grenade thrown: CS2's throw voice line (gd-nade-vo.js — TLK_Radio.FireInTheHole / .Flashbang / .Smoke / .Decoy /
+// .Molotov / .Incendiary of the voice's response rules, sets in that order) in the side's agent voice. Placed at the
+// thrower's head (yours 2D) on the VO mix group, CS2's flat distance curve and no occlusion come with the import (its
+// lines' own tuning); distance_effect_mix 0 (dm). Team radio: gd-nade-vo.js decides who hears it. Nothing shipped.
+for (const v of RADIO_VOICES) E(`vo.nade.${v}`, null, [], { cat: 'world', mix: 'radio', pr: 2, dm: 0, talker: v, concepts: NADE_VO_CONCEPTS });
+// The voice event a side's grenade line plays from: the room's agent's for that side, else the side's default voice —
+// whichever this room imported (null: none: silent, no stand-in).
+export const nadeVoEvent = side => { const a = 'vo.nade.' + (SIDE_NOW[side] || ''), b = 'vo.nade.' + (SIDE_VOICE[side] || ''); return RES[a]?.files?.length ? a : RES[b]?.files?.length ? b : null; };
+// A radio call (CS2's classic radio commands and chat wheel — gd-radio.js RADIO_VO_CONCEPTS, sets in that order) and a bot's
+// chatter (BOT_VO_CONCEPTS): CS2's talker lines in the side's agent voice, placed at the speaker's head (yours 2D) like the
+// grenade lines, with the import's own tuning (VO mix group, flat distance curve, no occlusion). maxLines: a voice has
+// some 100–250 playable lines here (the importer's MAX_VO_LINES). Never prewarmed (gdPrewarm's PREWARM doesn't match vo.*):
+// a line is decoded when first said and a few dozen kept (gd-radio-vo.js) — on Low, ~220 decoded lines would be ~40 MB.
+for (const v of RADIO_VOICES) { E(`vo.radio.${v}`, null, [], { cat: 'world', mix: 'radio', pr: 2, dm: 0, talker: v, concepts: RADIO_VO_CONCEPTS, maxLines: 400 }); E(`vo.bot.${v}`, null, [], { cat: 'world', mix: 'radio', pr: 2, dm: 0, talker: v, concepts: BOT_VO_CONCEPTS, maxLines: 400 }); }
+// The voice event a side's radio call (bot: a bot's chatter) plays from: the room's agent's voice, else the side's default.
+export const radioVoEvent = (side, bot = false) => { const f = bot ? 'vo.bot.' : 'vo.radio.', a = f + (SIDE_NOW[side] || ''), b = f + (SIDE_VOICE[side] || ''); return RES[a]?.files?.length ? a : RES[b]?.files?.length ? b : null; };
 // (CS2's announcer — "Counter-Terrorists win", vo/announcer/cs2_classic ctwin / terwin — is in the install but not one of
 // the round's three music sounds asked for: no event.)
 
@@ -669,7 +694,12 @@ const PREWARM = /^(nade|c4|step|land|impact|item|ui|hurt|player|world|knife|radi
 // (music: only YOUR kit's, and only the tracks the round's end and the next freeze need (wantKit) — a kit decoded is about
 // 60 MB of samples (StartRound 36 s, two StartActions 25 s, BombPlanted 39 s …) and every kit of an import (--kits all,
 // ~100) would be gigabytes; the round's other tracks are asked for at the freeze, long before they play: createRoundSounds.)
-export function gdPrewarm() { const names = []; for (const id in RES) if (PREWARM.test(id)) names.push(...RES[id].files); wantKit(KIT_EARLY); for (const g of GD_ONLY_GUNS) names.push('shot-' + g, 'shot-' + g + '-b', 'shot-' + g + '-c', 'shot-' + g + '-far');   /* (v53 GUNS8: Global Defensive's own guns' shipped shots — sound-bank leaves them out of the other modes' start) */ try { reverb(ctx ??= audioCtx()); } catch {} gdSynthWarm(); return want(names); }   // (the shared reverb built now, at the match's load: steps send to it from the first one — never its impulse made mid-round)
+const prewarmNames = () => { const names = []; for (const id in RES) if (PREWARM.test(id)) names.push(...RES[id].files); for (const sd of ['ct', 't']) { const v = nadeVoEvent(sd); if (v) names.push(...RES[v].files); } return names; };
+// Every name gdPrewarm decodes up front (the round-start radio, the grenade lines, ...): a voice cache that evicts its own
+// lines (gd-radio-vo.js) must never let one of these go — they share CS2's files (radio_letsgo08 is both) and are played
+// once, already decoded, with no second chance.
+export const gdPrewarmed = () => new Set(prewarmNames());
+export function gdPrewarm() { const names = prewarmNames();   /* (the two sides' grenade lines only — a few dozen short takes, not every imported voice's) */ wantKit(KIT_EARLY); for (const g of GD_ONLY_GUNS) names.push('shot-' + g, 'shot-' + g + '-b', 'shot-' + g + '-c', 'shot-' + g + '-far');   /* (v53 GUNS8: Global Defensive's own guns' shipped shots — sound-bank leaves them out of the other modes' start) */ try { reverb(ctx ??= audioCtx()); } catch {} gdSynthWarm(); return want(names); }   // (the shared reverb built now, at the match's load: steps send to it from the first one — never its impulse made mid-round)
 const gunsWanted = new Set();
 export function gdWantGun(id) { if (!id || gunsWanted.has(id)) return; gunsWanted.add(id); loadGdOverrides().then(() => { const n = []; for (const k of ['fire', 'far', 'reload', 'action']) if (RES[`gun.${id}.${k}`]) n.push(...RES[`gun.${id}.${k}`].files); want(n); }); }
 // A flash (GD-AUD-10): CS2's ring (or the caller's tone) on the Effects bus after the duck, and the world dulled.

@@ -78,28 +78,6 @@ if EXP and os.path.exists(os.path.join(EXP, 'entities.json')):
         placed_n += 1
     print('entities placed', placed_n, '· movers', len(MOVERS))
 meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.name not in MOVERS]
-# Only what the game draws with: the colour UVs and the light-map UVs (CS2's baked light: the world's TEXCOORD_1); no
-# paint weights (CS2 blends its two-layer walls by them). What has no light-map UVs (props CS2 lights from its light
-# probes, the entities' own models) gets its own copies of its materials (<name>__nolm: lit per vertex, baked below)
-# and an empty second set, so everything joins with the same two.
-NOLM = {}
-def nolm(m):
-    if m is None or m.name.endswith('__nolm'): return m
-    c = NOLM.get(m.name)
-    if c is None: c = m.copy(); c.name = m.name + '__nolm'; NOLM[m.name] = c
-    return c
-for o in [o for o in bpy.data.objects if o.type == 'MESH']:
-    me = o.data; lm = len(me.uv_layers) >= 2 and o.name not in ENT_OBJS and o.name not in MOVERS
-    # CS2's light-map UVs are the last set (TEXCOORD_2 where there are three: the second is then a detail layer's —
-    # read as the light map it stretched the whole atlas over a wall)
-    if lm:
-        while len(me.uv_layers) > 2: me.uv_layers.remove(me.uv_layers[1])
-    while len(me.uv_layers) > (2 if lm else 1): me.uv_layers.remove(me.uv_layers[-1])
-    me.uv_layers[0].name = 'UVMap'
-    if lm: me.uv_layers[1].name = 'Lightmap'
-    else:
-        me.uv_layers.new(name='Lightmap', do_init=False)
-        for i, m in enumerate(me.materials): me.materials[i] = nolm(m)
 # GD 1.1 b5: what each material is in CS2 — its vmat (the importer keeps it as the material's 'vmat' property): the
 # decals and overlays lying on walls and floors (static overlays, F_OVERLAY meshes, translucent decals — kept out of the
 # simplifying and set flush on their surface below), the two-layer blends (CS2 paints a second texture over the first by
@@ -129,6 +107,68 @@ def layer2_of(m):   # (layer 2's colour, what drives its blend — height or ble
     h, mod = tp.get('g_tHeight2'), tp.get('g_tBlendModulation')
     soft = fp.get('g_flBlendSoftness2', fp.get('g_flBlendSoftness', 0.1 if h else 0.3))
     return c2, h, mod, max(0.02, min(0.5, float(soft)))
+# Only what the game draws with: the colour UVs and the light-map UVs (CS2's baked light: the world's TEXCOORD_1); no
+# paint weights (CS2 blends its two-layer walls by them). What has no light-map UVs (props CS2 lights from its light
+# probes, the entities' own models) gets its own copies of its materials (<name>__nolm: lit per vertex, baked below)
+# and an empty second set, so everything joins with the same two.
+NOLM = {}
+def nolm(m):
+    if m is None or m.name.endswith('__nolm'): return m
+    c = NOLM.get(m.name)
+    if c is None: c = m.copy(); c.name = m.name + '__nolm'; NOLM[m.name] = c
+    return c
+# GD 1.5 mapfix3: CS2's layer coordinates (csgo_environment_blend: GetLayerTexCoord — each layer reads UV set 1 or 2 (the
+# export's TEXCOORD_0 / TEXCOORD_1), × g_vTexCoordScale<k>, turned g_flTexCoordRotation<k> degrees about
+# g_vTexCoordCenter<k>, + g_vTexCoordOffset<k>). The export's glTF reads layer 1's colour through TEXCOORD_0 as it is, so
+# a layer 1 on UV set 2 (Cache's paths and floors: concrete_panel_003 on its secondary UVs) came out magnified, and layer 2
+# was read through layer 1's UVs at scale 1 (Ancient's moss at 2–8×, Cache's relief at 18×, Inferno's plaster on its
+# secondary UVs — F_SECONDARY_UV). Now layer 1's UVs are written as CS2 computes them (the colour, normal and roughness
+# maps all read them), and where layer 2's differ they ride in their own UV set 'Layer2' (glTF TEXCOORD_3, the material's
+# extras gdL2u: dist/cs2-render.js reads layer 2 through it). Only csgo_environment_blend materials: Dust II's and
+# Mirage's blends (csgo_lightmappedgeneric) have none of these and are left exactly as they were.
+def env_blend(m): return 'environment_blend' in vmat(m).get('ShaderName', '')
+def layer_xf(m, k):   # (uv set, scale, rotation °, offset, centre) of layer k; None: UV set 1 as it is
+    if not env_blend(m): return None
+    v = vmat(m); ip = v.get('IntParams') or {}; fp = v.get('FloatParams') or {}; vp = v.get('VectorParams') or {}
+    st = ip.get(f'g_nUVSet{k}', 2 if k == 2 and ip.get('F_SECONDARY_UV') else 1); st = 2 if st == 2 else 1   # (0, biplanar: read as UV set 1)
+    sc = [float(x) for x in (vp.get(f'g_vTexCoordScale{k}') or [1, 1])[:2]]; off = [float(x) for x in (vp.get(f'g_vTexCoordOffset{k}') or [0, 0])[:2]]
+    ce = [float(x) for x in (vp.get(f'g_vTexCoordCenter{k}') or [.5, .5])[:2]]; rot = float(fp.get(f'g_flTexCoordRotation{k}', 0) or 0)
+    return None if st == 1 and sc == [1, 1] and off == [0, 0] and rot == 0 else (st, sc, rot, off, ce)
+def xf_uv(uv, xf):   # Blender UVs (v up) → CS2's (v down, as glTF) → the layer's → back
+    st, sc, rot, off, ce = xf; p = np.stack([uv[:, 0], 1 - uv[:, 1]], 1) * np.array(sc, np.float32) - np.array(ce, np.float32)
+    r = math.radians(rot); c, s_ = math.cos(r), math.sin(r); q = np.stack([p[:, 0] * c - p[:, 1] * s_, p[:, 0] * s_ + p[:, 1] * c], 1) + np.array(ce, np.float32) + np.array(off, np.float32)
+    return np.stack([q[:, 0], 1 - q[:, 1]], 1).astype(np.float32)
+L2UV = {}   # (mesh name → layer 2's UVs a loop, for the meshes that need them; set as 'Layer2' after 'Blend' below)
+DONE_UV = set()
+for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+    me = o.data; lm = len(me.uv_layers) >= 2 and o.name not in ENT_OBJS and o.name not in MOVERS
+    if me.name not in DONE_UV and me.uv_layers and any(layer_xf(m, 1) or (layer2_of(m) and layer_xf(m, 2)) for m in me.materials if m):   # (CS2's layer coordinates, above)
+        DONE_UV.add(me.name); nl = len(me.loops); u0 = np.empty(nl * 2, np.float32); me.uv_layers[0].data.foreach_get('uv', u0); u0 = u0.reshape(-1, 2)
+        sec = None
+        if len(me.uv_layers) >= (3 if lm else 2): sec = np.empty(nl * 2, np.float32); me.uv_layers[1].data.foreach_get('uv', sec); sec = sec.reshape(-1, 2)
+        pm = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', pm); pt = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', pt); lmi = np.repeat(pm, pt)
+        n1 = u0.copy(); n2 = None
+        for i, m in enumerate(me.materials):
+            if not m: continue
+            sel = lmi == i; x1, x2 = layer_xf(m, 1), (layer_xf(m, 2) if layer2_of(m) else None)
+            if x1: n1[sel] = xf_uv((sec if x1[0] == 2 and sec is not None else u0)[sel], x1)
+            if layer2_of(m) and (x1 or x2):
+                if n2 is None: n2 = np.zeros_like(u0)
+                n2[sel] = xf_uv((sec if x2 and x2[0] == 2 and sec is not None else u0)[sel], x2 or (1, [1, 1], 0, [0, 0], [.5, .5]))
+        me.uv_layers[0].data.foreach_set('uv', n1.ravel())
+        if n2 is not None: L2UV[me.name] = n2
+    # CS2's light-map UVs are the last set (TEXCOORD_2 where there are three: the second is then a detail layer's —
+    # read as the light map it stretched the whole atlas over a wall)
+    if lm:
+        while len(me.uv_layers) > 2: me.uv_layers.remove(me.uv_layers[1])
+    while len(me.uv_layers) > (2 if lm else 1): me.uv_layers.remove(me.uv_layers[-1])
+    me.uv_layers[0].name = 'UVMap'
+    if lm: me.uv_layers[1].name = 'Lightmap'
+    else:
+        me.uv_layers.new(name='Lightmap', do_init=False)
+        for i, m in enumerate(me.materials): me.materials[i] = nolm(m)
+for m in bpy.data.materials:   # (layer 2 through 'Layer2': flagged by material, whichever mesh visited it first)
+    if layer2_of(m) and (layer_xf(m, 1) or layer_xf(m, 2)): m['gdL2u'] = 1
 for o in meshes:
     me = o.data
     if 'Blend' in me.uv_layers: continue   # (a mesh shared by several objects — CS2's instanced props — is done once: each visit added another 'Blend' set until Blender's 8-set limit, and Cache's build failed)
@@ -138,7 +178,16 @@ for o in meshes:
             buf = np.zeros(n * k, np.float32); a.data.foreach_get('color' if 'COLOR' in a.data_type else 'vector' if k > 1 else 'value', buf)
             w = np.clip(buf[0::k], 0, 1)
             if a.domain == 'POINT': lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); w = w[lv]
+            eb = [i for i, m in enumerate(me.materials) if m and layer2_of(m) and env_blend(m)]
+            if eb and len(w) == len(me.loops):   # (GD 1.5 mapfix3: csgo_environment_blend reads its paint as saturate(x × 1.1 − 0.05) — GetBlendState)
+                pm = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('material_index', pm); pt = np.empty(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', pt); sel = np.isin(np.repeat(pm, pt), eb)
+                w = w.copy(); w[sel] = np.clip(w[sel] * 1.1 - .05, 0, 1)
             uv = me.uv_layers.new(name='Blend', do_init=False); uvw = np.zeros(len(me.loops) * 2, np.float32); uvw[0::2] = w; uv.data.foreach_set('uv', uvw)   # (a third UV set: TEXCOORD_2 — gltfpack keeps it, unlike a custom _ attribute)
+for o in meshes:   # (layer 2's own UVs, after 'Blend': TEXCOORD_3 — a mesh with them always has a 'Blend' set before them)
+    me = o.data
+    if me.name in L2UV and 'Layer2' not in me.uv_layers:
+        if 'Blend' not in me.uv_layers: me.uv_layers.new(name='Blend', do_init=False).data.foreach_set('uv', np.zeros(len(me.loops) * 2, np.float32))
+        me.uv_layers.new(name='Layer2', do_init=False).data.foreach_set('uv', L2UV[me.name].ravel())
 for o in meshes:
     me = o.data
     for a in [a.name for a in me.color_attributes]: me.color_attributes.remove(me.color_attributes[a])
@@ -163,7 +212,41 @@ total = sum(tris.values()); print('flat stretches merged:', total, 'triangles', 
 # Then simplify the whole map at once (one mesh, one pass): the cheapest detail anywhere goes first — wire segments,
 # bevels, the far side of dense props — and chunky things (rubble, rocks) keep their shape; each piece cut by the
 # same share left Dust II's rubble as shards.
-if TARGET > 0 and total > TARGET:
+# GD 1.5 mapfix: which simplifier (simp_mode — pure, tests/gd-map-look-surfaces.mjs runs it):
+#  · 'collapse' (the default, every map but those look_all.sh lists in SIMP_HELD): the pre-b5 pass — the map joined
+#    as it was exported, unwelded, one collapse to the target. Source 2 Viewer splits the vertices at every UV seam and
+#    wherever pieces touch, so those stay open borders, and Blender's collapse keeps open borders in place: the textures
+#    keep their UVs and curbs / trims keep their shape. Measured on an Inferno crop (gd-plans/mapfix/diagnose-exp.md):
+#    Low 0.89% of sight rays see-through, 3.55% of the surface with a wrong colour UV, 7% lost — against b5's held pass
+#    6.62% / 6.95% / 25%; High 0.21% / 1.48% / 0.28% against 1.16% / 1.52% / 4.18%.
+#  · 'held' (env SIMP=held: Dust II and Mirage): b5's pass below — but only for a light cut, at most HELD_MAX (.4) of
+#    the triangles: Dust II's full look (3.93M → 3M, .24: pass 1 only, every released piece keeps 60%) and Mirage's
+#    light look (1.16M → 0.8M, .31) are clean. A deeper cut on a held map is 'plain' (below): held's weld + pass 2 at
+#    Dust II's light look (.70) and Mirage's at 500k (.58) tore the crate tarps into tents and spikes, holed crate faces,
+#    shattered fruit crates and pallets, emptied pots, barrels and the shell racks (gd-plans/mapfix-boxes); and past
+#    ~.85 nothing is held at all and it's weld + collapse, the pass that smeared Inferno, Ancient and Overpass (UVs
+#    collapsed across welded seams; curbs, trims and barrels shrunk to slivers: the white strips and see-through gaps).
+#  · 'plain' (a deep cut on a held map; env SIMP=plain: always): held's choice of plain pieces, held whole, and the rest
+#    one collapse of the UNWELDED map — no weld, no pass 2. Dust II's light look (1.2M): see-through 1/160 probe points
+#    (the plain collapse: 36, b5's held: 1, 1.1's 500k collapse: 76), every crate, tarp, pot and fruit crate whole.
+def simp_mode(env, target, total, decal_faces):
+    if target <= 0 or total <= target: return 'none'
+    if env.get('SIMP') in ('plain', 'seam'): return env['SIMP']
+    if env.get('SIMP', 'collapse') != 'held': return 'collapse'
+    need = total - max(1, target - decal_faces)
+    return 'held' if need / total <= float(env.get('HELD_MAX') or .4) else 'plain'
+SIMP = simp_mode(os.environ, TARGET, total, sum(len(o.data.polygons) for o in DECALS))
+print('simplifier:', SIMP, '(env SIMP', os.environ.get('SIMP', 'collapse') + ')')
+if SIMP == 'collapse':
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes, selected_objects=meshes):
+        bpy.ops.object.join()
+    one = meshes[0]; meshes = [one]; goal = max(1, TARGET - sum(len(o.data.polygons) for o in DECALS))   # (the decals, never simplified, count against the target)
+    md = one.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = min(1, goal / total); md.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+    me = bpy.data.meshes.new_from_object(one.evaluated_get(dg)); old = one.data; one.modifiers.clear(); one.data = me
+    if old.users == 0: bpy.data.meshes.remove(old)
+    print('simplified as one (collapse, unwelded):', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles (target', goal, ')', round(time.time() - t0), 's')
+elif SIMP == 'held':
     # GD 1.1 b5: CS2's world is pieces laid against each other — a curb on the road, stair blocks, a frame round a door,
     # floor slabs, a wall's trims. The old pass collapsed the whole map by one share: plain pieces (a 2-triangle slab, a
     # curb, a riser) lost their shape or vanished and their borders crept, opening the cracks and holes you saw the void
@@ -249,6 +332,118 @@ if TARGET > 0 and total > TARGET:
         for g_ in list(one.vertex_groups): one.vertex_groups.remove(g_)
         print(f'simplified as one (pass {step}: ' + ('interiors' if step == 1 else 'and released borders') + '):', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles (target', goal, ')', round(time.time() - t0), 's')
     if 'gd_loose2' in one.data.attributes: one.data.attributes.remove(one.data.attributes['gd_loose2'])
+elif SIMP == 'plain':
+    # GD 1.5 mapfix-boxes: a deep cut on a held map (Dust II's light look: 3.93M → 1.2M) — the plain pieces held whole as
+    # in 'held' (the same choice of pieces: no cracks between slabs, curbs, risers), but the rest NOT welded and ONE
+    # collapse, no second pass: the released props keep their UV seams and piece contacts as open borders, as in
+    # 'collapse', so a tarp is never pulled onto its crate's corners, a barrel or a pot never emptied, a crate face never
+    # holed (what held's weld + pass 2 did to them).
+    goal = max(1, TARGET - sum(len(o.data.polygons) for o in DECALS)); need = total - goal; KEEP_ = float(os.environ.get('LOOSE_KEEP') or min(.6, max(.15, 1 - 1.5 * need / total))); P_ = 1500 - 400; rows = []
+    for o in meshes:
+        me = o.data; n = len(me.polygons); ar = np.empty(n, np.float32); me.polygons.foreach_get('area', ar); sc = o.matrix_world.to_scale(); t = sum(len(p.vertices) - 2 for p in me.polygons)
+        x0, x1, y0, y1 = hammer_box(o); far = x1 < box[0] + P_ or x0 > box[1] - P_ or y1 < box[2] + P_ or y0 > box[3] - P_
+        rows.append((1e12 if far else t / max(float(ar.sum()) * abs(sc[0] * sc[1]), 1e-4), t, o))
+    rel = set(); got = 0.0
+    for d, t, o in sorted(rows, key=lambda r: -r[0]):
+        if got >= need: break
+        rel.add(o.name); got += t * (1 - KEEP_)
+    for d, t, o in rows:
+        a_ = o.data.attributes.new('gd_loose', 'FLOAT', 'POINT'); a_.data.foreach_set('value', np.full(len(o.data.vertices), 1.0 if o.name in rel else 0.0, np.float32))
+    print('pieces released for simplifying:', len(rel), 'of', len(rows), '·', sum(t for d, t, o in rows if o.name in rel), 'of', total, 'triangles (plain pieces held, unwelded)')
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes, selected_objects=meshes):
+        bpy.ops.object.join()
+    one = meshes[0]; meshes = [one]; lv = np.empty(len(one.data.vertices), np.float32); one.data.attributes['gd_loose'].data.foreach_get('value', lv)
+    vg = one.vertex_groups.new(name='gd_free'); vg.add(np.nonzero(lv > .5)[0].tolist(), 1.0, 'REPLACE'); one.data.attributes.remove(one.data.attributes['gd_loose'])
+    md = one.modifiers.new('dec', 'DECIMATE'); md.decimate_type = 'COLLAPSE'; md.ratio = min(1, goal / total); md.use_collapse_triangulate = True
+    md.vertex_group = 'gd_free'; md.vertex_group_factor = float(os.environ.get('LOCK', '100'))
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+    me = bpy.data.meshes.new_from_object(one.evaluated_get(dg)); old = one.data; one.modifiers.clear(); one.data = me
+    if old.users == 0: bpy.data.meshes.remove(old)
+    for g_ in list(one.vertex_groups): one.vertex_groups.remove(g_)
+    print('simplified as one (plain pieces held, the rest collapsed unwelded):', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles (target', goal, ')', round(time.time() - t0), 's')
+elif SIMP == 'seam':
+    # GD 1.5 mapfix3: every map's light look (Low) and the full looks of the maps over TRIS but Dust II — meshoptimizer's
+    # seam-aware collapse (seam_simplify.mjs: why, and how thin pieces keep their section). The map joined; each corner
+    # (loop) is a wedge — its spot (the position to 0.1 mm), colour UVs, light-map UVs, blend weight, layer 2's UVs and
+    # material: two corners differing in any of them are a seam meshoptimizer keeps; nothing is welded or moved. The kept
+    # triangles are rebuilt as one mesh (one vertex a spot), each corner given its wedge's UVs and of its wedge's normals
+    # the one nearest the triangle's own (CS2's hard and smooth edges as they were).
+    import subprocess, tempfile, shutil
+    with bpy.context.temp_override(active_object=meshes[0], selected_editable_objects=meshes, selected_objects=meshes):
+        bpy.ops.object.join()
+    one = meshes[0]; meshes = [one]; me = one.data; goal = max(1, TARGET - sum(len(o.data.polygons) for o in DECALS))
+    nl, nv, npg = len(me.loops), len(me.vertices), len(me.polygons)
+    lv = np.empty(nl, np.int32); me.loops.foreach_get('vertex_index', lv)
+    co = np.empty(nv * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3); mw = np.array(one.matrix_world, np.float32); wco = co @ mw[:3, :3].T + mw[:3, 3]
+    def h64(cols):   # (rows → one 64-bit key: np.unique on keys, not on rows — a map's 9M corners × 10 columns sorted as rows ran Blender out of memory)
+        h = np.full(len(cols[0]), 1469598103934665603, np.uint64)
+        for c in cols: h = (h ^ c.astype(np.int64).view(np.uint64)) * np.uint64(1099511628211); h ^= h >> np.uint64(29)
+        return h
+    pm = np.empty(npg, np.int32); me.polygons.foreach_get('material_index', pm); pt = np.empty(npg, np.int32); me.polygons.foreach_get('loop_total', pt); lmat = np.repeat(pm, pt)
+    UVN = [n for n in ('UVMap', 'Lightmap', 'Blend', 'Layer2') if n in me.uv_layers]
+    UV = {}
+    for n in UVN: a = np.empty(nl * 2, np.float32); me.uv_layers[n].data.foreach_get('uv', a); UV[n] = np.clip(np.nan_to_num(a.reshape(-1, 2), nan=0, posinf=0, neginf=0), -1e4, 1e4)   # (Overpass has UVs of inf / NaN / 1e33: they overflowed the wedge keys and crashed Blender's custom normals)
+    cn = np.empty(nl * 3, np.float32); me.corner_normals.foreach_get('vector', cn); cn = np.nan_to_num(cn.reshape(-1, 3), nan=0, posinf=0, neginf=0)
+    me.calc_loop_triangles(); nt = len(me.loop_triangles); tl = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get('loops', tl); tl = tl.reshape(-1, 3)
+    q = np.round(wco / 1e-4).astype(np.int64); del wco; _, vfirst, vspot = np.unique(h64([q[:, 0], q[:, 1], q[:, 2]]), return_index=True, return_inverse=True); vspot = vspot.reshape(-1)   # (spot of each vertex)
+    lspot = vspot[lv]
+    # (two-sided cards — a face and its back on the very same corners: chain-link and razor wire, foliage, awnings — read
+    # to meshoptimizer as one closed sheet of no volume, which it may fold away for free: Cache's razor wire went from 49
+    # to 1 m². Each copy of such a face gets its own side number, so front and back are two sheets, each with its outline.)
+    tp_ = np.empty(nt, np.int32); me.loop_triangles.foreach_get('polygon_index', tp_); fk = h64(list(np.sort(lspot[tl], 1).T)); fo = np.argsort(fk, kind='stable'); fs = fk[fo]
+    rk = np.zeros(nt, np.int64); st_ = np.r_[0, np.nonzero(fs[1:] != fs[:-1])[0] + 1]; rk[fo] = np.arange(nt) - np.repeat(st_, np.diff(np.r_[st_, nt]))
+    side = np.zeros(npg, np.int64); np.maximum.at(side, tp_, rk); lside = np.repeat(side, pt); del fk, fo, fs, rk
+    cols = [lspot, lmat.astype(np.int64), lside] + [np.round(UV[n][:, j] * (1e6 if n == 'Lightmap' else 1e5)).astype(np.int64) for n in UVN for j in (0, 1)]
+    _, wfirst, wof = np.unique(h64(cols), return_index=True, return_inverse=True); wof = wof.reshape(-1).astype(np.int64); del cols
+    W_ = len(wfirst); wl = wfirst   # (a wedge's first loop: its attributes)
+    tri = wof[tl]; ts = lspot[tl]; ok = (ts[:, 0] != ts[:, 1]) & (ts[:, 1] != ts[:, 2]) & (ts[:, 0] != ts[:, 2]); tri = tri[ok]   # (triangles with two corners on one spot: no area)
+    pos = (q[vfirst][lspot[wl]] * 1e-4).astype(np.float32)   # (equal spots, equal floats: meshoptimizer pairs them)
+    att = [UV['UVMap'][wl], UV['Lightmap'][wl]] + ([UV['Blend'][wl][:, :1]] if 'Blend' in UV else []) + ([UV['Layer2'][wl]] if 'Layer2' in UV else [])
+    att = np.ascontiguousarray(np.concatenate(att, 1).astype(np.float32)); K = att.shape[1]
+    wts = [.5, .5, 5, 5] + ([.1] if 'Blend' in UV else []) + ([.25, .25] if 'Layer2' in UV else [])
+    cen = pos[tri].mean(1); CELL = 40.0; cx = np.floor(cen[:, 0] / CELL).astype(np.int64); cy = np.floor(cen[:, 1] / CELL).astype(np.int64); uk, c1, chunk = np.unique(cx * 1000003 + cy, return_index=True, return_inverse=True); chunk = chunk.reshape(-1)
+    ccx = (cx[c1] + .5) * CELL; ccy = (cy[c1] + .5) * CELL   # (a square's centre, Blender metres — from its own triangle: decoding the key went wrong for negative squares and gave half the map 4× the error)
+    hx, hy = -ccy * M, ccx * M; P_ = 1500; dx = np.maximum(0, np.maximum(box[0] + P_ - hx, hx - (box[1] - P_))); dy = np.maximum(0, np.maximum(box[2] + P_ - hy, hy - (box[3] - P_))); d = np.hypot(dx, dy)
+    mul = np.where(d <= 0, 1.0, np.where(d < 1500, 1.5, 2.5)).astype(np.float32)   # (squares past the play area may lose a little more: 1.5×, 2.5× past 1500 units — still seen from it)
+    EMAX = float(os.environ.get('SEAM_EMAX') or (.05 if TEX <= 512 else .02))
+    wd = tempfile.mkdtemp(prefix='gd-seam-')
+    try:
+        pos.tofile(wd + '/pos.f32'); att.tofile(wd + '/attr.f32'); tri.astype(np.uint32).tofile(wd + '/idx.u32'); lspot[wl].astype(np.uint32).tofile(wd + '/pid.u32'); chunk.astype(np.uint32).tofile(wd + '/chunk.u32'); mul.tofile(wd + '/mul.f32')
+        json.dump({'W': W_, 'T': int(len(tri)), 'K': K, 'weights': wts, 'goal': goal, 'emax': EMAX, 'thinK': float(os.environ.get('SEAM_THIN_K') or .35), 'thinMin': .002, 'elong': float(os.environ.get('SEAM_ELONG') or 12), 'pruneDiag': float(os.environ.get('SEAM_PRUNE') or .03)}, open(wd + '/meta.json', 'w'))
+        r = subprocess.run([os.environ.get('NODE') or shutil.which('node') or 'node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seam_simplify.mjs'), wd], capture_output=True, text=True)
+        if r.returncode != 0: raise SystemExit('ERROR: seam_simplify.mjs failed: ' + r.stderr[-2000:])
+        st = json.loads(r.stdout.strip().splitlines()[-1]); out = np.fromfile(wd + '/out.u32', np.uint32).astype(np.int64).reshape(-1, 3)
+    finally:
+        if os.environ.get('SEAM_KEEP'): shutil.copytree(wd, os.environ['SEAM_KEEP'], dirs_exist_ok=True); np.save(os.environ['SEAM_KEEP'] + '/lmat.npy', lmat[wl])   # (debugging: the work folder kept)
+        shutil.rmtree(wd, ignore_errors=True)
+    print('seam simplifier:', json.dumps(st))
+    # the kept triangles as one mesh: a vertex a spot, the corners their wedges' UVs and material
+    wspot = lspot[wl]; sp_used, nvi = np.unique(wspot[out].reshape(-1), return_inverse=True); nvi = nvi.reshape(-1, 3)
+    vrep = np.empty(int(vspot.max()) + 1, np.int64); vrep[vspot[::-1]] = np.arange(nv)[::-1]   # (a vertex at each spot: its own coordinates)
+    vco = co[vrep[sp_used]]; k3 = len(out)
+    # (a triangle on the very corners of another — a two-sided card, a face and its back — gets its own: Blender's mesh
+    # check, which the glTF exporter runs, drops such doubles and would cut every back face away)
+    fk = h64(list(np.sort(nvi, 1).T)); _, f1 = np.unique(fk, return_index=True); dup = np.ones(k3, bool); dup[f1] = False
+    if dup.any(): nd = int(dup.sum()); vco = np.concatenate([vco, vco[nvi[dup]].reshape(-1, 3)]); nvi = nvi.copy(); nvi[dup] = len(sp_used) + np.arange(nd * 3).reshape(-1, 3)
+    m2 = bpy.data.meshes.new('gd_seam'); m2.vertices.add(len(vco)); m2.vertices.foreach_set('co', vco.ravel())
+    m2.loops.add(k3 * 3); m2.loops.foreach_set('vertex_index', nvi.ravel().astype(np.int32)); m2.polygons.add(k3); m2.polygons.foreach_set('loop_start', np.arange(0, k3 * 3, 3, dtype=np.int32))
+    m2.update(calc_edges=True)
+    m2.polygons.foreach_set('material_index', lmat[wl][out[:, 0]].astype(np.int32)); m2.polygons.foreach_set('use_smooth', np.ones(k3, bool))
+    for n in UVN: m2.uv_layers.new(name=n, do_init=False).data.foreach_set('uv', UV[n][wl][out].reshape(-1, 2).ravel())
+    for mt in me.materials: m2.materials.append(mt)
+    # the normals: of each wedge's own (its loops' normals, CS2's), the one nearest the kept triangle's
+    pr = np.unique(h64([wof, np.round(cn[:, 0] * 1e3), np.round(cn[:, 1] * 1e3), np.round(cn[:, 2] * 1e3)]), return_index=True)[1]
+    pw = wof[pr]; o_ = np.argsort(pw, kind='stable'); pr = pr[o_]; pw = pw[o_]; start = np.searchsorted(pw, np.arange(W_)); cnt = np.searchsorted(pw, np.arange(W_), side='right') - start
+    P3 = vco[nvi]; fn = np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0]); fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+    wc = out.reshape(-1); fnc = np.repeat(fn, 3, axis=0); best = cn[pr[start[wc]]].copy(); bd = (best * fnc).sum(1)
+    for rk in range(1, min(8, int(cnt.max()))):
+        has = cnt[wc] > rk; c_ = cn[pr[start[wc[has]] + rk]]; dd = (c_ * fnc[has]).sum(1); bt = dd > bd[has]; ix = np.nonzero(has)[0][bt]; best[ix] = c_[bt]; bd[ix] = dd[bt]
+    bad = ~np.isfinite(best).all(1) | (np.linalg.norm(best, axis=1) < 1e-6); best[bad] = fnc[bad]   # (no normal of its own: the kept triangle's)
+    m2.normals_split_custom_set(best.tolist())
+    print('seam rebuild:', k3, 'triangles,', int(dup.sum()), 'on the corners of another (given their own), mesh check:', 'fixed something' if m2.validate(verbose=False) else 'clean')
+    old = one.data; one.data = m2
+    if old.users == 0: bpy.data.meshes.remove(old)
+    print('simplified as one (seam, nothing moved or welded):', k3, 'triangles (target', goal, ')', round(time.time() - t0), 's')
 for o in meshes:
     if 'gd_loose' in o.data.attributes: o.data.attributes.remove(o.data.attributes['gd_loose'])
 # GD 1.1 b5: each decal set on the surface under it, 1.5 mm out along its own normal (the game's polygon offset keeps it
@@ -349,13 +544,28 @@ def made(name, a):
 srgb = lambda c: np.where(c <= .0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 0), 1 / 2.4) - .055)
 lin = lambda c: np.where(c <= .04045, c / 12.92, np.power((c + .055) / 1.055, 2.4))
 L2IMG = {}; nl2 = nao = 0
+# GD 1.5 mapfix3: csgo_environment_blend's own weighing of layer 2 (VRF's surface_height_blend: GetOldBlend, or BlendLayer
+# with F_USE_NEW_BLENDING), with layer 1 at its zero point: layer 2 shows where the paint bf = saturate(1.1 x − 0.05)
+# passes a threshold its height sets — old: bf* = (−(h2 − z2)(s2 − k) − offMin) / (offMax − offMin), softness k / that
+# span; new: bf* = (1 − (h2 − z2) s2) / 2, softness k / 2 (k: g_flBlendSoftness2; z, s: each layer's height zero point
+# and scale). Unpainted (bf 0) is always layer 1 and fully painted always layer 2 — b5's 1 − h2 with a softness up to
+# 0.5 showed layer 2's gravel, dirt and moss on half of every unpainted floor (Cache, Ancient). A function of h2 (the
+# picture's alpha) and the softness in paint units (extras gdL2), the same runtime mix as before.
+def eb_model(m):
+    if not env_blend(m): return None
+    v = vmat(m); ip = v.get('IntParams') or {}; fp = v.get('FloatParams') or {}; g = lambda k, d: float(fp.get(k, d) if fp.get(k) is not None else d)
+    z1, z2, s1, s2, k = g('g_flHeightMapZeroPoint1', .5), g('g_flHeightMapZeroPoint2', .5), g('g_flHeightMapScale1', 1), g('g_flHeightMapScale2', 1), max(g('g_flBlendSoftness2', .01), 1e-4)
+    if ip.get('F_USE_NEW_BLENDING'): return (lambda h2: np.clip((1 - (h2 - z2) * s2) / 2, .05, .8)), k / 2, ('new', z2, s2, k)
+    sb, sa = s1 + k, s2 + k; sd = (s2 - k) or 1e-4; lo_ = -z1 * sb - (1 - z2) * sa - k; hi_ = (1 - z1) * sb + z2 * sa; D = (hi_ - lo_) or 1e-4
+    return (lambda h2: np.clip((-(h2 - z2) * sd - lo_) / D, .02, .98)), k / D, ('old', z1, z2, s1, s2, k)
 for mat in bpy.data.materials:
     if not mat.use_nodes: continue
     nt = mat.node_tree; bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
     if not bsdf: continue
-    L = layer2_of(mat)
+    L = layer2_of(mat); EB = eb_model(mat) if L and L[1] else None
+    if EB: L = (L[0], L[1], L[2], max(.02, min(.5, EB[1])))
     if L and png_of(L[0]):
-        key = (L[0], L[1], L[2])
+        key = (L[0], L[1], L[2]) + ((EB[2],) if EB else ())
         if key not in L2IMG:
             c = bpy.data.images.load(png_of(L[0]), check_existing=True); w, h = c.size
             if w and h:
@@ -363,7 +573,7 @@ for mat in bpy.data.materials:
                 g = png_of(L[1]) or png_of(L[2]); t = None
                 if g:
                     gi = bpy.data.images.load(g, check_existing=True); ga = pix(gi, w, h)
-                    t = 1 - ga[..., 0] if L[1] else ga[..., 1]
+                    t = EB[0](ga[..., 0]) if EB else 1 - ga[..., 0] if L[1] else ga[..., 1]
                 a[..., 3] = t if t is not None else .5
                 L2IMG[key] = made('gdl2_' + os.path.basename(png_of(L[0])).rsplit('.', 1)[0], a)
             else: L2IMG[key] = None
@@ -512,7 +722,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
     for a in [a.name for a in o.data.color_attributes if a.name != 'BakedLight']: o.data.color_attributes.remove(o.data.color_attributes[a])   # (only the baked vertex light is COLOR_0)
     for a in [a.name for a in o.data.attributes if a.name.startswith('_') and not a.is_internal]: o.data.attributes.remove(o.data.attributes[a])
 for m in bpy.data.materials:
-    for k in [k for k in m.keys() if k != 'gdL2']: del m[k]
+    for k in [k for k in m.keys() if k not in ('gdL2', 'gdL2u')]: del m[k]
 for d in (bpy.data.objects, bpy.data.meshes, bpy.data.images, bpy.data.textures):
     for x in d:
         for k in list(x.keys()): del x[k]

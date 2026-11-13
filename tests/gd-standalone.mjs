@@ -89,7 +89,7 @@ check(`2. every dist/*.js is reached (${reachedRel.filter(f => /^dist\/[^/]+\.m?
 if (unresolved.length) console.log('  (not followed, built at run time: ' + unresolved.length + ' dynamic imports, e.g. ' + unresolved.slice(0, 3).join('; ') + ')');
 
 // ── 3: the start screen's cards ─────────────────────────────────────────────────────────────────────────────────────
-const MENU = 'dist/gd-menu.js', GD_CARDS = new Set(['arena', 'practice', 'host', 'join', 'settings', 'credits', 'quit']);
+const MENU = 'dist/gd-menu.js', GD_CARDS = new Set(['arena', 'practice', 'host', 'join', 'loadout', 'settings', 'credits', 'quit']);   // (b8: loadout — CS2's LOADOUT screen)
 if (!existsSync(path.join(root, MENU))) check('3. the start screen: ' + MENU + ' exists', false, 'missing');
 else {
   const s = uncomment(read(MENU)), ids = new Set();

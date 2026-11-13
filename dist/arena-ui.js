@@ -5,19 +5,22 @@ import { gdPresetNow } from './gd-preset.js';   // (v53 stage 6: Low / Very Low 
 import { ARENA_MAPS, MAP_LIST, mapOffered, inBuyZone as buyZoneAt, mapFileOf } from './arena-maps.js';
 import { userMapList } from './user-maps.js'; import { progressText } from './load-progress.js';
 import { fx as recFx, play as playSound } from './sound-bank.js';
-import { gdPlay, gdEvent, gdRoundSounds } from './gd-sounds.js';   // (Global Defensive's sound events: CS2's when the room has them — gd-sounds.js)
+import { gdPlay, gdEvent, gdRoundSounds, nadeVoEvent, radioVoEvent, gdPrewarmed } from './gd-sounds.js';   // (Global Defensive's sound events: CS2's when the room has them — gd-sounds.js)
 import { playClipAt } from './fp-sounds.js';
 import { ARENA } from './facility-layout.js';
 import { WEAPONS, KNIVES, weaponById, ARMOR, hitDamage, defaultPistol, NADE_ORDER, nadeRefusal, nadeSideRefusal, reserveFor, reserveModeOf } from './weapons-data.js';   // (reserveFor / reserveModeOf: v53 RESERVE)
 import { LOADOUT_KEYS, LOADOUT_GROUPS, slotGun, slotChoices, withSlot, cleanSlots } from './weapons-data.js';   // (v53 GUNS8: CS2's loadout)
+import { loadSlots, setSlot as storeSetSlot, onSlots, buySwapEnabled } from './gd-loadout-store.js'; import { loadCs2Ui, onCs2Ui, cs2Icon, cs2UiIcon, cs2Name, cs2Desc, cs2Dots } from './gd-cs2-ui.js'; import { loadHudPrefs, hudColorOf } from './gd-hud-prefs.js'; import { ownGearMask, setUndoIcon } from './gd-buymenu-view.js';   // (b8: the loadout the main menu edits; CS2's buy-menu icons / fonts / words when imported; the HUD colour wash)
 import { labelOf } from './input.js';
 import { userAssets, userAssetURL } from './user-assets.js';
 import { arenaArsenalOf } from './combat-logic.js';
 import { slotOf, PICK_R, ROUND_BOUND } from './arena-logic.js';
-import { hostNow } from './host-clock.js';   // (round, buy, bomb, lobby and respawn times are the host's: compared on its clock)
+import { hostNow } from './host-clock.js';
+import { createNadeVo } from './gd-nade-vo.js'; import { locationOf } from './gd-radar-art.js'; import { createRadioVo } from './gd-radio-vo.js'; import { createRadioIcons } from './gd-radio-icon.js'; import { forget as forgetSounds } from './sound-bank.js'; import * as THREE from './three.module.js';   // (CS2's grenade-throw voice line and radio chat line: gd-nade-vo.js)   // (round, buy, bomb, lobby and respawn times are the host's: compared on its clock)
 import { weaponModel, groundRest } from './weapon-models.js';
 import { createBombLights } from './gd-c4-back.js';   // (v53 DETAILS: the planted bomb's red flash and the dropped bomb's yellow blink, CS2's particles)
 import { NADES, stepNade, TOSS_DT, TOSS_GRAVITY, THROW_DELAY, tossState } from './arena-nades.js';
+import { createC4WaveView } from './gd-c4-wave-view.js';   // (b9: the C4's explosion wave, the red death screen, the shockwave sounds)
 import { dropSpin, spinTime } from './gd-drop-phys.js';   // (b5 DROP: the item's tumble — the same on every screen, from its id)   // (THROW_DELAY: v53 S2)
 import { replay } from './phys-smooth.js';   // (a dropped gun's toss drawn between its steps)
 import { FINISHES, STICKERS, STICKER_IDS, stickerSlots, wearName, skinTitle, SKIN_SLOTS, groundSkin, hasCatalog, isCs2, lookKey as skinLookKey } from './skins.js';
@@ -71,7 +74,7 @@ const kfGun = (id, kn) => { if (id === 'molotov' || id === 'incendiary') id = 'i
 const wpic = id => HAS_PIC.has(id) ? `<img class="wi" src="${ICON_DIR}w-${id}.png" alt="" draggable="false">` : icon(id);
 // One kill-feed line (CS2): killer · [blind] weapon [no-scope] [airborne] [smoke] [wallbang] [head shot] [distance] · victim.
 // Kill feed like CS2: "Killer + Assister [gun] [marks] Victim", newest at the bottom (the host keeps it newest first: reversed when drawn).
-const feedLine = (f, mine, ca = '', cv = '', kn = '') => { const h = f.how || {}; return `<p class="${mine ? 'mine' : ''}"><span class="a"${ca ? ` style="color:${ca}"` : ''}>${esc(f.by)}${f.bb ? ` (${esc(f.bb)})` : ''}</span>${f.assist ? `<small class="as">+ ${esc(f.assist)}</small>` : ''}${h.blind ? kfMark('blind', MARK.blind) : ''}${kfGun(f.wid, kn)}${h.noscope ? kfMark('noscope', MARK.noscope) : ''}${h.air ? kfMark('air', MARK.air) : ''}${h.smoke ? kfMark('smoke', MARK.smoke) : ''}${h.wallbang ? kfMark('wallbang', MARK.wallbang) : ''}${f.head ? kfMark('head', HS) : ''}${h.far >= 35 ? `<small class="far">${h.far} m</small>` : ''}<span class="v"${cv ? ` style="color:${cv}"` : ''}>${esc(f.target)}${f.tb ? ` (${esc(f.tb)})` : ''}</span></p>`; };
+const feedLine = (f, mine, ca = '', cv = '', kn = '') => { const h = f.how || {}; return `<p class="${mine ? 'mine' : ''}"><span class="a"${ca ? ` style="color:${ca}"` : ''}>${f.world ? '' : esc(f.by)}${f.bb ? ` (${esc(f.bb)})` : ''}</span>${f.assist ? `<small class="as">+ ${esc(f.assist)}</small>` : ''}${h.blind ? kfMark('blind', MARK.blind) : ''}${kfGun(f.wid, kn)}${h.noscope ? kfMark('noscope', MARK.noscope) : ''}${h.air ? kfMark('air', MARK.air) : ''}${h.smoke ? kfMark('smoke', MARK.smoke) : ''}${h.wallbang ? kfMark('wallbang', MARK.wallbang) : ''}${f.head ? kfMark('head', HS) : ''}${h.far >= 35 ? `<small class="far">${h.far} m</small>` : ''}<span class="v"${cv ? ` style="color:${cv}"` : ''}>${esc(f.target)}${f.tb ? ` (${esc(f.tb)})` : ''}</span></p>`; };
 const HS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="8" cy="7" r="5"/><rect x="6" y="11" width="4" height="4"/><circle cx="6" cy="7" r="1.2" fill="#000"/><circle cx="10" cy="7" r="1.2" fill="#000"/></svg>';
 
 export function createArenaUI({ voice = () => null, comms = () => null, report = () => null, world, lan, name, notify, scene, send: sendRaw, teleport, holster, equip, onEnter, onLeave, where = () => null, current = () => null, feet = () => 0, yaw = () => 0, ready = () => null, aim = () => ({}), setAmmo = null, onBuyClose = () => {}, lookDir = () => null, invite = () => null, throwFrom = null }) {   // (throwFrom(rel, strength) → Promise of the throw message from the simulated eye at the release — v53, lab.js; none: the camera, as before)
@@ -160,6 +163,22 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   function watchedNow() { return globalThis.__infra?.lab?.spectator?.watchedKey || null; }
   const deathSounds = feed => { for (const f of feed) { if (f.at <= deathAt) continue; const p = (lan.players || []).find(x => key(x.name) === key(f.target))?.pose, at = p && key(f.target) !== me() ? { x: p.x, y: p.y - 3, z: p.z } : null; if (!gdPlay('player.death', { at, src: key(f.target), key: 'death:' + key(f.target) + ':' + f.at })) recFx('death', { at, volume: .7, rate: .92 + Math.random() * .16, kind: 'effect' }); } deathAt = Math.max(deathAt, ...feed.map(f => f.at)); };
   const inArena = () => g().mode === 'arena' && !!g().arena;
+  // CS2's grenade-throw voice line, placed at the thrower's head in his side's agent voice, and the radio chat line — for
+  // his team and spectators (gd-nade-vo.js: the host's cue on the grenade). Silent without the import.
+  const calloutOf = p => { const M = ARENA_MAPS[g().arena?.map]; return M && p ? locationOf(M, p.x - ARENA.cx, p.z - ARENA.cz, Number.isFinite(p.y) ? p.y - 9.7 : undefined) : ''; };   // (the radar's place names: loaded on this computer)
+  const nadeVo = createNadeVo({ play: gdPlay, event: nadeVoEvent, res: gdEvent, me, team: () => myTeam(), poseOf: k => (lan.players || []).find(x => key(x.name) === k)?.pose || null,
+    callout: p => calloutOf(p),   /* (as the room's radio: eye → feet) */
+    chat: m => dispatchEvent(new CustomEvent('gd-radio-line', { detail: m })) });
+  // CS2's radio calls and the bots' chatter (lan/room.mjs → gd-comms.js 'gd-radio-msg'): the voice line at the speaker's
+  // head in his side's agent voice (gd-radio-vo.js; decoded when first said, a few dozen kept — 24 on Low) and CS2's radio
+  // icon over his head (gd-radio-icon.js) for the ~0.9 s of the call. Grenade lines show the icon too (Source's Radio()).
+  const pinnedVo = () => gdPrewarmed();   // (everything prewarmed — the round-start radio, the grenade lines — shares CS2's files with the radio sets: never let go here)
+  const radioVo = createRadioVo({ play: gdPlay, event: radioVoEvent, res: gdEvent, me, team: () => myTeam(), poseOf: k => (lan.players || []).find(x => key(x.name) === k)?.pose || null,
+    forget: names => { const pin = pinnedVo(); forgetSounds(names.filter(n => !pin.has(n))); }, cap: () => (gdPresetNow().voices || 40) <= 24 ? 24 : 64 });
+  const radioIcons = createRadioIcons({ THREE, group: scene.group });
+  const myCallout = () => { const w = where(); return calloutOf(w && Number.isFinite(w.x) ? w : (lan.players || []).find(x => key(x.name) === me())?.pose) || calloutOf((lan.players || []).find(x => key(x.name) === me())?.pose); };   // (this computer's own eye first — the camera, the same frame of reference as a pose — then the room's copy of your pose)   // (your radio call's place: the room has no place names of its own — gd-comms.js sends it with the call)
+  addEventListener('gd-radio-msg', e => { const m = e?.detail; if (!m || !inArena()) return; const now = hostNow(); if (m.cn) radioVo.cue(m, now); if (now - m.at <= 1200) radioIcons.show(key(m.name), now); });
+  addEventListener('gd-radio-line', e => { const m = e?.detail; if (m?.name && inArena() && key(m.name) !== me()) radioIcons.show(key(m.name), hostNow()); });
   const names = () => { const A = g().arena, C = g().combat || {}, list = new Map(); for (const p of lan.players || []) if (p.pose?.z < -200 || p.bot) list.set(key(p.name), p.name); list.set(me(), name()); for (const b of A?.bots || []) list.set(key(b.name), b.name); for (const k of Object.keys(C.kills || {})) if (!list.has(k)) list.set(k, C.names?.[k] || k); return [...list.values()]; };
   const isDownNow = n => (g().combat?.down?.[key(n)]?.until || 0) > hostNow();
   const D = () => g().combat?.d || null, myTeam = () => D()?.teams?.[me()] || null;
@@ -190,7 +209,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   function enterNow() { performance.mark?.('arena:enter'); const A = g().arena; Promise.resolve(sendRaw({ type: 'slots', slots: mySlots })).catch(() => {});   /* (v53 GUNS8: your CS2 loadouts to the host — its starting pistol and what it sells you) */
     // The map's first frames (GPU uploads, first shadow pass) are drawn behind the loading card; play starts warm.
     $('ar-load').hidden = false; revealWhenSmooth(); campaignHud(false); spawnAt = g().combat?.spawnTo?.[me()]?.at ?? null; scene.show(A.map); entered = A.map + ':' + A.startedAt; enteredMap = A.map; enteredAt = A.startedAt; enteredHash = mapFileOf(A.map)?.hash ?? null; onEnter(); holster(); { const so = g().combat?.spawnTo?.[me()]; if (so) goSpawn(so); else goTo(spawnIndex()); } const own = arenaArsenalOf(g(), name()); equip(own.find(id => slotOf(id) === 'secondary') || own[0]); if (!D() && !g().arena.loadout?.[me()]?.primary) setTimeout(() => buy(true), 400); if (teamPickNow(A)) setTimeout(() => { if (inArena() && D() && !teamOpen) teamMenu(true); }, 400); notify('Global Defensive · ' + ARENA_MAPS[A.map].name + (D() ? ' · defuse · ' + (myTeam() === 'ct' ? 'you are Counter-Terrorist' : myTeam() === 't' ? 'you are Terrorist' : 'choose a team (M)') + ' · B buy (in spawn, first 35 s)' : ' · deathmatch · B buy menu') + ' · Tab scores'); }
-  function leave() { killFx(false); tags?.hide(); loPanel?.update(g(), '', loPresent, false); connSeen = false; connLost = 0; for (const id of ['ar-conn', 'ar-paused', 'ar-alive', 'ar-money', 'ar-banner', 'ar-rp', 'ar-prog', 'ar-lobby', 'ar-team', 'ar-look']) $(id).hidden = true; teamOpen = false; bombView(null); bombLights.dropped(null); /* (v53 DETAILS: the dropped bomb's blink parked) */ for (const m of groundMeshes.values()) { unskinObject(m); m.removeFromParent(); } groundMeshes.clear(); groundKey = -1; entered = null; campaignHud(true); scene.hide(); buy(false); scoreboard(false); $('ar-top').hidden = true; $('ar-feed').innerHTML = ''; $('ar-over').hidden = true; onLeave(); }
+  function leave() { killFx(false); tags?.hide(); radioIcons?.clear(); loPanel?.update(g(), '', loPresent, false); connSeen = false; connLost = 0; for (const id of ['ar-conn', 'ar-paused', 'ar-alive', 'ar-money', 'ar-banner', 'ar-rp', 'ar-prog', 'ar-lobby', 'ar-team', 'ar-look']) $(id).hidden = true; teamOpen = false; bombView(null); bombLights.dropped(null); /* (v53 DETAILS: the dropped bomb's blink parked) */ for (const m of groundMeshes.values()) { unskinObject(m); m.removeFromParent(); } groundMeshes.clear(); groundKey = -1; entered = null; campaignHud(true); scene.hide(); buy(false); scoreboard(false); $('ar-top').hidden = true; $('ar-feed').innerHTML = ''; $('ar-over').hidden = true; onLeave(); }
   // Buy menu (B opens and closes it, Escape closes it). Guns by category with an info card; equipment (armor, kit);
   // grenades; and, apart from the shop, the guns lying near you (free to pick up, E or click).
   const CATS2 = [['Pistols', w => w.kind === 'pistol'], ['SMGs', w => w.kind === 'smg'], ['Heavy', w => w.kind === 'shotgun' || w.kind === 'lmg'], ['Rifles', w => w.kind === 'rifle'], ['Snipers', w => w.kind === 'sniper']];
@@ -200,6 +219,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   const MODE = { auto: 'Automatic', semi: 'Semi-automatic', pump: 'Pump-action', bolt: 'Bolt-action' };
   // The hovered gun in one line under the cards (as CS2 shows its stats): price, kill award, magazine, damage, armor, fire.
   // (b6 UI) A gun's stats for the hover box (CS2's description panel): price, kill award, magazine, damage, armor, fire, range.
+  const shortParts = w => [`<i>$${w.price.toLocaleString('en-US')}</i>`, `Mag <i>${w.mag} / ${reserveFor(w, reserveModeOf(g()))}</i>`, `Kill <i>$${(w.reward ?? 300).toLocaleString('en-US')}</i>`, `Dmg <i>${dmgAt(w, 3)}${w.pellets ? '×' + w.pellets : ''}</i>`, `Pen <i>${Math.round(w.ap * 100)} %</i>`, `<i>${Math.round(60000 / w.rateMs)} rpm</i>`];   // (b8: the hover box's two short stat lines: it is CS2's fixed 110 u #ItemDesc)
   const infoParts = w => [`Price <i>$${w.price.toLocaleString('en-US')}</i>`, `Kill award <i>$${(w.reward ?? 300).toLocaleString('en-US')}</i>`, `Magazine <i>${w.mag} / ${reserveFor(w, reserveModeOf(g()))}</i>`, `Damage <i>${dmgAt(w, 3)}${w.pellets ? ' (all pellets)' : ''} · ${dmgAt(w, 3, true)} on armor</i>`, `Armor penetration <i>${Math.round(w.ap * 100)} %</i>`, `Fire <i>${MODE[w.mode]} · ${Math.round(60000 / w.rateMs)} rpm${w.zoom ? ' · scope' : ''}${w.suppressed ? ' · suppressed' : ''}</i>`, `Effective <i>${effRange(w)}</i>`];
   function nearby() { const at = where(); if (!at) return []; return (g().combat?.ground || []).filter(it => slotOf(it.item) && slotOf(it.item) !== 'bomb' && Math.hypot(it.x - at.x, it.z - at.z) <= PICK_R + 3).map(it => ({ it, d: Math.hypot(it.x - at.x, it.z - at.z) })).sort((a, b) => a.d - b.d); }
   // (b6 UI) Pick up: E sends the AIMED item with your view (use: 1 — the host's contract, arena-logic.js 'pickup': its aim
@@ -219,11 +239,12 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // this computer (localStorage gd.loadoutSlots; an older { s0 } choice is read as the CT's) and sent to the host
   // ('slots') on every entry and change. Deathmatch, or no side: every gun, CS2's pistol order.
   const PISTOL_ORDER = ['pistol', 'usps', 'p2000', 'elite', 'p250', 'fiveseven', 'tec9', 'cz75', 'deagle', 'revolver'], byOrder = (ids, o) => [...ids].sort((a, b) => (o.indexOf(a) + 1 || 99) - (o.indexOf(b) + 1 || 99));
-  let mySlots = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('gd.loadoutSlots') || '{}') || {}; } catch {} if (typeof o.s0 === 'string' && !o.ct) o = { ct: { s0: o.s0 } }; return cleanSlots({ ct: o.ct || {}, t: o.t || {} }); })();
+  let mySlots = loadSlots();   // (b8: gd-loadout-store.js — the main menu's Loadout screen edits it; every change reaches the host and an open buy menu at once)
+  onSlots(s => { mySlots = s; if (inArena()) Promise.resolve(sendRaw({ type: 'slots', slots: s })).then(r => { if (r?.error) notify(r.error); }).catch(() => {}); if (buyOpen) buy(true); });
   let slotPick = null;   // the loadout slot whose choices the info line lists (null: the gun info)
   const loSide = team => team === 'ct' || team === 't' ? team : null;
-  async function setSlot(k, team, id) { mySlots = { ...mySlots, [team]: withSlot(mySlots, team, k, id) }; slotPick = null; try { localStorage.setItem('gd.loadoutSlots', JSON.stringify(mySlots)); } catch {}
-    const r = await sendRaw({ type: 'slots', slots: mySlots }); if (r?.error) notify(r.error); else notify('Loadout: ' + weaponById(id).name + (k === 's0' ? ' (your starting pistol from the next spawn)' : '')); if (buyOpen) buy(true); }
+  async function setSlot(k, team, id) { slotPick = null; const r = storeSetSlot(team, k, id, mySlots);   // (the store saves, tells onSlots above: the host and this menu)
+    if (r.changed) notify('Loadout: ' + weaponById(id).name + (k === 's0' ? ' (your starting pistol from the next spawn)' : '')); else if (buyOpen) buy(true); }
   const slotName = k => k === 's0' ? 'starting pistol' : (k[0] === 's' ? 'pistol ' + (+k[1] + 1) : (k[0] === 'm' ? 'Mid-Tier ' : 'rifle ') + (+k[1] + 1));   // (the buy menu's card number)
   const loSlotOf = (id, team) => loSide(team) ? LOADOUT_KEYS.find(k => slotGun(k, team, mySlots) === id) || null : null;
   const loCol = (keys, team) => keys.map(k => slotGun(k, team, mySlots));
@@ -232,7 +253,10 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // The info line for a slot being chosen: every gun it may hold (yours lit; one in another slot says so: it swaps).
   const slotInfo = (k, team) => `<b>Loadout · ${esc(slotName(k))}</b>${slotChoices(k, team).map(id => { const at = loSlotOf(id, team); return `<button class="lo${at === k ? ' on' : ''}" data-lo="${id}" title="${esc(at && at !== k ? 'In your ' + slotName(at) + ' now: the two swap' : weaponById(id).name)}">${esc(weaponById(id).name)}${at && at !== k ? ' ⇄' : ''}</button>`; }).join('')}<button class="lo" data-lo="">Cancel</button>`;
   let cs2Icons = null; userAssets().then(ua => { const I = ua.models?.icons; if (I && Object.keys(I).length) cs2Icons = Object.fromEntries(Object.entries(I).map(([id, v]) => [id, userAssetURL(ua, v.file)])); }).catch(() => {});
-  const art = id => { const u = cs2Icons?.[id] || (cs2Icons && KF?.w[id] ? KF.src(KF.w[id]) : null); return u ? `<i class="ic" style="--m:url('${u}')"></i>` : pic(id); };   // (v53 GUNS8: a gun the room's buy icons lack — the eight added — takes its CS2 equipment icon from the kill-feed import: the same panorama/images/icons/equipment file)
+  const art = id => { const u = cs2Icon(id) || (id !== 'helmet' ? cs2Icons?.[id] || (cs2Icons && KF?.w[id] ? KF.src(KF.w[id]) : null) : null), own = !u && ownGearMask(id);   // (b8: CS2's buy-menu icons first — kevlar / assaultsuit / taser —, then GD's own gear silhouettes and gun renders as washed masks)
+    return u ? `<i class="ic" style="--m:url('${u}')"></i>` : own ? `<i class="ic" style="--m:${own.replace(/"/g, '&quot;')}"></i>` : HAS_PIC.has(id) ? `<i class="ic" style="--m:url('${ICON_DIR}w-${id}.png')"></i>` : pic(id); };
+  loadCs2Ui(); onCs2Ui(() => { if (buyOpen) buy(true); });
+  if (typeof Image === 'function') setTimeout(() => { for (const id of HAS_PIC) { const i = new Image(); i.decoding = 'async'; i.src = `${ICON_DIR}w-${id}.png`; } }, 4000);   // (the gun pictures the buy menu masks: in the cache before the first B — a mask paints nothing until its image has loaded)   // (v53 GUNS8: a gun the room's buy icons lack — the eight added — takes its CS2 equipment icon from the kill-feed import: the same panorama/images/icons/equipment file)
   let col = -1;
   const refundable = () => { const d = D(); return d ? (d.bought?.[me()] || []) : []; };
   async function refund(item) { const r = await send({ type: 'refund', ...(item ? { item } : {}) }); if (r?.error) bmFail(r.error); else { if (buyOpen) gdPlay('ui.buy'); else notify(typeof r === 'string' ? r : r?.message || 'Refunded'); const l = g().arena.loadout?.[me()] || {}; if (item && weaponById(item)?.mag) equip(l.primary || l.secondary || 'knife'); } if (buyOpen) buy(true); }
@@ -251,7 +275,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     return id === 'kit' ? !!d?.kits?.[me()] : id === 'kevlar' ? arm.kevlar >= 100 : id === 'helmet' ? arm.kevlar >= 100 && !!arm.helmet : isNade(id) ? (l.nades || []).filter(x => x === id).length >= want : l.primary === id || l.secondary === id; }
   // A fire grenade bought on the other side (rebuy after the halves swap): your side's own one instead.
   const sideNade = id => (id === 'molotov' || id === 'incendiary') && (myTeam() === 't' || myTeam() === 'ct') ? (myTeam() === 't' ? 'molotov' : 'incendiary') : id;
-  async function quickBuy(list, label) { if (quickBusy || !D()) return; if (!list.length) { notify('Nothing to rebuy yet'); return; } quickBusy = true; const got = [], miss = []; list = list.map(sideNade);
+  async function quickBuy(list, label) { if (quickBusy || !D()) return; if (!list.length) { if (buyOpen) bmFail('Nothing to rebuy yet'); else notify('Nothing to rebuy yet'); return; } quickBusy = true; const got = [], miss = []; list = list.map(sideNade);
     const want = {}; try { for (const id of list) { want[id] = (want[id] || 0) + 1; if (owns(id, want[id])) continue; const w = weaponById(id), at = where();
         const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : id === 'kit' ? { type: 'buy-kit' } : w?.kind === 'pistol' ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
         if (r?.error) { miss.push(r.error); if (/buy time|spawn/i.test(r.error)) break; continue; } got.push(id); if (w?.mag) { setAmmo?.(id, null); equip(id); } } }
@@ -279,7 +303,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // A refusal inside the menu: CS2's failure banner and its sound (outside it: the toast, as before).
   function bmFail(msg, id) { const t = cs2BuyError(msg, { price: id ? bmPrice(id) : 0, money: bmMoney(), buyS: DEFUSE.buyMs / 1000 }); if (!buyOpen) { notify(t); return; } flashBanner(bmRoot().querySelector('.bm-fail'), t); gdPlay('ui.buy.fail'); }
   const GEAR_NAME = { kevlar: 'Kevlar Vest', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', zeus: 'Zeus x27' };
-  const itemName = id => GEAR_NAME[id] || (id === 'c4' ? 'C4 Explosive' : weaponById(id)?.name || NADES[id]?.name || id);
+  const itemName = id => cs2Name(id) || GEAR_NAME[id] || (id === 'c4' ? 'C4 Explosive' : weaponById(id)?.name || NADES[id]?.name || id);
   // Teammate pips (CS2 #TeammateInventory): per item, the living team mates who carry it (state this page already has).
   const pipCount = new Map();
   function countPips() { pipCount.clear(); const d = D(), t = myTeam(), C = g().combat, A = g().arena; if (!d || !loSide(t)) return; const add = id => pipCount.set(id, (pipCount.get(id) || 0) + 1);
@@ -294,7 +318,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
       else if (id === 'kit') owned = !!d?.kits?.[me()];
       else if (id === 'zeus') { owned = !!l.zeus; tip = weaponById('zeus').desc; }
       else if (isNade(id)) { const n = (l.nades || []).filter(x => x === id).length, G = weaponById(id), kl = labelOf('arena', NADE_ACT[id]); owned = n > 0; refusal = (d ? nadeSideRefusal(id, team) : '') || nadeRefusal(l.nades, id); tip = G.desc + ' · slot ' + G.slot + (kl === 'unbound' ? ' (no key: Settings → Controls)' : ' · key ' + kl); }
-      else { owned = l.primary === id || l.secondary === id; const sk = d ? loSlotOf(id, team) : null; if (sk && slotChoices(sk, team).length > 1) { swap = sk; swapTip = 'Loadout: choose the gun in your ' + slotName(sk); } }
+      else { owned = l.primary === id || l.secondary === id; const sk = d ? loSlotOf(id, team) : null; if (sk && buySwapEnabled() && slotChoices(sk, team).length > 1) { swap = sk; swapTip = 'Loadout: choose the gun in your ' + slotName(sk); } }
       const st = tileState(id, { price, money, owned, full, refusal, block: buyErr, free: !d, buyS: DEFUSE.buyMs / 1000 }), s = sellOf(id);
       return { id, k, name, price, state: st.state, own: st.own, reason: st.reason, tip, cv, cvKind, art: art(id), sell: s ? s.price : 0, swap, swapOn: swap && slotPick === swap, swapTip, pips: pipCount.get(id) || 0, bought: bmBought === id && performance.now() - bmBoughtAt < 500 }; };
     const cols = CL.map(([title, ids]) => [title, ids.filter(mineToo).map((id, j) => tile(id, j + 1))]), wideCols = cols.map(([title, t]) => title !== 'Grenades' && t.length > 5);
@@ -307,7 +331,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   function bmDesc(id) { const el = bmRoot()?.querySelector('.bm-desc'); if (!el) return; const team = myTeam();
     if (slotPick && D() && loSide(team)) { el.innerHTML = slotInfo(slotPick, team); el.classList.add('on', 'tall'); return; } el.classList.remove('tall');
     if (!id) { el.classList.remove('on'); return; } const w = weaponById(id);
-    el.innerHTML = w?.mag ? descHTML(w.name, statLines(infoParts(w))) : descHTML(itemName(id), [GEAR_DESC[id] || w?.desc || '']); el.classList.add('on'); }
+    const cd = cs2Desc(id); el.innerHTML = cd ? descHTML(itemName(id), [cd]) : w?.mag ? descHTML(w.name, statLines(shortParts(w))) : descHTML(itemName(id), [GEAR_DESC[id] || w?.desc || '']); el.classList.add('on'); }   // (b8: CS2's own description when imported, as its #ItemDesc; else GD's stat lines)
   async function bmBuy(id) { const pistol = weaponById(id)?.kind === 'pistol', at = where();
     const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : id === 'kit' ? { type: 'buy-kit' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : pistol ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
     if (r?.error) { bmFail(r.error, id); if (buyOpen) buy(true); return; } gdPlay('ui.buy'); bmBought = id; bmBoughtAt = performance.now(); if (weaponById(id)?.mag) { setAmmo?.(id, null); equip(id); } if (buyOpen) buy(true); }
@@ -323,25 +347,28 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
       if (t.dataset.gw) { groundClick(t.dataset.gw); return; }
       const a = t.dataset.act; if (a === 'rebuy') quickBuy(prevBuy, 'Rebuy'); else if (a === 'full') quickBuy(fullBuy(), 'Full buy'); else if (a === 'refund-all') refundAll(); else if (a === 'close') buy(false); });
     root.addEventListener('contextmenu', e => { const c = e.target.closest?.('.card'); if (!c) return; e.preventDefault(); const s = c.querySelector('[data-sell]'); if (s) refund(s.dataset.sell); });   // (right-click refund: a GD extra)
-    root.addEventListener('mouseover', e => { const p = e.target.closest?.('[data-pick],[data-gw]'); const k = p ? (p.dataset.pick || 'g:' + p.dataset.gw) : null; if (k === bmHover) return; bmHover = k; if (!p) { bmDesc(null); return; } if (p.dataset.pick) bmDesc(p.dataset.pick); else groundDesc(p.dataset.gw); });
+    root.addEventListener('mouseover', e => { const p = e.target.closest?.('[data-pick]'); const k = p ? p.dataset.pick : null; if (k === bmHover) return; bmHover = k; bmDesc(k); });   // (b8: a Dropped Weapons pill has no description box in CS2 — its title says what lies there)
     root.addEventListener('mouseleave', () => { bmHover = null; bmDesc(null); }); }
   function buy(open = !buyOpen) {
     if (open && !buyOpen && inArena() && buyBlock()) { notify(cs2BuyError(buyBlock(), { buyS: DEFUSE.buyMs / 1000 })); return; }   // (CS2: B does nothing after buy time / outside the buy zone)
-    const was = buyOpen; buyOpen = !!open && inArena(); $('ar-buy').hidden = !buyOpen; if (was !== buyOpen) teamLoadout();   /* (the team equipment panel follows the buy menu at once) */
+    const was = buyOpen; buyOpen = !!open && inArena(); $('ar-buy').hidden = !buyOpen; document.body.classList.toggle('buy-open', buyOpen);   /* (b8: the HUD money and weapon list over the menu, as CS2's) */ if (was !== buyOpen) teamLoadout();   /* (the team equipment panel follows the buy menu at once) */
     if (!buyOpen) { if (was && col >= 0) gdPlay('ui.menu'); col = -1; slotPick = null; bmHover = null; clearInterval(buyTick); buyTick = 0; $('ar-buy').classList.remove('catsel'); if (was) onBuyClose(); return; } document.exitPointerLock?.();
     // Open: the clock counts down; when buy time runs out (or you walk out of your spawn) the menu closes.
     if (!buyTick) buyTick = setInterval(() => { if (!buyOpen) return; if (buyBlock()) { const why = buyBlock(); buy(false); notify(cs2BuyError(why, { buyS: DEFUSE.buyMs / 1000 })); return; } if (bmSig() !== bmLast) { buy(true); return; } const d = D(), r = d?.round; if (d && r && r.buyUntil - hostNow() <= 36e5) { bmInfo.time = bmClock(r.buyUntil - hostNow()); syncInfo(bmRoot(), bmInfo); } }, 250);   // (warmup: no buy clock — its rounds' buy end is "never", 4e15)
     if (!was) { gPrev.clear(); gGone.clear(); }   // (no ghosts of what went while the menu was shut)
-    const M = bmModel(), root = bmRoot(), R = $('ar-buy'); bmInfo = M.info; bmLast = bmSig();
+    setUndoIcon(cs2UiIcon('undo')); const M = bmModel(), root = bmRoot(), R = $('ar-buy'); bmInfo = M.info; bmLast = bmSig();
     if (!bmBuilt || !root.querySelector('.bm-body')) { root.className = 'bm-root'; root.innerHTML = renderBuyMenu(M); if (!bmBuilt) bmWire(root); bmBuilt = true; gStrip = ''; }
     else { root.querySelector('.bm-body').innerHTML = renderColumns(M); root.querySelector('.bm-nav').innerHTML = renderNav(M.nav); }
-    syncInfo(root, M.info); R.classList.toggle('catsel', col >= 0); R.classList.toggle('dots', !!bmDots); if (bmDots) R.style.setProperty('--bm-dots', `url('${bmDots}')`);
+    syncInfo(root, M.info); R.classList.toggle('catsel', col >= 0); R.classList.toggle('dots', !!(bmDots || cs2Dots())); if (bmDots) R.style.setProperty('--bm-dots', `url('${bmDots}')`); R.style.setProperty('--bm-wash', hudColorOf(loadHudPrefs(), myTeam() === 'ct' ? 'ct' : 't'));   /* (b8: CS2's hud-colorize-wash — cl_hud_color, Team Color by default) */
     R.classList.toggle('spec', !canPickNow()); if (slotPick) bmDesc(null); else if (bmHover && !bmHover.startsWith('g:')) bmDesc(bmHover);
-    groundStrip(!was);
+    groundStrip(!was); if (!was) bmAgent();
   }
   // What the menu shows from the room (your money, gear, refunds; your team mates' gear for the pips): checked 4× a second
   // while it is open, so a team mate's buy or a host refund redraws it (the old menu redrew only on your own actions).
   let bmLast = '';
+  // (b8) The agent at the menu's left (CS2 #id-buymenu-agent): your side's portrait, rendered once (gd-team-art.js) — Medium and up only.
+  function bmAgent() { const img = bmRoot()?.querySelector('.bm-agent'), s = myTeam(); if (!img) return; if (gdPresetNow().base === 'Low' || (s !== 't' && s !== 'ct')) { img.hidden = true; return; }
+    sidePortrait(s).then(u => { if (u && buyOpen && myTeam() === s) { img.src = u; img.hidden = false; } else if (!u) img.hidden = true; }).catch(() => { img.hidden = true; }); }
   function bmSig() { const d = D(), A = g().arena, C = g().combat, t = myTeam(), now = hostNow(); let s = bmMoney() + '|' + (d?.bought?.[me()]?.length || 0) + '|' + col + '|' + (slotPick || '');
     const one = k => { const l = A.loadout?.[k] || NO_LOAD, a = C?.armor?.[k]; s += ';' + k + ':' + (l.primary || '') + ',' + (l.secondary ?? '-') + ',' + (l.nades ? l.nades.join('.') : '') + ',' + (l.zeus ? 1 : 0) + ',' + ((a?.kevlar | 0) > 0 ? (a.kevlar | 0) + (a.helmet ? 'h' : '') : '') + (d?.kits?.[k] ? 'k' : '') + ((C?.down?.[k]?.until || 0) > now ? 'x' : ''); };
     one(me()); if (d && loSide(t)) for (const k in d.teams) if (d.teams[k] === t && k !== me()) one(k); return s; }
@@ -691,7 +718,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
     for (const [id, m] of groundMeshes) if (!live.has(id)) { unskinObject(m); m.removeFromParent(); groundMeshes.delete(id); }   // (its painted copies released: the last user frees them)
     for (const it of list) if (!groundMeshes.has(it.id)) { const m = weaponModel(it.item, 1); m.userData.ground = true; restOn(m, it); const sk = groundSkin(g().arena, it); m.userData.skin = sk; if (sk) skinObject(m, sk);   /* (a dropped gun keeps its owner's skin, CS2: skins.js groundSkin; shared painted copies) */ scene.group.add(m); groundMeshes.set(it.id, m);
       // Tossed (a drop, a body's gun): it flies there first — the host's own flight replayed, landing where it lies.
-      if (it.fly && hostNow() - it.at < it.fly.ms + 600) { const f = it.fly; flying.push({ m, it, g: tossState(f, true) /* the host's toss as a copy (arena-nades tossState: its bounce too; view: never switching a pane off in this client's collision — the host breaks it in the map state; the panes it broke slow this copy as they did) */, t: 0, run: Math.min(f.ms / 1000, Math.max(0, (hostNow() - it.at) / 1000)), landed: false, p: new Float64Array(6), started: false, t1: null, sp: dropSpin(it.id), w: Number.isFinite(+f.w) ? +f.w : Math.atan2(-(+f.vx || 0), -(+f.vz || 0)) }); m.position.set(f.x, f.y, f.z); m.rotation.set(0, Number.isFinite(+f.w) ? +f.w : it.yaw || 0, 0, 'YXZ'); } }   // (run: from the host's moment of the toss — on the host's clock, not when this screen heard of it)
+      if (it.fly && hostNow() - it.at < it.fly.ms + 600) { const f = it.fly; flying.push({ m, it, g: tossState(f, true) /* the host's toss as a copy (arena-nades tossState: its bounce too; view: never switching a pane off in this client's collision — the host breaks it in the map state; the panes it broke slow this copy as they did) */, t: 0, run: Math.min(f.ms / 1000, Math.max(0, (hostNow() - it.at) / 1000)), landed: false, p: new Float64Array(6), started: false, t1: null, sp: Array.isArray(f.sp) ? { x: +f.sp[0] || 0, y: +f.sp[1] || 0, z: +f.sp[2] || 0 } : dropSpin(it.id) /* (b9: a knocked item's own spin, gd-drop-knock.js) */, b0: f.k ? groundRest(it.item) : null /* (b9: knocked where it lay — its tumble starts from its lying pose) */, w: Number.isFinite(+f.w) ? +f.w : Math.atan2(-(+f.vx || 0), -(+f.vz || 0)) }); m.position.set(f.x, f.y, f.z); m.rotation.set(0, Number.isFinite(+f.w) ? +f.w : it.yaw || 0, 0, 'YXZ'); } }   // (run: from the host's moment of the toss — on the host's clock, not when this screen heard of it)
     { let c4 = null; for (const it of list) if (it.item === 'c4') { c4 = it; break; } bombLights.dropped(c4 ? groundMeshes.get(c4.id) || null : null, c4?.at); }   // (v53 DETAILS: a dropped bomb blinks CS2's yellow from the host's drop moment — only when the list changes)
   }
   // Guns in the air (tossed): stepped like the host stepped them (TOSS_DT, 32 a second), drawn every frame between the
@@ -709,7 +736,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
       if (done) { if (!F.q1) { F.q0 = F.m.quaternion.clone(); F.p0 = F.m.position.clone(); restOn(F.m, F.it); F.q1 = F.m.quaternion.clone(); F.p1 = F.m.position.clone(); F.s = 0; }
         if (F.g.rest) F.p0.set(FLY_AT.x, FLY_AT.y, FLY_AT.z);   // (from where the replay draws it: its last arc, then lying)
         F.s = Math.min(1, F.s + dt / .15); const e = F.s * F.s * (3 - 2 * F.s); F.m.quaternion.slerpQuaternions(F.q0, F.q1, e); F.m.position.lerpVectors(F.p0, F.p1, e); if (F.s >= 1) flying.splice(i, 1); continue; }
-      F.m.position.set(FLY_AT.x, FLY_AT.y, FLY_AT.z); { const tau = spinTime(F.run, F.t1 === null ? Infinity : F.t1); F.m.rotation.set(F.sp.x * tau, F.w + F.sp.y * tau, F.sp.z * tau, 'YXZ'); } } }   // (b5 DROP: CS2's tumble from the hand — ≈ 200°/s each way (Weapon_Drop's angular impulse), most of it gone at the first touch; it used to spin 9 rad/s end over end, CS 1.6's look)
+      F.m.position.set(FLY_AT.x, FLY_AT.y, FLY_AT.z); { const tau = spinTime(F.run, F.t1 === null ? Infinity : F.t1); F.m.rotation.set((F.b0 ? F.b0.x : 0) + F.sp.x * tau, F.w + F.sp.y * tau, (F.b0 ? F.b0.z : 0) + F.sp.z * tau, 'YXZ'); } } }   // (b5 DROP: CS2's tumble from the hand — ≈ 200°/s each way (Weapon_Drop's angular impulse), most of it gone at the first touch; it used to spin 9 rad/s end over end, CS 1.6's look)
   const nearest = (r, filter = () => true) => { const at = where(); if (!at) return null; let best = null, bd = r; for (const it of g().combat?.ground || []) { const d = Math.hypot(it.x - at.x, it.z - at.z); if (d < bd && filter(it)) { bd = d; best = it; } } return best; };
   // Walking over an item whose slot is empty picks it up (checked 6×/s).
   // Not right after a drop (as CS2: the gun you let go is not taken straight back — dropped by a wall it lands at your feet).
@@ -771,7 +798,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
     if (d.n !== lastN) { lastN = d.n; if (r.phase === 'freeze') show(`ROUND ${d.n}<small>${myTeam() === 'ct' ? 'Counter-Terrorist · defend A and B' : 'Terrorist · plant the bomb on A or B'}${d.bomb?.carrier === me() ? ' · you have the bomb (5)' : ''}</small>`, myTeam() || '', 3500); }
     if (r.phase !== lastPhase) { if (r.phase === 'planted') show('Bomb has been planted', 'bomb', 3500);   // (CS2: just that — no site, no red box)
       if (r.phase === 'over') $('ar-banner').hidden = true;   // (the round's end: the win panel below, CS2's — not a banner)
-      if (r.phase === 'over' && r.reason === 'bomb' && r.planted) explosion(scene.group, r.planted, 4);
+      if (r.phase === 'over' && r.reason === 'bomb' && r.planted) c4Wave.start(r.boom || { ...r.planted, at: r.planted.explodeAt });   // (b9: CS2's C4 explosion and its wave — gd-c4-wave-view.js; the fireball is explosion()'s)
       if (r.phase === 'over' && r.reason === 'defuse' && r.planted) gdPlay('c4.disarm.finish', { at: { x: r.planted.x, y: (r.planted.y ?? 0) + 1, z: r.planted.z }, key: 'c4df:' + d.n });   // (CS2's c4.disarmfinish where the bomb lies)
       if ((r.phase === 'freeze' || r.phase === 'warmup') && lastPhase) scene.physReset?.(); lastPhase = r.phase; }   // (a new round: the map's pots and cans back in place)
     (roundPanel ??= createRoundPanel($('ar-rp'))).update(d, C, msNow(), me());   // (CS2's win panel: shown at the round's end, gone at the next freeze; written only when it changes)
@@ -802,6 +829,7 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
   // ExplodeTriggerTrip, ExplodeWarning, LightFlash — all [0, 0, 20]); was 1 unit (6.5 HU) and none for the chirp.)
   let bombObj = null, lightsHeld = null; const BEEP_AT = { x: 0, y: 0, z: 0 }, BOMB_ST = bombState(), SND_UP = 20 * 2.54 / 16.5;   // (SND_UP: 20 HU in game units)
   const FLASH_AT = { x: 0, y: 0, z: 0 }, FLASH_OPTS = { at: FLASH_AT, src: 'c4', tvolT: 0 };   // (reused: nothing made per flash; tvolT: gd-sounds.js C4.LightFlash's curve input)
+  const c4Wave = createC4WaveView({ group: scene.group, hostNow, me: () => me(), game: g, explosion });   // (b9)
   const bombLights = createBombLights({ scene: scene.group, hostNow, play: (m, sinceMs) => { const e = m.matrixWorld.elements; FLASH_AT.x = e[12]; FLASH_AT.y = e[13] + SND_UP; FLASH_AT.z = e[14]; FLASH_OPTS.tvolT = sinceMs / 1000; gdPlay('c4.flash', FLASH_OPTS); } });
   function bombView(p) {
     { const pa = D()?.paused?.at, ph = Number.isFinite(pa) ? pa : null; if (ph !== lightsHeld) { lightsHeld = ph; bombLights.hold(ph); } }   // (paused: both bomb lights drawn at the pause moment)
@@ -883,6 +911,8 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
     // v53: with rel (weapons.js: the release's moment and raw angles) the message is throwFrom's — the movement's own
     // state at that moment (feet + CS2's eye, velocity, sub-tick fraction, jump-throw: arena-nades.js throwPacket), sent
     // unrounded; gd-throw-start carries the moment (t) so the copy here flies from it.
+    nadeVoStats: nadeVo.stats,   // (tests: grenade voice lines voiced / radio lines / enemy / stale / silent)
+    radioVoStats: radioVo.stats, get radioVoKept() { return radioVo.kept; }, radioIconStats: radioIcons.stats,   // (tests: radio / bot chatter voice lines, decoded lines kept, the radio icon)
     async throwNade(id, strength = 'long', rel = null) { const P = rel && throwFrom ? await throwFrom(rel, strength) : null, at = P || where(), a = P ? null : aim(); if (!at) return; /* (the throw's sound is weapons.js's alone: CS2's clip, else its event — one sound, not two: GD-AUD-07) */const A = P || { x: at.x, y: at.y, z: at.z, strength, ...a }, seq = Math.random(); { const wait = (P ? rel.t : performance.now() / 1000) + THROW_DELAY - performance.now() / 1000; if (wait > 0) await new Promise(r => setTimeout(r, wait * 1000)); }   /* (v53 S2 review: CS2's grenade leaves the hand THROW_DELAY after the release — sent then, so the host makes it at CS2's moment, not 0.1 s early: arena-nades.js cs2Release) */dispatchEvent(new CustomEvent('gd-throw-start', { detail: { kind: id, a: A, by: name(), seq, t: P ? rel.t : undefined } }));
       const r = await send({ type: 'throw', kind: id, ...A }); if (r?.error) { dispatchEvent(new CustomEvent('gd-throw-refused', { detail: { seq } })); notify(r.error); return; } dispatchEvent(new CustomEvent('gd-throw', { detail: { kind: id, a: A } }));   /* (practice: its flight path) */
       const own = arenaArsenalOf(g(), name()); equip(own.includes(id) ? id : own[0]); },
@@ -900,6 +930,8 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
       markPulse();
       bombView(D()?.round?.phase === 'planted' ? D().round.planted : null); bombActs(D()?.round); bombAnimFeed(D()?.round, me(), hostNow()); bombLights.update(hostNow());   // (v53 DETAILS: the planted flash / dropped blink, CS2's splines)
       if (D()) { progBar(); holdSync(); }   // (bomb fix: the bar every frame; a held plant / defuse kept with the host's)
+      nadeVo.update(g(), hostNow());   // (a grenade just thrown: its voice line and radio line, once — a few compares otherwise)
+      radioVo.update(hostNow()); radioIcons.update(lan.models, hostNow(), me()); { const cm = comms(); if (cm && cm.calloutFn !== myCallout) cm.calloutFn = myCallout; }   // (a radio line still decoding: tried again while fresh · the radio icons over the speakers)
       killFx(true);   // (v53 S3: kill emblems, death panel — every frame, allocation-free unless something new)
       if (performance.now() - tagsAfter > 250) teamTags();   // (team mate tags: here unless lab.js's afterRender places them)
       const ph = D() ? D().n + ':' + D().round?.phase : '';   // round events (planted, round over…) show at once

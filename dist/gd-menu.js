@@ -96,7 +96,7 @@ export function createCampaignUI(ctx) {
    <div class="ss-hero"><svg class="ss-mark" viewBox="0 0 120 120" aria-hidden="true"><path d="M60 6 114 60 60 114 6 60Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M60 26 94 60 60 94 26 60Z" fill="currentColor" fill-opacity=".14"/><path d="M60 40v14M60 66v14M40 60h14M66 60h14" stroke="currentColor" stroke-width="3" stroke-linecap="square"/></svg>
     <h1>Deathmatch and Defuse, with bots or friends on your LAN.</h1>
     <p class="ss-lead">CS2's guns, grenades, maps and movement, on this computer · up to 12 players on your network.</p>
-    <p class="ss-keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>1</kbd>–<kbd>4</kbd> open · <kbd>Esc</kbd> back</p></div>
+    <p class="ss-keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>1</kbd>–<kbd>5</kbd> open · <kbd>Esc</kbd> back</p></div>
    <div id="ss-sub" class="ss-sub" hidden></div>
   </div>
  </div>
@@ -139,7 +139,23 @@ export function createCampaignUI(ctx) {
     $('ss-grid').innerHTML = card('arena', 'Play', 'Deathmatch or Defuse with bots · solo, or host for friends', 'ss-primary')
       + card('practice', 'Practice', 'Any map, your own rules: still or moving bots, infinite ammo, impacts and grenade paths')
       + card('host', 'Host a LAN game', 'Friends on your network join your match · up to 12 players')
-      + card('join', 'Join a LAN game', 'Play in a friend\'s game on your network');
+      + card('join', 'Join a LAN game', 'Play in a friend\'s game on your network')
+      + card('loadout', 'Loadout', 'Choose your guns for each side: the buy menu sells exactly these');   // (CS2's LOADOUT tab: gd-loadout-view.js)
+  }
+  // CS2's LOADOUT screen (gd-loadout-view.js and the side portraits, loaded on first use — no start-up cost): full screen
+  // over the start screen or the match's Esc menu; Esc / Back closes it (back to where it was opened). Changes save at once
+  // (gd-loadout-store.js); in a match arena-ui.js sends them to the host and the buy menu shows them.
+  let loView = null;
+  async function openLoadout(back = null) {
+    if (loView) return; let el = $('gd-loadout'); if (!el) { el = document.createElement('div'); el.id = 'gd-loadout'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Loadout'); document.body.append(el); }
+    loView = { destroy() {} }; el.hidden = false; if (document.pointerLockElement) document.exitPointerLock();
+    let V, art = null; try { [V, art] = await Promise.all([import('./gd-loadout-view.js'), import('./gd-team-art.js').catch(() => null)]); } catch (e) { loView = null; el.hidden = true; notify('Loadout: ' + e.message); return; }
+    const myName = (lan.players || []).find(p => p.id === lan.selfID)?.name || localStorage.getItem('infra-name') || '', myKey = String(myName).trim().toLowerCase().slice(0, 40), tm = g()?.combat?.d?.teams?.[myKey], side = tm === 'ct' || tm === 't' ? tm : (() => { try { return localStorage.getItem('gd-lo-side') === 'ct' ? 'ct' : 't'; } catch { return 't'; } })();   // (in a match: your side first; else the side last shown)
+    const close = (then = back) => { loView?.destroy?.(); loView = null; el.hidden = true; if (then) then(); else $('start-screen').querySelector('[data-start=loadout]')?.focus({ preventScroll: true }); };
+    const web = /^https?:$/.test(location.protocol), squares = () => !web ? null : fetch('/user-assets/icons/hud/hud.json').then(r => r.ok ? r.json() : null).then(m => { const I = m?.icons, q = '?h=' + encodeURIComponent(m?.hash || ''), f = n => I?.[n] ? '/user-assets/icons/hud/' + encodeURIComponent(I[n]) + q : null; return I?.agent_ct || I?.agent_t ? { ct: f('agent_ct'), t: f('agent_t') } : null; }).catch(() => null);
+    loView = V.mountLoadout(el, { side, onClose: () => close(), portrait: s => art?.sidePortrait?.(s) ?? null, silhouette: s => art?.SILHOUETTE?.(s) || '', agentSquares: squares,
+      onMusicKit: () => { const atStart = startOpen; close(() => {}); if (atStart) { showStart(false); fromStart = true; } panel('settings'); },
+      onKnife: !startOpen && g()?.arena && globalThis.__infra?.lab?.arenaUI?.teamMenu ? () => { close(() => {}); const AU = globalThis.__infra?.lab?.arenaUI; AU?.teamMenu?.(true); document.querySelector('#ar-team [data-tab="skins"]')?.click(); } : null });   // (the knife slot: the match's skins chooser, Team menu → Skins)
   }
   async function joinLocalRoom() { if (lan.connected) return true; const info = await roomInfo(); return info?.localHost ? lan.join({ name: localStorage.getItem('infra-name') || 'Player', code: info.roomCode, hostKey: info.hostKey }, true) : false; }
   // The match form: Deathmatch / Defuse / Practice on a map, with bots (solo) or friends (LAN).
@@ -240,6 +256,7 @@ export function createCampaignUI(ctx) {
     const k = b.dataset.start; $('start-screen').querySelectorAll('.ss-card').forEach(x => { x.classList.toggle('active', x === b); if (x === b) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
     if (k === 'arena') startArena(); else if (k === 'practice') startArena({ practice: true }); else if (k === 'host') startArena({ host: true });
     else if (k === 'join') startJoin({ gd: true });
+    else if (k === 'loadout') { closeSub(); openLoadout(); }
     else if (k === 'settings') { showStart(false); fromStart = true; panel('settings'); }   // (closing it comes back here)
     else if (k === 'credits') subPanel(creditsHTML());
     else if (k === 'quit') desktop?.quit?.();
@@ -252,7 +269,7 @@ export function createCampaignUI(ctx) {
     if (e.key === 'Escape') { if (typing) { e.preventDefault(); t.blur(); return; } if (!$('ss-sub').hidden) { e.preventDefault(); closeSub(); } return; }
     if (typing) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = items.indexOf(document.activeElement), n = items.length; items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]?.focus({ preventScroll: true }); return; }
-    if (/^[1-4]$/.test(e.key) && !e.repeat) { const c = S.querySelectorAll('.ss-card')[+e.key - 1]; if (c) { e.preventDefault(); c.focus({ preventScroll: true }); c.click(); } } });
+    if (/^[1-5]$/.test(e.key) && !e.repeat) { const c = S.querySelectorAll('.ss-card')[+e.key - 1]; if (c) { e.preventDefault(); c.focus({ preventScroll: true }); c.click(); } } });
 
   // ---- Panel ---------------------------------------------------------------------------------------------
   // Global Defensive's own menu (Esc in a match): Resume, Settings, and one way out that says what it does —
@@ -279,13 +296,13 @@ export function createCampaignUI(ctx) {
   }
   function gdMenu(on) {
     let m = document.getElementById('gd-menu');
-    if (!m) { document.body.insertAdjacentHTML('beforeend', '<div id="gd-menu" hidden role="dialog" aria-label="Global Defensive menu"><div class="gm-card"><h2>GLOBAL DEFENSIVE</h2><p class="gm-sub"></p><p class="gm-invite" hidden></p><div class="gm-practice" hidden></div><button data-gm="resume">Resume <small>Esc</small></button><button data-gm="settings">Settings</button><button data-gm="leave">Leave match</button></div></div>'); m = document.getElementById('gd-menu');
+    if (!m) { document.body.insertAdjacentHTML('beforeend', '<div id="gd-menu" hidden role="dialog" aria-label="Global Defensive menu"><div class="gm-card"><h2>GLOBAL DEFENSIVE</h2><p class="gm-sub"></p><p class="gm-invite" hidden></p><div class="gm-practice" hidden></div><button data-gm="resume">Resume <small>Esc</small></button><button data-gm="settings">Settings</button><button data-gm="loadout">Loadout</button><button data-gm="leave">Leave match</button></div></div>'); m = document.getElementById('gd-menu');
       m.addEventListener('click', async e => { const b = e.target.closest('[data-gm]'); if (!b) return; const act = b.dataset.gm; gdMenu(false);
         if (act === 'collision') { COLLISION_VIEW.on = !COLLISION_VIEW.on; gdMenu(true); return; }   // (this screen only: what collides, drawn over the map — gd-collision-view.js)
         if (act === 'practice') { const P = g().arena?.practice || {}, k = b.dataset.k, next = k === 'bots' ? { bots: ({ stand: 'move', move: 'fight', fight: 'stand' })[P.bots] || 'stand' } : { [k]: !P[k] };
           const r = await lan.act({ type: 'arena', action: { type: 'practice', settings: next } }); if (r?.error) notify(r.error); gdMenu(true); return; }   // stays open: the next setting
         if (act === 'bot') { const r = await lan.act({ type: 'arena', action: { type: b.dataset.k === 'add' ? 'add-bot' : 'remove-bot' } }); notify(r?.error || (typeof r === 'string' ? r : r?.message) || ''); gdMenu(true); return; }
-        if (act === 'resume') enter(); else if (act === 'settings') panel('settings'); else if (act === 'leave') await gdLeave(b.dataset.role || 'solo'); }); }
+        if (act === 'resume') enter(); else if (act === 'settings') panel('settings'); else if (act === 'loadout') openLoadout(() => gdMenu(true)); else if (act === 'leave') await gdLeave(b.dataset.role || 'solo'); }); }
     m.hidden = !on; document.body.classList.toggle('gd-menu-open', !!on); if (!on) return;
     { const P = g().arena?.practice, box = m.querySelector('.gm-practice'); box.hidden = !P;   // practice: its settings, changed here
       if (P) box.innerHTML = '<h3>Practice</h3>' + `<button data-gm="practice" data-k="bots">Bots: ${({ stand: 'stand still', move: 'move, don\'t shoot', fight: 'fight back' })[P.bots]}</button>` + [['ammo', 'Infinite ammo'], ['impacts', 'Bullet impacts'], /* GD practice, v53 HITS final: the recoil-dots toggle went with its panel (open-B #9) */ ['paths', 'Grenade paths']].map(([k, t]) => `<button data-gm="practice" data-k="${k}">${t}: ${P[k] ? 'on' : 'off'}</button>`).join('') + `<button data-gm="collision">Collision shapes: ${COLLISION_VIEW.on ? 'on' : 'off'}</button>` + '<button data-gm="bot" data-k="add">Add a bot</button><button data-gm="bot" data-k="remove">Remove a bot</button>'; }
@@ -425,5 +442,5 @@ export function createCampaignUI(ctx) {
   }
   // First load: the start screen. A ?join= link goes straight to the join form (and joins when the passcode is in it).
   showStart(true); if (new URLSearchParams(globalThis.location?.search || '').get('join')) startJoin({ gd: true });
-  return { get invite() { return inviteText(); }, update, key, panel, close, showStart, get isOpen() { return open || startOpen; }, get gdMenuOpen() { return gdMode() && gdMenuOpen(); }, gdMenuClose() { if (gdMenuOpen()) gdMenu(false); }, get onStartScreen() { return startOpen; }, get startOpen() { return startOpen; }, render };
+  return { get invite() { return inviteText(); }, update, key, panel, close, showStart, get isOpen() { return open || startOpen || !!loView; }, get gdMenuOpen() { return gdMode() && gdMenuOpen(); }, gdMenuClose() { if (gdMenuOpen()) gdMenu(false); }, get onStartScreen() { return startOpen; }, get startOpen() { return startOpen; }, render };
 }

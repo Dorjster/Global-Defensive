@@ -38,15 +38,21 @@ await new Promise(r => setTimeout(r, 750)); r = await post('comms', { kind: 'say
 ok('all chat: everyone reads it', names('Bo').includes('gl hf') && names('Cy').includes('gl hf'));
 g.combat.down = { cy: { until: Date.now() + 6e5 } }; r = await post('comms', { kind: 'say', team: false, text: 'he is at long' }, cy.token); await wait();
 ok('dead player’s all chat in a live round: only the dead read it (no ghosting)', r.status === 200 && !names('Ann').includes('he is at long') && !names('Bo').includes('he is at long') && names('Cy').includes('he is at long'));
-r = await post('comms', { kind: 'radio', cmd: 'go-a' }, bo.token); await wait();
-const radio = (chat.Ann || []).find(m => m.kind === 'radio'); ok('radio: the room builds the line; team mates get it, with the sender’s callout field', r.status === 200 && radio?.text === 'Go A!' && 'callout' in radio && !names('Cy').includes('Go A!'), JSON.stringify(radio));
-r = await post('comms', { kind: 'radio', cmd: 'go-a' }, bo.token); ok('radio is rate-limited', r.status === 429);
-await new Promise(r => setTimeout(r, 1100)); r = await post('comms', { kind: 'radio', cmd: 'defend-a' }, bo.token); ok('a call from the other side’s list is refused', r.status === 400);
-r = await post('comms', { kind: 'radio', cmd: 'backup' }, cy.token); ok('the dead can’t use the radio', r.status === 400);
+r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); await wait();
+const radio = (chat.Ann || []).find(m => m.kind === 'radio'); ok('radio: the room builds CS2\'s line (one set for both sides); team mates get it, with the sender’s callout, concept and voice take', r.status === 200 && radio?.text === 'Go go go!' && radio.cn === 'Radio.GoGoGo' && radio.vo === 0 && 'callout' in radio && !radio.prefix && !names('Cy').includes('Go go go!'), JSON.stringify(radio));
+r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); ok('radio is rate-limited (1.5 s)', r.status === 429);
+await new Promise(r => setTimeout(r, 1100)); r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); ok('…still inside 1.5 s', r.status === 429);
+await new Promise(r => setTimeout(r, 500)); r = await post('comms', { kind: 'radio', cmd: 'go-a' }, bo.token); ok('an invented call is refused', r.status === 400);
+r = await post('comms', { kind: 'radio', cmd: 'needbackup' }, cy.token); ok('the dead can’t use the radio', r.status === 400);
+g.combat.down = {}; g.combat.d.teams.cy = 'spec'; r = await post('comms', { kind: 'radio', wheel: 'enemyspotted' }, ann.token); await wait();
+const spec = (chat.Cy || []).find(m => m.kind === 'radio' && m.text === 'Enemy spotted'); ok('a chat-wheel call: the team and spectators, a spectator with CS2\'s [T] prefix', r.status === 200 && spec?.prefix === '[T] ' && spec.cn === 'CW.SeesEnemy' && (chat.Bo || []).some(m => m.text === 'Enemy spotted' && !m.prefix), JSON.stringify(spec));
+r = await post('comms', { kind: 'radio', cmd: 'go' }, cy.token); ok('a spectator has no radio', r.status === 400);
+await new Promise(r => setTimeout(r, 1600)); r = await post('comms', { kind: 'radio', cmd: 'enemyspot', callout: 'Long <A>\u0007' }, ann.token); await wait();
+ok('the sender\'s place (the room has no place names): used, cleaned', (chat.Bo || []).some(m => m.text === 'Enemy spotted.' && m.callout === 'Long A'), JSON.stringify((chat.Bo || []).filter(m => m.kind === 'radio')));
 // The HTTPS twin serves the same room.
 const sec = await new Promise(res => https.get('https://127.0.0.1:' + room.securePort + '/api/room', { rejectUnauthorized: false }, rr => { let b = ''; const cert = rr.socket?.getPeerCertificate?.()?.subject?.CN; rr.on('data', d => b += d); rr.on('end', () => res({ status: rr.statusCode, body: JSON.parse(b), cert })); }).on('error', e => res({ error: e.message })));
 ok('the HTTPS twin answers with the room (secure origin for voice)', sec.status === 200 && sec.body.app === 'global-defensive' && sec.body.protocol === 'gd-lan-v1' && room.securePort > 0, JSON.stringify(sec).slice(0, 200));
 ok('…with our LAN certificate', sec.cert === 'Global Defensive LAN', sec.cert);
 ctl.abort(); await room.close();
-console.log('PASS: team voice relay + comms · ' + n + ' checks (voice: team mates only, enemies and deathmatch refused, team change cuts off, bye, limits, HTTPS twin · comms: team / all chat, no ghosting, room-built radio lines, rate limit)');
+console.log('PASS: team voice relay + comms · ' + n + ' checks (voice: team mates only, enemies and deathmatch refused, team change cuts off, bye, limits, HTTPS twin · comms: team / all chat, no ghosting, CS2’s room-built radio lines, spectators with a prefix, rate limit 1.5 s)');
 process.exit(0);

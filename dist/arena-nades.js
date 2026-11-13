@@ -53,6 +53,7 @@
 //    flashes: Mirage 21 → 22 / 11 → 12, Dust II 29 → 33 / 17 → 19, Inferno 19 → 20 / 5, Nuke 11 → 15 / 3 → 5, Anubis
 //    20 → 21 / 3, Ancient 23 → 27 / 9, Overpass 10 / 8; median miss 29.0 → 13.5 HU. The flashes that popped on CS2's
 //    point before still do, to the same 5.24 HU on average.
+import { nadeVoCue } from './gd-nade-vo.js';   // (CS2's grenade-throw voice line and radio: the host's cue)
 import { EYE, weaponById, defaultPistol, hitDamage } from './weapons-data.js';
 import { hurt, applyHit, isDown, recording, statOf } from './combat-logic.js';
 import { lineOfSight, segmentClear, ARENA_MAPS, floorAt } from './arena-maps.js';
@@ -176,6 +177,7 @@ export function throwNade(game, name, kind, a, now = Date.now()) {
   if (i >= 0 && !again && !P?.nades) list.splice(i, 1); const C = game.combat; C.nades ??= []; C.nadeSeq = (C.nadeSeq || 0) + 1; const ar = cs2Release(a, THROW_DELAY, boxes, bounds), v = launch(ar), s0 = throwStart(ar, boxes, bounds), id = 'n' + C.nadeSeq;   // (v53 S2: CS2's throw delay — cs2Release, with the map's collision)
   const g = { id, kind, by: String(name).slice(0, 40), ...(game.combat?.d?.ctl?.[key(name)] ? { cb: game.combat.d.ctl[key(name)].n } : {}), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
   if (kind === 'decoy') { const team = game.combat?.d?.teams?.[key(name)] || null; g.gun = l.primary || l.secondary || defaultPistol(team); g.team = team; g.seed = (C.nadeSeq * 7919 + (now % 100003)) % 2147483646 + 1; }   // (the thrower's primary, else pistol; the side whose enemies hear it)
+  { const vo = nadeVoCue(game, name, kind, now); if (vo >= 0) g.vo = vo; }   // (CS2's throw voice line: the host decides whether the side's voice speaks — its 1 s block — and the take; gd-nade-vo.js)
   C.nades.push(g); traceStart(game, g);
   return 'Threw a ' + NADES[kind].name;
 }

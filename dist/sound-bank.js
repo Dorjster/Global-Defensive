@@ -40,6 +40,9 @@ export function want(names) { if (!canDecode() || !names) return Promise.resolve
 export const ready = name => buffers.has(name);
 export const bufferOf = name => buffers.get(name) || null;
 export const decodedCount = () => buffers.size;   // (tests)
+// Let decoded sounds go (gd-radio-vo.js: the radio's and bots' voice lines are decoded when first said and only a few dozen
+// kept): their buffers, pending decodes and shared-source entries. A name asked for again decodes again.
+export function forget(names) { for (const n of names || []) { if (!n) continue; buffers.delete(n); pending.delete(n); const m = mineNow[n]; if (m) bySource.delete(m.from || m.file); } }
 // The CS2 source a name was imported from ('CS2: sounds/…'), or null (shipped / unknown); two names from one source.
 let mineNow = {}; export const sourceOf = name => mineNow[name]?.from || null;
 export const sameSource = (a, b) => a === b || (!!sourceOf(a) && sourceOf(a) === sourceOf(b));

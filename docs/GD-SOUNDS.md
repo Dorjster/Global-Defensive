@@ -1,6 +1,6 @@
 # Global Defensive sounds
 
-Every sound event of the game (`dist/gd-sounds.js` EVENTS: 370 events), the Counter-Strike 2 sound event it matches, and the
+Every sound event of the game (`dist/gd-sounds.js` EVENTS: 463 events), the Counter-Strike 2 sound event it matches, and the
 placeholder the game ships in `dist/sounds/` (see CREDITS.md for where those come from).
 
 - **Shipped:** the placeholders only. Valve's audio is never committed or shipped.
@@ -10,6 +10,15 @@ placeholder the game ships in `dist/sounds/` (see CREDITS.md for where those com
 - **This table on your computer:** `node tools/import-cs2-sounds.mjs --doc` rewrites everything below the marker with two more columns
   (CS2's own file for each event, and whether your import has it) and a list of what is missing. The table below is the shipped
   version, made from `dist/gd-sounds.js` alone.
+
+- **Grenade-throw voice lines** (`vo.nade.<voice>`, CS2's "Fire in the hole!" / "Flashbang out!" …): `node tools/import-cs2-sounds.mjs --only vo.nade`
+  imports them for this computer's agent voices and the sides' defaults; the rules (team radio, 1 s block per voice, takes) are in
+  `dist/gd-nade-vo.js`. Without them a throw shows its radio chat line and says nothing.
+
+- **Radio and bot chatter voice lines** (`vo.radio.<voice>`: CS2's 28 classic radio commands and its chat wheel; `vo.bot.<voice>`: the bots' chatter): `node tools/import-cs2-sounds.mjs --only vo.radio,vo.bot`
+  (or `--only vo` for every voice line: round start, grenades, radio, bots) imports them for the same voices. The rules (who hears it,
+  the one 1 s block per voice, takes, triggers) are in `dist/gd-radio.js`, `dist/gd-vo.js`, `dist/gd-radio-host.js`, `dist/gd-bot-chatter.js`.
+  Never prewarmed: a line is decoded when first said and at most 24 (Low) / 64 decoded lines kept. Without them the radio prints its text and says nothing.
 
 <!-- table -->
 | Event | Category | CS2 event | Shipped placeholder | Tied to |
@@ -384,3 +393,81 @@ placeholder the game ships in `dist/sounds/` (see CREDITS.md for where those com
 | `radio.start.leet_epic` | team radio 2D | leet_epic.vrr: TLK_radio.go / letsgo / locknload / moveout | silent | |
 | `radio.start.professional_fem` | team radio 2D | professional_fem.vrr: TLK_radio.go / letsgo / locknload / moveout | silent | |
 | `radio.start.professional_epic` | team radio 2D | professional_epic.vrr: TLK_radio.go / letsgo / locknload / moveout | silent | |
+| `vo.nade.sas` | world, team radio (yours 2D) | sas.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.seal` | world, team radio (yours 2D) | seal.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.swat` | world, team radio (yours 2D) | swat.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.fbihrt` | world, team radio (yours 2D) | fbihrt.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.gendarmerie_male` | world, team radio (yours 2D) | gendarmerie_male.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.seal_diver_01` | world, team radio (yours 2D) | seal_diver_01.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.phoenix` | world, team radio (yours 2D) | phoenix.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.leet` | world, team radio (yours 2D) | leet.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.balkan` | world, team radio (yours 2D) | balkan.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.professional` | world, team radio (yours 2D) | professional.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.jungle_male` | world, team radio (yours 2D) | jungle_male.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.seal_fem` | world, team radio (yours 2D) | seal_fem.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.seal_diver_02` | world, team radio (yours 2D) | seal_diver_02.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.fbihrt_epic` | world, team radio (yours 2D) | fbihrt_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.gendarmerie_fem_epic` | world, team radio (yours 2D) | gendarmerie_fem_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.seal_epic` | world, team radio (yours 2D) | seal_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.gsg9` | world, team radio (yours 2D) | gsg9.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.swat_epic` | world, team radio (yours 2D) | swat_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.swat_fem` | world, team radio (yours 2D) | swat_fem.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.balkan_epic` | world, team radio (yours 2D) | balkan_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.jungle_male_epic` | world, team radio (yours 2D) | jungle_male_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.jungle_fem_epic` | world, team radio (yours 2D) | jungle_fem_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.jungle_fem` | world, team radio (yours 2D) | jungle_fem.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.leet_epic` | world, team radio (yours 2D) | leet_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.professional_fem` | world, team radio (yours 2D) | professional_fem.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.nade.professional_epic` | world, team radio (yours 2D) | professional_epic.vrr: TLK_Radio.FireInTheHole / Flashbang / Smoke / Decoy / Molotov / Incendiary | silent | grenade thrown (gd-nade-vo.js) |
+| `vo.radio.sas` | world, team radio (yours 2D) | sas.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.sas` | world, team radio (yours 2D) | sas.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.seal` | world, team radio (yours 2D) | seal.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.seal` | world, team radio (yours 2D) | seal.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.swat` | world, team radio (yours 2D) | swat.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.swat` | world, team radio (yours 2D) | swat.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.fbihrt` | world, team radio (yours 2D) | fbihrt.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.fbihrt` | world, team radio (yours 2D) | fbihrt.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.gendarmerie_male` | world, team radio (yours 2D) | gendarmerie_male.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.gendarmerie_male` | world, team radio (yours 2D) | gendarmerie_male.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.seal_diver_01` | world, team radio (yours 2D) | seal_diver_01.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.seal_diver_01` | world, team radio (yours 2D) | seal_diver_01.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.phoenix` | world, team radio (yours 2D) | phoenix.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.phoenix` | world, team radio (yours 2D) | phoenix.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.leet` | world, team radio (yours 2D) | leet.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.leet` | world, team radio (yours 2D) | leet.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.balkan` | world, team radio (yours 2D) | balkan.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.balkan` | world, team radio (yours 2D) | balkan.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.professional` | world, team radio (yours 2D) | professional.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.professional` | world, team radio (yours 2D) | professional.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.jungle_male` | world, team radio (yours 2D) | jungle_male.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.jungle_male` | world, team radio (yours 2D) | jungle_male.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.seal_fem` | world, team radio (yours 2D) | seal_fem.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.seal_fem` | world, team radio (yours 2D) | seal_fem.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.seal_diver_02` | world, team radio (yours 2D) | seal_diver_02.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.seal_diver_02` | world, team radio (yours 2D) | seal_diver_02.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.fbihrt_epic` | world, team radio (yours 2D) | fbihrt_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.fbihrt_epic` | world, team radio (yours 2D) | fbihrt_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.gendarmerie_fem_epic` | world, team radio (yours 2D) | gendarmerie_fem_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.gendarmerie_fem_epic` | world, team radio (yours 2D) | gendarmerie_fem_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.seal_epic` | world, team radio (yours 2D) | seal_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.seal_epic` | world, team radio (yours 2D) | seal_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.gsg9` | world, team radio (yours 2D) | gsg9.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.gsg9` | world, team radio (yours 2D) | gsg9.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.swat_epic` | world, team radio (yours 2D) | swat_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.swat_epic` | world, team radio (yours 2D) | swat_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.swat_fem` | world, team radio (yours 2D) | swat_fem.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.swat_fem` | world, team radio (yours 2D) | swat_fem.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.balkan_epic` | world, team radio (yours 2D) | balkan_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.balkan_epic` | world, team radio (yours 2D) | balkan_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.jungle_male_epic` | world, team radio (yours 2D) | jungle_male_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.jungle_male_epic` | world, team radio (yours 2D) | jungle_male_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.jungle_fem_epic` | world, team radio (yours 2D) | jungle_fem_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.jungle_fem_epic` | world, team radio (yours 2D) | jungle_fem_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.jungle_fem` | world, team radio (yours 2D) | jungle_fem.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.jungle_fem` | world, team radio (yours 2D) | jungle_fem.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.leet_epic` | world, team radio (yours 2D) | leet_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.leet_epic` | world, team radio (yours 2D) | leet_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.professional_fem` | world, team radio (yours 2D) | professional_fem.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.professional_fem` | world, team radio (yours 2D) | professional_fem.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |
+| `vo.radio.professional_epic` | world, team radio (yours 2D) | professional_epic.vrr: TLK_Radio.* / TLK_CW.* (75 concepts: gd-radio.js RADIO_VO_CONCEPTS) | silent | radio command / chat wheel (gd-radio-vo.js) |
+| `vo.bot.professional_epic` | world, team radio (yours 2D) | professional_epic.vrr: bot chatter TLK_* (31 concepts: gd-radio.js BOT_VO_CONCEPTS) | silent | bot chatter (gd-bot-chatter.js) |

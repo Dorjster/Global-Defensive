@@ -152,7 +152,7 @@ export function createPractice({ scene, pistol, boxes, bounds = () => null, sett
       // the picture: from above and behind the landing spot, along the throw
       const dx = g.x - PS.x, dz = g.z - PS.z, dl = Math.hypot(dx, dz) || 1; pipCam.position.set(g.x - dx / dl * 9, g.y + 11, g.z - dz / dl * 9); pipCam.lookAt(g.x, g.y, g.z); pipCam.updateMatrixWorld();
       if (!pipOn) { pipOn = true; pipBox.style.display = 'block'; } return g; },
-    afterRender() { if (pipOn) drawPip(); },
+    afterRender() { if (pipOn && !(scene.userData.gdFlash?.white > 0)) drawPip(); },   // (b10: not over the flashbang's white-out)
     // noclip: fly where you look (W / S along the view, A / D sideways, jump up, crouch down), through everything.
     // Approximation: 1000 HU/s, a quarter of it walking (CS2's sv_noclipspeed is a server cvar not in the install).
     fly(s, clk, I, dt) { const sp = (I.walk ? 250 : 1000) * HU * dt, wl = Math.hypot(I.wish[0], I.wish[1]), fx = I.look[0], fz = I.look[1], f = wl ? (I.wish[0] * fx + I.wish[1] * fz) / wl : 0, rr = wl ? (I.wish[0] * -fz + I.wish[1] * fx) / wl : 0, cp = Math.cos(I.pitch), u = (I.jump ? 1 : 0) - (I.duck ? 1 : 0);

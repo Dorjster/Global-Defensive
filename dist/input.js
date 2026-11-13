@@ -41,7 +41,8 @@ export const ACTIONS = [
   { id: 'a-voice', label: 'Team voice: push to talk (hold)', legacy: 'voice', def: ['KeyK'], ctx: ['arena'], hold: true },
   { id: 'a-chat', label: 'Chat: everyone', legacy: 't', def: ['KeyY'], ctx: ['arena'] },
   { id: 'a-teamchat', label: 'Chat: team only', legacy: 'teamchat', def: ['KeyU'], ctx: ['arena'] },
-  { id: 'a-radio', label: 'Quick radio menu', legacy: 'radio', def: ['KeyZ'], ctx: ['arena'] },
+  { id: 'a-radio', label: 'Radio menu', legacy: 'radio', def: ['KeyZ'], ctx: ['arena'] },
+  { id: 'a-chatwheel', label: 'Chat wheel (hold)', legacy: 'chatwheel', def: ['KeyX'], ctx: ['arena'], hold: true },
 ];
 export const CONTEXTS = { arena: 'Global Defensive' };
 const STORE = 'infra-bindings-v1';
@@ -58,7 +59,8 @@ const SHARED = [['reload', 'remove']];
 //  · v2 added the grenade slots (keys 6 7 8 9 0, Global Defensive). A key the player had already given to another
 //    Global Defensive action keeps that meaning and the new grenade action starts unbound there (Settings → Controls
 //    shows it so); every other new action gets its default key.
-const VERSION = 2, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'] };
+//  · v3 added the chat wheel (X), by the same rule.
+const VERSION = 3, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 3: ['a-chatwheel'] };   // (v3: CS2's chat wheel — X, unless the player already gave X to another action)
 const versionOf = v => Number.isInteger(v) && v > 0 ? v : 1;
 function migrate(map, from) {
   for (let v = from + 1; v <= VERSION; v++) for (const id of ADDED[v] || []) { const a = ACTIONS.find(x => x.id === id);

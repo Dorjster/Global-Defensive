@@ -20,7 +20,7 @@ await p.waitForTimeout(800); await p.keyboard.press('Escape'); await p.waitForTi
 const L = () => __infra.lab;
 // Buy an AK (deathmatch: free).
 await p.evaluate(() => __infra.lab.arenaUI.buy(true)); await p.waitForTimeout(300);
-await p.hover('#ar-buy [data-pick="ak"]'); await p.waitForTimeout(200); check('buy menu shows the weapon info card (CS2\'s hover box)', await p.evaluate(() => /Magazine/.test(document.querySelector('#ar-buy .bm-desc.on')?.textContent || '')));
+await p.hover('#ar-buy [data-pick="ak"]'); await p.waitForTimeout(200); check('buy menu shows the weapon info card (CS2\'s hover box: its description when imported, else GD\'s stats)', await p.evaluate(() => /Magazine|AK-47/.test(document.querySelector('#ar-buy .bm-desc.on')?.textContent || '')));
 await p.evaluate(() => document.querySelector('#ar-buy [data-pick="ak"]').click()); await p.waitForTimeout(700);
 await p.keyboard.press('KeyB'); await p.waitForTimeout(250); check('B closes the buy menu', await p.evaluate(() => document.getElementById('ar-buy').hidden));
 await p.evaluate(() => __infra.lab.enter()); await p.waitForTimeout(300);

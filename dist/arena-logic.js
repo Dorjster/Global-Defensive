@@ -22,6 +22,7 @@ import { USE_R, USE_OWN_MS, itemAt, useAim, useDir } from './gd-use.js';   // (b
 import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
 import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy } from './arena-defuse.js';
 import { hurt, poseFeet } from './combat-logic.js';
+import { c4BlastTick } from './gd-c4-blast-host.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
 import { KNIFE_IDS, STAR_KNIVES, knifeTitle } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)
 
@@ -317,7 +318,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     if (a.type === 'next-map') { if (a.map && !mapReady(a.map)) throw Error('That map is not available'); A.nextMap = a.map || null;   /* (not built here: mid-match, this request held the room's one thread — every tick, pose and hit — for 3–7 s on a CS2 file; built during the scoreboard instead, arenaTick) */ return A.nextMap ? 'Next match: ' + (mapMeta(A.nextMap)?.name || A.nextMap) : 'Next match: same map'; }
     if (!d) throw Error('Defuse matches only');
     if (a.type === 'pause') { const on = !!a.on; if (on === !!d.paused) return on ? 'Already paused' : 'Not paused'; if (on) { d.paused = { at: now }; return 'Match paused'; }
-      const dt = now - d.paused.at, r = d.round; d.paused = null; if (r) { for (const f of ['freezeUntil', 'buyUntil', 'endsAt', 'overAt', 'nextAt']) if (Number.isFinite(r[f]) && r[f] < 4e15) r[f] += dt; if (r.planted) r.planted.explodeAt += dt; if (r.plant) r.plant.start += dt; if (r.defuse) r.defuse.start += dt; }
+      const dt = now - d.paused.at, r = d.round; d.paused = null; if (r) { for (const f of ['freezeUntil', 'buyUntil', 'endsAt', 'overAt', 'nextAt']) if (Number.isFinite(r[f]) && r[f] < 4e15) r[f] += dt; if (r.planted) r.planted.explodeAt += dt; if (r.plant) r.plant.start += dt; if (r.defuse) r.defuse.start += dt; if (r.boom) r.boom.at += dt; }
       if (A.lobby && !A.lobby.started) A.lobby.until += dt; return 'Match resumed'; }
     if (a.type === 'restart-round') { if (d.matchOver) throw Error('The match is over'); A.restarting = true; newRound(game, players, now); return 'Round restarted'; }
     if (a.type === 'move-spec') { const k = key(a.name); if (!d.teams[k]) throw Error('No such player'); applyTeam(game, k, 'spec', players, now); return a.name + ' is now a spectator'; } }
@@ -735,7 +736,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
       else if (slot === 'primary' ? !l.primary : slot === 'secondary' && l.secondary === null) { l[slot] = it.item; setOwner(l, it.item, it.own ?? null, p.name); setAmmo(game, p.name, it.item, it.ammo || fullAmmo(game, it.item)); took = true; }
       if (took) { C.ground.splice(i, 1); (C.picked ??= {})[k] = { item: it.item, at: now, ammo: it.ammo || null }; A.dirty = true; changed = true; } } }
   if (C.d?.paused ? holdNades(game, now) : nadesTick(game, present(game, players), dt, now, g, (x, y, z, r, dmg) => { if (blastMovers(game, x - ARENA.cx, y, z - ARENA.cz, r, dmg)) changed = true; }, id => { if (breakPane(game, id)) changed = true; })) changed = true;   // (a grenade through a pane breaks it; a paused match holds every grenade where it is, its times moving on with the pause)
-  if (C.ground?.length) { const n = C.ground.length; C.ground = C.ground.filter(it => it.item === 'c4' || now - it.at < GROUND_MS); if (C.ground.length !== n) changed = true; }
+  if (C.ground?.length) { const n = C.ground.length; C.ground = C.ground.filter(it => it.item === 'c4' || now - (it.b0 ?? it.at) < GROUND_MS); if (C.ground.length !== n) changed = true; }
   for (const bot of A.bots) {
     if (isDown(game, bot.name, now)) { bot.dead = true; continue; }
     if (bot.ctl) continue;   // (bot takeover: a player plays it — no AI, no reload, no pickups: arena-defuse.js)
@@ -787,6 +788,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   // The match is over: after the scoreboard, a full new match — the host's next map or this one again (people keep their side).
   { const over = C.d?.matchOver || A.over; if (over) warmNext(game, over, now); }   // (the next map, built while the scoreboard shows)
   if (C.d?.matchOver && now - C.d.matchOver.at > DEFUSE.matchOverMs) { rematch(game, players, now); return true; }
+  if (C.d?.round?.boom && c4BlastTick(game, players, now, { bodies: () => alive(game, players, '') })) changed = true;   // (b9: the C4's wave hurts each body as it arrives — after the round is won; gd-c4-blast-host.js)
   if (C.d) { if (defuseTick(game, players, now, { hurtAll: (x, z, y, dmg, R) => { for (const t of alive(game, players, '')) { const dd = Math.hypot(t.x - x, t.z - z); if (dd < R) hurt(game, 'C4', t.name, { id: 'c4', name: 'C4' }, Math.round(dmg * Math.pow(1 - dd / R, 1.4)), 'chest', now); } }, posOf: k => { const b = A.bots.find(b => key(b.name) === k); if (b) return b; const p = players.find(x => key(x.name) === k)?.pose; return p || null; } })) changed = true; return changed; }
   if (!A.over && now > A.endsAt) { const kills = C.kills || {}, top = Object.entries(kills).sort((a, b) => b[1] - a[1])[0]; A.over = { at: now, winner: top ? top[0] : null }; changed = true; }
   if (A.over && now - A.over.at > 12000) { rematch(game, players, now); changed = true; }   // (the host's settings stay: bots, difficulty, the next map)
@@ -846,3 +848,20 @@ export function botRoster(game) {
 // The player whose gun a bot carries (picked up from the ground), or null: a bot's own guns take no skin.
 const botOwn = b => b.own && b.own.w === b.weapon ? b.own.k : null;
 export const arenaHp = (game, name) => hpOf(game, name) ?? MAX_HP;
+// b9 KNOCK: ground item C.ground[i] pushed by a bullet or a blast (gd-drop-knock.js decides): taken off the ground and put
+// back as a new toss from where it is (fly: { x, y, z, vx, vy, vz, w (its yaw), k (1: it starts from its lying pose),
+// sp: [x, y, z] its spin, rad/s }) — the same flight, rest yaw and rest plane as a G drop (dropItem), its own spin, its
+// rounds, owner, Zeus recharge and team kept. A new id (every client draws the new flight as a drop's); kb: the id it
+// was. A refund that would take it back (this round's purchases) follows the new id. Returns the new id.
+export function retossItem(game, i, fly, now = Date.now()) {
+  const C = game.combat, it = C?.ground?.[i]; if (!it || !fly) return null; const g = G(game), end = tossFlight(g.boxes, g.bounds, fly);
+  const sp = Array.isArray(fly.sp) ? { x: +fly.sp[0] || 0, y: +fly.sp[1] || 0, z: +fly.sp[2] || 0 } : null;
+  const F = { ...Object.fromEntries(Object.entries(fly).filter(([k]) => k !== 'sp').map(([k, v]) => [k, +(+v).toFixed(3)])), ...(sp ? { sp: [sp.x, sp.y, sp.z] } : {}), ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id);
+  C.groundSeq = (C.groundSeq || 0) + 1; const gid = 'g' + C.groundSeq, y0 = restYaw(F, gid, sp || dropSpin(gid)), x = end.x, z = end.z; let y = Math.max(0, Math.min(250, +end.y || 0));
+  const yaw = +(((lieYaw(g, it.item, x, y, z, y0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), L = LIE[weaponById(it.item)?.kind] || (it.item === 'c4' ? LIE.bomb : LIE.nade);
+  const pl = restPlane((px, pz, py) => floorUnder(g.boxes, px, pz, py), x, y, z, yaw, L); y = Math.max(0, Math.min(250, +pl.y.toFixed(3)));
+  const { id: _i, x: _x, y: _y, z: _z, yaw: _w, at: _a, fly: _f, tn: _t, kb: _k, ...keep } = it;
+  C.ground.splice(i, 1, { ...keep, id: gid, x, z, y, yaw, at: now, fly: F, ...(pl.nx || pl.nz ? { tn: [pl.nx, pl.nz] } : {}), kb: it.id, b0: it.b0 ?? it.at });
+  for (const list of Object.values(C.d?.bought || {})) for (const b of list || []) if (b?.prev?.ground === it.id) b.prev.ground = gid;
+  return gid; }
+setRetoss(retossItem);

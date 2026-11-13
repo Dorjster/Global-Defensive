@@ -20,6 +20,7 @@
 //                                  60–1000 (below 60: 60, said); auto: the display's refresh, 120–240; no value prints it, CS2's way
 // Practice-only commands answer "practice only" outside a Practice session (CS2: sv_cheats). Nothing per frame: the
 // console does work only on a key or a command. No per-frame allocation, no shader (plain DOM).
+import { radioCall } from './gd-radio.js';   // (CS2's classic radio commands, typed: 'coverme', 'go' …)
 import { formatPos, parsePos, fromLook, toLook, EYE_HU } from './gd-lineups.js';
 import { gdSens, setSensitivity, SENS_DEFAULT } from './gd-display.js';   // (v53 GUNS: CS2's sensitivity)
 import { fpsMaxCommand } from './player-preferences.js';   // (fps_max: the frame rate limit — a client's own, never the host's: drawing only)
@@ -42,6 +43,7 @@ export function runCommand(line, ctx) {
   if (/^setpos/i.test(text) && /;\s*setang/i.test(text)) { const p = parsePos(text); if (!p) return err('setpos: x y z'); return setposAng(ctx, p, true); }
   if (text.includes(';')) { const out = { lines: [] }; for (const part of text.split(';')) { const r = runCommand(part, ctx); out.lines.push(...r.lines); if (r.error) out.error = true; if (r.pending) (out.pending ??= []).push(r.pending); } if (out.pending) out.pending = Promise.all(out.pending); return out; }
   const [cmd0, ...args] = text.split(/\s+/), cmd = cmd0.toLowerCase();
+  if (!COMMANDS.includes(cmd) && radioCall(cmd)) { (ctx.radio || (id => globalThis.dispatchEvent?.(new CustomEvent('gd-radio-cmd', { detail: id }))))(cmd); return { lines: [] }; }   // (CS2's radio commands — coverme, enemydown, go_a, needrop … all 28, the panel's and the rest: gd-comms.js sends them)
   if (!COMMANDS.includes(cmd)) return err(`Unknown command "${cmd0}"`);
   if (PRACTICE_ONLY.has(cmd) && !ctx.practice) return err(`${cmd}: practice only (start a Practice session)`);
   switch (cmd) {

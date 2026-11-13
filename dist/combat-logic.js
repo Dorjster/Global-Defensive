@@ -148,7 +148,7 @@ export function applyHit(game, shooter, targetName, wpn, zone, dist, pellets = 1
 // as new by a page that just joined), so the victim's computer tags it with the HE's own flinch.
 function hitMarks(game, out, shooter, helm, wpn = null, kev = false, tk = null, now = Date.now()) { if (game?.mode === 'arena' && out && out.dmg > 0) { out.sk = key(shooter); if (helm && out.zone === 'head') out.hm = 1;
     if (wpn?.id) out.w = String(wpn.id).slice(0, 16); if (kev && (out.zone === 'chest' || out.zone === 'stomach')) out.ar = 1;
-    if (wpn?.id === 'he' && tk) { const hx = state(game).hx ??= {}, t = Math.round(Number.isFinite(+now) ? +now : Date.now()); hx[tk] = t > (hx[tk] || 0) ? t : (hx[tk] || 0) + 1;
+    if ((wpn?.id === 'he' || wpn?.id === 'c4') && tk) { const hx = state(game).hx ??= {}, t = Math.round(Number.isFinite(+now) ? +now : Date.now()); hx[tk] = t > (hx[tk] || 0) ? t : (hx[tk] || 0) + 1;
       if (Array.isArray(wpn.hxr)) { const l = Math.hypot(wpn.hxr[0], wpn.hxr[1]); (state(game).hxr ??= {})[tk] = l > 1e-6 ? [Math.round(wpn.hxr[0] / l * 100) / 100, Math.round(wpn.hxr[1] / l * 100) / 100] : [0, 0]; }   /* (v53 FEEDBACK final: a blast right on you → [0, 0], never the last HE's side under a new stamp — the victim lights all four) */ } } return out; }   // (two HEs in one ms: still a new stamp) (v53 FEEDBACK: hxr — victim key → the level direction blast → victim, 2 decimals, beside the stamp: the victim's CS2 damage indicator, gd-hit-feedback.js; arena-nades.js puts it on the HE's weapon record)
 // Take `dmg` HP (grenades and fire pass their own damage); knocks out at 0 with a kill-feed line; assists for
 // anyone else who did 41+ damage to the victim in this life (CS2).
@@ -161,22 +161,30 @@ export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = 
   else if (game.combat?.d && headKill && friendly(game, shooter, targetName)) dmg = Math.round(defuseDamage(game, shooter, targetName, wpn, damageCap(wpn)));   // a team mate's head shot is not an instant kill
   const c = state(game), me = key(shooter), tk = key(targetName); if (isDown(game, targetName, now) || dmg <= 0 || (c.d?.ctl && ctlBy(c.d, tk))) return { message: 'Already down', dmg: 0, hp: hpOf(game, targetName) };   // (bot takeover: a controlled bot's body is its controller — arena-defuse.js)
   const before = hpOf(game, targetName), hp = Math.max(0, before - dmg); c.hp[tk] = hp; const nm = c.names ??= {}; nm[me] = String(shooter).slice(0, 40); nm[tk] = String(targetName).slice(0, 40);
-  if (me !== tk) { const d = ((c.dmg ??= {})[tk] ??= {}); d[me] = (d[me] || 0) + Math.min(before, dmg); }
+  const world = wpn?.id === 'c4';   // (b9: the bomb is the world — no attacker: no kill, money, damage tally or stats for anyone; the feed's C4 icon and the victim only: world 1 on its row, by stays 'C4' — never a player's key)
+  if (me !== tk && !world) { const d = ((c.dmg ??= {})[tk] ??= {}); d[me] = (d[me] || 0) + Math.min(before, dmg); }
   const shown = Math.min(before, dmg);
-  if (game.mode === 'arena' && !c.d && me !== tk) lifeHit(c, me, tk, shown);   // (v53 DEATH: deathmatch's damage between two players this life — deathReport)
+  if (game.mode === 'arena' && !c.d && me !== tk && !world) lifeHit(c, me, tk, shown);   // (v53 DEATH: deathmatch's damage between two players this life — deathReport)
   if (c.d && me !== tk) defuseHurt(game, shooter, targetName, shown, wpn, hp <= 0, zone === 'head' && isFirearm(wpn));   // (the round's damage report and head shots: arena-defuse.js)
-  if (me !== tk && recording(game) && !friendly(game, shooter, targetName)) { const st = statOf(game, shooter), util = wpn.id === 'he' || wpn.id === 'molotov' || wpn.id === 'incendiary'; st.dmg += shown; if (util) st.util += shown; else if (isFirearm(wpn)) { st.hits++; if (zone === 'head') st.hsHits++; } if (hp <= 0 && zone === 'head' && isFirearm(wpn)) st.hsKills++; }
+  if (me !== tk && !world && recording(game) && !friendly(game, shooter, targetName)) { const st = statOf(game, shooter), util = wpn.id === 'he' || wpn.id === 'molotov' || wpn.id === 'incendiary'; st.dmg += shown; if (util) st.util += shown; else if (isFirearm(wpn)) { st.hits++; if (zone === 'head') st.hsHits++; } if (hp <= 0 && zone === 'head' && isFirearm(wpn)) st.hsKills++; }
   if (hp > 0) return { message: 'Hit ' + targetName + ' · −' + shown + ' HP', dmg: shown, hp, zone, head: zone === 'head' };
   c.down[tk] = { until: now + respawnMs(game), by: body, cr: shooter, weapon: wpn.name, wid: wpn.id, head: zone === 'head', at: now };
   const sb = c.d?.ctl?.[me]?.n, vb = c.d?.ctl?.[tk]?.n;   // (bot takeover: the bots a killer / victim controls — the feed's '<player> (BOT <name>)'; read before the death ends it)
   deathReport(game, c, me, tk, wpn);   // (v53 DEATH: dg / dt on the down record; o: the gun's owner)
   const teamKill = c.d && c.d.teams[me] && c.d.teams[me] === c.d.teams[tk];
-  if (me !== tk && !teamKill) { c.kills[me] = (c.kills[me] || 0) + 1; const sk = game.arena && skinOwner(game.arena, me, wpn.id) === me && game.arena.skins?.[me]?.[skinKeyOf(wpn.id)]; if (sk?.st) { sk.kills = (sk.kills | 0) + 1; touchSkin(game.arena, me, skinKeyOf(wpn.id)); } }   /* (StatTrak™: the weapon counts its own kills — only in its owner's hands, CS2's "does not belong to you"; the room sends the new count) */ { const dk = c.d?.ctl?.[tk]?.b || tk; c.deaths[dk] = (c.deaths[dk] || 0) + 1; }   /* (a controlled body's death is the bot's: arena-defuse.js takeover) */ if (c.d) defuseKill(game, shooter, targetName, wpn, zone === 'head', how);   /* (head / how: the round's kill kinds, r.kc — CS2's kill cards and the team counter's skulls) */
-  let assist = null; for (const [a, n] of Object.entries(c.dmg?.[tk] || {})) if (a !== me && a !== tk && n >= 41 && !(c.d && c.d.teams[a] === c.d.teams[tk])) { (c.assists ??= {})[a] = (c.assists[a] || 0) + 1; if (c.d) defuseAssist(game, a); assist = c.names?.[a] || a; }
+  if (me !== tk && !teamKill && !world) { c.kills[me] = (c.kills[me] || 0) + 1; const sk = game.arena && skinOwner(game.arena, me, wpn.id) === me && game.arena.skins?.[me]?.[skinKeyOf(wpn.id)]; if (sk?.st) { sk.kills = (sk.kills | 0) + 1; touchSkin(game.arena, me, skinKeyOf(wpn.id)); } }   /* (StatTrak™: the weapon counts its own kills — only in its owner's hands, CS2's "does not belong to you"; the room sends the new count) */ { const dk = c.d?.ctl?.[tk]?.b || tk; c.deaths[dk] = (c.deaths[dk] || 0) + 1; }   /* (a controlled body's death is the bot's: arena-defuse.js takeover) */ if (c.d) defuseKill(game, shooter, targetName, wpn, zone === 'head', how);   /* (head / how: the round's kill kinds, r.kc — CS2's kill cards and the team counter's skulls) */
+  let assist = null; if (!world) for (const [a, n] of Object.entries(c.dmg?.[tk] || {})) if (a !== me && a !== tk && n >= 41 && !(c.d && c.d.teams[a] === c.d.teams[tk])) { (c.assists ??= {})[a] = (c.assists[a] || 0) + 1; if (c.d) defuseAssist(game, a); assist = c.names?.[a] || a; }
   if (c.dmg) delete c.dmg[tk];
-  c.feed.unshift({ at: now, by: shooter, target: targetName, weapon: wpn.name, wid: wpn.id, head: zone === 'head', assist, ...(how ? { how } : {}), ...(sb ? { bb: sb } : {}), ...(vb ? { tb: vb } : {}) }); c.feed.length = Math.min(c.feed.length, 6);
+  c.feed.unshift({ at: now, by: shooter, ...(world ? { world: 1 } : {}), target: targetName, weapon: wpn.name, wid: wpn.id, head: zone === 'head', assist, ...(how ? { how } : {}), ...(sb ? { bb: sb } : {}), ...(vb ? { tb: vb } : {}) }); c.feed.length = Math.min(c.feed.length, 6);
   return { message: 'Killed ' + targetName + (zone === 'head' ? ' · head shot' : ''), dmg: shown, hp: 0, down: true, zone, head: zone === 'head' };
 }
+// (b9) A hurt from the world — the planted C4's blast (gd-c4-blast-host.js): `dmg` after armour, the victim's CS2 damage
+// indicator stamped as an HE's (combat.hx / hxr: wpn.hxr, the level direction bomb → victim) and the body-armour hit
+// sound when kev. The attacker WORLD_BY ('#C4': '#' is a character no player or bot name can hold — play-rules cleanName —
+// so a player called "C4" is never taken for the bomb: no self-hit, friendly-fire or takeover rule on its key) is no
+// player: hurt() credits nothing to it (wpn.id 'c4'); the feed row hides it (world 1).
+export const WORLD_BY = '#C4';
+export function worldHurt(game, targetName, wpn, dmg, now = Date.now(), kev = false) { return hitMarks(game, hurt(game, WORLD_BY, targetName, wpn, dmg, 'chest', now), WORLD_BY, false, wpn, kev, key(targetName), now); }
 // (v53 DEATH) The death panel's "Damage given / taken" (CS2's DeathPanel_DamageGiven / _DamageTaken): between the victim
 // and the one who killed them — this round in Defuse (the round's report: arena-defuse.js pairDamage), this life in
 // deathmatch (counted here, host-side: LIFE, never sent) — as [damage, hits] on the down record: dg (the victim's to the

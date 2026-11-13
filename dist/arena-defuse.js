@@ -14,6 +14,7 @@ import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from '.
 import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
+import { c4Boom } from './gd-c4-blast.js';   // (b9: the bomb's blast record, r.boom)
 
 export const JOIN_GRACE_MS = 8000;
 // How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
@@ -375,7 +376,7 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
   if (r.defuse) { const p = posOf(r.defuse.by); if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }
     else if (now - r.defuse.start >= (r.defuse.ms > 0 ? r.defuse.ms : DEFUSE.defuseMs)) { const dc = creditKey(d, r.defuse.by); if (dc !== r.defuse.by) r.defuse.cr = dc; if (recording(game)) statOf(game, dc).defuses++; gain(d, dc, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
   if (r.phase === 'live' || r.phase === 'planted') {
-    if (r.phase === 'planted' && now >= r.planted.explodeAt) { hurtAll(r.planted.x, r.planted.z, r.planted.y, 500, DEFUSE.bombRadius); end(game, 't', 'bomb', now); return true; }
+    if (r.phase === 'planted' && now >= r.planted.explodeAt) { r.boom = c4Boom(game, r.planted, r.planted.explodeAt); end(game, 't', 'bomb', now); return true; }   // (b9: CS2's blast — each body hurt as the wave reaches it, after the round is won: gd-c4-blast-host.js, arena-logic.js c4BlastTick; hurtAll is no longer called)
     if (alive('ct') === 0 && members(game, players).some(m => d.teams[m.k] === 'ct')) { end(game, 't', 'elim', now); return true; }
     if (r.phase === 'live' && alive('t') === 0 && members(game, players).some(m => d.teams[m.k] === 't')) { end(game, 'ct', 'elim', now); return true; }
     if (r.phase === 'live' && now >= r.endsAt) { end(game, 'ct', 'time', now); return true; }

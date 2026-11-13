@@ -12,6 +12,13 @@ process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 const p = await b.newPage({ viewport: { width: 1920, height: 1080 } }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+// b8: both paths strict. GD_BM_IMPORT=fixture serves a GD-made buymenu.json + SVGs as if imported from CS2; otherwise
+// the buy-menu import is refused (404), whatever user-assets this computer holds.
+const FIX = process.env.GD_BM_IMPORT === 'fixture', FIX_DESC = 'Fixture description: a long, long text that would run past the fixed hover box if it were not clamped to three lines, as the hover box in CS2 is a fixed size and never scrolls or shows a half line at its bottom edge.';
+const fixJson = { hash: 'fixture', icons: { kevlar: 'equipment/kevlar.svg', helmet: 'equipment/assaultsuit.svg', ak: 'equipment/ak47.svg', galil: 'equipment/galilar.svg' }, ui: { undo: 'ui/undo.svg' }, strings: { names: { helmet: 'Kevlar & Helmet', he: 'High Explosive Grenade' }, desc: { galil: FIX_DESC } } };
+const fixSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32"><rect x="2" y="8" width="60" height="16" fill="#fff"/></svg>';
+await p.route('**/user-assets/icons/buymenu/**', r => { const u = new URL(r.request().url()).pathname; if (!FIX) return r.fulfill({ status: 404, body: '' });
+  if (u.endsWith('/buymenu.json')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify(fixJson) }); if (u.endsWith('.svg')) return r.fulfill({ contentType: 'image/svg+xml', body: fixSvg }); return r.fulfill({ status: 404, body: '' }); });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 260) : '')); };
 await p.addInitScript(() => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', 'Buyer'); localStorage.setItem('infra-face-name', 'Buyer'); });
 await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
@@ -39,14 +46,38 @@ check('…info bar: Buy Time Remaining, Next Round Minimum', /Buy Time Remaining
 check('…nav: Re-Buy Previous · Auto Buy · Refund All · Back', /Re-Buy Previous/i.test(L.nav) && /Auto Buy/i.test(L.nav) && /Refund All/i.test(L.nav) && /Back/i.test(L.nav), L.nav);
 check(`grenades (${team}) in CS2's order`, await p.evaluate(() => [...document.querySelectorAll('#ar-buy .col[data-col="4"] [data-pick]')].map(b => b.dataset.pick).join()) === 'flash,smoke,he,' + (team === 'ct' ? 'incendiary' : 'molotov') + ',decoy');
 await p.screenshot({ path: path.join(out, 'buy-1920.png') });
+// b8: CS2's exact look (gd-plans/b8/spec.md §3)
+const cs2 = await p.evaluate(() => { const R = document.getElementById('ar-buy'), r = e => e?.getBoundingClientRect(), nav = r(R.querySelector('.bm-nav')), body = r(R.querySelector('.bm-body')), h3 = r(R.querySelector('.col h3')), nm = R.querySelector('.col[data-col="1"] .tile .nm'), kev = R.querySelector('[data-pick="kevlar"] .ic'), hel = R.querySelector('[data-pick="helmet"] .ic');
+  return { navC: Math.round(nav.left + nav.width / 2), vw: innerWidth, navBtns: [...R.querySelectorAll('.bm-nav button')].map(b => b.textContent), kbd: R.querySelectorAll('.bm-nav kbd, .bm-nav [disabled]').length, headTop: Math.round(h3.top - body.top), headColor: getComputedStyle(R.querySelector('.col h3')).color, nameColor: getComputedStyle(nm).color, wash: R.style.getPropertyValue('--bm-wash'),
+    kev: kev ? getComputedStyle(kev).webkitMaskImage || getComputedStyle(kev).maskImage : '', hel: hel ? getComputedStyle(hel).webkitMaskImage || getComputedStyle(hel).maskImage : '', cs2: !!document.getElementById('gd-cs2-fonts') || /buymenu/.test(kev ? getComputedStyle(kev).webkitMaskImage : ''), hudZ: getComputedStyle(document.getElementById('gd-hud')).zIndex, bodyOpen: document.body.classList.contains('buy-open'), swaps: R.querySelectorAll('[data-swap]').length }; });
+check('nav bar centred on the screen (CS2), "[F4] RE-BUY PREVIOUS" as one label, nothing greyed', Math.abs(cs2.navC - cs2.vw / 2) <= 3 && cs2.navBtns[0] === '[F4] Re-Buy Previous' && !cs2.kbd, JSON.stringify(cs2.navBtns) + ' centre ' + cs2.navC);
+check('column headers at the body\'s top edge (no padding), #ccc', cs2.headTop <= 1 && /204, 204, 204/.test(cs2.headColor), JSON.stringify([cs2.headTop, cs2.headColor]));
+check('the HUD colour wash: tile names in the T team colour (Team Color, CS2\'s default)', /^#eabe54$/i.test(cs2.wash.trim()) && /234, 190, 84/.test(cs2.nameColor), JSON.stringify([cs2.wash, cs2.nameColor]));
+check('Kevlar / Kevlar & Helmet: CS2\'s kevlar.svg / assaultsuit.svg when imported, else GD\'s own vest silhouettes (never a T-shirt)', FIX ? /buymenu\/equipment\/kevlar\.svg/.test(cs2.kev) && /assaultsuit\.svg/.test(cs2.hel) : /data:image\/svg\+xml/.test(cs2.kev) && /data:image\/svg\+xml/.test(cs2.hel), JSON.stringify([cs2.kev.slice(0, 90), cs2.hel.slice(0, 90)]));
+{ const nm = await p.evaluate(() => [document.querySelector('#ar-buy [data-pick="helmet"] .nm')?.innerText, document.querySelector('#ar-buy [data-pick="he"] .nm')?.innerText]);
+  check(FIX ? 'imported: CS2\'s names on the tiles ("Kevlar & Helmet", "High Explosive Grenade")' : 'not imported: GD\'s own names ("Kevlar + Helmet")', FIX ? /kevlar & helmet/i.test(nm[0]) && /high explosive grenade/i.test(nm[1]) : /kevlar \+ helmet/i.test(nm[0]), JSON.stringify(nm)); }
+check('the HUD money and weapon list over the menu (body.buy-open, #gd-hud above #ar-buy)', cs2.bodyOpen && +cs2.hudZ > 44, cs2.hudZ);
+check('no ⇄ loadout badge (CS2 has none; the main menu\'s Loadout screen edits the loadout)', cs2.swaps === 0, cs2.swaps);
 await p.keyboard.press('Digit4'); await p.waitForTimeout(250);
 check('4: RIFLES selected, the others dimmed', await p.evaluate(() => document.getElementById('ar-buy').classList.contains('catsel') && document.querySelector('#ar-buy .col[data-col="3"]').classList.contains('sel')));
 await p.screenshot({ path: path.join(out, 'buy-1920-rifles.png') });
 await p.keyboard.press('Escape'); await p.waitForTimeout(250);
 check('Esc leaves the column, the menu stays', await p.evaluate(() => !document.getElementById('ar-buy').hidden && !document.getElementById('ar-buy').classList.contains('catsel')));
 // a buy: the deagle; its refund control
-await p.click('#ar-buy [data-pick="deagle"]'); await p.waitForTimeout(600);
+await p.click('#ar-buy [data-pick="deagle"]'); await p.waitForFunction(() => !!document.querySelector('#ar-buy [data-sell="deagle"]'), null, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(300);
 check('a click buys (Desert Eagle) and the tile gets the undo control', await p.evaluate(() => !!document.querySelector('#ar-buy [data-sell="deagle"]')));
+{ const u = await p.evaluate(() => { const c = document.querySelector('#ar-buy [data-card="deagle"]'), t = c.querySelector('.tile').getBoundingClientRect(), b = c.querySelector('.undo').getBoundingClientRect(), nx = c.nextElementSibling?.getBoundingClientRect(); return { inX: Math.round(b.left - t.left), upY: Math.round(t.bottom - b.bottom), gap: nx ? Math.round(nx.top - t.bottom) : 10 }; });
+  check('the refund arrow inside the tile, bottom-left (8 px in, 5 px up); the next tile not pushed down', Math.abs(u.inX - 8) <= 2 && Math.abs(u.upY - 5) <= 2 && Math.abs(u.gap - 10) <= 1, JSON.stringify(u)); }
+await p.hover('#ar-buy [data-pick="ak"]'); await p.waitForTimeout(250);
+{ const hb = await p.evaluate(() => { const e = document.querySelector('#ar-buy .bm-desc.on'), r = e?.getBoundingClientRect(); return e ? { top: Math.round(r.top), h: Math.round(r.height), t: e.innerText } : null; });
+  check('hover box: 110 px at y 708, CS2\'s description when imported (else GD\'s stats)', hb && Math.abs(hb.h - 110) <= 1 && Math.abs(hb.top - 708) <= 2 && /AK-47/.test(hb.t), JSON.stringify(hb)); }
+await p.screenshot({ path: path.join(out, 'buy-1920-hover.png') });
+// the hover box is a fixed 110 units (CS2): whatever it says, no line is cut — a rifle (Galil AR: GD's stats, or a long imported text) and the vest
+for (const id of ['galil', 'ak', 'kevlar']) { await p.hover(`#ar-buy [data-pick="${id}"]`); await p.waitForTimeout(200);
+  const f = await p.evaluate(() => { const e = document.querySelector('#ar-buy .bm-desc.on'); if (!e) return null; const box = e.getBoundingClientRect(), pad = parseFloat(getComputedStyle(e).paddingBottom);
+    return { fits: e.scrollHeight <= e.clientHeight, cut: [...e.children].filter(c => { const r = c.getBoundingClientRect(); return r.bottom > box.bottom - pad + .5 || c.scrollHeight > c.clientHeight + 1 && getComputedStyle(c).textOverflow !== 'ellipsis' && getComputedStyle(c).webkitLineClamp === 'none'; }).length, t: e.innerText }; });
+  check(`hover box on ${id}: everything inside, no half line (${FIX ? 'imported' : 'not imported'})`, f && f.fits && !f.cut && (id !== 'galil' || (FIX ? /Fixture description/.test(f.t) : /rpm/.test(f.t))), JSON.stringify(f));
+  if (id === 'galil') await p.screenshot({ path: path.join(out, 'buy-1920-hover-galil.png') }); }
 // a tile you cannot have → the banner (a third flashbang after two: CS2 "You can only carry 2 of this type")
 await p.click('#ar-buy [data-pick="flash"]'); await p.waitForTimeout(400); await p.click('#ar-buy [data-pick="flash"]'); await p.waitForTimeout(400); await p.click('#ar-buy [data-pick="flash"]', { force: true }); await p.waitForTimeout(500);
 const ban = await p.evaluate(() => { const e = document.querySelector('#ar-buy .bm-fail'); return { t: e.textContent, on: !e.classList.contains('hide'), bg: getComputedStyle(e).backgroundColor }; });
@@ -62,8 +93,8 @@ let S = await strip();
 check('Dropped Weapons opens under the shop (216 units at 1080 p)', S.show && Math.abs(S.h - 216) <= 2, JSON.stringify(S));
 check('…the AK under RIFLES, the MAC-10 under MID-TIER, the P250 under PISTOLS', /AK-47/.test(S.lanes[3]) && /MAC-10/.test(S.lanes[2]) && /P250/.test(S.lanes[1]), JSON.stringify(S.lanes));
 await p.hover('#ar-buy .bm-gl:nth-child(4) .gw'); await p.waitForTimeout(200);
-const desc = await p.evaluate(() => document.querySelector('#ar-buy .bm-desc.on')?.innerText || '');
-check('hovering a pill: what it is, ammo, distance, who dropped it, how to take it', /AK-47/.test(desc) && /m away/.test(desc) && /Dropped by/.test(desc) && /(Click to pick up|Walk over it)/.test(desc), desc.replace(/\n/g, ' | '));
+const desc = await p.evaluate(() => ({ box: !!document.querySelector('#ar-buy .bm-desc.on'), title: document.querySelector('#ar-buy .bm-gl:nth-child(4) .gw')?.title || '' }));
+check('hovering a pill: no description box (CS2); its title says what it is, ammo, distance, who dropped it, how to take it', !desc.box && /AK-47/.test(desc.title) && /m away/.test(desc.title) && /Dropped by/.test(desc.title) && /(Click to pick up|Walk over it)/.test(desc.title), JSON.stringify(desc).replace(/\\n/g, ' | '));
 await p.screenshot({ path: path.join(out, 'buy-1920-ground.png') });
 await p.click('#ar-buy .bm-gl:nth-child(4) .gw'); await p.waitForTimeout(500); S = await strip();
 const held = await p.evaluate(() => __infra.lab.world.operations.game.arena.loadout.buyer?.primary);
