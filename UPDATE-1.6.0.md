@@ -79,13 +79,7 @@ node tools/import-cs2-c4fx.mjs
 node tools/make-update-pack.mjs --since 2026-11-12T00:00 --label 1.6.0
 ```
 
-CS2's own font (Stratum2) is a separate file that is not in the game's VPK. To get it, run this once (it asks for your
-Steam login), then run `node tools/import-cs2-buymenu.mjs` again. Until then the menus use the game's own font.
-
-```bash
-echo 'game/csgo/panorama/fonts/stratum2.uifont' > ~/CS2-extract/files_fonts.txt
-cd ~/CS2-extract && ./tools/depotdownloader/DepotDownloader -app 730 -os windows -depot 2347770 -filelist files_fonts.txt -dir game -username <your Steam login> -remember-password
-```
+The menus use the game's own font. CS2's Stratum2 is a licensed font that CS2 keeps encrypted, so it isn't imported.
 
 Without them, the game still works with your current files.
 
