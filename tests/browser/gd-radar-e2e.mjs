@@ -39,8 +39,8 @@ for (const [w, h] of [[1920, 1080], [1280, 720]]) {
     const foes = (__infra.lab.lan.players || []).filter(x => d.teams[x.name.toLowerCase()] && d.teams[x.name.toLowerCase()] !== d.teams[me]);
     await new Promise(r => setTimeout(r, 300)); const shown = __infra.lab.radar.revealed;
     const visible = foes.filter(f => mine.some(e => Math.hypot(e.x - f.pose.x, e.z - f.pose.z) < 220 && clearView(G, boxes, e.x, e.z, f.pose.x, f.pose.z))).map(f => f.name.toLowerCase());
-    return { shown, visible, foes: foes.map(f => [f.name, Math.round(f.pose.x), Math.round(f.pose.z)]), mine: mine.map(e => [Math.round(e.x), Math.round(e.z)]), why: __infra.lab.radar.why }; });
-  check(w + 'p: enemies on the radar only when seen (never through walls)', r.shown.every(k => r.visible.includes(k)), JSON.stringify(r));
+    const live = __infra.lab.radar.drawn.filter(o => o.live).map(o => o.k), hostSp = Object.fromEntries((__infra.lab.lan.players || []).map(q => [q.name.toLowerCase(), q.sp])); return { live, hostSp, shown, visible, foes: foes.map(f => [f.name, Math.round(f.pose.x), Math.round(f.pose.z)]), mine: mine.map(e => [Math.round(e.x), Math.round(e.z)]), why: __infra.lab.radar.why }; });
+  check(w + 'p: enemies on the radar only when the host says they are spotted (b12: sp from the room — its sight lines, never the page\'s own)', r.live.every(k => r.hostSp[k] === 1 || r.hostSp[k] === 2), JSON.stringify(r));
   const m0 = await p.evaluate(() => __infra.lab.radar.mode); await p.keyboard.press('KeyN'); await p.waitForTimeout(200); const m1 = await p.evaluate(() => __infra.lab.radar.mode);
   check(w + 'p: N switches rotating ⇄ fixed', m0 === 'rotate' && m1 === 'fixed', m0 + ' → ' + m1);
   await p.screenshot({ path: path.join(out, 'hud-' + w + '.png') }); await p.keyboard.press('KeyN');
@@ -55,14 +55,14 @@ for (const [w, h] of [[1920, 1080], [1280, 720]]) {
       const mean = P => [P.reduce((s, q) => s + q[0], 0) / P.length, P.reduce((s, q) => s + q[1], 0) / P.length], pts = { T: mean(M.t), CT: mean(M.ct), A: M.sites.A, B: M.sites.B }, f = (ov.res || 1024) / 1024; let worst = 0; const at = {};
       for (const [n, [x, z]] of Object.entries(pts)) { const hx = H.x0 + (x + H.W / 2) / H.U, hy = H.y1 - (z + H.D / 2) / H.U, u = (hx - ov.pos_x) / ov.scale * f, v = (ov.pos_y - hy) / ov.scale * f, [pu, pv] = R.picturePoint(ARENA.cx + x, ARENA.cz + z); worst = Math.max(worst, Math.abs(pu - u), Math.abs(pv - v)); at[n] = [+(u / (ov.res || 1024)).toFixed(3), +(v / (ov.res || 1024)).toFixed(3)]; }
       // on screen, the big map (north up): where the image element is drawn vs where the dots canvas puts the same points
-      R.expand(true); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))); const img = [...document.querySelectorAll('#gd-radar .map img')].find(e => e.style.visibility !== 'hidden'), box = document.getElementById('gd-radar').getBoundingClientRect(), ib = img?.getBoundingClientRect();
+      R.expand(true); await new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))), 150));   /* (b12: radarHz 15 on Low) */ const img = [...document.querySelectorAll('#gd-radar .map img')].find(e => e.style.visibility !== 'hidden'), box = document.getElementById('gd-radar').getBoundingClientRect(), ib = img?.getBoundingClientRect();
       let screen = Infinity; if (ib) { screen = 0; for (const [x, z] of Object.values(pts)) { const [sx, sy] = R.project(ARENA.cx + x, ARENA.cz + z), [pu, pv] = R.picturePoint(ARENA.cx + x, ARENA.cz + z), ex = ib.left - box.left - 1 + pu / img.naturalWidth * ib.width, ey = ib.top - box.top - 1 + pv / img.naturalHeight * ib.height; screen = Math.max(screen, Math.hypot(sx - ex, sy - ey)); } }
       return { art: R.art, map: G.arena.map, worst, at, screen, img: img ? img.naturalWidth : 0 }; });
     await p.screenshot({ path: path.join(out, 'cs2-dust2-big.png') }); await p.evaluate(() => __infra.lab.radar.expand(false));
     check('Dust II (CS2 map file): the radar shows CS2\'s own overview picture (1024 px, decoded before the round)', a.art === 'cs2' && a.img === 1024, JSON.stringify(a));
     check('…its spawns and bomb sites at the picture pixels CS2\'s overview data gives (pos_x / pos_y / scale)', a.worst < .01, JSON.stringify(a.at) + ' worst ' + a.worst);
     check('…and on screen the picture layer and the dots line up (big map: under 1.5 CSS px)', a.screen < 1.5, a.screen); }
-  const o = await p.evaluate(async () => { const P = await import('./gd-radar-prefs.js'), R = __infra.lab.radar, el = document.getElementById('gd-radar'), fr = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const o = await p.evaluate(async () => { const P = await import('./gd-radar-prefs.js'), R = __infra.lab.radar, el = document.getElementById('gd-radar'), fr = () => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))), 120));   /* (b12: Low / Very Low redraw the radar 15 times a second — gd-preset radarHz — so three frames can show the last picture) */
     P.saveRadarPrefs({ ...P.RADAR_DEFAULT }); await fr(); const d0 = { w: el.clientWidth, view: R.view, mode: R.mode };
     P.saveRadarPrefs({ ...P.RADAR_DEFAULT, rotate: false }); await fr(); const north = { ang: R.angle, mode: R.mode };
     P.saveRadarPrefs({ ...P.RADAR_DEFAULT, zoom: .35 }); await fr(); const view35 = R.view;
@@ -80,7 +80,7 @@ for (const [w, h] of [[1920, 1080], [1280, 720]]) {
     const mode = __infra.lab.radar.mode, cv = box.querySelector('.rd-preview'), px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let lit = 0; for (let i = 3; i < px.length; i += 4) if (px[i]) lit++;
     document.querySelector('#campaign-panel [data-rd-reset]').click(); await new Promise(r => setTimeout(r, 300)); return { controls: box.querySelectorAll('[data-rd]').length, mode, lit, after: __infra.lab.radar.mode }; });
   await p.screenshot({ path: path.join(out, 'settings-radar.png') }); await p.evaluate(() => { __infra.lab.campaignUI.close?.(); __infra.lab.enter(); }); await p.waitForTimeout(400);
-  check('Settings → Radar: CS2\'s five options with a drawn preview; changing one applies at once; reset restores CS2\'s defaults', s && s.controls === 5 && s.mode === 'fixed' && s.lit > 1000 && s.after === 'rotate', JSON.stringify(s)); }
+  check('Settings → Radar: CS2\'s radar options (b12: all eleven of its settings page + icon size) with a drawn preview; changing one applies at once; reset restores CS2\'s defaults', s && s.controls === 12 && s.mode === 'fixed' && s.lit > 1000 && s.after === 'rotate', JSON.stringify(s)); }
 // ---- v52 layout: HUD + a 10-player lobby + the connection banner, at the laptop and desktop sizes (GDUI-17) ----------
 const overlaps = () => p.evaluate(() => { const lob = document.getElementById('ar-lobby'), conn = document.getElementById('ar-conn'), was = [lob.hidden, lob.innerHTML, conn?.hidden, lob.className];
   // (the lobby's own markup, 10 players with the 1st as "you", 7 ready; then the game's own fit, as lobbyPanel runs it)

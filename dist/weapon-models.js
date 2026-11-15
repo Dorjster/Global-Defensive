@@ -398,7 +398,9 @@ const RESTS = new Map(), restBox = new THREE.Box3(), REST_TRIES = [[0, Math.PI /
 export function groundRest(id) { let r = RESTS.get(id); if (r) return r; const m = weaponModel(id, 1);
   for (const [x, z] of REST_TRIES) { m.rotation.set(x, 0, z); m.updateMatrixWorld(true); restBox.setFromObject(m, true); if (!Number.isFinite(restBox.min.y)) continue; const h = restBox.max.y - restBox.min.y;
     if (!r || h < r.h * .8) r = { x, z, lift: -restBox.min.y, h }; }
-  r ??= { x: 0, z: Math.PI / 2, lift: .35, h: 0 }; RESTS.set(id, r); return r; }
+  r ??= { x: 0, z: Math.PI / 2, lift: .35, h: 0 };
+  m.rotation.set(0, 0, 0); m.updateMatrixWorld(true); restBox.setFromObject(m, true); if (Number.isFinite(restBox.min.y)) { r.c = [0, 1, 2].map(i => (restBox.min.getComponent(i) + restBox.max.getComponent(i)) / 2); r.hs = [0, 1, 2].map(i => (restBox.max.getComponent(i) - restBox.min.getComponent(i)) / 2); }   // (b12 DROP: its own box unturned — c centre, hs half sizes — for the landing's lift and pivot, arena-ui.js)
+  RESTS.set(id, r); return r; }
 const cache = new Map();
 // Guns without a model of their own: a real model of the same family, made recognisable (and different from the
 // base gun) by parts — suppressor, scope, box magazine — size and finish. All original geometry; CC0 base models.

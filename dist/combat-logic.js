@@ -18,6 +18,7 @@ import { ARENA_MAPS, mapBoxes, segmentClear, bulletPath, BulletPath } from './ar
 import { ARENA } from './facility-layout.js';
 import { smokeBlocks } from './arena-nades.js';
 import { KNIFE_IDS } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)   /* kill-feed mark: shot through smoke (only used at call time: no load-order issue) */
+import { checkKnifeFx, pushKnifeFx } from './gd-knife-fx.js';   // (b12 knife: a knife's hit on the world — the record everyone draws)
 import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js';   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
 
 const key = name => String(name || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
@@ -285,6 +286,11 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   if (game.arena?.lobby && !game.arena.lobby.started) throw Error('Warmup · the match has not started');
   if (game.combat?.d?.paused) throw Error('The match is paused');
   const c = state(game), me = key(name);
+  // (b12 knife) A knife swing that met the world or an object (gd-knife-fx.js): the swinger alive, the knife out, the point
+  // in reach of the pose's eye, no faster than the slash — then a small record (combat.kf) every computer draws and hears.
+  if (a?.type === 'knifefx') { if (isDown(game, name, now)) throw Error('You are knocked out'); const from = players.find(p => p.id === actor)?.pose, w = weaponById(from?.weapon);
+    if (from && (!w || w.kind !== 'knife')) throw Error('No knife out'); const lk = me + ':kfx';
+    if (now - (c.last[lk] || 0) < KNIFE.light.rateMs * .6) throw Error('Too fast'); const rec = checkKnifeFx(a, from || null); c.last[lk] = now; return pushKnifeFx(c, rec, me, now) && 'Hit'; }
   if (a?.type !== 'hit') throw Error('Unknown combat action');
   const wpn = weaponById(a.weapon); if (!wpn || !ownedWeapons(game, name).includes(wpn.id)) throw Error('You do not own that weapon');
   if (isDown(game, name, now)) throw Error('You are knocked out');
@@ -303,7 +309,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
     const prev = c.last[me + ':knife'] || 0, chain = attack === 'light' && (a.chain === true || (prev > 0 && now < prev + (c.last[me + ':knifeMs'] || 0) + KNIFE.chainMs));
     c.last[lk] = now; c.last[me + ':knife'] = now; c.last[me + ':knifeMs'] = K.rateMs; const base = chk.back ? K.back : chain ? K.chain : K.front;
     const out = applyHit(game, name, target.name, wpn, a.zone === 'head' ? 'head' : 'chest', 0, 1, now, base);
-    if (from && to) bleedFrom(game, target.name, out, from.x, from.y ?? EYE, from.z, to, now, true);
+    if (from && to) { const br = bleedFrom(game, target.name, out, from.x, from.y ?? EYE, from.z, to, now, true); if (br && attack === 'heavy') br.ka = 1; }   // (b12 knife: ka — a stab: onlookers hear CS2's Weapon_Knife.Stab, a slash Weapon_Knife.Hit — gd-knife-fx-view.js)
     return out;
   }
   if (!isFirearm(wpn)) throw Error('Not a gun');

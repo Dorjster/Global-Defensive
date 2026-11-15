@@ -142,6 +142,7 @@ function pump() {
       await I?.gfx?.compileFor(set.root).catch(() => {});   // (its shaders built off the frame, for where a frame draws: graphics.js; in a match's own lights by the arena's warm-up, lab.js)
       for (const t of set.textures) { if (sent.get(t) === t.version) continue; while (held()) await new Promise(r => setTimeout(r, 400)); I?.renderer?.initTexture(t); if (I?.renderer) sent.set(t, t.version); if (!behindCard()) await new Promise(r => setTimeout(r, 16)); }   // (its textures on the GPU, one per frame, between plays; the shared ones — CS2 arms, glove — once, not a frame's wait per set: V)
       if (typeof set.hold === 'function') { const h = set.hold; set.hold = function (...a) { fpHeld(id); return h.apply(this, a); }; }   // (3b: whoever holds it — you, or the player you spectate — it is promoted)
+      g.parser = null;   // (b12 heat: the loader's parser — the whole glb file and every buffer view it decoded — no longer needed once the set is built and its pictures registered (glbRef above); kept, the sets held 450 MB of JS heap: heap snapshot)
       authored.set(id, set); for (const fn of readyFns) fn(id); })   // only now ready: its first showing costs nothing
     .catch(e => console.warn('first-person set', id, e?.message)).finally(() => { busy = false; setTimeout(pump, behindCard() ? 0 : 150); });
 }

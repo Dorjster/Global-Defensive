@@ -38,3 +38,11 @@ export function autoStatusHTML(cur, custom) {
     : `Auto: <b>${esc(s.preset)}</b> for ${s.target} FPS${s.pending ? ` · switching to ${esc(s.pending)} at the next quiet moment` : s.state === 'holding' ? ' · holding' : s.state === 'missing' ? ' · frames missed' : s.state === 'paused' || s.state === 'measuring' ? ' · measured in a match' : ''}${s.fps && auto ? ` (last ${s.fps} FPS)` : ''}${last ? ` · last change ${esc(last.from)} → ${esc(last.to)}` : ''}.`;
   return `<p class="cp-muted gd-autoq" data-autoq>${what}${custom ? ' Some advanced options are set by hand (Custom) <button type="button" data-vadv="reset">Use the quality\'s values</button>' : ''}</p>`;
 }
+// (b12 freezemusic — the user: "freeze time song should be selectable separate") Settings → Audio → Music: the freeze's
+// music on its own, beside the Music kit row — Same as music kit (the default), Off, or any kit imported on this computer
+// (kits: gd-sounds.js musicKits; name: its kitName). The kit's round-start pair (StartRound in the freeze, StartAction at
+// its end); the rest of the round stays the music kit's. Saved as player-preferences freezeKit (gd-menu.js's data-set save).
+export function freezeKitHTML(p, kits = [], name = k => k) {
+  const cur = p?.freezeKit || 'same', has = kits.includes(cur), opts = [['same', 'Same as music kit'], ['off', 'Off'], ...kits.map(k => [k, name(k)])];
+  return `<label title="The music of the freeze time (the round's start) on its own: another kit's freeze track, or none. Your music kit keeps the rest — the round's end, the MVP anthem, the bomb and the last 10 seconds. Only you hear your choice">Freeze time music<select data-set="freezeKit" ${kits.length ? '' : 'disabled'}>${opts.map(([v, t]) => `<option value="${esc(v)}" ${cur === v || (v === 'same' && cur !== 'off' && !has) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+}

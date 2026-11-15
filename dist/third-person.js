@@ -1,4 +1,5 @@
-// First / third person (key P). The game logic always keeps the camera at the player's eyes, so aiming and walking are
+// Your own body seen from behind (no key since b12: CS2 has no first / third person toggle in a match — tests and tools
+// call toggle()). The game logic always keeps the camera at the player's eyes, so aiming and walking are
 // unchanged; only for drawing, the camera steps back over the right shoulder and your own body is shown, then it steps
 // back in.
 import * as THREE from './three.module.js';

@@ -489,3 +489,102 @@ body.gd-lo #start-screen .ss-sub,#start-screen.ss-lo .ss-sub{-webkit-backdrop-fi
 #campaign-panel details.gd-adv>summary{cursor:pointer;font-weight:600;color:#c3d5dd;padding:4px 0}
 #campaign-panel details.gd-adv[open]>summary{margin-bottom:10px}
 #campaign-panel .gd-autoq button{padding:4px 10px;margin-left:6px;font-size:12px}
+
+/* b12 menu: a simpler, cooler start screen and settings (gd-menu.js). Four big choices on the start screen (Play · Loadout ·
+   Settings · Quit; Practice and the LAN host / join flow as Play's small buttons), CS2's picture of a map behind it when
+   imported (gd-menu-art.js: no CSS filter on it, one entrance, then nothing moves), and the settings as CS2's: one column of
+   rows — the name left, the control right — under thin section heads, the tabs underlined, toggles for on / off, the rarely
+   used parts folded. No backdrop blur in the settings (cheap over a running match on every preset). */
+#start-screen .ss-bg-art{background:#05070a center/cover no-repeat;opacity:0;transition:opacity .9s ease}
+#start-screen.ss-art .ss-bg-art{opacity:1}
+#start-screen .ss-bg-art.ss-art-in{animation:ss-art 1.6s var(--ui-ease) both}
+@keyframes ss-art{from{opacity:0;transform:scale(1.05)}}
+#start-screen.ss-art .ss-bg-img,#start-screen.ss-art .ss-bg-lines{display:none}
+#start-screen.ss-art .ss-bg-grad{animation:none;opacity:.55}
+#start-screen.ss-art .ss-bg-vig{background:linear-gradient(90deg,#05070af5 0,#05070ae0 22%,#05070a8c 42%,#05070a26 70%,#05070a14 100%),linear-gradient(0deg,#05070ae6 0,#05070a00 38%),linear-gradient(180deg,#05070a99 0,#05070a00 22%)}
+#start-screen.ss-lo .ss-bg-art.ss-art-in,body.gd-lo #start-screen .ss-bg-art.ss-art-in{animation:none}
+#start-screen.ss-art .ss-mark{display:none}
+#start-screen.ss-art .ss-stage{justify-content:flex-end;padding-bottom:clamp(8px,3vh,32px)}
+#start-screen.ss-art.ss-has-sub .ss-stage{justify-content:center;padding-bottom:0}
+#start-screen.ss-art h1{font-size:clamp(28px,3.2vw,50px)}
+#start-screen .ss-kicker{margin:0 0 10px;font:700 13px/1 var(--ui-font);letter-spacing:.24em;text-transform:uppercase;color:var(--ui-accent)}
+#start-screen .ss-mapname{position:absolute;right:0;bottom:clamp(8px,3vh,32px);margin:0;display:flex;align-items:center;gap:10px;font:700 13px/1 var(--ui-font);letter-spacing:.3em;text-transform:uppercase;color:#ffffffb3;text-shadow:0 1px 8px #000}
+#start-screen .ss-mapname:empty,#start-screen:not(.ss-art) .ss-mapname,#start-screen.ss-has-sub .ss-mapname{display:none}
+#start-screen .ss-mapname::before{content:'';width:28px;height:2px;background:var(--ui-accent)}
+#start-screen .ss-grid{gap:4px}
+#start-screen .ss-modes{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 14px 20px;animation:ss-in .5s var(--ui-ease) .1s both}
+#start-screen .ss-chip{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 12px;border:1px solid #ffffff26;background:#0b0f14b3;font:700 13px/1 var(--ui-font);letter-spacing:.12em;text-transform:uppercase;color:#c9d1d7;transition:border-color .15s,color .15s,background .15s}
+#start-screen .ss-chip:hover,#start-screen .ss-chip:focus-visible{border-color:var(--ui-accent);color:#fff;background:#141a21}
+#start-screen .ss-chip.active{border-color:var(--ui-accent);background:var(--ui-accent);color:#14110a}
+#start-screen .ss-card{animation:ss-in .45s var(--ui-ease) calc(var(--i,0) * 60ms) both}
+/* b12 review: Play's text shine ran forever (a text repaint every frame at rest): twice, then still; none on Low */
+#start-screen .ss-card.ss-primary strong{animation-iteration-count:2}
+#start-screen.ss-lo .ss-card.ss-primary strong,body.gd-lo #start-screen .ss-card.ss-primary strong{animation:none;background:none;-webkit-text-fill-color:currentColor}
+#start-screen .ss-foot{align-items:center;gap:6px 18px}
+#start-screen .ss-foot .ss-credit{margin:0}
+#start-screen .ss-foot button{font-size:12px;color:#6f7b84}
+#start-screen.ss-art .ss-sub{background:#0b0f14e6}
+#start-screen.ss-lo .ss-sub,body.gd-lo #start-screen .ss-sub{background:#0b0f14f7}
+#start-screen .ss-sub{border-radius:2px;box-shadow:0 24px 60px #0009}
+@media (max-width:900px){#start-screen .ss-mapname{display:none}#start-screen .ss-modes{margin-left:12px}}
+@media (max-height:640px){#start-screen .ss-modes{margin-bottom:6px}#start-screen .ss-kicker{display:none}}
+
+/* settings: CS2's dark panel */
+#campaign-panel{font-family:var(--ui-font);inset:5vh auto 5vh 50%;width:min(980px,calc(100vw - 32px));background:#0c1016f5;border:1px solid #ffffff14;border-top:2px solid var(--ui-accent);border-radius:2px;color:var(--ui-text);font-size:calc(15px * var(--game-ui-scale));box-shadow:0 30px 90px #000c}
+#campaign-panel .cp-head{padding:16px 24px 12px;border-bottom:0;font-family:var(--ui-font);letter-spacing:.14em;align-items:baseline}
+#campaign-panel .cp-head b{font:700 24px/1 var(--ui-font);letter-spacing:.16em;color:#fff}
+#campaign-panel .cp-head span{font:600 12px var(--ui-font);letter-spacing:.18em;text-transform:uppercase;color:var(--ui-muted)}
+#campaign-panel #cp-close{color:var(--ui-muted);font-size:28px;line-height:1;align-self:center}#campaign-panel #cp-close:hover{color:#fff}
+#campaign-panel #cp-nav{padding:0 16px;gap:0;border-bottom:1px solid #ffffff14}
+#campaign-panel #cp-nav [data-stab]{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:12px 18px 10px;margin-bottom:-1px;font:700 14px/1 var(--ui-font);letter-spacing:.12em;color:var(--ui-muted);transition:color .15s,border-color .15s}
+#campaign-panel #cp-nav [data-stab]:hover{color:#e3e8eb;background:none}
+#campaign-panel #cp-nav [data-stab][aria-pressed=true]{color:#fff;background:none;border-bottom-color:var(--ui-accent)}
+#campaign-panel #cp-body{padding:4px 28px 32px;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+#campaign-panel #cp-body>h3,#campaign-panel details>h3,#campaign-panel #cp-body h3{margin:26px 0 2px;padding:0 10px 8px;border-bottom:1px solid #ffffff17;font:700 12px/1 var(--ui-font);letter-spacing:.2em;text-transform:uppercase;color:var(--ui-accent)}
+#campaign-panel .set-grid{display:flex;flex-direction:column;gap:0}
+#campaign-panel .set-grid>label{flex-direction:row;align-items:center;gap:8px;min-height:46px;margin:0;padding:6px 10px;border-bottom:1px solid #ffffff0b;font:600 15px/1.25 var(--ui-font);letter-spacing:.02em;color:#dfe5e9}
+#campaign-panel .set-grid>label:hover{background:#ffffff07}
+#campaign-panel .set-grid>label>select,#campaign-panel .set-grid>label>input:not([type=checkbox]){margin-left:auto;flex:0 0 min(320px,46%);width:min(320px,46%);min-width:0;box-sizing:border-box}
+#campaign-panel .set-grid>label small,#campaign-panel .set-grid>label>span{color:var(--ui-muted);font:600 12.5px var(--ui-font);letter-spacing:.02em}
+#campaign-panel select,#campaign-panel input[type=number],#campaign-panel input[type=text],#campaign-panel input:not([type]),#campaign-panel .ctl-search{background:#0a0e13;color:var(--ui-text);border:1px solid #ffffff26;border-radius:2px;padding:7px 10px;font:600 14px var(--ui-font);letter-spacing:.02em}
+#campaign-panel select:focus,#campaign-panel input:focus{outline:none;border-color:var(--ui-accent)}
+#campaign-panel select:disabled{opacity:.45}
+#campaign-panel input[type=range]{accent-color:var(--ui-accent);height:22px}
+#campaign-panel input[type=color]{height:32px;padding:2px;background:#0a0e13;border:1px solid #ffffff26;border-radius:2px}
+#campaign-panel label.chk>input[type=checkbox]{order:9;flex:0 0 40px;margin:0 0 0 auto;width:40px;height:22px;appearance:none;-webkit-appearance:none;cursor:pointer;border-radius:11px;background:radial-gradient(circle,#dfe5e9 0 7px,#0000 7.5px) 3px 50%/16px 16px no-repeat,#2a3038;border:0;transition:background-color .15s,background-position .15s}
+#campaign-panel label.chk>input[type=checkbox]:checked{background:radial-gradient(circle,#14110a 0 7px,#0000 7.5px) calc(100% - 3px) 50%/16px 16px no-repeat,var(--ui-accent)}
+#campaign-panel label.chk>input[type=checkbox]:focus-visible{outline:2px solid #ffffff80;outline-offset:2px}
+#campaign-panel .cp-muted{margin:8px 10px;font:500 13px/1.5 var(--ui-font);letter-spacing:.01em;color:var(--ui-muted)}
+#campaign-panel .cp-row{padding:10px;gap:8px}
+#campaign-panel button{border:1px solid #ffffff2a;border-radius:2px;background:#141a21;color:var(--ui-text);font:700 13px var(--ui-font);letter-spacing:.06em;padding:8px 14px;cursor:pointer;transition:border-color .15s,background .15s}
+#campaign-panel button:hover{border-color:var(--ui-accent);background:#1b222b;color:#fff}
+#campaign-panel details.gd-adv{margin:22px 0 4px;padding:0;border:0;border-top:1px solid #ffffff17;border-bottom:1px solid #ffffff17;border-radius:0}
+#campaign-panel details.gd-adv>summary{list-style:none;cursor:pointer;padding:13px 10px;font:700 13px/1 var(--ui-font);letter-spacing:.16em;text-transform:uppercase;color:#c9d1d7}
+#campaign-panel details.gd-adv>summary::-webkit-details-marker{display:none}
+#campaign-panel details.gd-adv>summary::before{content:'';display:inline-block;width:6px;height:6px;margin:0 12px 2px 2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+#campaign-panel details.gd-adv[open]>summary::before{transform:rotate(45deg)}
+#campaign-panel details.gd-adv>summary:hover{color:#fff;background:#ffffff07}
+#campaign-panel details.gd-adv[open]>summary{margin:0}
+#campaign-panel details.gd-adv[open]{padding-bottom:10px}
+#campaign-panel .gd-autoq{margin:6px 10px}
+#campaign-panel .rd-edit{padding:0}
+#campaign-panel .xh-preview{margin:12px 10px!important;border-radius:2px!important}
+#campaign-panel .ctl-search{width:100%;max-width:none;margin:12px 0 6px;box-sizing:border-box}
+#campaign-panel table.ctl{width:100%;margin:4px 0 10px}
+#campaign-panel table.ctl tr{border-bottom:1px solid #ffffff0b}#campaign-panel table.ctl tr:hover{background:#ffffff07}
+#campaign-panel table.ctl td{padding:5px 10px;font:600 14px var(--ui-font);color:#dfe5e9}
+#campaign-panel table.ctl td:first-child{width:190px}
+#campaign-panel .ctl-key{min-width:150px;background:#0a0e13;border:1px solid #ffffff2a;border-radius:2px;font:700 13px var(--ui-font);letter-spacing:.06em;color:#fff;text-align:left}
+#campaign-panel .ctl-key:hover{border-color:var(--ui-accent)}
+#campaign-panel .ctl-key.wait{background:var(--ui-accent);color:#14110a}
+#campaign-panel .ctl-x{border:0;background:none;color:var(--ui-muted)}
+#campaign-panel code{background:#0a0e13;border:1px solid #ffffff1f;border-radius:2px}
+@media (max-width:700px){#campaign-panel{inset:0;width:100%;border-radius:0}#campaign-panel #cp-body{padding:4px 14px 24px}#campaign-panel #cp-nav [data-stab]{padding:12px 10px 10px;font-size:12.5px}#campaign-panel .set-grid>label>select,#campaign-panel .set-grid>label>input:not([type=checkbox]){flex-basis:50%;width:50%}}
+@media (max-height:760px){#campaign-panel{inset:2vh auto 2vh 50%}#campaign-panel .set-grid>label{min-height:40px}}
+@media (min-width:2400px) and (min-height:1300px){#campaign-panel{zoom:1.4}#start-screen .ss-wrap{zoom:1.5}}   /* (b12 review: a 4K screen at 100 % scale — the start screen's menu was tiny too) */
+/* the Esc menu in a match: the same panel edge */
+#gd-menu .gm-card{padding:26px 30px 22px;background:linear-gradient(90deg,#0b0f14e0,#0b0f14a0);border-left:2px solid var(--ui-accent)}
+/* b12 menu: over the map picture the panel is nearly opaque, so no backdrop blur there (it would cost GPU for nothing);
+   a toggle inside a button row (Team voice: Mute my microphone) reads label first, switch after */
+#start-screen.ss-art .ss-sub{-webkit-backdrop-filter:none;backdrop-filter:none}
+#campaign-panel .cp-row>label.chk{display:inline-flex;align-items:center;gap:10px;margin-left:8px;font:600 14px var(--ui-font);color:#dfe5e9}

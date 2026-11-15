@@ -55,13 +55,13 @@ const seg = (span = 70) => [(rnd() - .5) * 2 * span, 1 + rnd() * 16, (rnd() - .5
   ok.push('overlapping clouds add (order-free, edges together block)'); }
 
 // ── HE holes: bounded and temporary (SMOKE.holeR, ~2 s; the last three) ──
-{ const s = smoke('h', 0, 0), g = game([s]); const he = (id, x, z, t) => { g.combat.nades.push({ id, kind: 'he', phase: 'air', x, y: .3, z, vx: 0, vy: 0, vz: 0, at: t - NADES.he.fuse - 10, still: 0 }); nadesTick(g, [], .05, t, {}); };
+{ const s = smoke('h', 0, 0), g = game([s]); const he = (id, x, z, t) => { g.combat.nades.push({ id, kind: 'he', phase: 'air', x, y: .3, z, vx: 0, vy: 0, vz: 0, at: t - NADES.he.fuse - 140, still: 0 }); nadesTick(g, [], .05, t, {}); };
   const t1 = T0 + 3000; he('h1', 0, 0, t1); const across = t => smokeBlocks(g, -80, eye, 0, 80, eye, 0, t);
   assert(s.holes?.length === 1 && !across(t1 + 300), 'an HE in the middle clears the cloud for a moment');
   assert(across(t1 + SMOKE.holeGrow + SMOKE.holeOpen + SMOKE.holeClose + 100), '…and it is whole again about two seconds later');
   assert(Math.abs(SMOKE.holeGrow + SMOKE.holeOpen + SMOKE.holeClose - 2000) <= 250 && holeRadius({ at: 0 }, 1e9) === 0, 'about two seconds, then nothing');
   for (let i = 0; i < 5; i++) he('hx' + i, (i - 2) * 6, 0, t1 + 4000 + i * 200); assert(s.holes.length <= 3, 'only the last three holes are kept · ' + s.holes.length);
-  const gs = game([smoke('h2', 0, 0)]), s2 = gs.combat.nades[0], t2 = T0 + 3000; gs.combat.nades.push({ id: 'side', kind: 'he', phase: 'air', x: -R, y: .3, z: 0, vx: 0, vy: 0, vz: 0, at: t2 - NADES.he.fuse - 10, still: 0 }); nadesTick(gs, [], .05, t2, {});
+  const gs = game([smoke('h2', 0, 0)]), s2 = gs.combat.nades[0], t2 = T0 + 3000; gs.combat.nades.push({ id: 'side', kind: 'he', phase: 'air', x: -R, y: .3, z: 0, vx: 0, vy: 0, vz: 0, at: t2 - NADES.he.fuse - 140, still: 0 }); nadesTick(gs, [], .05, t2, {});
   const reach = SMOKE.holeR * HOLE_OUT; let far = 0; for (let x = -R + reach + 2; x < R; x += 1) far = Math.max(far, smokeDensity(gs, x, 4, 0, t2 + 400));
   assert(s2.holes?.length === 1 && smokeDensity(gs, -R + 4, 4, 0, t2 + 400) < .05 && far > .5, 'an HE at the side clears round it, never past its reach · far ' + far.toFixed(2));
   ok.push('HE holes bounded (3, their reach) and temporary (~2 s)'); }
@@ -117,7 +117,7 @@ const gl = { getContextAttributes: () => ({ antialias: false }) }, fakeRenderer 
   const tex = pass.atlasTexture.image, SX = tex.width, SY = tex.height; let same = 0, n = 0;
   for (let z = 0, c = 0; z < v.nz; z++) for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++, c++) { n++; if (tex.data[(((k * (tex.depth / SLOTS) + z + 1) * SY + y + 1) * SX + x + 1) * 4] === v.r8[c]) same++; }
   assert.equal(same, n, 'the atlas holds the very bytes the rules read (R: the spread)');
-  g.combat.nades.push({ id: 'hv', kind: 'he', phase: 'air', x: 0, y: .3, z: 0, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 10, still: 0 }); nadesTick(g, [], .05, T0 + 3000, {}); const hb = smokeHoleBytes(g, s, s.holes[0]); pass.hole(k, 0, hb);
+  g.combat.nades.push({ id: 'hv', kind: 'he', phase: 'air', x: 0, y: .3, z: 0, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 140, still: 0 }); nadesTick(g, [], .05, T0 + 3000, {}); const hb = smokeHoleBytes(g, s, s.holes[0]); pass.hole(k, 0, hb);
   let hs = 0; for (let z = 0, c = 0; z < v.nz; z++) for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++, c++) if (tex.data[(((k * (tex.depth / SLOTS) + z + 1) * SY + y + 1) * SX + x + 1) * 4 + 2] === hb[c]) hs++; assert.equal(hs, n, 'a hole\'s reach: the rules\' bytes too (B)');
   const ks = [k]; for (let i = 1; i < SLOTS; i++) ks.push(pass.add(v)); assert(!ks.includes(-1) && pass.add(v) === -1, SLOTS + ' clouds at once, then no slot (puffs instead)');
   pass.remove(ks[3]); assert(pass.add(v) === ks[3], 'a freed slot is used again');

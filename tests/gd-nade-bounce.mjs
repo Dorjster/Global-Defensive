@@ -47,7 +47,7 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
 //     'every touch reflects' took both in one tick, and the old 'a second touch slides' took away its run into the floor.)
 { const g = { x: 100 - R - .02, y: R + .02, z: 0, vx: 200, vy: -200, vz: 0, grav: 1e-9, still: 0 }, v0 = Math.hypot(200, 200); stepNade(g, boxes, bounds, NADE_DT);
   const s1 = Math.hypot(g.vx, g.vy), one = (g.vx < 0) !== (g.vy > 0); stepNade(g, boxes, bounds, NADE_DT); const s2 = Math.hypot(g.vx, g.vy);
-  check('a wall and the floor touched in one tick: one reflection that tick (0.45), the other the next (0.45 × 0.45)', one && near(s1, v0 * BOUNCE, v0 * BOUNCE * .02) && g.vx < 0 && g.vy > 0 && near(s2, v0 * BOUNCE * BOUNCE, v0 * BOUNCE * BOUNCE * .03), f2(s1) + ' then ' + f2(s2) + ' of ' + f2(v0)); }
+  check('a wall and the floor touched in one tick: one reflection a half tick (b12: CS2\'s 1/128 s substeps) — both in the tick\'s two halves (0.45 × 0.45), nothing more after', g.vx < 0 && g.vy > 0 && near(s1, v0 * BOUNCE * BOUNCE, v0 * BOUNCE * BOUNCE * .03) && near(s2, s1, s1 * .01), f2(s1) + ' then ' + f2(s2) + ' of ' + f2(v0)); }
 // 3 · the roll: sliding along the floor at 300 u/s, gravity brings it back onto the floor each tick and each tick's touch
 //     costs 55 % — 300 → 135 → 61 → 27 u/s: at rest on the 3rd tick, one reflection a tick, a few units on (Source: 3
 //     ticks, ~8 units at the speed before each touch; ours moves at the reflected speed after the touch inside a tick).
@@ -55,10 +55,11 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
   setNadeProbe(q => { if (Math.abs(q.vx - px) > 1e-9) { sp.push(q.vx / HU); c++; } px = q.vx; }); while (!g.rest && k++ < 128) { c = 0; stepNade(g, boxes, bounds, NADE_DT); per.push(c); } setNadeProbe(null);
   const run = (g.x + 200) / HU, each = sp.slice(0, 2).every((v, i) => near(v, 300 * BOUNCE ** (i + 1), 300 * BOUNCE ** (i + 1) * .03));
   check('rolling, each tick\'s floor touch costs 55 %, one a tick: at rest on the 3rd tick, under 16 units on', g.rest && per.length === 3 && per.every(n => n <= 1) && each && run > 2 && run < 16, 'speeds ' + sp.map(v => v.toFixed(0)).join(' → ') + ' u/s, touches a tick ' + per.join(',') + ', rests ' + run.toFixed(1) + ' units on'); }
-// 4 · the floor stop: under 30 u/s after the bounce it rests at once; at 31 it bounces on.
+// 4 · the floor stop (b12: CS2's 20 u/s — memorin.app grenade-bounce; Source had 30): under 20 u/s after the bounce it rests
+//     at once; at 21 it bounces on.
 { const drop = v => { const g = { x: -300, y: R + .01, z: 0, vx: 0, vy: -v / BOUNCE * HU, vz: 0, grav: 1e-9, still: 0 }; for (let i = 0; i < 3; i++) stepNade(g, boxes, bounds, NADE_DT); return g; };
-  const a = drop(29), b = drop(31);
-  check('on a floor it rests once slower than 30 u/s (speed² < 30², Source), not at 31', a.rest && a.vy === 0 && !b.rest && b.vy > 0, '29 → rest ' + !!a.rest + ', 31 → ' + f2(b.vy / HU) + ' u/s up'); }
+  const a = drop(19), b = drop(21);
+  check('on a floor it rests once slower than 20 u/s (CS2), not at 21', a.rest && a.vy === 0 && !b.rest && b.vy > 0, '19 → rest ' + !!a.rest + ', 21 → ' + f2(b.vy / HU) + ' u/s up'); }
 // 5 · off a player: 0.45 × 0.3; dropped slowly onto a head it is stopped (under 30 u/s), never at rest on it.
 { const body = [{ name: 'Ann', x: 0, y: 0, z: 0 }], g = { x: -100, y: 40 * HU, z: 0, vx: 60, vy: 0, vz: 0, grav: 1e-9, still: 0, by: 'Bo' }; fly(g, 128, NADE_DT, body);
   check('off a player it keeps 0.45 × 0.3 (Source: a player\'s surface elasticity 0.3)', g.vx < 0 && near(-g.vx, 60 * .45 * .3, .05), f2(g.vx) + ' of 60');

@@ -5,7 +5,7 @@
 // Global Defensive room with ?join=, the ?join= link filling the join form, and the desktop Quit card. No page errors.
 // (tests/gd-join-check.mjs checks the same refusal and the room's cross-origin answer without a browser.)
 //   node tests/browser/gd-start-menu-e2e.mjs <repo-root> <out-dir>
-import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync } from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
+import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'MENU01', HOST_KEY: 'k', GD_DATA_DIR: mkdtempSync(path.join(os.tmpdir(), 'gdm-')) }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
@@ -21,18 +21,20 @@ const open = async (url, desktop) => { const p = await b.newPage({ viewport: { w
 
 const { p, errs } = await open(base + '/');
 const start = await p.evaluate(() => ({ brand: document.querySelector('.ss-brand')?.textContent.trim(), ver: document.getElementById('ss-version')?.textContent, cards: [...document.querySelectorAll('#start-screen [data-start]')].map(b => b.dataset.start), text: document.getElementById('start-screen').innerText, diag: __infraDiagnostics?.().version }));
-check('brand GLOBAL DEFENSIVE v1.0.0', /GLOBAL DEFENSIVE\s+v1\.0\.0/.test(start.brand) && start.ver === 'v1.0.0', start.brand);
-check('cards: Play, Practice, Host, Join · Settings, Credits (no Quit in a browser)', JSON.stringify(start.cards) === JSON.stringify(['arena', 'practice', 'host', 'join', 'settings', 'credits']), start.cards.join(','));
+{ const V = 'v' + JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version; check('brand GLOBAL DEFENSIVE v<package.json version>', start.brand.includes('GLOBAL DEFENSIVE') && start.brand.includes(V) && start.ver === V, start.brand); }
+check('b12 menu: Play (Practice · Host LAN · Join LAN under it), Loadout, Settings · Credits (no Quit in a browser)', JSON.stringify(start.cards) === JSON.stringify(['arena', 'practice', 'host', 'join', 'loadout', 'settings', 'credits']), start.cards.join(','));
+check('…four big choices at most: Play, Loadout, Settings (Quit in the desktop app)', await p.evaluate(() => [...document.querySelectorAll('#start-screen .ss-card')].map(b => b.dataset.start).join() === 'arena,loadout,settings'));
 check('no Infra Simulator modes or text on the start screen', !/Campaign|Payday|Free Build|Challenges|Inspect the facility|INFRA SIMULATOR/i.test(start.text), start.text.slice(0, 200));
 check('the menu draws at the start-screen rate (onStartScreen)', await p.evaluate(() => __infra.lab.campaignUI.onStartScreen === true && __infra.lab.campaignUI.startOpen === true));
 await p.screenshot({ path: path.join(out, 'start.png') });
+{ const inf = await p.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations === Infinity && document.getElementById('start-screen').contains(a.effect?.target) && !document.querySelector('#start-screen:not(.ss-art) .ss-bg-grad')?.contains(a.effect?.target)).map(a => a.animationName || '?')); check('b12 review: nothing on the start screen loops forever at rest (over the map art)', inf.length === 0, inf.join(',')); }
 // Settings from the menu: Global Defensive's rows.
 await p.click('[data-start=settings]'); await p.waitForTimeout(500);
 /* (b11 settings: CS2's pages — every page visited, its rows gathered) */ const st = await p.evaluate(() => { const b = document.getElementById('cp-body'), tabs = [...document.querySelectorAll('#cp-nav [data-stab]')].map(x => x.textContent), acc = { body: '', sets: [], pack: false, ctltabs: false, infraBtn: false }; for (const id of ['video', 'audio', 'game', 'kbm', 'crosshair']) { document.querySelector(`#cp-nav [data-stab=${id}]`)?.click(); acc.body += '\n' + b.innerText; acc.sets.push(...[...b.querySelectorAll('[data-set]')].map(x => x.dataset.set)); acc.pack ||= !!b.querySelector('[data-pack]'); acc.ctltabs ||= !!b.querySelector('[data-ctlctx]'); acc.infraBtn ||= !!b.querySelector('[data-go=import-infra]'); } document.querySelector('#cp-nav [data-stab=video]')?.click(); return { open: !document.getElementById('campaign-panel').hidden, start: !document.getElementById('start-screen').hidden, title: document.getElementById('cp-title').textContent, context: document.getElementById('cp-context').textContent, tabs: tabs.join('|'), ...acc }; });
 check('Settings opens from the menu: SETTINGS · Global Defensive, CS2\'s pages along the top', st.open && !st.start && st.title === 'SETTINGS' && st.context === 'Global Defensive' && st.tabs === 'Video|Audio|Game|Keyboard / Mouse|Crosshair / Scopes', JSON.stringify({ ...st, body: undefined, sets: undefined }));
 const want = ['gdPreset', 'autoRescope', 'viewBob', 'jumpRelease', 'gunHand', 'gdPerf', 'blood', 'tracers', 'hitMarker', 'gdSens', 'fov', 'shadows', 'sunLight', 'fpsCap'], miss = want.filter(k => !st.sets.includes(k));
 check('…the Global Defensive rows: Graphics preset, the GD block (jump + release, tracers, hit marker), Video / Mouse', !miss.length, 'missing ' + miss.join(','));
-check('…the radar, HUD and crosshair editors (from the menu too), Models and maps, Audio, Controls', /Radar \(Global Defensive\)/i.test(st.body) && /HUD \(Global Defensive\)/i.test(st.body) && /Crosshair \(Global Defensive\)/i.test(st.body) && st.pack && /Audio/i.test(st.body) && /Buy menu/.test(st.body), st.body.slice(0, 200));
+check('…the radar, HUD and crosshair editors (from the menu too), Models and maps, Audio, Controls', /\bRadar( \(Global Defensive\))?\b/i.test(st.body) /* (the radar group's heading is now just "Radar") */ && /HUD \(Global Defensive\)/i.test(st.body) && /Crosshair \(Global Defensive\)/i.test(st.body) && st.pack && /Audio/i.test(st.body) && /Buy menu/.test(st.body), st.body.slice(0, 200));
 check('…no Infra Simulator rows (look slider, walk speed, guidance, control tabs, orbit view, aisle)', !st.sets.some(k => ['look', 'speed', 'assistance', 'graphics', 'toggleSprint'].includes(k)) && !st.ctltabs && !/Orbit inspect|clear aisle|Service laptop|Console cable/.test(st.body));
 check('…no desktop copy-from-Infra button in a browser', !st.infraBtn);
 await p.screenshot({ path: path.join(out, 'settings.png'), fullPage: false });
@@ -62,10 +64,10 @@ await p.evaluate(() => document.querySelector('#start-screen [data-start=arena]'
 check('ArrowDown: Play → Practice', await p.evaluate(() => document.activeElement?.dataset.start === 'practice'));
 await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
 check('ArrowUp wraps from Play to the last item', await p.evaluate(() => { const it = [...document.querySelectorAll('#start-screen .ss-rail [data-start]')]; return document.activeElement === it[it.length - 1]; }));
-await p.keyboard.press('2'); await p.waitForFunction(() => document.querySelector('#ss-sub h2')?.textContent === 'Practice', null, { timeout: 5000 }).catch(() => {});
-check('key 2 opens Practice', await p.evaluate(() => document.querySelector('#ss-sub h2')?.textContent === 'Practice' && !document.getElementById('ss-sub').hidden));
+await p.keyboard.press('1'); await p.waitForFunction(() => document.querySelector('#ss-sub h2')?.textContent === 'Play', null, { timeout: 5000 }).catch(() => {});
+check('key 1 opens Play', await p.evaluate(() => document.querySelector('#ss-sub h2')?.textContent === 'Play' && !document.getElementById('ss-sub').hidden));
 await p.evaluate(() => document.getElementById('ss-ar-name').focus()); await p.keyboard.press('2');
-check('typing in a field is left alone (2 typed, the panel kept)', await p.evaluate(() => document.getElementById('ss-ar-name').value.endsWith('2') && document.querySelector('#ss-sub h2')?.textContent === 'Practice'));
+check('typing in a field is left alone (2 typed, the panel kept)', await p.evaluate(() => document.getElementById('ss-ar-name').value.endsWith('2') && document.querySelector('#ss-sub h2')?.textContent === 'Play'));
 await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(150);
 check('Esc in a field: leaves the field, the next Esc the panel', await p.evaluate(() => document.getElementById('ss-sub').hidden));
 for (const [w, h] of [[1200, 740], [1280, 720], [1366, 768]]) { await p.setViewportSize({ width: w, height: h }); await p.click('[data-start=arena]'); await p.waitForSelector('#ss-ar-solo'); await p.waitForTimeout(450);
@@ -97,6 +99,9 @@ const boot = await d.p.evaluate(() => ({ h: document.querySelector('#ss-sub h2')
 check('the ?join= link opens Global Defensive\'s join form, passcode and name filled', boot.h === 'Join a LAN game' && boot.code === 'MENU01' && boot.name === 'Guest' && !boot.title, JSON.stringify(boot));
 const q = await open(base + '/', 'quit');
 const qc = await q.p.evaluate(() => [...document.querySelectorAll('#start-screen [data-start]')].map(b => b.dataset.start));
+await q.p.waitForFunction(() => __infra?.lab?.campaignUI?.startOpen, null, { timeout: 60000 }).catch(() => {}); await q.p.waitForTimeout(300);
+await q.p.keyboard.press('4'); await q.p.waitForTimeout(200);
+check('desktop app: number key 4 does not quit (Quit has no number key; one stray key never closes the app)', await q.p.evaluate(() => !globalThis.__quit && !document.querySelector('#start-screen [data-start=quit] kbd') && document.querySelector('.ss-keys')?.textContent.includes('1–3')));
 await q.p.click('[data-start=quit]'); await q.p.waitForTimeout(200);
 check('desktop app: a Quit card that calls infraDesktop.quit()', qc.includes('quit') && await q.p.evaluate(() => globalThis.__quit === 1), qc.join(','));
 check('no page errors (desktop pages, before the join)', q.errs.length === 0, q.errs.slice(0, 3).join(' | '));

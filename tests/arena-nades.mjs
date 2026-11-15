@@ -65,10 +65,10 @@ assert.match(arenaApply(g3, { type: 'pickup', id: g3.combat.ground[0].id }, 'Bo'
   for (let i = 1; i < pred.length; i++) { for (let k = 0; k < 3 && gq.n < pred.steps; k++) nadeStep(gq, [], null); assert(Math.hypot(gq.x - pred[i][0], gq.y - pred[i][1], gq.z - pred[i][2]) < 1e-9, 'preview = host flight'); } }
 // CS2's throw (Source ThrowGrenade, kept by CS:GO and CS2): a level aim throws 10° up; looking down d° throws
 // −10 + d·100/90 (so 45° down throws 40° down, straight down straight down); looking up u° throws −10 − u·80/90 (45° up
-// throws 50° up, straight up straight up); it starts 22 units ahead of the eye, short of a wall in the way.
+// throws 50° up, straight up straight up); it starts 16 units ahead of the eye (CS2: a 22-unit trace, then 6 back), short of a wall in the way.
 { const HU = 2.54 / 16.5, ang = a => { const v = launch({ dx: Math.cos(a * Math.PI / 180), dy: Math.sin(a * Math.PI / 180), dz: 0, strength: 'long' }); return Math.atan2(v.vy, v.vx) * 180 / Math.PI; };
   assert(Math.abs(ang(0) - 10) < .01, 'level: 10° up · ' + ang(0)); assert(Math.abs(ang(-45) - (10 - 45 * 100 / 90)) < .01, 'down 45°: 40° down · ' + ang(-45)); assert(Math.abs(ang(45) - (10 + 45 * 80 / 90)) < .01, 'up 45°: 50° up · ' + ang(45)); assert(Math.abs(ang(-89.9) + 90) < .2 && Math.abs(ang(89.9) - 90) < .2, 'straight down / up throw straight down / up (Source) · ' + ang(-89.9) + ' / ' + ang(89.9));
-  const st = throwStart({ x: 0, y: 9.7, z: 0, dx: 1, dy: 0, dz: 0, strength: 'long' }); assert(Math.abs(st.x - 22 * HU * Math.cos(Math.PI / 18)) < 1e-9 && Math.abs(st.y - (9.7 + 22 * HU * Math.sin(Math.PI / 18))) < 1e-9, 'starts 22 units ahead along the throw (10° up for a level aim, as Source traces it)');
+  const st = throwStart({ x: 0, y: 9.7, z: 0, dx: 1, dy: 0, dz: 0, strength: 'long' }); assert(Math.abs(st.x - 16 * HU * Math.cos(Math.PI / 18)) < 1e-9 && Math.abs(st.y - (9.7 + 16 * HU * Math.sin(Math.PI / 18))) < 1e-9, 'starts 16 units ahead along the throw (10° up for a level aim): the 22-unit trace\'s end less CS2\'s 6 (b12 PHYSICS: memorin.app grenade-throw)');
   const wall = [{ minX: 2, maxX: 3, minZ: -5, maxZ: 5, y0: 0, y1: 20 }], sw = throwStart({ x: 0, y: 9.7, z: 0, dx: 1, dy: 0, dz: 0, strength: 'long' }, wall); assert(sw.x < 2 - .3, 'a wall 2 units ahead: it starts this side of it · ' + sw.x.toFixed(2));
   assert(NADES.he.fuse === 1500 && NADES.flash.fuse === 1500 && NADES.molotov.fuse === 2000, 'CS2 fuses: HE and flash 1.5 s, molotov 2 s in the air'); }
 // A molotov that times out high in the air bursts there — no fire; one low over the floor sets the floor alight.
@@ -103,7 +103,7 @@ assert(Math.abs(NADES.smoke.radius - 164 * 2.54 / 16.5) < .5 && Math.abs(SMOKE.v
   assert(smokeDensity(gs, 0, eye, 0, now) > .9 && smokeDensity(gs, R + 5, eye, 0, now) === 0, 'dense in the core, nothing outside');
   assert(!smokeBlocks(gs, -R - 30, eye, 0, R + 30, eye, 0, T0 + NADES.smoke.lasts - 200), 'thin at the end of its life');
   // An HE blast in the smoke opens a hole for a moment, then it closes.
-  const ge = { levels: {}, combat: { nades: [{ ...sm }, { id: 'h1', kind: 'he', phase: 'air', x: 0, y: 3, z: 0, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 10, still: 0 }], hp: {}, down: {} }, arena: { bots: [] } };
+  const ge = { levels: {}, combat: { nades: [{ ...sm }, { id: 'h1', kind: 'he', phase: 'air', x: 0, y: 3, z: 0, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 140, still: 0 }], hp: {}, down: {} }, arena: { bots: [] } };
   nadesTick(ge, [], .05, T0 + 3000, {}); const s1 = ge.combat.nades.find(n => n.id === 's1');
   assert(s1.holes?.length === 1, 'the blast punched a hole in the smoke (shared state)');
   assert(!smokeBlocks(ge, -6, eye, 0, 6, eye, 0, T0 + 3300), 'right after: you can see through the hole');
@@ -121,7 +121,7 @@ assert(Math.abs(NADES.smoke.radius - 164 * 2.54 / 16.5) < .5 && Math.abs(SMOKE.v
 // refills from the hole's edge in. A floor and a wall along x = 0; the smoke lies west of it.
 { const T0 = 6e9, R = NADES.smoke.radius, eye = 9.7, B = (minX, maxX, minZ, maxZ, y0, y1) => ({ minX, maxX, minZ, maxZ, y0, y1 }), room = [B(-200, 200, -200, 200, -4, 0), B(-.75, .75, -200, 200, 0, 60)];
   setSmokeSolids(game => game.testBoxes || (game?.arena?.map && ARENA_MAPS[game.arena.map] ? mapBoxes(ARENA_MAPS[game.arena.map], ARENA.cx, ARENA.cz) : null));   // (as arena-logic.js, plus this room)
-  const world = (id, hx, hz = 0) => ({ levels: {}, testBoxes: room, combat: { nades: [{ id, kind: 'smoke', phase: 'smoke', x: -14, y: 0, z: 0, firedAt: T0 }, { id: id + 'he', kind: 'he', phase: 'air', x: hx, y: .3, z: hz, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 10, still: 0 }], hp: {}, down: {} }, arena: { bots: [] } });
+  const world = (id, hx, hz = 0) => ({ levels: {}, testBoxes: room, combat: { nades: [{ id, kind: 'smoke', phase: 'smoke', x: -14, y: 0, z: 0, firedAt: T0 }, { id: id + 'he', kind: 'he', phase: 'air', x: hx, y: .3, z: hz, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 140, still: 0 }], hp: {}, down: {} }, arena: { bots: [] } });
   const across = (gm, t) => smokeBlocks(gm, -14, eye, -R - 30, -14, eye, R + 30, t), holesOf = (gm, id) => gm.combat.nades.find(n => n.id === id).holes?.length || 0;   // (a sightline through the cloud, along the wall)
   const gw = world('w1', 8); nadesTick(gw, [], .05, T0 + 3000, {}); assert(holesOf(gw, 'w1') === 0 && across(gw, T0 + 3300), 'an HE behind a wall does not clear the smoke');
   const gh = world('w2', -14); nadesTick(gh, [], .05, T0 + 3000, {}); const open = T0 + 3300;
@@ -197,13 +197,13 @@ for (const mesh of [true, false]) { const pane = { minX: 5, maxX: 5.2, minZ: -5,
 // is flashed at its own eye (feet + EYE), facing it.
 { ARENA_MAPS.__stack = { floorAt: () => 62 };   // (a column whose top floor is 62: the bot stands on the lower one)
   const T = 7.7e9, bx = [{ minX: -40, maxX: 40, minZ: -40, maxZ: 40, y0: 28, y1: 32 }, { minX: -40, maxX: 40, minZ: -40, maxZ: 40, y0: 60, y1: 62 }];
-  const world = (kind, y, z = 0) => ({ levels: {}, combat: { nades: [{ id: 'b' + kind + y, kind, phase: 'air', x: 0, y, z, vx: 0, vy: 0, vz: 0, at: T - 1510, still: 1, rest: true }], hp: {}, down: {} }, arena: { map: '__stack', bots: [{ name: 'Bot', x: 4, z: 0, y: 32, yaw: 0 }] } });
+  const world = (kind, y, z = 0) => ({ levels: {}, combat: { nades: [{ id: 'b' + kind + y, kind, phase: 'air', x: 0, y, z, vx: 0, vy: 0, vz: 0, at: T - 1640, still: 1, rest: true }], hp: {}, down: {} }, arena: { map: '__stack', bots: [{ name: 'Bot', x: 4, z: 0, y: 32, yaw: 0 }] } });
   const low = world('he', 32 + NADE_R); nadesTick(low, [], .05, T, { boxes: bx }); assert(hpOf(low, 'Bot') < MAX_HP, 'an HE on the bot\'s own (lower) floor hurts it · ' + hpOf(low, 'Bot'));
   const high = world('he', 62 + NADE_R); nadesTick(high, [], .05, T, { boxes: bx }); assert.equal(hpOf(high, 'Bot'), MAX_HP, 'one on the floor above does not');
-  const fl = world('flash', 32 + NADE_R + 1, 0); fl.combat.nades[0].at = T - 1620;   /* (v53 S2: a flash pops on its first 0.2 s think after the 1.5 s fuse — step 103, 1.609 s: arena-nades.js goesOff) */ fl.arena.bots[0].x = 0; fl.arena.bots[0].z = 4; nadesTick(fl, [], .05, T, { boxes: bx }); assert((fl.arena.bots[0].blindUntil || 0) > T + 1500, 'a bot facing a flash on its floor is blinded · ' + ((fl.arena.bots[0].blindUntil || 0) - T));
+  const fl = world('flash', 32 + NADE_R + 1, 0); fl.combat.nades[0].at = T - 1640;   /* (a flash pops a tick after its first 0.2 s think after the 1.5 s fuse — b12: step 104, 1.625 s: arena-nades.js thinkStep) */ fl.arena.bots[0].x = 0; fl.arena.bots[0].z = 4; nadesTick(fl, [], .05, T, { boxes: bx }); assert((fl.arena.bots[0].blindUntil || 0) > T + 1500, 'a bot facing a flash on its floor is blinded · ' + ((fl.arena.bots[0].blindUntil || 0) - T));
   delete ARENA_MAPS.__stack; }
 // HE-ARMOR: kevlar takes CS2's share of an HE (m_flArmorRatio 1.2: 60 % through) and loses armor.
-{ const T = 7.8e9, mk = arm => ({ levels: {}, combat: { nades: [{ id: 'a', kind: 'he', phase: 'air', x: 0, y: NADE_R, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1510, still: 1, rest: true }], hp: {}, down: {}, armor: arm ? { bo: { kevlar: 100, helmet: false } } : {} }, arena: { bots: [] } });
+{ const T = 7.8e9, mk = arm => ({ levels: {}, combat: { nades: [{ id: 'a', kind: 'he', phase: 'air', x: 0, y: NADE_R, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1640, still: 1, rest: true }], hp: {}, down: {}, armor: arm ? { bo: { kevlar: 100, helmet: false } } : {} }, arena: { bots: [] } });
   const pl = [{ name: 'Bo', pose: { x: 6, y: 9.7, z: 0, yaw: 0 } }], a = mk(false), b = mk(true); nadesTick(a, pl, .05, T, {}); nadesTick(b, pl, .05, T, {});
   const la = MAX_HP - hpOf(a, 'Bo'), lb = MAX_HP - hpOf(b, 'Bo'); assert(la > 60 && Math.abs(lb / la - .6) < .04 && b.combat.armor.bo.kevlar < 100, `HE: ${la} bare, ${lb} through kevlar (${b.combat.armor.bo.kevlar} armor left)`);
   // …and it falls off with distance (CS:GO's Gaussian over the 350-unit range: ~1/3 at half of it), and never through a CS2 floor.
@@ -212,7 +212,7 @@ for (const mesh of [true, false]) { const pane = { minX: 5, maxX: 5.2, minZ: -5,
   const up = mk(false); up.combat.nades[0].y = 14 + NADE_R; up.combat.nades[0].x = 3; nadesTick(up, pl, .05, T, { boxes: slab }); assert.equal(hpOf(up, 'Bo'), MAX_HP, 'an HE on the floor above (a CS2 slab between) does not hurt through it'); }
 // …and a crouched player's feet are on the floor (pose.ey, else CS2's 46 HU crouched eye), not 18 HU under it: on a
 // CS2 floor the HE's feet sample was behind the slab and crouching took a fifth off the damage (71 for 87 standing).
-{ const T = 7.85e9, HU = 2.54 / 16.5, fl = meshBoxes(meshOf([flat(0)])), he = pose => { const w = { levels: {}, combat: { nades: [{ id: 'c', kind: 'he', phase: 'air', x: 0, y: NADE_R, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1510, still: 1, rest: true }], hp: {}, down: {} }, arena: { bots: [] } }; nadesTick(w, [{ name: 'Bo', pose }], .05, T, { boxes: fl }); return MAX_HP - hpOf(w, 'Bo'); };
+{ const T = 7.85e9, HU = 2.54 / 16.5, fl = meshBoxes(meshOf([flat(0)])), he = pose => { const w = { levels: {}, combat: { nades: [{ id: 'c', kind: 'he', phase: 'air', x: 0, y: NADE_R, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1640, still: 1, rest: true }], hp: {}, down: {} }, arena: { bots: [] } }; nadesTick(w, [{ name: 'Bo', pose }], .05, T, { boxes: fl }); return MAX_HP - hpOf(w, 'Bo'); };
   const stand = he({ x: 8, y: 64 * HU, z: 0, yaw: 0, ey: 64 * HU }), duck = he({ x: 8, y: 46 * HU, z: 0, yaw: 0, ey: 46 * HU, crouched: true }), duck2 = he({ x: 8, y: 46 * HU, z: 0, yaw: 0, crouched: true });
   assert(stand > 60 && duck >= stand - 2 && duck2 >= stand - 2, `an HE on a CS2 floor 8 units away: standing ${stand}, crouched ${duck} (ey sent) / ${duck2} (crouched only)`); }
 // FLASH-DOOR: on a CS2 map a shut door (its box) stops the light; open, or a pane of glass, it does not.
@@ -226,7 +226,7 @@ for (const mesh of [true, false]) { const pane = { minX: 5, maxX: 5.2, minZ: -5,
 // …bots too (CS's bots are players: its straight-or-nothing rule is for hostages): one behind a short wall the light
 // gets round is blinded for a while, as a player there would be.
 { const T = 7.9e9, bx = [{ minX: 9.5, maxX: 10.5, minZ: -5, maxZ: 5, y0: 0, y1: 14 }, { minX: -60, maxX: 60, minZ: -60, maxZ: 60, y0: -3, y1: 0 }];
-  const w = { levels: {}, combat: { nades: [{ id: 'fb', kind: 'flash', phase: 'air', x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1620, still: 1, rest: true }], hp: {}, down: {} }, arena: { bots: [{ name: 'Bot', x: 20, z: 0, y: 0, yaw: Math.PI / 2 }] } };
+  const w = { levels: {}, combat: { nades: [{ id: 'fb', kind: 'flash', phase: 'air', x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, at: T - 1640, still: 1, rest: true }], hp: {}, down: {} }, arena: { bots: [{ name: 'Bot', x: 20, z: 0, y: 0, yaw: Math.PI / 2 }] } };
   const pl = flashAmount(bx, 0, 1, 0, 20, 9.7, 0, -1, 0, 0); nadesTick(w, [], .05, T, { boxes: bx }); const ms = (w.arena.bots[0].blindUntil || 0) - T;
   assert(pl > .2 && pl < .5 && ms > 600, `a bot behind a short wall, facing the flash: blind ${ms | 0} ms (a player there gets ${pl.toFixed(2)} of it)`); }
 // FLASH-FACING: where you look sets how long (CS:GO's fade figure 2.5 / 1.75 / 1 / .5 → 1 / .7 / .4 / .2) and the tier's

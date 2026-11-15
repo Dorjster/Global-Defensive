@@ -64,8 +64,10 @@ export const hasAgent = side => !!templates[side];
 // The same from files read elsewhere (tests/gd-agent-hold.mjs parses user-assets' agents and clips in node): sides { ct, t } → scenes, clips → the animations file's.
 export function useAgents(sides = {}, clips = null, holds = undefined) { for (const [side, sc] of Object.entries(sides)) templates[side] = prepare(sc); if (clips) CLIPS = splitClips(clips); if (holds !== undefined) useHolds(holds?.holds, holds?.clips); return Object.keys(templates); }   // (holds: { holds: holds.json, clips: holds-clips.json }, null to drop them)
 // Its pictures at the size Settings → Texture quality asks for (stored at 2048), filtered as set.
-async function fitTextures(root) { const ts = new Set(); root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m[k]) ts.add(m[k]); });
-  const a = anisotropy(); await Promise.all([...ts].map(async t => { t.image = await fitImage(t.image, gdTexSize(textureSize())); t.anisotropy = a; t.needsUpdate = true; })); }
+// (b12 AGENTS) The ORM picture (tools/upgrade-cs2-agent-textures.mjs: AO / roughness / metal, stored at half the normal's
+// size) is kept at half the size asked for: Low 512, Very Low 256 — the pictures' memory as before the upgrade.
+async function fitTextures(root) { const ts = new Map(); root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (m[k]) { const h = k === 'map' || k === 'normalMap' ? 1 : .5; ts.set(m[k], Math.max(ts.get(m[k]) || 0, h)); } });
+  const a = anisotropy(), S = gdTexSize(textureSize()); await Promise.all([...ts].map(async ([t, h]) => { t.image = await fitImage(t.image, Math.max(64, Math.round(S * h))); t.anisotropy = a; t.needsUpdate = true; })); }
 
 // Fingers closed round a grip: each segment's bend (radians) about its own axis — fingers, thumb.
 export const CURL = { axis: 'z', sign: 1, fingers: [.75, .9, .6], thumb: [.3, .4, .35] };   // ~125°: round a grip, not a clenched fist
@@ -150,6 +152,7 @@ function ik(upper, lower, end, [l1, l2], target, poleDir, s) {
 // agent when it is shaded by the map's light (its own copies, as the body's), else one per finish and side. A type whose
 // meshes are not in: the agent's own gloves tinted with the finish's fallback colour. Bones or binds that do not match
 // (an agent of another rig): the agent's own gloves.
+const WHITE1 = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; t.userData.shared = true; return t; })();   // (b12: a neutral ORM texel)
 export const isDefaultGloves = o => o.isSkinnedMesh && /thirdperson_default_gloves$/i.test(o.name);
 const worldGeo = new Map();
 export function worldGloveGeos(T, side, tpl) {   // (exported for tests) → { world_L, world_R } geometries on tpl's skeleton, or null
@@ -288,7 +291,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     let shown = null; if (geos) { shown = glMeshes.get(L.type.type);
       if (!shown) { shown = []; for (const n of ['world_L', 'world_R']) { if (!geos[n]) continue; const m = new THREE.SkinnedMesh(geos[n], dgMesh.material); m.name = 'cs2_gloves/' + n; m.castShadow = true; m.receiveShadow = false; m.frustumCulled = false; m.layers.mask = dgMesh.layers.mask;
           m.position.copy(dgMesh.position); m.quaternion.copy(dgMesh.quaternion); m.scale.copy(dgMesh.scale); m.bind(dgMesh.skeleton, dgMesh.bindMatrix); dgMesh.parent.add(m); shown.push(m); } glMeshes.set(L.type.type, shown); }
-      const src = L.tex.state === 'ready' ? L.tex : L.fb, make = tx => { const m = dgOrig.clone(); m.map = tx.color; m.normalMap = tx.normal; m.roughness = L.f.roughMean ?? .75; m.metalness = L.f.metalMean ?? 0; m.name = 'cs2g_tp_' + L.kit; m.userData = { shared: true, kit: L.kit }; return m; };
+      const src = L.tex.state === 'ready' ? L.tex : L.fb, make = tx => { const m = dgOrig.clone(); m.map = tx.color; m.normalMap = tx.normal; m.roughness = L.f.roughMean ?? .75; m.metalness = L.f.metalMean ?? 0; if (m.roughnessMap) m.roughnessMap = WHITE1; if (m.metalnessMap) m.metalnessMap = WHITE1; if (m.aoMap) m.aoMap = WHITE1;   /* (b12: the agent's own glove ORM — tools/upgrade-cs2-agent-textures.mjs — is not this finish's: a white texel keeps the finish's own means and the program) */ m.name = 'cs2g_tp_' + L.kit; m.userData = { shared: true, kit: L.kit }; return m; };
       let mat; if (lightAt) { if (glSrc !== src || !glMat) { if (glMat) { own.splice(own.indexOf(glMat), 1); glMat.dispose(); } glMat = readable(make(src.tex)); glMat.userData = { rim }; glMat.color.setScalar(shade); own.push(glMat); glSrc = src; } mat = glMat; }
       else mat = gloveMaterial(src, 'tp:' + team, tx => { const m = make(tx); m.onBeforeCompile = dgOrig.onBeforeCompile; m.customProgramCacheKey = dgOrig.customProgramCacheKey; return m; });
       for (const m of shown) m.material = mat; }
@@ -434,13 +437,19 @@ function fitStandIn(gun, F, H) {
 // was measured at load, the baked knife's first equip measured it in frame code, 2–5 ms), out of the frame that made it.
 export function warmHolds(ids = Object.keys(HOLDS || {})) { let n = 0; for (const id of ids) { if (!HOLDS?.[id]) continue; const g = weaponModel(id, 1); if (holdFit(id, g)) n++; } return n; }
 onModelRegistered(id => { if (HOLDS?.[id]) setTimeout(() => warmHolds([id]), 0); });
+// (b12 AGENTS) An item's third-person draw: CS2's world-model clip of its own (<id>/draw: every gun in cs2_anims.glb), else
+// its family's (knife/draw for every knife, nade/draw for the grenades, pistol/draw, ak/draw); the bomb has none (held at
+// once). Its length is the first-person deploy's (weapons-data deployMs: CS2's vdata m_flDeployDuration — the clips were
+// authored to it: cz75 1.83 s, sniper 1.27 s, m4 1.13 s, both sides the same).
+export function drawClipOf(id, gid, cls) { if (!CLIPS || !id) return null; const k = KNIFE_ID.test(id), n = gid && CLIPS.has(gid + '/draw') ? gid : k ? 'knife' : NADE_IDS.has(id) ? 'nade' : id === 'c4' ? null : cls === 'pistol' ? 'pistol' : cls === 'rifle' ? 'ak' : null; return n && CLIPS.has(n + '/draw') ? n + '/draw' : null; }
+export function deploySOf(id) { const w = weaponById(id === 'knife-t' ? 'knife' : id) || (KNIFE_ID.test(id) ? weaponById('knife') : null); return Math.max(.2, (w?.deployMs || 1000) / 1000); }
 function animator(body, T) {
   const mixer = new THREE.AnimationMixer(body), acts = new Map();
   const get = (name, part) => { const c = CLIPS.get(name); if (!c) return null; const k = name + '|' + part; let a = acts.get(k); if (!a) { a = mixer.clipAction(c[part]); a.enabled = true; a.setEffectiveWeight(0); a.play(); acts.set(k, a); } return a; };
   const loco = {}; for (const cls of ['rifle', 'pistol', 'knife']) { loco[cls] = { idle: get(cls + '/idle', 'lower'), idleC: get(cls + '/idle_crouch', 'lower'), walk: DIR8.map(d => get(`${cls}/walk_${d}`, 'lower')), run: DIR8.map(d => get(`${cls}/run_${d}`, 'lower')), crouch: DIR8.map(d => get(`${cls}/crouch_${d}`, 'lower')) };
     for (const a of [loco[cls].idle, loco[cls].idleC, ...loco[cls].walk, ...loco[cls].run, ...loco[cls].crouch]) if (a) a.timeScale = 0; }   // (time set here, in step with the feet)
   const all = Object.values(loco).flatMap(L => [L.idle, L.idleC, ...L.walk, ...L.run, ...L.crouch]).filter(Boolean);
-  let phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
+  let phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
   const wpn = body.getObjectByName('wpn'), carry = new THREE.Group(), turn = new THREE.Group(); carry.name = 'wpn-carry'; turn.name = 'wpn-turn'; carry.add(turn); if (wpn) {   /* (named: tests read the gun's own frame, under turn) */ wpn.add(carry); carry.scale.setScalar(1 / T.k); carry.quaternion.copy(WPN_CARRY); }   // the gun in game units, its muzzle along the bone's x (WPN_CARRY), its grip in the palm (setGun)
   // The chest on the hips as the gun's hold has it (CS2 points the gun where the player looks). The legs come from the
   // walk clips and the chest, arms and gun from the gun's hold — a full pose CS2 authored over its own turned hips (a
@@ -463,11 +472,23 @@ function animator(body, T) {
   const offP = new THREE.Matrix4(), offPC = new THREE.Matrix4(), hm = new THREE.Matrix4(), tm = new THREE.Matrix4(), pvClipP = new THREE.Vector3(), pvClipQ = new THREE.Quaternion(), pvClipS = new THREE.Vector3(1, 1, 1); let offOn = false;
   const fk = (clip, bones, out) => { out.identity(); for (const b of bones) { const [p, q, sc] = restOf.get(b), tp = clip.tracks.find(t => t.name === b.name + '.position'), tq = clip.tracks.find(t => t.name === b.name + '.quaternion');
     fv.copy(p); if (tp) fv.fromArray(tp.values, 0); fq.copy(q); if (tq) fq.fromArray(tq.values, 0); out.multiply(tm.compose(fv, fq, sc)); } return out; };
+  // (b12 AGENTS) The hand ↔ pivot relation of a clip that plays once, at its own time: a draw takes the rifle off the back
+  // (CS2 ak/draw: the weapon bone 32 cm behind the hips at its first frames, in the hand from 0.3 s), a pistol out of the
+  // holster, a bolt-action reload works the bolt — the hold's relation (offP) under those put the item where the hand
+  // was not. Read from that clip's own tracks (its interpolants made once per clip and agent), blended with the hold's by
+  // the clip's weight, as the mixer blends the arms.
+  const oneOff = new Map(), offA = new THREE.Matrix4(), offB = new THREE.Matrix4(), oP = new THREE.Vector3(), oQ = new THREE.Quaternion(), oS = new THREE.Vector3(), oP2 = new THREE.Vector3(), oQ2 = new THREE.Quaternion(), oS2 = new THREE.Vector3();
+  const offTracks = c => { let r = oneOff.get(c.name); if (r !== undefined) return r; r = null;
+    if (handR && pivot && chain[0]?.parent === pivot.parent) { const mk = b => { const tp = c.tracks.find(t => t.name === b.name + '.position'), tq = c.tracks.find(t => t.name === b.name + '.quaternion'); return [b, tp ? tp.createInterpolant() : null, tq ? tq.createInterpolant() : null]; };
+      const piv = mk(pivot); if (piv[1] || piv[2]) r = { chain: chain.map(mk), piv: [piv] }; }
+    oneOff.set(c.name, r); return r; };
+  const fkAt = (list, t, out) => { out.identity(); for (let i = 0; i < list.length; i++) { const [b, ip, iq] = list[i], R = restOf.get(b); if (ip) fv.fromArray(ip.evaluate(t)); else fv.copy(R[0]); if (iq) fq.fromArray(iq.evaluate(t)).normalize(); else fq.copy(R[1]); out.multiply(tm.compose(fv, fq, R[2])); } return out; };
+  let oneName = null;
   const offOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c || !handR || !pivot || chain[0]?.parent !== pivot.parent) return false; fk(c, chain, hm); fk(c, [pivot], out).premultiply(hm.invert()); return true; };
   const poseOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c) return false; const tp = c.tracks.find(t => t.name === 'pelvis.quaternion'), t0 = c.tracks.find(t => t.name === 'spine_0.quaternion');
     if (!tp || !t0) return false; out.fromArray(tp.values, 0).multiply(aq.fromArray(t0.values, 0)); return true; };
   function setGun(id, kind, model = null) {   // which clips: the gun's own (ak, m4, …), the knife's own (CS2 has one per knife: the karambit's is a reverse grip), a grenade's (the molotov its own), the bomb's
-    knifeOn = !!id && KNIFE_ID.test(id); const own = id === 'knife' ? 'knife-ct' : id;   // (holds-clips.json: knife-ct/hold — cs2_anims' knife/hold is the shared _default_knife idle)
+    const was = curId; curId = id || null; knifeOn = !!id && KNIFE_ID.test(id); const own = id === 'knife' ? 'knife-ct' : id;   // (holds-clips.json: knife-ct/hold — cs2_anims' knife/hold is the shared _default_knife idle)
     gid = !id ? null : knifeOn ? (CLIPS.has(own + '/hold') ? own : 'knife') : CLIPS.has(id + '/hold') ? id : NADE_IDS.has(id) ? 'nade' : id === 'c4' ? 'c4' : id;
     cls = kind === 'pistol' ? 'pistol' : kind === 'rifle' ? 'rifle' : 'knife';
     const h = gid && (CLIPS.has(gid + '/hold') ? gid : cls === 'rifle' ? 'ak' : cls === 'pistol' ? 'pistol' : 'knife');
@@ -486,8 +507,19 @@ function animator(body, T) {
     const I = ITEM_HOLD[gid] || null; turn.quaternion.copy(I?.turn || IDQ); turn.position.fromArray(I?.at || ZERO3); carry.position.set(0, 0, 0); carry.quaternion.copy(WPN_CARRY); carry.scale.setScalar(1 / T.k);
     const F = id && model ? holdFit(id, model) : null; fitNow = F;
     if (F) { carry.quaternion.copy(F.q); carry.position.copy(F.p); if (F.s) carry.scale.copy(F.s).divideScalar(T.k); else carry.scale.setScalar(F.k / T.k); turn.quaternion.copy(IDQ); turn.position.set(0, 0, 0); }
-    else if (offOn && wpn && wpn.parent === pivot) { fk(CLIPS.get(h + '/hold').full, [wpn], gm); gp.copy(T.hands.r.d).multiplyScalar(T.hands.r.palm * .5).applyMatrix4(hm.copy(offP).invert()).applyMatrix4(gm.invert()); carry.position.set(gp.x, 0, gp.z); } }
-  function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0;
+    else if (offOn && wpn && wpn.parent === pivot) { fk(CLIPS.get(h + '/hold').full, [wpn], gm); gp.copy(T.hands.r.d).multiplyScalar(T.hands.r.palm * .5).applyMatrix4(hm.copy(offP).invert()).applyMatrix4(gm.invert()); carry.position.set(gp.x, 0, gp.z); }
+    // (b12 AGENTS) A switch: what the old item was doing (its reload, shot, swing, a plant) stops — it was played on, and the
+    // new item rode the hand through it: a knife drawn mid-reload sat 25–30 cm over the eyes, a rifle drawn after a throw
+    // flew over the head with the throwing hand — and the new item's own draw plays (CS2's world-model draw clips,
+    // cs2_anims.glb <item>/draw), sped so it ends when the first-person deploy does (weapons-data deployMs: CS2's vdata).
+    // Mid-throw (the thrower's next weapon comes up while the arm still swings) it is drawn once the throw is over.
+    if (!id) { drawPend = false; turn.visible = true; return; }
+    if (id === was) return; const first = !armed; armed = true; if (first) { turn.visible = true; return; }   // (first dressed — joined, respawned: holding it already, no draw)
+    if (one && lastAct === 'throw' && one.getClip().name.startsWith('nade/throw') && !NADE_IDS.has(id)) { drawPend = true; turn.visible = false; return; }
+    startDraw(); }
+  function startDraw() { drawPend = false; turn.visible = true; if (one) { one.setEffectiveWeight(0); one = null; } if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } drawA = null;
+    const n = drawClipOf(curId, gid, cls); if (!n) return; play(n); if (!one) return; const D = one.getClip().duration; one.timeScale = D / deploySOf(curId); oneD = D / one.timeScale; drawA = one; }
+  function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0; oneD = a.getClip().duration; drawA = null; oneName = name;
     if (oneFull) oneFull.setEffectiveWeight(0); oneFull = full ? get(name, 'lower') : null; if (oneFull) { oneFull.reset(); oneFull.setLoop(THREE.LoopOnce, 1); oneFull.clampWhenFinished = true; oneFull.timeScale = 1; } }
   function update(dt, s, g, fl = null) {   // (fl: the hit flinch, gd-flinch.js — null without one)
     // Moving which way, relative to where the agent faces (−z in g)?
@@ -499,11 +531,12 @@ function animator(body, T) {
     const L = loco[cls] || loco.rifle, dw = L.walk[0]?.getClip().duration || 1, dr = L.run[0]?.getClip().duration || 1, dc = L.crouch[0]?.getClip().duration || 1;
     const rate = cr > .5 ? sp / (CROUCH * dc) : (1 - run) * sp / (WALK * dw) + run * sp / (RUN * dr); phase = (phase + dt * rate) % 1;
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
-    const act = s.act || null; if (act !== lastAct) { lastAct = act;
+    const act = s.act || null; if (act !== lastAct) { const prevAct = lastAct; lastAct = act; if (prevAct === 'throw' && drawPend) startDraw();
       if (act === 'reload') play((CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'));
-      else if (act === 'throw') play('nade/throw'); else if (act === 'plant') play(cr > .5 ? 'c4/plant_crouch' : 'c4/plant', true); else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
-    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!one || oneT > .2) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }
-    let ow = 0; if (one) { oneT += dt; const D = one.getClip().duration; ow = Math.min(1, oneT / .08, (D - oneT) / .15); if (oneT >= D) { if (lastAct === 'defuse' && one.getClip().name.startsWith('defuse/enter')) play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
+      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') play(cr > .5 ? 'c4/plant_crouch' : 'c4/plant', true); else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
+    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2)) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }
+    if (drawPend && !one) startDraw();   // (b12 review: a held-back draw never waits on a throw clip that did not play — no clip, or stopped: the next weapon is never left hidden)
+    let ow = 0; if (one) { oneT += dt; const D = oneD; ow = Math.min(1, oneT / .08, (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (lastAct === 'defuse' && one.getClip().name.startsWith('defuse/enter')) play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
     if (one) one.setEffectiveWeight(ow); const fw = oneFull ? ow : 0; if (oneFull) oneFull.setEffectiveWeight(fw);
     // Legs: idle ↔ (walk ↔ run) or crouch idle ↔ crouch walk, between the two nearest of the eight directions.
     for (const a of all) a.setEffectiveWeight(0);
@@ -527,7 +560,9 @@ function animator(body, T) {
       for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pitch / 3)); aq.multiply(b.quaternion); } }
     // (2d) The hit flinch (gd-flinch.js): over the pose and the aim, under the gun — the pivot below rides the hand, so the gun goes with the chest.
     if (fl && !s.dead && fw < .5) { flinchTurn(pelvis, fl, FP); flinchTurn(spine0, fl, FS0); flinchTurn(spine, fl, FS1); flinchTurn(s2B, fl, FS2, 1, .5); flinchTurn(s3B, fl, FS3, 1, .5); flinchTurn(neckB, fl, FH, neckB ? .4 : 0); flinchTurn(headB, fl, FH, neckB ? .6 : 1); }
-    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); hm.multiply(cr > .5 ? offPC : offP).decompose(pivot.position, pivot.quaternion, pivot.scale); }   // the gun in the right hand
+    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); const base = cr > .5 ? offPC : offP, O = one && ow > .001 ? offTracks(CLIPS.get(oneName).full) : null;   // the gun in the right hand
+      if (O) { const t = Math.min(one.time, one.getClip().duration); fkAt(O.chain, t, offA); fkAt(O.piv, t, offB).premultiply(offA.invert()); base.decompose(oP, oQ, oS); offB.decompose(oP2, oQ2, oS2); oP.lerp(oP2, ow); oQ.slerp(oQ2, ow); oS.lerp(oS2, ow); hm.multiply(offA.compose(oP, oQ, oS)); } else hm.multiply(base);   // (b12: under a clip played once, its own relation)
+      hm.decompose(pivot.position, pivot.quaternion, pivot.scale); }
     // A stand-in gun (fitStandIn): the left wrist moved by the gap between CS2's grip and this gun's surface (in wpn's frame:
     // it follows the gun walking, aiming), two-bone IK with the elbow bent as the clip has it, the hand turned as the clip
     // holds it; faded out under a reload / throw / shot that plays once. (Bone lengths read live: no array, no allocation.)

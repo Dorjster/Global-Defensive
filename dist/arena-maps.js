@@ -70,12 +70,25 @@ for (const id of FILE_MAP_IDS) if (!CS_MAP_IDS.includes(id)) Object.defineProper
 // Maps from files (Counter-Strike 1.6 .bsp, imported on this computer, never shipped): useMapFile puts one in place of
 // the built-in version of the same map — drawn from the file, walked on its own geometry (bsp-map.js). Built the first
 // time it is used. The host and every client load the same file (the room serves it), so all build the same map.
-const FILE_MAPS = new Map();
+const FILE_MAPS = new Map(), FILE_LAZY = new Map(), FILE_PRIOR = new Map(FILE_MAP_IDS.map(id => [id, Object.getOwnPropertyDescriptor(ARENA_MAPS, id)]));   // FILE_PRIOR: ARENA_MAPS[id] as the module set it up (the built-in map's lazy getter — not a built copy, which would stay alive — or the file-only stand-in): dropMapFile puts it back
 // Counter-Strike 1.6 (BSP 30), Source (VBSP: CS:S / CS:GO ports; its terrain and solid props join the collision when the
 // map is built), or Counter-Strike 2 (converted here: cs2-map.js).
 export function useMapFile(id, buffer, info = {}) { if (!FILE_MAP_IDS.includes(id)) throw Error('No such Defuse map: ' + id); const bsp = isCs2Map(buffer) ? parseCs2Map(buffer) : isVbsp(buffer) ? (sb => { const g = toGoldSrc(sb); g.extraSpans = (x, y) => (g._solids ??= sourceSolids(sb, { bounds: playBounds(sb) })).extraSpans(x, y); return g; })(compactVbsp(parseVbsp(buffer), { maxSize: textureSize() })) : parseBsp(buffer); FILE_MAPS.set(id, { size: buffer.byteLength, cs2: !!bsp.cs2, ...info });
-  Object.defineProperty(ARENA_MAPS, id, { enumerable: true, configurable: true, get() { const m = buildBspMap(id, bsp, { T: THEMES[id], nav: NAV[id] }); m.spawns = [...m.t, ...m.ct]; Object.defineProperty(ARENA_MAPS, id, { value: m, enumerable: true, configurable: true, writable: true }); return m; } }); }
+  const lazy = { enumerable: true, configurable: true, get() { const m = buildBspMap(id, bsp, { T: THEMES[id], nav: NAV[id] }); m.spawns = [...m.t, ...m.ct]; Object.defineProperty(ARENA_MAPS, id, { value: m, enumerable: true, configurable: true, writable: true }); return m; } }; FILE_LAZY.set(id, lazy); Object.defineProperty(ARENA_MAPS, id, lazy); }
 export const mapFileOf = id => FILE_MAPS.get(id) || null;
+// (b12 heat — the owner: "after 2 matches my laptop going hot") A map file stays built in ARENA_MAPS once used: its columns,
+// grenade mesh, spans and the parsed file itself (a closure over its ArrayBuffer) — 130–300 MB of JS heap per CS2 map, and
+// a page that played Dust II, Mirage and Dust II again kept both (heap snapshot: ARENA_MAPS.mirage → nadeSolid / columns /
+// spans; soak: +130 MB after GC per other map played, 1.3 → 1.84 GB in three matches). The page (user-maps.js) drops every
+// other map file before it loads the next one: the next time it is played it is downloaded from the room again (a local
+// read, behind the loading card). The room (lan/room.mjs) keeps all of its files, as before. Returns whether one was dropped.
+export const fileMapIds = () => [...FILE_MAPS.keys()];
+export function dropMapFile(id) { if (!FILE_MAPS.has(id)) return false; FILE_MAPS.delete(id); FILE_LAZY.delete(id); const d = FILE_PRIOR.get(id); if (d) Object.defineProperty(ARENA_MAPS, id, d); for (const k of [...BOX_CACHE.keys()]) if (BOX_CACHE.get(k)?.map?.id === id || k.startsWith(id + '@')) BOX_CACHE.delete(k); return true; }
+// (b12 heat review) The room (lan/room.mjs: the authoritative match, inside the desktop app's own process) keeps every map file
+// parsed — it serves and may play any of them — but a map it played stayed BUILT for the session too: +150–200 MB of heap per
+// map played (node, the owner's CS2 files: Dust II 162 MB → + Mirage 304 → + Inferno 500). unbuildMapFile puts the file's
+// lazy build back (the parsed file stays: the next visit rebuilds it in ~1 s, as the first did). Returns whether it was built.
+export function unbuildMapFile(id) { const lazy = FILE_LAZY.get(id), d = Object.getOwnPropertyDescriptor(ARENA_MAPS, id); if (!lazy || !d || d.get) return false; Object.defineProperty(ARENA_MAPS, id, lazy); for (const k of [...BOX_CACHE.keys()]) if (BOX_CACHE.get(k)?.map?.id === id || k.startsWith(id + '@')) BOX_CACHE.delete(k); return true; }
 // Every map's id, name and kind without building any (menus, settings).
 export const MAP_LIST = [...Object.keys(ARENA_MAPS).filter(id => !FILE_MAP_IDS.includes(id)).map(id => ({ id, name: ARENA_MAPS[id].name, kind: ARENA_MAPS[id].kind })), ...FILE_MAP_IDS.map(id => ({ id, name: THEMES[id].name, kind: 'defuse', ...(THEMES[id].fileOnly ? { fileOnly: true } : {}) }))];   // (fileOnly: offered once the room has its file — mapOffered)
 // In a team's buy zone? (dx, dz relative to the arena centre.) Classic maps: within reach of any of the team's spawn

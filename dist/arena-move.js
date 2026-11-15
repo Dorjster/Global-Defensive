@@ -355,7 +355,7 @@ export function moveFor(s, input, world, dt) { s.acc = (s.acc || 0) + dt; while 
 //   (thr[0] = 1: lab.js takes it and sends the throw, then sets thr[0] = 0; rt back to NaN).
 //   Resolved state: the tick holding t (end − TICK < t ≤ end), its start and end blended by the sub-tick fraction
 //   f = 1 − (end − t) / TICK: feet, velocity (vertical 0 on the ground), duck. Jump-throw: a take-off (moveStep's s.jt)
-//   whose jump press (its own moment, kept with the tick) is at most JT_WIN = one CS2 tick (1/64 s = 15.625 ms) before or
+//   whose jump press (its own moment, kept with the tick) is within CS2's window (b12: JT_PRE / JT_POST below; v53 had one CS2 tick, 1/64 s) before or
 //   after the release — by the time between the two moments, so it does not depend on where they fall in the 128 Hz
 //   grid; the release waits until the movement has run past t + JT_WIN for a jump after it — makes it one: the state is
 //   then the take-off's: feet on the floor, the full jump impulse upward (MOVE.jump, 301.993 u/s × the stamina's share),
@@ -363,7 +363,13 @@ export function moveFor(s, input, world, dt) { s.acc = (s.acc || 0) + dt; while 
 //   exact, and a plain Space + release within a CS2 tick are too. A release older than the history: its oldest tick. A
 //   clock without moments (now NaN): only a take-off on the release's own tick counts.
 // thr: [ready, x, y (feet), z, vx, vy, vz, duck, f, jump, t] (game units, s). Allocation-free (arrays made once per clock).
-const JT_WIN = 1 / 64, HIST = 32, HS = 25;   // (HS: one tick's entry — at, tk, start x y z vx vy vz duck, end x y z vx vy vz duck, jump, take-off x y z vx vy vz duck, the jump press's moment)
+// b12 PHYSICS (nades) — CS2's jump-throw window (WEB: memorin.app/mechanics/jump-throw, CS2's server reverse-engineered,
+// 59 replayed releases): a release from 7.6 ticks (64 Hz) before the jump to 12.2 ticks after it throws from CS2's latch
+// (the pose 0.1 s after the jump — arena-nades.js cs2Release), whatever the moment in between: CS2 made jump-throws
+// "reliable without any special scripting or binds (i.e., by jumping and quickly throwing a grenade)" (Valve, CS2 news
+// "Side-stepping Skill", 2024-08-19). JT_PRE / JT_POST in seconds; GD's old window was one tick either way. Not modelled:
+// CS2's band 13.4–7.6 ticks before the jump (thrown 0.1 s late from the live pose, mid-jump): a ground throw here.
+const JT_PRE = 7.6 / 64, JT_POST = 12.2 / 64, JT_WIN = JT_PRE, HIST = 32, HS = 25, TKO = 4, TS = 9;   // (b12: the last TKO take-offs kept apart from the 250 ms tick history — a release may come JT_POST after its jump and resolve JT_PRE later: clk.tko, TS each: tk, take-off x y z vx vy vz duck, the jump press's moment)   // (HS: one tick's entry — at, tk, start x y z vx vy vz duck, end x y z vx vy vz duck, jump, take-off x y z vx vy vz duck, the jump press's moment)
 function resolveThrow(clk) {
   const rt = clk.rt, H = clk.hist, cnt = Math.min(clk.hn, HIST); if (rt !== rt || !cnt) return;
   const last = (clk.hn - 1) % HIST, lastAt = H[last * HS], lastTk = H[last * HS + 1]; let e = -1;
@@ -374,14 +380,14 @@ function resolveThrow(clk) {
     if (e < 0) e = (clk.hn - cnt) % HIST; }
   const o = e * HS, rk = H[o + 1];
   const T = clk.thr, at = H[o], f = at === at ? Math.max(0, Math.min(1, 1 - (at - rt) / TICK)) : 1;
-  let jo = -1, best = Infinity; for (let i = 0; i < cnt; i++) { const j = (clk.hn - 1 - i) % HIST, q = j * HS; if (!H[q + 16]) continue;   // the take-off whose press is nearest the release, within JT_WIN
-    const gap = at === at ? Math.abs(H[q + 24] - rt) : H[q + 1] === rk ? 0 : Infinity; if (gap <= JT_WIN + 1e-9 && gap < best) { best = gap; jo = q; } }
-  if (jo >= 0) { for (let k = 1; k <= 7; k++) T[k] = H[jo + 16 + k]; T[9] = 1; }   // a jump-throw: the take-off's state
+  const K = clk.tko; let jo = -1, best = Infinity; if (K) for (let i = 0, nk = Math.min(clk.tkn || 0, TKO); i < nk; i++) { const q = ((clk.tkn - 1 - i) % TKO) * TS;   // the take-off whose press is nearest the release, within CS2's window (b12: JT_PRE before the jump … JT_POST after it)
+    const dj = at === at ? rt - K[q + 8] : K[q] === rk ? 0 : Infinity, gap = Math.abs(dj); if (dj > -JT_PRE - 1e-9 && dj <= JT_POST + 1e-9 && gap < best) { best = gap; jo = q; } }
+  if (jo >= 0) { for (let k = 1; k <= 7; k++) T[k] = K[jo + k]; T[9] = 1; }   // a jump-throw: the take-off's state
   else { for (let k = 0; k < 7; k++) T[1 + k] = H[o + 2 + k] + (H[o + 9 + k] - H[o + 2 + k]) * f; T[9] = 0; }
   T[8] = f; T[10] = rt; T[0] = 1; clk.rt = NaN; }
 export function pressThrow(clk, t) { clk.thr ??= new Float64Array(11); clk.hist ??= new Float64Array(HIST * HS); clk.hn ??= 0; clk.rt = t; clk.thr[0] = 0; resolveThrow(clk); }
 export const MAX_TICKS = 8;
-export function createMoveClock() { return { acc: 0, alpha: 0, ticks: 0, q: new Float64Array(8), nq: 0, px: NaN, py: 0, pz: 0, pd: 0, x: 0, y: 0, z: 0, duck: 0, lift: 0, landed: 0, landSpeed: 0, rt: NaN, thr: new Float64Array(11), hist: new Float64Array(HIST * HS), hn: 0, jt: new Float64Array(8), kq: new Float64Array(KEYQ * 2), kn: 0, kb: 0 }; }
+export function createMoveClock() { return { acc: 0, alpha: 0, ticks: 0, q: new Float64Array(8), nq: 0, px: NaN, py: 0, pz: 0, pd: 0, x: 0, y: 0, z: 0, duck: 0, lift: 0, landed: 0, landSpeed: 0, rt: NaN, thr: new Float64Array(11), hist: new Float64Array(HIST * HS), hn: 0, tko: new Float64Array(TKO * TS), tkn: 0, jt: new Float64Array(8), kq: new Float64Array(KEYQ * 2), kn: 0, kb: 0 }; }
 export function pressJump(clk, t) { if (clk.nq < clk.q.length) clk.q[clk.nq++] = t; else clk.q[clk.nq - 1] = t; }
 // b11 feel (S1 — CS2's sub-tick movement keys): CS2 stamps every button change with its own moment and moves from that
 // moment, where CS:GO (and GD before b11) used one set of keys for a whole command / frame: a key pressed late in a
@@ -413,7 +419,7 @@ export function moveTicks(s, clk, input, world, dt, now = NaN) {
     if (sub) { const q = clk.kq; let m = 0; for (let j = 0; j < clk.kn; j++) { if (q[2 * j] > at) { q[2 * m] = q[2 * j]; q[2 * m + 1] = q[2 * j + 1]; m++; } else clk.kb = q[2 * j + 1]; } clk.kn = m; keyWish(input, clk.kb); }   // (b11 feel S1: the keys at this tick's moment)
     const o = (clk.hn % HIST) * HS; Hs[o] = at; Hs[o + 1] = tk; Hs[o + 2] = s.x; Hs[o + 3] = s.y; Hs[o + 4] = s.z; Hs[o + 5] = s.vx; Hs[o + 6] = s.onGround ? 0 : s.vy; Hs[o + 7] = s.vz; Hs[o + 8] = s.duck || 0; J[0] = 0;   // (v53: this tick in the release history)
     moveStep(s, input, world, TICK);
-    Hs[o + 3] += s.dy || 0; Hs[o + 9] = s.x; Hs[o + 10] = s.y; Hs[o + 11] = s.z; Hs[o + 12] = s.vx; Hs[o + 13] = s.onGround ? 0 : s.vy; Hs[o + 14] = s.vz; Hs[o + 15] = s.duck || 0; Hs[o + 16] = J[0]; if (J[0]) { for (let q = 1; q <= 7; q++) Hs[o + 16 + q] = J[q]; Hs[o + 24] = pt; } clk.hn++;   // (a take-off on it: jump-throws)
+    Hs[o + 3] += s.dy || 0; Hs[o + 9] = s.x; Hs[o + 10] = s.y; Hs[o + 11] = s.z; Hs[o + 12] = s.vx; Hs[o + 13] = s.onGround ? 0 : s.vy; Hs[o + 14] = s.vz; Hs[o + 15] = s.duck || 0; Hs[o + 16] = J[0]; if (J[0]) { for (let q = 1; q <= 7; q++) Hs[o + 16 + q] = J[q]; Hs[o + 24] = pt; const K = clk.tko ??= new Float64Array(TKO * TS); clk.tkn ??= 0; const ko = (clk.tkn % TKO) * TS; K[ko] = tk; for (let q = 1; q <= 7; q++) K[ko + q] = J[q]; K[ko + 8] = pt; clk.tkn++; } clk.hn++;   // (a take-off on it: jump-throws)
     if (s.dy) { clk.py += s.dy; clk.lift += s.dy; }
     if (s.landed) { s.landed = 0; clk.landed = 1; clk.landSpeed = Math.max(clk.landSpeed, s.landSpeed); } }
   input.jumpPress = undefined; if (input.noJump) clk.nq = 0;

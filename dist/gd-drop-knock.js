@@ -27,6 +27,7 @@ import { ARENA_MAPS, mapBoxes, rayBoxes, segmentClear } from './arena-maps.js';
 import { weaponById, shotBase, isFirearm, accOf, shotOffsets, offsetDir } from './weapons-data.js';
 import { NADES } from './arena-nades.js';
 import { itemAt } from './gd-use.js';
+import { knifeJ } from './gd-knife-fx.js';   // (b12 knife: a knife's swing pushes what it meets — CS:GO's melee force, damage × 300)
 
 export const HU = 2.54 / 16.5;
 export const MAX_V = 2000 * HU, MAX_W = 30, KNOCK_GAP_MS = 50, MIN_DV = 5 * HU, MAX_SHOT_GAP = 8;
@@ -127,12 +128,16 @@ function segBox(b, ax, ay, az, bx, by, bz) { let t0 = 0, t1 = 1; const d = [bx -
 
 // One host tick (lan/room.mjs, before the arena's tick): the bullets of this tick and the HE blasts that went off push
 // the items on the ground. True when an item moved (the frame must go out).
-const HIT = [0, 0];
+const HIT = [0, 0], KNIFE_PROBE = 64 * HU;   // (b12 knife: the slash's reach, weapons-data KNIFE.light — 64 HU)
 export function dropKnockTick(game, players, now = Date.now()) {
   const C = game?.combat; if (game?.mode !== 'arena' || !C || C.d?.paused) return false; const s = stateOf(game);
   const rk = (C.d?.round?.id ?? '') + '|' + (C.d?.match ?? game.arena?.match ?? ''); if (s.round !== rk) { s.round = rk; s.booms.clear(); s.acc.clear(); }
   const rays = shotRays(game, players, now); if (!C.ground?.length) return false;
   for (const r of rays) for (const it of C.ground) { if (!rayItem(it, r.ox, r.oy, r.oz, r.dx, r.dy, r.dz, r.len, now, HIT)) continue; knockShot(it, r.dx, r.dy, r.dz, r.J, HIT[1], acc(s, it.id)); }
+  // (b12 knife) A knife's swing that met the world (the host's checked records, combat.kf — gd-knife-fx.js): an item lying on
+  // its last KNIFE_PROBE units before the hit is pushed along the swing (SDK CalculateMeleeDamageForce: 40 / 65 × 300).
+  for (const r of C.kf || []) { if (!(+r.i > (s.kfI ?? -1))) continue; s.kfI = +r.i; if (r.pr || !Array.isArray(r.p) || !Array.isArray(r.d)) continue; const L = KNIFE_PROBE, ox = r.p[0] - r.d[0] * L, oy = r.p[1] - r.d[1] * L, oz = r.p[2] - r.d[2] * L;
+    for (const it of C.ground) { if (!rayItem(it, ox, oy, oz, r.d[0], r.d[1], r.d[2], L + .5, now, HIT)) continue; knockShot(it, r.d[0], r.d[1], r.d[2], knifeJ(r.a), HIT[1], acc(s, it.id)); } }
   // HE blasts: each of the host's grenades once, as it goes off — every item it sees within its 350 HU.
   const boxes = boxesOf(game);
   for (const g of C.nades || []) { if (g.kind !== 'he' || g.phase !== 'boom' || s.booms.has(g.id)) continue; s.booms.add(g.id); if (s.booms.size > 64) { const live = new Set((C.nades || []).map(n => n.id)); for (const id of s.booms) if (!live.has(id)) s.booms.delete(id); }   /* (deathmatch never changes round: forget grenades that are gone) */ const R = NADES.he.radius, J = blastJ(NADES.he.dmg);

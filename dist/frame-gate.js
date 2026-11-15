@@ -89,17 +89,33 @@ export function frameThresholds(I, v, out = { late: 24, slow: 18.5, mean: 18.3 }
 //    60 Hz display quantises them), not one step per round (a weak GPU took several rounds of blur-and-stutter to settle).
 //  · no oscillation: a step up (tried at a quiet moment, light) that the next fight takes back within a minute goes back
 //    exactly one step and is not tried again for 15 minutes (the "did it help" undo of a down step stays as it was).
+// (b12 heat — the owner: "after 2 matches my laptop going hot and max fps is 30"; soak gd-plans/b12/graphics/heat.md) A fanless
+// laptop slows its GPU as it heats, over minutes, and stays slow. Measured before (Chrome, M3 Air, Medium, freeze 0): the ratio
+// stepped down at a quiet moment, back up at the next one (its frames were fine at the lower ratio), and the next fight ran at
+// 30–48 fps until the round ended — every other round. Now (W, GD): (1) 2 s of a fight missing ≥ 25 % of refreshes steps down
+// mid-fight unless the main thread itself is over the slot; (2) a ratio that overloaded is tried again only after `wait`
+// (90 s), doubled each time the try overloads again (thermal slowdown does not pass in a minute), up to `max` (10 min);
+// forgiven after `forgive` (10 min) without a step down. OURS (no CS2 equivalent: CS2 has no dynamic resolution on PC).
+// idle: a fight's 2 s of missed refreshes with the main thread under 75 % of the slot steps down even inside the 15-min lock a
+// "did it help" verdict set (heat comes after the verdict: the laptop that was processor-bound in minute 2 is GPU-bound in 10).
+export const HEAT = Object.freeze({ mean: 1.2, late: 6, run: 4, cpu: .97, idle: .75, wait: 90000, max: 600000, forgive: 600000 });
 export function createScaler(opt = {}) {
   const W = opt.w !== false;   // (w: false — the v51-I2 decisions without the two GD changes above: the tests' reference)
-  let slowChecks = 0, fastChecks = 0, lastUp = 0, upWait = 40, downAt = 0, lateBefore = 0, lateSum = 0, lateN = 0, noDownUntil = 0, wantDown = false, lastScale = 0, loadSum = 0, loadN = 0, badUp = 9, badUntil = 0, downFrom = 1, fLate = 0, fN = 0, byFight = false, qSlow = 0;   // qSlow: slow checks in a row that were not CPU-bound (GD: only these step down on their own — see below). fLate / fN: late frames per check in fights (hold) since the last change; byFight: the pending verdict compares fight with fight. upWait: checks (0.5 s) of clean frames before trying a step up without GPU times
+  let slowChecks = 0, fastChecks = 0, lastUp = 0, upWait = 40, downAt = 0, lateBefore = 0, lateSum = 0, lateN = 0, noDownUntil = 0, wantDown = false, lastScale = 0, loadSum = 0, loadN = 0, badUp = 9, badUntil = 0, downFrom = 1, fLate = 0, fN = 0, byFight = false, qSlow = 0, badRun = 0, heatCap = 9, heatWait = HEAT.wait, lastDown = 0, upAt = 0, qL = 0, qN = 0, qC = 0, fC = 0;   // qSlow: slow checks in a row that were not CPU-bound (GD: only these step down on their own — see below). fLate / fN: late frames per check in fights (hold) since the last change; byFight: the pending verdict compares fight with fight. upWait: checks (0.5 s) of clean frames before trying a step up without GPU times
   return {
     get wantDown() { return wantDown; },
+    get debug() { return { slowChecks, qSlow, fastChecks, wantDown, noDownUntil, badUntil, badUp, downAt, byFight, fN, upWait, lastScale, lastUp, badRun, heatCap, heatWait, lastDown }; },   // (b12 heat: the soak's diagnostics — tests/browser/gd-soak-e2e.mjs)
     quiet() { slowChecks = qSlow = fastChecks = 0; },
-    applied(now) { lastScale = now; slowChecks = qSlow = fastChecks = 0; lateSum = lateN = fLate = fN = 0; },
+    applied(now) { lastScale = now; slowChecks = qSlow = fastChecks = 0; lateSum = lateN = fLate = fN = qL = qN = qC = fC = 0; },
     decide(x) {
       const { now, gd, median, mean, late, th, interval, gpu, budget, cap, current, ceiling, steps, hold } = x;
       let i = steps.length - 1; for (let k = 0; k < steps.length; k++) if (steps[k] <= current + .01) { i = k; break; }
       const meanSlow = gd && mean > th.mean, cpuBound = W && gd && gpu === null && x.cpu > interval * .85;
+      // (b12 heat) mid-fight frames that miss a quarter of their refreshes (or run 25 % long on average) for 2 s while the main
+      // thread still fits in the slot: the GPU (a fanless laptop throttling as it heats, a weak GPU in a big fight) is the
+      // limit, and on a 60 Hz display that is 30–48 fps for the rest of the fight. hardCpu: the main thread itself over the slot
+      // — only then is a smaller picture no help (the GL calls Chrome blocks on while the GPU is behind fill 85–97 % of it).
+      const hardCpu = cpuBound && x.cpu > interval * HEAT.cpu, bad = W && gd && hold && !hardCpu && (mean > interval * HEAT.mean || late >= HEAT.late); badRun = bad ? badRun + 1 : 0;
       // Without GPU times the frames say it: a few late ones in every 40 for a second (a fanless laptop slowing down as it
       // heats: one frame in ten missed its refresh, the median still 16.7) is a step down; 20 s with none, a step up to try
       // — and if that brings late frames back soon, twice as long before the next try.
@@ -107,11 +123,11 @@ export function createScaler(opt = {}) {
       // draws 16.7 ms frames — "median under 15.5" never passed there and the resolution never stepped back up)
       const slow = (gpu === null ? (median > th.slow || late >= 4 || meanSlow) : (median > th.slow || meanSlow) && gpu > budget * 1.15), fast = !meanSlow && (gpu !== null ? gpu < budget * .6 && median < 20 : (interval < 14 ? median < 15.5 : late === 0));
       slowChecks = slow ? slowChecks + 1 : 0; qSlow = slow && !cpuBound ? qSlow + 1 : 0; fastChecks = fast ? fastChecks + 1 : 0; let next = current;
-      lateSum += late; lateN++; if (hold) { fLate += late; fN++; }
+      lateSum += late; lateN++; if (hold) { fLate += late; fN++; fC += x.cpu || 0; } else { qL += late; qN++; qC += x.cpu || 0; }
       if (gd) { if (slow) { loadSum += gpu !== null ? gpu / budget : mean / interval; loadN++; } else if (fastChecks > 20) loadSum = loadN = 0; }
       // GD: a change waits for a quiet moment (freeze time, the round's end, loading, practice) unless the frame rate is
       // already bad (most frames a refresh late — and not CPU-bound): the fight's overload is remembered (wantDown).
-      const severe = !cpuBound && Math.max(median, gd ? mean : 0) > interval * 1.45; if (hold && slowChecks >= 4) wantDown = true;   // (2 s of overload in a fight, not 1: a one-second burst — three smokes going up at once — remembered cost a step down at freeze and back up a round later: soak)
+      const severe = !(W && gd ? hardCpu : cpuBound) && Math.max(median, gd ? mean : 0) > interval * 1.45; if (hold && slowChecks >= 4) wantDown = true;   // (2 s of overload in a fight, not 1: a one-second burst — three smokes going up at once — remembered cost a step down at freeze and back up a round later: soak)
       // (and a step down that didn't help — the frames late as often 6 s on: the processor is what can't keep up, not the
       // pixels — goes back up, and no step down for 30 s: a smaller picture would only blur it)
       // (GD, a step down asked for by a fight: judged on the NEXT fight's frames against the fight that asked — whole fight
@@ -119,15 +135,22 @@ export function createScaler(opt = {}) {
       // bots): a CPU-bound laptop's frames there are on time at any resolution, so a verdict from them read "it helped" and
       // the next fight asked again — 1 → .72 → .5 in 2–3 rounds, no fps gained (review W-windows: v51 never stepped there).
       // No fight within 150 s (the match ended): no evidence, the step stays.)
-      const fv = W && gd && byFight;
-      if (gpu === null && downAt && !hold && (fv ? fN >= 12 || now - downAt > 150000 : now - downAt > 6000)) { if ((fv ? (fN ? fLate / fN : 0) : lateSum / lateN) >= lateBefore * .6 && current < ceiling - .01) { next = W && gd ? downFrom : steps[Math.max(0, i - 1)]; noDownUntil = now + (W && gd ? 900000 : 30000); } downAt = 0; byFight = false; }   // (GD: back to where it was, and no step down for 15 min — the processor is the limit: proven, not guessed)
+      // (b12 heat — soak, Medium, freeze 0: a step taken at a quiet moment was judged 6 s on, by then mid-fight — heavier frames
+      // than the quiet ones it was compared with — read "didn't help", undone, and every step down was locked out for 15 min,
+      // while the fights ran at 30–50 fps on a GPU, not a processor, limit. Now, in GD: a quiet step is judged on the next
+      // 6 s of QUIET frames against the quiet frames that asked (freeze 0: the next round's end); and it is undone and locked
+      // only when the judged frames' main thread filled the slot (> 85 %: the processor really is the limit). Late frames at
+      // the smaller picture with the processor idle mean the GPU still can't keep up: the step stays (and more may follow).)
+      const fv = W && gd && byFight, qv = W && gd && !byFight;
+      if (gpu === null && downAt && !hold && (fv ? fN >= 12 || now - downAt > 150000 : qv ? qN >= 12 || now - downAt > 150000 : now - downAt > 6000)) { const cpuAvg = fv ? (fN ? fC / fN : 0) : (qN ? qC / qN : 0); if ((fv ? (fN ? fLate / fN : 0) : qv ? (qN ? qL / qN : 0) : lateSum / lateN) >= lateBefore * .6 && current < ceiling - .01 && (!(W && gd) || cpuAvg > interval * .85)) { next = W && gd ? downFrom : steps[Math.max(0, i - 1)]; noDownUntil = now + (W && gd ? 900000 : 30000); } downAt = 0; byFight = false; }   // (GD: back to where it was, and no step down for 15 min — the processor is the limit: proven, not guessed)
       else if (now - lastScale > 4000) {
-        if (((W && gd ? qSlow : slowChecks) >= 2 || wantDown && !hold) && (!hold || severe) && i < steps.length - 1 && now >= noDownUntil && !(W && gd && gpu === null && downAt)) {   // (GD: no second step before the first's "did it help" verdict)
+        if (((((W && gd ? qSlow : slowChecks) >= 2 || wantDown && !hold) && (!hold || severe)) || badRun >= HEAT.run) && i < steps.length - 1 && (now >= noDownUntil || badRun >= HEAT.run && x.cpu < interval * HEAT.idle) && !(W && gd && gpu === null && downAt)) {   // (GD: no second step before the first's "did it help" verdict)
           const undo = W && gd && lastUp > 0 && now - lastUp < 60000;   // (a step up the next fight takes back: back to where it was, and that ratio not tried again for 15 min — freeze time is light, fights are not: up at every freeze / down in every fight was a pair of 50–130 ms hitches a round)
           let j = i + 1; if (W && gd && loadN && !undo) { const load = loadSum / loadN; j = Math.max(j, stepFor(steps, i, load, gpu !== null ? 3 : load > 1.6 ? 2 : 1)); }
           if (undo) { badUp = current; badUntil = now + 900000; }
-          downFrom = current; next = steps[j]; wantDown = false; loadSum = loadN = 0; if (gpu === null) { if (now - lastUp < 8000) upWait = Math.min(upWait * 2, 160); downAt = now; byFight = W && gd && fN >= 4; lateBefore = Math.max(1, byFight ? fLate / fN : lateSum / lateN); } }
-        else if (!hold && fastChecks >= (gpu === null ? upWait : 10) && current < ceiling - .01 && !(W && gd && gpu === null && downAt) && !(W && gd && now < badUntil && steps[Math.max(0, i - 1)] >= badUp - .01)) { next = steps[Math.max(0, i - 1)]; lastUp = now; }
+          if (W && gd) { if (upAt && now - upAt < heatWait * 2 && current >= heatCap - .01) heatWait = Math.min(HEAT.max, heatWait * 2); else if (now - lastDown > HEAT.forgive) heatWait = HEAT.wait; heatCap = current; lastDown = now; upAt = 0; badRun = 0; }   // (b12 heat: the ratio that overloaded, and how long before trying it again)
+          downFrom = current; next = steps[j]; wantDown = false; loadSum = loadN = 0; if (gpu === null) { if (now - lastUp < 8000) upWait = Math.min(upWait * 2, 160); downAt = now; byFight = W && gd && fN >= 4; lateBefore = Math.max(1, byFight ? fLate / fN : W && gd && qN ? qL / qN : lateSum / lateN); } }
+        else if (!hold && fastChecks >= (gpu === null ? upWait : 10) && current < ceiling - .01 && !(W && gd && gpu === null && downAt) && !(W && gd && now < badUntil && steps[Math.max(0, i - 1)] >= badUp - .01) && !(W && gd && steps[Math.max(0, i - 1)] >= heatCap - .01 && now - lastDown < heatWait)) { next = steps[Math.max(0, i - 1)]; lastUp = now; if (W && gd && next >= heatCap - .01) upAt = now; }
       }
       return next;
     }

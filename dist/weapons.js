@@ -36,6 +36,7 @@ const PLAIN_VFOV = 58;
 export const VIEWMODEL = { get fov() { return vmVfov(); } };
 import { weaponModel, loadRealWeapons, MUZZLE, VIEW, VIEW_ROT, knifeFor } from './weapon-models.js';
 import { rayBoxes, bulletPath, BulletPath } from './arena-maps.js';
+import { worldHit } from './gd-knife-fx.js';   // (b12 knife: where a swing meets the world — its CS2 hit sound, mark and dust: gd-knife-fx-view.js)
 import { rayHit } from './gd-hitboxes.js';   // (v53 AGENTS H8: the host's own hit test — CS2's capsules when imported, else rayBody — so a predicted hit group is the host's)
 const PATH = new BulletPath();   // (each pellet's way, refilled: no garbage per shot)
 
@@ -258,6 +259,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // decided the moment you click (hitMs 0: the swing animation follows), along your aim, within reach, not through walls.
   // A slash that follows another attack (within chainMs of its end) is the weaker follow-up (chain).
   // (v53 KNIVES final) The swing's clip by its result (0 miss, 1 hit, 2 backstab): fp-view.js falls back where a set lacks one.
+  let knifeN = 0, lastKnife = { kind: 'light', res: 0 };   // (b12 knife: the swings, for the pose)
   const LIGHT_CLIP = ['light', 'lighthit', 'backstab'], LIGHT2_CLIP = ['light2', 'lighthit2', 'backstab2'], HEAVY_CLIP = ['heavy', 'heavyhit', 'heavystab']; let lightAlt = false;
   function attack(kind) {
     const K = KNIFE[kind]; if (defusing || (knife && now() < knife.until)) return false; if (now() - drawAt < drawMs) return false;
@@ -269,9 +271,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // clips). How CS2 sets attack_variation is game code, not in the files: the light ones alternate here (CS:GO's
     // knife did so — m_swingLeft; from memory, not verified in CS2). The host still decides the damage (combat-logic).
     let res = 0; if (K.hitMs <= 0) { knife.done = true; if (canFire()) res = knifeHit(true); }
-    const want = kind === 'heavy' ? HEAVY_CLIP[res] : (lightAlt = !lightAlt) ? LIGHT_CLIP[res] : LIGHT2_CLIP[res];
+    const ci = res === 3 ? 1 : res, want = kind === 'heavy' ? HEAVY_CLIP[ci] : (lightAlt = !lightAlt) ? LIGHT_CLIP[ci] : LIGHT2_CLIP[ci];   // (b12 knife: the world met — res 3 — plays the hit clip, as CS:GO's bDidHit / CS2's lighthit carries the blade's non-flesh hit)
     const n = fp?.swing ? fp.swing(want) : (fp?.fire(), null), own = clipStart(n || kind); if (!own) sounds.slash(null, kind === 'heavy');
-    if (res && !(own && n !== 'light' && n !== 'light2' && n !== 'heavy')) sounds.stab(null, kind === 'heavy');   // (a hit or backstab clip carries CS2's own hit sound: knife_hit_*)
+    if (res && res !== 3 && !(own && n !== 'light' && n !== 'light2' && n !== 'heavy')) sounds.stab(null, kind === 'heavy');   // (a hit or backstab clip carries CS2's own hit sound: knife_hit_*)
     return true;
   }
   function knifeHit(quiet = false) {   // (quiet: attack() plays the hit's sound with the swing's clip)
@@ -292,7 +294,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // No one in reach: the blade meets glass or a vent grate in front (CS: the knife breaks them too).
     if (!best) { const P = bulletPath(boxes(), o.x, o.y, o.z, d.x, d.y, d.z, K.range, 0, PATH), b = P.stopBox?.mover != null ? P.stopBox : P.embedded;
       if (b) dispatchEvent(new CustomEvent('gd-break', { detail: { boxes: [b], dmg: knife.kind === 'heavy' ? 65 : 40 } }));
-      dispatchEvent(new CustomEvent('gd-knife', { detail: { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, reach: Math.min(K.range, wall), attack: knife.kind } })); }   // (v53 PROPS: and a physics prop in reach is the host's to knock — lab.js, gd-props.js)
+      const H = worldHit(P, o.x, o.y, o.z, d.x, d.y, d.z, K.range); if (H) res = 3;   // (b12 knife: the world in reach — 3: CS2's hit clip, no flesh sound; the HitWall, the surface's impact and the slash mark: lab.js → gd-knife-fx-view.js)
+      const kd = { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, reach: Math.min(K.range, wall), attack: knife.kind, hit: H }; dispatchEvent(new CustomEvent('gd-knife', { detail: kd })); if (kd.prop >= 0) res = 3; }   // (review: a physics prop met — gd-knife-fx-view.js sets prop on the detail, the listener runs at once — is a hit too: CS2's hit clip, no miss whoosh for others)   // (v53 PROPS: and a physics prop in reach is the host's to knock — lab.js, gd-props.js)
+    lastKnife = { kind: knife.kind, res }; knifeN++;   // (b12 knife: the pose's swing count — others hear the whoosh of a miss and see the swing)
     return res;
   }
   // Grenades: press = pull the pin (and hold); release = throw. Left alone: long throw; right alone: short underhand;
@@ -397,7 +401,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // The pose's shot record (lab.js → room → other players' tracers, the host's ammo): numbers, the newest shot's look,
     // punch and inaccuracy, and which gun fired the last shot (w) and reloaded last (rw) — the host charges those (SHOOT-13).
     // (pitch stays the live look pitch — flash facing, the spectator camera, smoke tunnels read it; sp / yaw: the newest shot's look)
-    poseShot(pitch, yaw) { const s = shotRec; return { n: shots, r: reloads, rs: reloadStarts, pitch, sp: s ? s.pitch : pitch, yaw: s ? s.yaw : yaw, pu: s ? s.pu : [0, 0], ia: s ? s.ia : 0, sc: s ? s.sc : 0, o: s ? s.o : undefined, w: lastFired, rw: lastReloaded }; },
+    poseShot(pitch, yaw) { const s = shotRec; return { k: knifeN, ka: lastKnife.kind === 'heavy' ? 1 : 0, kr: lastKnife.res ? 1 : 0,   /* (b12 knife: swings numbered, the newest one's attack and whether it met anything — others: its whoosh only on a miss, the swing drawn) */ n: shots, r: reloads, rs: reloadStarts, pitch, sp: s ? s.pitch : pitch, yaw: s ? s.yaw : yaw, pu: s ? s.pu : [0, 0], ia: s ? s.ia : 0, sc: s ? s.sc : 0, o: s ? s.o : undefined, w: lastFired, rw: lastReloaded }; },
     // Being shot (lab.js onHurt): an aim punch up, smaller on armor (weapons-data flinchPunch); it decays on its own.
     flinch(dmg, armored = false) { const p = flinchPunch(dmg, armored); if (p > 0) { A.flP = Math.min(A.flP + p, 2 * p + 1); shake.pitch += p * RECOIL.view * D2R; } return p; },
     // Let go of the trigger (focus or the mouse lost, a menu, a chorded release): an automatic gun stops at once.

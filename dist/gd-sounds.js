@@ -150,15 +150,15 @@ E('item.pickup', 'Player.PickupWeapon', take('pickup'), { pv: .6 }); E('item.pic
 // here before were never made (not SYNTH_KINDS), so without the import only arena-ui.js's plain sine beeped and the 10 s
 // call, the trip and the warning were silent. pr 4: the one-shots — the 10 s call, the trip, the warning, the disarm —
 // outrank the beeps (pr 3), so a beep never steals their voice.)
-E('c4.initiate', 'c4.initiate', [], { mix: 'bomb', pr: 3, syn: 'c4.key', pv: .7 }); E('c4.key', 'c4.keypressquiet', [], { mix: 'bomb', pr: 3, syn: 'c4.key', pv: .35 });
-E('c4.beep', 'C4.PlantSound', [], { mix: 'bomb', pr: 3, syn: 'c4.beep', pv: .6, with: 'c4.beep.b' }); E('c4.warn', 'C4.10Seconds', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .6 });
+E('c4.initiate', 'c4.initiate', [], { mix: 'bomb', oeq: 1, pr: 3, syn: 'c4.key', pv: .7 }); E('c4.key', 'c4.keypressquiet', [], { mix: 'bomb', pr: 3, syn: 'c4.key', pv: .35 });
+E('c4.beep', 'C4.PlantSound', [], { mix: 'bomb', oeq: 1, pr: 3, syn: 'c4.beep', pv: .6, with: 'c4.beep.b' }); E('c4.warn', 'C4.10Seconds', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .6 });
 // (v53 DETAILS: the planted bomb's beep in CS2's files is two layers — C4.PlantSound c4_beep2 vol .9 + C4.PlantSoundB c4_beep3
 // vol .5 pitch .9, the same 1300 HU curve — and in the last 10 s their own _10sec files, C4.PlantSound_10sec (delay .05)
 // + C4.PlantSoundB_10sec (vol .6, delay .07): game_sounds_weapons.vsndevts 24304 / 24368 / 34856 / 34921. Playing the B
 // layer with the A one is our reading of the matched curves and the 20 ms delay step; which plays when is game code.
 // c4.flash: the dropped bomb's chirp, C4.LightFlash (c4_beep2 vol .3, to silence at 500 HU), played by its
 // c4_timer_light_dropped particle — gd-c4-back.js createBombLights.)
-E('c4.beep.b', 'C4.PlantSoundB', [], { mix: 'bomb', pr: 3, layer: 1 }); E('c4.beep.10', 'C4.PlantSound_10sec', [], { mix: 'bomb', pr: 3, syn: 'c4.beep10', pv: .6, with: 'c4.beep.b10' }); E('c4.beep.b10', 'C4.PlantSoundB_10sec', [], { mix: 'bomb', pr: 3, layer: 1 });
+E('c4.beep.b', 'C4.PlantSoundB', [], { mix: 'bomb', oeq: 1, pr: 3, layer: 1 }); E('c4.beep.10', 'C4.PlantSound_10sec', [], { mix: 'bomb', oeq: 1, pr: 3, syn: 'c4.beep10', pv: .6, with: 'c4.beep.b10' }); E('c4.beep.b10', 'C4.PlantSoundB_10sec', [], { mix: 'bomb', oeq: 1, pr: 3, layer: 1 });
 E('c4.flash', 'C4.LightFlash', [], { mix: 'bomb', pr: 1, tvol: [[0, 0], [1, 1]] });
 // (v53 DETAILS final: C4.LightFlash has use_time_volume_mapping_curve = true, time_volume_mapping_curve (0 s, 0) → (1 s, 1)
 // (game_sounds_weapons.vsndevts 32656): tvol. What the curve's input time is, the files don't say (the sound stack's code
@@ -170,7 +170,11 @@ E('c4.flash', 'C4.LightFlash', [], { mix: 'bomb', pr: 1, tvol: [[0, 0], [1, 1]] 
 // and C4.ExplodeWarning (ui/arm_bomb.vsnd, vol .8, 3000 HU to 0.71, block_duration .5) — vsndevts 24493 / 24432; WHEN
 // they play is game code (arena-defuse.js C4_END, UNVERIFIED).)
 E('c4.trip', 'C4.ExplodeTriggerTrip', [], { mix: 'bomb', pr: 4, syn: 'c4.trip', pv: .7 }); E('c4.explodewarn', 'C4.ExplodeWarning', [], { mix: 'bomb', pr: 4, syn: 'c4.warn2', pv: .7 });
-E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', pr: 4 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', pr: 4 });
+// (b12 bombsound) c4.plantquiet: the bomb set down at the plant's end (cstrike15 weapon_c4.cpp: EmitSound c4.plantquiet to
+// the PAS at the planter — vol .4, Weapons, silent past 299 HU: game_sounds_weapons.vsndevts 23945). Its own event (no
+// file before: nothing marked the plant's landing).
+E('c4.plantquiet', 'c4.plantquiet', [], { mix: 'bomb', oeq: 1, pr: 3, syn: 'c4.key', pv: .4 });
+E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', oeq: 1, pr: 4 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', oeq: 1, pr: 4 });   // (oeq: CS2's walls as a filter, no level cut — occShelfDb)
 E('c4.explode', 'c4.explode', take('bomb'), { mix: 'boom', pr: 3, pv: 2, with: 'c4.explode.close', wet: 1.2, syn: 'blast' }); E('c4.explode.close', 'c4.explode.close', take('bomblow'), { mix: 'boom', pr: 3, pv: 2, layer: 1 });
 // (b9) CS2's C4 shockwave (game_sounds_weapons.vsndevts, the new explosion): c4.shockwave.boom (c4_thump_01, heard from 557
 // to 1435 HU; its child c4.explode.close near the bomb) and c4.shockwave.hit (c4_shockwave_hit_02 / _03, heard from 579 to
@@ -235,6 +239,7 @@ E('ui.kill', 'Player.DeathBody.AttackerFeedback', take('kill'), { cat: 'ui', mix
 E('ui.kill.head.helmet', 'Player.DeathHeadShot.AttackerFeedback.Dink', [], { cat: 'ui', mix: 'ui', pr: 3, pv: .6, cap: 2, syn: 'hs.kill.helmet', with: 'ui.kill.head.helmet.flesh' });
 E('ui.kill.head.helmet.flesh', 'Player.DeathHeadShot.AttackerFeedback.Flesh', [], { cat: 'ui', mix: 'ui', pr: 3, cap: 2, layer: 1 });
 E('ui.buy', 'UIPanorama.buymenu_purchase', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.buy.fail', 'UIPanorama.buymenu_failure', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.menu', 'UIPanorama.buymenu_select', [], { cat: 'ui', mix: 'ui', pr: 1 });
+E('ui.ping', 'UI.PlayerPing', [], { cat: 'ui', mix: 'ui', pr: 2, cap: 2 });   // (b12 radar: CS2's player ping — game_sounds_ui.vsndevts UI.PlayerPing: volume 1, sounds/player/playerping.vsnd, flat to 300 HU, mixgroup UI)
 E('ui.round.won', 'UIPanorama.round_report_round_won', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.round.lost', 'UIPanorama.round_report_round_lost', [], { cat: 'ui', mix: 'ui', pr: 2 });
 E('world.glass.break', 'Glass.Break', take('glass'), { mix: 'impact', pr: 1, pv: 1 }); E('world.break', 'Wood.Break', take('wall'), { mix: 'impact', pr: 1, pv: .8 });
 E('world.door.open', 'Door.wood_full_open', [], { pr: 1 }); E('world.door.close', 'Door.wood_full_close', [], { pr: 1 });
@@ -326,6 +331,7 @@ export function mixGroupOf(e) { const id = e.id;
   if (/^bullet\.nearmiss/.test(id)) return 'PlayerDamage';   // (v53 batch 4b: BulletBy.Supersonic.* — CS2's own mixgroup)
   if (/^(gun\.casing|item\.drop|c4\.drop|world\.(glass\.)?break|nade\.decoy\.bounce|nade\.smoke\.clear)/.test(id)) return 'Physics';
   if (/^nade\.\w+\.bounce$/.test(id)) return 'Foley';
+  if (id === 'c4.key') return 'Foley';   // (b12 bombsound: c4.keypressquiet's own mixgroup — vsndevts 23878 — not the bomb's Weapons)
   if (/^world\.door/.test(id)) return 'World';
   if (/^nade\.flash\.ring/.test(id)) return 'Explosions';
   if (e.mix === 'boom' && e.layer && /\.far$/.test(id)) return 'ExplosionsDistant';
@@ -336,7 +342,7 @@ function resolve(id, e = EVENTS[id]) { const o = OV[id], R = e.cs ? REF[e.cs] : 
     limit: (cs2 ? o.limit : null) ?? R?.[2] ?? 0, occl: (cs2 ? o.occl : null) ?? R?.[3] ?? .5, plo: cs2 ? (o.pitch?.[0] ?? 1) : pr * .97, phi: cs2 ? (o.pitch?.[1] ?? 1) : pr * 1.03,
     delay: cs2 ? (+o.delay || 0) : +e.pd || 0, mi: MIX_I[e.mix],   /* (pd: a stand-in's own delay — v53 ZEUS) */ pr: e.pr, cat: e.cat, flat: e.cat === 'ui' || e.cat === 'music' || e.cat === 'radio', sets: cs2 && Array.isArray(o.sets) ? o.sets : null,
     far: e.far || null, with: e.with || null, wet: e.wet || 0, dm: e.dm ?? (e.layer && e.mix !== 'step' ? 0 : DMIX[e.mix] ?? .5),
-    cap: e.cap || 0, syn: e.syn && SYNTH_KINDS.includes(e.syn) ? e.syn : null, tvol: e.tvol || null, mus: cs2 && e.cat === 'music' ? musicOf(o) : null }; }
+    cap: e.cap || 0, syn: e.syn && SYNTH_KINDS.includes(e.syn) ? e.syn : null, tvol: e.tvol || null, oeq: !!e.oeq, mus: cs2 && e.cat === 'music' ? musicOf(o) : null }; }
 // A kit track's play rules from the import (CS2's csgo_music fields): pts — per file [startpoint, endpoint] (s; the start
 // offset, and the loop's end when loop_track and endpoint > startpoint), stopAt (stop_at_time), fadeIn (volume_fade_initial
 // [in min s, in max s, gain at min, gain at max]), fadeOut (volume_fade_out_input_max s: every stop of it fades this long).
@@ -391,6 +397,16 @@ export function placeCue(dx, dy, dz, hu, occ, intensity, dmix, f, out = cue, hrt
   const b = hl > 1e-6 && dl > 1e-6 ? Math.max(0, -(dx * hx + dz * hz2) / (hl * dl)) * (dl / d) : 0; if (b > 0 && !hrtf) hz = Math.min(hz, 20000 * Math.pow(CUE.backHz / 20000, b));
   out.shelf = hrtf && b > 0 ? -CUE.backDb * b * Math.min(1, 2 * (dmix || 0)) : 0; out.hz = hz; out.back = b; return out; }
 
+// (b12 bombsound) CS2's walls are a filter, never a level cut: its csgo_mega stack (soundstacks_csgo_mega.vsndstck) sends the
+// occlusion only to the voice graph's eq_occlusion (× occlusion_frequency_scale) and eq_occlusion_mix (= the event's
+// occlusion_intensity), and csgo_voice_main.vmix's OcclusionFilter is a 12 dB/oct lowpass at 0 dB gain crossfaded by that
+// mix — the dry part (1 − intensity) passes at full level. Events marked oeq (the bomb's plant, defuse, landing and
+// beeps: what players listen for through walls) take that: no gain cut, a high shelf for the crossfaded lowpass — its
+// depth 20·log10(1 − intensity × occ) (c4.disarmstart's .3 behind a full wall: −3.1 dB above the cutoff), its corner
+// the occluded lowpass's (CUE.occHz at full occlusion). Other events keep this game's −24 dB × occ × √intensity until
+// the audio mix is retuned as a whole (a headphones check: footsteps through walls would get much louder).
+export const occShelfDb = (occ, intensity) => Math.max(-24, 20 * Math.log10(Math.max(1e-3, 1 - Math.max(0, Math.min(1, +intensity || 0)) * Math.max(0, Math.min(1, +occ || 0)))));
+export const occShelfHz = occ => 20000 * Math.pow(CUE.occHz / 20000, Math.max(0, Math.min(1, +occ || 0)));
 // ── Walls (GD-AUD-03): how blocked a point is (0 … 1, the game's hook: lab.js, a couple of bounded lines through the
 // map's boxes), evaluated once when a sound starts, kept 250 ms for that spot and ear (a burst's shots, a run's steps
 // reuse it), at most OCC_BUDGET new lines every 50 ms (a 5v5 fight: past it, the nearest cached answer or none). ──
@@ -446,6 +462,9 @@ let nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date
 // (v53 DETAILS final 2) A time-volume curve [[s, gain]…] at `sec` (linear between its points; no number: its last value).
 export function tvolAt(tv, sec) { const n = tv.length - 1; if (!Number.isFinite(sec) || sec >= tv[n][0]) return tv[n][1]; if (sec <= tv[0][0]) return tv[0][1];
   for (let i = 1; i <= n; i++) if (sec <= tv[i][0]) { const a = tv[i - 1], b = tv[i]; return a[1] + (b[1] - a[1]) * (sec - a[0]) / (b[0] - a[0] || 1); } return tv[n][1]; }
+// (b12 bombsound) A tap on every event's level as gdPlay decides it: fn(id, gain, hu, occlusion, opts) — the final gain
+// (CS2's volume × mix group × distance curve × walls), culled ones too. Tests only (null: nothing is called).
+let sndTap = null; export const setGdTap = f => { sndTap = typeof f === 'function' ? f : null; };
 export function gdPlay(id, o = NO) {
   const r = RES[id]; if (!r) return false; if (r.silent) return true;   // (v53 HITS: CS2's null.vsnd events — the knife's attacker feedback)
   if (o.key && seenKey(o.key, nowMs())) return true;
@@ -458,14 +477,17 @@ export function gdPlay(id, o = NO) {
   if (r.tvol) gain *= tvolAt(r.tvol, o.tvolT);   // (v53 DETAILS final 2: CS2's time-volume curve read at the emitter's time — C4.LightFlash; see its event)
   const cull = o.cull ?? CULL;   // (RELOAD final: a suppressed reload is cut at CULL × its suppression_volume_multiplier — the same
   // relative cut as any event, so its curve is heard out to its own 0: the AK's Clipout to about 218 of CS2's 220 HU, not 86)
-  if (gain < cull) { voiceStats.culled++; layers(r, o); return true; }
+  if (gain < cull) { voiceStats.culled++; sndTap?.(id, gain, hu, 0, o); layers(r, o); return true; }
   const name = o.name ? (ready(o.name) ? o.name : (want([o.name]), null)) : pick(r), sb = name ? null : synthBuf(r, c); if (!name && !sb) return false;   // (sb: our synthesized stand-in — v53 S3)
   const occl = o.occl ?? r.occl, occ = at && occl > 0 ? occlusionAt(at.x, at.y, at.z, nowMs()) : 0, hrtf = r.pr >= 2 && hu < 1500; let hz = 20000, sh = 0;
-  if (at) { placeCue(dx, dy, dz, hu, occ, occl, r.dm, LF, cue, hrtf); gain *= cue.gain; hz = cue.hz; sh = cue.shelf; if (gain < cull) { voiceStats.culled++; layers(r, o); return true; } }   // (walls, distance, behind: placeCue above)
+  let osh = 0, ohz = 0;   // (b12 bombsound: an oeq event's walls — CS2's OcclusionFilter, below)
+  if (at) { placeCue(dx, dy, dz, hu, r.oeq ? 0 : occ, occl, r.dm, LF, cue, hrtf); gain *= cue.gain; hz = cue.hz; sh = cue.shelf; if (r.oeq && occ > 0) { osh = occShelfDb(occ, occl); ohz = occShelfHz(occ); } if (gain < cull) { voiceStats.culled++; sndTap?.(id, gain, hu, occ, o); layers(r, o); return true; } }   // (walls, distance, behind: placeCue above)
+  sndTap?.(id, gain, hu, occ, o);   // (b12 bombsound: tests and the perf overlay read every placed sound's final level here; null in play)
   const v = acquire(r, o.src ?? (at ? null : 'me'), gain, c.currentTime); if (!v) { layers(r, o); return true; }
   const buf = sb || bufferOf(name); if (!buf) return false;
   try { const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; s.playbackRate.value = o.rate || (r.plo + Math.random() * (r.phi - r.plo)); g.gain.value = gain; s.connect(g); let head = g, nodes = 2;
     if (hz < CUE.open) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = hz; f.Q.value = -3.0103; head.connect(f); head = f; nodes++; }   // (Q −3.01 dB = 1/√2: Butterworth, flat to the cut — Web Audio's lowpass Q is in dB, 0 dB would peak +1.25 dB)
+    if (osh < -.5) { const f = c.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = ohz; f.gain.value = osh; head.connect(f); head = f; nodes++; }   // (b12 bombsound: the wall as CS2's filter, no level cut)
     if (sh < -.5) { const f = c.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = CUE.shelfHz; f.gain.value = sh; head.connect(f); head = f; nodes++; }   // (behind, on an HRTF voice: placeCue)
     if (at) { const p = c.createPanner(); p.panningModel = hrtf ? 'HRTF' : 'equalpower'; p.distanceModel = 'linear'; p.rolloffFactor = 0; p.refDistance = 1; p.maxDistance = 1e5;   // (the distance law is CS2's curve above, not Web Audio's: rolloff 0)
       p.channelCount = 1; p.channelCountMode = 'explicit';   // (a placed sound is a point: a stereo recording folded to mono first — GD-AUD-18)
@@ -674,7 +696,12 @@ export const inReloadSilent = (set, t, empty = false) => { const r = RELOAD_REF[
 // this is our reading of CS2's behaviour, not a file value.)
 let watchedSrc = null, watchedKey = null; export const gdWatch = (id, key = null) => { watchedSrc = id ?? null; watchedKey = id == null ? null : key ?? null; }; export const gdWatched = () => watchedSrc;   // (key: v53 DETAILS final — the watched player's name key too: the bomb's plant clip names its planter by key, a reload by LAN id)
 export const clipPlace = (at, src) => at && src != null && (src === watchedSrc || src === watchedKey) ? null : at;   // (where a clip sound plays: null — 2D, yours — for the watched player's)
-export function gdClip(set, name, vol, rate, at, src = null, clip = null, t = 0) { at = clipPlace(at, src); CLO.at = at; CLO.name = name; CLO.gain = vol; CLO.rate = rate; CLO.src = src ?? (at ? null : 'me'); CLO.curve = null; CLO.occl = undefined; CLO.fall = 1; CLO.cull = CULL;
+// (b12 bombsound) The bomb's plant clip plays CS2's own events, not the clip's raw volume on c4.key's curve: its c4_initiate is
+// c4.initiate (vol .8 × Weapons .6), its key presses c4.keypressquiet (vol .3 × Foley 1) — the levels CS2 gives them.
+const C4O = { at: null, name: null, rate: 1, src: null };
+export function gdClip(set, name, vol, rate, at, src = null, clip = null, t = 0) {
+  if (set === 'c4' && clip === 'plant') { C4O.at = clipPlace(at, src); C4O.name = name; C4O.rate = rate; C4O.src = src ?? (C4O.at ? null : 'me'); return gdPlay(RES['c4.initiate']?.files?.includes(name) ? 'c4.initiate' : 'c4.key', C4O); }
+  at = clipPlace(at, src); CLO.at = at; CLO.name = name; CLO.gain = vol; CLO.rate = rate; CLO.src = src ?? (at ? null : 'me'); CLO.curve = null; CLO.occl = undefined; CLO.fall = 1; CLO.cull = CULL;
   const re = clip === 'reloadempty', ev = clip === 'reload' || re ? reloadTake(name, set, t) : null, L = ev ? reloadLevel(ev, !at, inReloadSilent(set, t, re)) : null;   // (v53 GUNS final: CS2's reload_empty clip takes the reload's levels and curves too)
   if (L) { if (L[0] <= 0) return true; CLO.gain = L[0]; CLO.curve = L[1]; CLO.fall = L[2]; CLO.occl = ev[2]; CLO.cull = L[2] < 1 ? CULL * ev[6] : CULL; }   // (not broadcast: silent to others on purpose — never the caller's fallback)
   return gdPlay(CLIP_EV(set), CLO); }
@@ -740,10 +767,26 @@ export const setMusicKitPref = p => { kitPref = typeof p === 'string' && p ? p :
 const prefKit = () => { if (kitPref === null) { try { kitPref = loadPreferences().musicKit || DEFAULT_KIT; } catch { kitPref = DEFAULT_KIT; } } return kitPref; };
 globalThis.addEventListener?.('infra-preferences', e => { const k = e?.detail?.musicKit; if (typeof k === 'string' && k !== kitPref) { setMusicKitPref(k); if (on) wantKit(KIT_EARLY); } });   // (Settings: the next track is the new kit's)
 export const myKit = () => kitFor(prefKit());
+// (b12 freezemusic — the user: "freeze time song should be selectable separate") The freeze's music on its own choice:
+// player-preferences freezeKit — 'same' (the default: your music kit's), 'off' (no freeze music), or any kit imported here
+// (a kit not imported: your music kit's). It plays the kit's round-start pair — StartRound through the freeze and
+// StartAction at its end (both stop_start_round tracks of one theme: soundevents/music/<kit>/game_sounds_music.vsndevts) —
+// and everything else (won / lost / MVP / the 10 s and bomb counts / DeathCam) stays your music kit's. Yours only, like
+// the kit (CS2's music is per player; never sent to the host): each LAN player hears their own; the Music volume as any track.
+export const FREEZE_ROLES = ['start', 'action'];
+let freezePref = null;
+export const setFreezeKitPref = p => { freezePref = typeof p === 'string' && p ? p : null; };
+const prefFreeze = () => { if (freezePref === null) { try { freezePref = loadPreferences().freezeKit || 'same'; } catch { freezePref = 'same'; } } return freezePref; };
+// The kit a freeze preference plays: false for 'off', the main kit for 'same' / a kit not imported, else that kit.
+export function freezeKitFor(pref, main, kits = KITS) { if (pref === 'off') return false; return pref && pref !== 'same' && kits?.includes(pref) ? pref : main; }
+export const myFreezeKit = () => freezeKitFor(prefFreeze(), myKit());
+// The kit a role plays from: the freeze's choice for StartRound / StartAction (false: off), your music kit for the rest.
+export const roleKit = role => FREEZE_ROLES.includes(role) ? myFreezeKit() : myKit();
+globalThis.addEventListener?.('infra-preferences', e => { const k = e?.detail?.freezeKit; if (typeof k === 'string' && k !== freezePref) { setFreezeKitPref(k); if (on) wantKit(FREEZE_ROLES); } });   // (Settings: the next freeze plays the new choice — decoded now)
 // A role's event in a kit: its own copy when imported (music.<role>@<kit>), else the plain id (the default kit's).
 export const kitEvent = (role, kit = myKit()) => { const id = 'music.' + role + '@' + kit; return kit && RES[id]?.files.length ? id : 'music.' + role; };
 const KIT_EARLY = ['won', 'lost', 'mvp', 'start', 'action'], KIT_LATE = ['ten', 'bomb10'];   // (decoded at the match's start · at each freeze, for the live round — b5: no BombPlanted any more, so its 39 s are never decoded)
-export function wantKit(roles, kit = myKit()) { const n = []; for (const ro of roles) { const r = RES[kitEvent(ro, kit)]; if (r?.cs2) n.push(...r.files); } return n.length ? want(n) : Promise.resolve(0); }
+export function wantKit(roles, kit) { const n = []; for (const ro of roles) { const k = kit === undefined ? roleKit(ro) : kit; if (k === false) continue; const r = RES[kitEvent(ro, k)]; if (r?.cs2) n.push(...r.files); }   /* (b12 freezemusic: the freeze pair from its own choice — off: none decoded) */ return n.length ? want(n) : Promise.resolve(0); }
 
 // ── The music sounding: one track at a time (CS2's stop_music — a new track fades the last over that one's own fade-out,
 // volume_fade_out_input_max; MIX.music holds 2 so the fading track and the new one overlap, not a 0.1 s steal). ──
@@ -790,10 +833,10 @@ export const musicNow = () => { const v = musicV; return v && v.busy && ctx && v
 // falls back to CS2's round-report cue (ui.round.won / lost) when the music is not imported. One end sound, never two.
 const LOOP_MIN = 1500, TEN_LATE = 4000;
 export const BOMB_TEN_MS = 10000;   // (CS2's BombTenSecCount / TenSecCount moment: 10 s before the blast / the round's end)
-export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.length || 0) > 0, event = gdEvent, stop = gdStopMusic, voice = teamVoice, fresh = 2500, kit = role => kitEvent(role), playing = musicNow, prefetch = wantKit } = {}) {
+export function createRoundSounds({ play = gdPlay, has = id => (RES[id]?.files?.length || 0) > 0, event = gdEvent, stop = gdStopMusic, voice = teamVoice, fresh = 2500, kit = role => { const k = roleKit(role); return k === false ? false : kitEvent(role, k); }, playing = musicNow, prefetch = wantKit } = {}) {   // (kit: false — that role is off, b12 freezemusic)
   let rid = null, phase = null, match = null, seq = -1, endFor = null, radioFor = null, startFor = null, actionFor = null, tenFor = null, bombFor = null, bomb10For = null, retry = 0; const past = [], stats = { end: 0, radio: 0, music: 0, stale: 0, stops: 0, retries: 0, last: null };
   const first = (a, b, c) => has(a) ? a : b && has(b) ? b : c && has(c) ? c : null;
-  const track = role => { const id = kit(role); return id && has(id) ? id : has('music.' + role) ? 'music.' + role : null; };   // (your kit's, else the default kit's)
+  const track = role => { const id = kit(role); if (id === false) return null; return id && has(id) ? id : has('music.' + role) ? 'music.' + role : null; };   // (your kit's, else the default kit's)
   const cue = (role, key) => { const id = track(role); if (!id) return null; play(id, { key }); stats.music++; return stats.last = id; };
   const halt = () => { if (stop()) stats.stops++; };
   // A countdown track due at host time `due`: played `now − due` in (o.off) so all computers line up; false when the bank

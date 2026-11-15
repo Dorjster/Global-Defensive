@@ -42,7 +42,7 @@ export function createAutoQuality({ gpu = '', storage = globalThis.localStorage,
   const recOf = t => (mem.t[t] ||= { preset: null, fails: {} });
   const resetWin = () => { n = 0; sum = 0; late = 0; };
   const blocked = (name, now) => { const f = rec.fails[name]; if (!f) return false; const wait = Math.min(K.backoffMax, K.backoff * 2 ** Math.max(0, f[0] - 1)); return now - f[1] < wait; };
-  const ask = (to, why) => { if (!to || to === st.preset || pending?.to === to) return; pending = { to, why }; pendingAt = clock(); st.pending = to; st.why = why; };
+  const ask = (to, why, now = false) => { if (!to || to === st.preset || pending?.to === to) return; pending = { to, why, now }; pendingAt = clock(); st.pending = to; st.why = why; };
   const api = {
     // The preset Auto draws with: the one found for this target, else the detected one (null: none yet — gd-preset's own).
     get preset() { return rec?.preset || null; },
@@ -76,7 +76,7 @@ export function createAutoQuality({ gpu = '', storage = globalThis.localStorage,
             if (pending && AUTO_ORDER.indexOf(pending.to) > cur) { pending = null; st.pending = null; }   // (a step up asked for, then a miss: not taken)
             if ((trial || missRun >= K.downWins || severe) && cur > lo && !pending) {
               const f = rec.fails[st.preset] || [0, 0]; rec.fails[st.preset] = [f[0] + 1, clock()];
-              ask(AUTO_ORDER[cur - 1], trial ? 'trial missed' : severe ? 'far under target' : 'under target'); trial = null;
+              ask(AUTO_ORDER[cur - 1], trial ? 'trial missed' : severe ? 'far under target' : 'under target', !!trial); trial = null;   // (b12 heat: a missed trial goes back at once, not at the next quiet moment — the preset it returns to was drawn a moment ago, its programs are built: no hitch; waiting up to 20 s was 20 s at 40–50 fps every trial on a laptop that has heated since it last held it — tests/gd-autoq-heat.mjs)
             }
           } else if (clean) {
             missRun = 0; cleanMs += dur; st.state = 'holding';
@@ -90,7 +90,7 @@ export function createAutoQuality({ gpu = '', storage = globalThis.localStorage,
           } else { missRun = 0; st.state = 'near target'; }
         }
       }
-      if (pending && (safe || clock() - pendingAt >= K.applyWait)) {
+      if (pending && (safe || pending.now || clock() - pendingAt >= K.applyWait)) {
         const from = st.preset, to = pending.to, up = AUTO_ORDER.indexOf(to) > AUTO_ORDER.indexOf(from);
         rec.preset = to; st.preset = to; st.changes.push({ from, to, why: pending.why, at: clock() }); if (st.changes.length > 20) st.changes.shift();
         pending = null; st.pending = null; trial = up ? { ms: 0 } : null; missRun = 0; cleanMs = 0; heldMs = 0; settle = K.settle; resetWin(); memSave(storage, mem);

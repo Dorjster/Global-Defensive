@@ -7,10 +7,13 @@
 // the player's own CS2 install (tools/, user-maps/). Fields: gd-lineups.js. Jump = CS2's jump-throw bind. pop: true — a
 // pop-flash: it spares the thrower turned away and blinds round the corner (gd-lineups.js popFlash, checked by the test).
 // Pop-flashes named so on the site come first (up to 3 a map).
+// b12 PHYSICS (nades): six smokes that no longer matched CS2 under CS2's own spawn point / rest rule / half-tick bounces
+// (or only to the site's hand-timed air time) swapped for well-known ones that do: Mirage stairs from T roof, Dust II xbox
+// from long, Inferno top mid and CT from CT spawn / car, Overpass CT from alley and fast monster (scratch reseed.mjs).
 export const SEEDS = {
  "mirage": [
-  {"id":"connector-smoke-from-t-spawn2","name":"Connector Smoke From T Spawn2","kind":"smoke","button":"left","move":"jump","pos":"setpos 1422.972412 36.468750 -103.968750;setang -20.845133 -158.576462 0.000000","place":"Middle","land":[-626.545,-868.719,-261.969],
- "air":5.9,"src":"https://www.cs2util.com/mirage/smoke/connector-smoke-from-t-spawn2"},
+  {"id":"stairs-smoke-from-troof","name":"Stairs Smoke From Troof","kind":"smoke","button":"both","move":"jump","pos":"setpos 813.885132 -1550.067871 -44.968750;setang -3.552863 178.614059 0.000000","place":"BombsiteA","land":[-484.69,-1518.659,-37.969],
+ "air":4.2,"src":"https://www.cs2util.com/mirage/smoke/stairs-smoke-from-troof"},
   {"id":"fast-connector-smoke-from-t-spawn","name":"Fast Connector Smoke from T Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos 1389.457764 70.968750 -103.968750;setang -20.370163 -157.325012 0.000000","place":"Middle","land":[-634.556,-884.86,-253.969],
  "air":5.9,"src":"https://www.cs2util.com/mirage/smoke/fast-connector-smoke-from-t-spawn"},
   {"id":"b2-defense-smoke","name":"B2 Defense Smoke","kind":"smoke","button":"right","move":"stand","pos":"setpos -1897.032227 422.968750 -25.988403;setang 16.543762 -178.261459 0.000000","place":"BombsiteB","land":[-2114.899,416.083,-140.625],
@@ -46,8 +49,8 @@ export const SEEDS = {
  "air":null,"src":"https://www.cs2util.com/dust2/smoke/ct-spawn-smoke-from-xbox"},
   {"id":"a-ramp-smoke","name":"A Ramp Smoke","kind":"smoke","button":"left","move":"stand","pos":"setpos 992.712097 2545.303711 160.266571;setang -16.078556 6.193535 0.000000","place":"BombsiteA","land":[1256.936,2595.941,126.503],
  "air":3.2,"src":"https://www.cs2util.com/dust2/smoke/a-ramp-smoke"},
-  {"id":"ct-spawn-smoke-from-a-site-pit","name":"CT Spawn Smoke From A Site Pit 1","kind":"smoke","button":"left","move":"jump","pos":"setpos 969.842407 734.246216 71.022530;setang -18.425047 142.702393 0.000000","place":"CTSpawn","land":[-187.522,2192.267,-123.666],
- "air":null,"src":"https://www.cs2util.com/dust2/smoke/ct-spawn-smoke-from-a-site-pit"},
+  {"id":"xbox-smoke-from-long","name":"Xbox smoke from long","kind":"smoke","button":"left","move":"jump","pos":"setpos 824.274841 808.032593 110.871246;setang 0.640108 159.957138 0.000000","place":"Middle","land":[-308.569,1406.658,-26.8],
+ "air":4,"src":"https://www.cs2util.com/dust2/smoke/xbox-smoke-from-long"},
   {"id":"ct-long-cut-off-smoke","name":"CT Long Cut-off Smoke","kind":"smoke","button":"left","move":"stand","pos":"setpos 1004.970398 2304.832031 81.214508;setang -12.890932 -49.095245 0.000000","place":"LongA","land":[1416.383,1373.182,-9.372],
  "air":3.4,"src":"https://www.cs2util.com/dust2/smoke/ct-long-cut-off-smoke"},
   {"id":"mid-xbox-smoke-from-ct-mid","name":"Mid XBox Smoke From CT Mid","kind":"smoke","button":"left","move":"stand","pos":"setpos -337.030701 2423.886475 -27.578003;setang -21.000351 -101.632050 0.000000","place":"Middle","land":[-404.891,1205.485,-109.94],
@@ -73,14 +76,14 @@ export const SEEDS = {
  "air":7,"src":"https://www.cs2util.com/inferno/smoke/banana-t-ramp-smoke-from-ct-spawn"},
   {"id":"moto-smoke-from-boiler","name":"Moto Smoke From Boiler","kind":"smoke","button":"left","move":"stand","pos":"setpos 1290.403564 307.031555 193.371246;setang -44.814632 21.080427 0.000000","place":"BombsiteA","land":[2229.416,829.162,156.505],
  "air":6.1,"src":"https://www.cs2util.com/inferno/smoke/moto-smoke-from-boiler"},
-  {"id":"bottom-mid-smoke-from-ct-spawn","name":"Bottom Mid Smoke From CT Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos 2035.970947 1914.969238 201.568634;setang -38.680489 -158.753464 0.000000","place":"Banana","land":[131.348,1048.125,86.468],
- "air":7.1,"src":"https://www.cs2util.com/inferno/smoke/bottom-mid-smoke-from-ct-spawn"},
+  {"id":"mid-smoke-from-ct-spawn","name":"Top Mid Smoke From CT Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos 2552.312744 2193.123779 201.033737;setang -25.502487 -126.112991 0.000000","place":"Middle","land":[1047.6,556.644,103.246],
+ "air":6.5,"src":"https://www.cs2util.com/inferno/smoke/mid-smoke-from-ct-spawn"},
   {"id":"pit-smoke-from-mid","name":"Pit Smoke From Mid","kind":"smoke","button":"left","move":"crouch","pos":"setpos 617.061523 -264.968262 153.031250;setang -54.932327 13.960412 0.000000","place":"BombsiteA","land":[2201.123,70.481,124.308],
  "air":6.6,"src":"https://www.cs2util.com/inferno/smoke/pit-smoke-from-mid"},
   {"id":"bottom-mid-faze-smoke","name":"Bottom Smoke FAZE Smoke","kind":"smoke","button":"left","move":"jump","pos":"setpos 2214.049072 1926.969849 200.876923;setang -25.597467 -140.691254 0.000000","place":"Middle","land":[240.28,589.937,82.879],
  "air":6.5,"src":"https://www.cs2util.com/inferno/smoke/bottom-mid-faze-smoke"},
-  {"id":"ct-boost-smoke-from-half-wall","name":"CT & Boost Smoke From Half Wall","kind":"smoke","button":"both","move":"jump","pos":"setpos 423.748749 1761.960693 197.871216;setang -13.167546 63.484497 0.000000","place":"","land":[1031.988,2637.534,244.353],
- "air":4.4,"src":"https://www.cs2util.com/inferno/smoke/ct-boost-smoke-from-half-wall"},
+  {"id":"ct-smoke-from-car","name":"CT Smoke From Car","kind":"smoke","button":"left","move":"jump","pos":"setpos 340.361420 2020.982178 199.871170;setang -12.619629 46.975891 0.000000","place":"Ruins","land":[1592.198,2799.675,126.032],
+ "air":5.4,"src":"https://www.cs2util.com/inferno/smoke/ct-smoke-from-car"},
   {"id":"pit-smoke-from-boiler","name":"Pit Smoke From Boiler","kind":"smoke","button":"left","move":"jump","pos":"setpos 1291.616943 307.031647 193.371246;setang 4.702521 -41.742809 0.000000","place":"BombsiteA","land":[2089.424,5.772,125.972],
  "air":4.8,"src":"https://www.cs2util.com/inferno/smoke/pit-smoke-from-boiler"},
   {"id":"banana-pop-flash-from-sandbags","name":"Banana Pop Flash From Sandbags","kind":"flash","button":"both","move":"stand","pos":"setpos 748.048706 1880.028320 202.820068;setang -58.377182 177.377060 0.000000","place":"Banana","land":[417.183,1900.764,422.259],
@@ -173,10 +176,10 @@ export const SEEDS = {
  "overpass": [
   {"id":"barrels-pillar-smoke-from-tracks","name":"Barrels Pillar Smoke From Tracks","kind":"smoke","button":"left","move":"stand","pos":"setpos -612.821350 -1084.552612 103.920807;setang -29.992607 99.209198 0.000000","place":"BombsiteB","land":[-859.134,247.82,102.031],
  "air":4,"src":"https://www.cs2util.com/overpass/smoke/barrels-pillar-smoke-from-tracks"},
-  {"id":"bridge-smoke-from-water","name":"Bridge Smoke From Water","kind":"smoke","button":"left","move":"stand","pos":"setpos -1559.970947 -1087.843628 68.206306;setang -27.115198 96.084541 0.000000","place":"Walkway","land":[-1770.475,-198.456,134.031],
- "air":3.6,"src":"https://www.cs2util.com/overpass/smoke/bridge-smoke-from-water"},
-  {"id":"heaven-smoke-from-water2","name":"heaven-smoke-from-water2","kind":"smoke","button":"left","move":"stand","pos":"setpos -1559.972900 -729.448853 108.109482;setang -31.020065 98.529083 0.000000","place":"UnderA","land":[-1769.553,609.946,262.031],
- "air":3.5,"src":"https://www.cs2util.com/overpass/smoke/heaven-smoke-from-water2"},
+  {"id":"ct-smoke-from-alley","name":"CT Smoke From Alley","kind":"smoke","button":"left","move":"jump","pos":"setpos -674.123169 -2023.703613 212.108139;setang -19.580383 115.688538 0.000000","place":"Walkway","land":[-1801.923,-167.667,134.031],
+ "air":5.7,"src":"https://www.cs2util.com/overpass/smoke/ct-smoke-from-alley"},
+  {"id":"fast-monster-smoke-from-ct-spawn","name":"Fast Monster Smoke From CT Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos -2116.467285 993.140259 548.031250;setang -16.362522 -49.453281 0.000000","place":"Canal","land":[-485.514,-622.935,13.883],
+ "air":7.1,"src":"https://www.cs2util.com/overpass/smoke/fast-monster-smoke-from-ct-spawn"},
   {"id":"heaven-smoke-from-water","name":"Heaven Smoke From Water","kind":"smoke","button":"left","move":"stand","pos":"setpos -1731.968872 -704.031189 163.871246;setang -23.100071 88.436516 0.000000","place":"Water","land":[-1705.474,556.983,262.031],
  "air":3,"src":"https://www.cs2util.com/overpass/smoke/heaven-smoke-from-water"},
   {"id":"mid-toilets-smoke-from-fountain","name":"mid-toilets-smoke-from-fountain","kind":"smoke","button":"left","move":"stand","pos":"setpos -2378.965332 -2223.565186 539.880615;setang -17.315180 102.878365 0.000000","place":"LowerPark","land":[-2715.48,-948.382,438.031],

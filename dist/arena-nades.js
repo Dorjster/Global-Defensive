@@ -67,7 +67,7 @@ export const NADES = {
   // molotov on the first floor it hits, or bursts after 2 s in the air)
   // HE (weapons.vdata weapon_hegrenade): m_nDamage 99, m_flRange 350 (the blast's reach, HU), m_flArmorRatio 1.2 → ap
   // .6 (half the ratio through kevlar, as every gun's `ap` in weapons-data.js).
-  he: { id: 'he', name: 'HE Grenade', kind: 'nade', price: 300, fuse: 1500, dmg: 99, radius: 350 * HU, ap: .6 },
+  he: { id: 'he', name: 'HE Grenade', kind: 'nade', price: 300, fuse: 1500, think: 200, dmg: 99, radius: 350 * HU, ap: .6 },
   flash: { id: 'flash', name: 'Flashbang', kind: 'nade', price: 200, fuse: 1500, think: 200, radius: 2000 * HU },   // (think: v53 S2 — it pops on the first 0.2 s think after the fuse, 1.609 s: goesOff)
   smoke: { id: 'smoke', name: 'Smoke Grenade', kind: 'nade', price: 300, fuse: 1500, radius: 164 * HU, lasts: 18000, maxAir: 12000 },   // (CS2's cloud is 144 units round, about 150 high; here 30 % more ground (164 round) and 30 % more height, as asked)
   // Decoy ($50, m_nPrice): goes off once it rests like a smoke (12 s at the latest), then DECOY below.
@@ -106,6 +106,7 @@ export const GRAVITY = 320 * HU, THROW = 675 * HU, BOUNCE = .45, R = .35;
 // takes there is our approximation, not a known Source rule (the box with edge crosses never an answer: 206; the box with
 // the ball's direction at an edge: 187). Settle it with demo data (tools/cs2-nade-demo.mjs), then flip the default.
 export const NADE_BOX = 2 * HU;
+export const SPAWN_BACK = 6 * HU;   // (b12: CS2's spawn 6 u back from the throw trace's end — throwStart)
 export let NADE_HULL = 'ball', NADE_H = R, NADE_HR = R;   // (NADE_H: the hull's reach from a surface; NADE_HR: the r handed to nadeMesh.contact — negative: the box)
 export function setNadeHull(k) { NADE_HULL = k === 'box' ? 'box' : 'ball'; NADE_H = NADE_HULL === 'box' ? NADE_BOX : R; NADE_HR = NADE_HULL === 'box' ? -NADE_BOX : R; }
 // v53: the grenades' fixed tick — CS2's 64 Hz (1/64 s = 15.625 ms, exact in binary) — and the eye a throw starts from:
@@ -114,6 +115,9 @@ export function setNadeHull(k) { NADE_HULL = k === 'box' ? 'box' : 'ball'; NADE_
 // 64.062561), crouched 46.04 HU (CS:GO's VEC_DUCK_VIEW 46.044968 as CS2 networks it — no crouched getpos line or data
 // file in the install to measure it from: not verified here), in between with the duck.
 export const NADE_HZ = 64, NADE_DT = 1 / NADE_HZ, NADE_MS = 1000 / NADE_HZ;
+// b12 PHYSICS (nades): CS2 moves a grenade in two half-tick substeps (1/128 s) a tick (WEB: memorin.app/mechanics/grenade-
+// gravity, "CAPTURE-VERIFIED") — so a bounce resolves once a half tick (stepNade's tk), not once a tick (Source's PhysicsToss).
+export const NADE_SUB_HZ = 128;
 export const NADE_EYE = { stand: 64.0626 * HU, duck: 46.045 * HU };
 export const throwEye = duck => NADE_EYE.stand + (NADE_EYE.duck - NADE_EYE.stand) * Math.max(0, Math.min(1, +duck || 0));
 export const STRENGTH = { long: 1, medium: .5, short: .25 };   // (kept for old saves / validation)
@@ -144,6 +148,11 @@ export function launch(a, o = null) {   // (o: v53 S2 — into this object inste
 // swept from the eye itself — down to the hand, then out along the throw: a surface crossed on the way (a wall, a low
 // ceiling, a railing; one-faced CS2 walls too; a shut door, a whole crate, an intact pane) stops it NADE_H short (the hull's reach), then it steps back along the way until the
 // grenade touches nothing — a grenade never starts inside or behind a wall.
+// b12 PHYSICS (nades): then SPAWN_BACK (6 u) back along the throw — CS2 spawns the grenade at the 22 u hull trace's end
+// minus 6 u along the forward vector, 16 u out when nothing is in the way (WEB: memorin.app/mechanics/grenade-throw,
+// reverse-engineered from CS2's server and demos). CHECKED on CS2's own recorded flashbang pops (tests/fixtures/
+// cs2-lineups-public.json, 66 standing / jump flashes): the pop point lies on our flight to a median 0.9 HU standing, 2 HU
+// jumping (22 u: 5.5 / 5.4 HU, always ~4.4 HU short along the throw); smokes within 32 HU of CS2's rest 147 → 153 of 297.
 export function throwStart(a, boxes = null, bounds = null, o = null) {   // (o: v53 S2 — into this object, allocation-free)
   TSA.dx = a.dx; TSA.dy = a.dy; TSA.dz = a.dz; const v = launch(TSA, TSV), n = Math.hypot(v.vx, v.vy, v.vz) || 1, dx = v.vx / n, dy = v.vy / n, dz = v.vz / n;
   const x = num(a.x), ey = num(a.y) || EYE, y = ey + ((POWER[a.strength] ?? 1) * 12 - 12) * HU, z = num(a.z);
@@ -153,9 +162,10 @@ export function throwStart(a, boxes = null, bounds = null, o = null) {   // (o: 
   // alone started a throw 16 HU from a shut door on its far side.)
   if (M) { const mv = boxes.movers, drop = ey - y, reach = (w, wm, L) => Math.min(w <= 1 ? w * L - NADE_H : Infinity, wm <= 1 ? wm * L - 1e-3 : Infinity);
     if (drop > 1e-6) { const d = reach(meshFirst(M, x, ey, z, x, y, z), moverFirst(mv, x, ey, z, x, y, z, true, NADE_H), drop); if (d < Infinity) return backOff(boxes, bounds, x, ey, z, 0, -1, 0, d, o); }   // (something between the eye and the hand: from the eye, short of it)
-    const ex = x + dx * t, ey2 = y + dy * t, ez = z + dz * t; return backOff(boxes, bounds, x, y, z, dx, dy, dz, Math.min(t, reach(meshFirst(M, x, y, z, ex, ey2, ez), moverFirst(mv, x, y, z, ex, ey2, ez, true, NADE_H), t)), o); }
+    const ex = x + dx * t, ey2 = y + dy * t, ez = z + dz * t, r = Math.min(t, reach(meshFirst(M, x, y, z, ex, ey2, ez), moverFirst(mv, x, y, z, ex, ey2, ez, true, NADE_H), t)) - SPAWN_BACK;   // (b12: the trace's end less CS2's 6 u)
+    return r >= 0 ? backOff(boxes, bounds, x, y, z, dx, dy, dz, r, o) : pt(o, x + dx * r, y + dy * r, z + dz * r); }   // (a wall nearer than 6 u: CS2's spawn lies behind the hand, on the thrower's side)
   if (boxes) for (let s = 2 * HU; s <= t; s += 2 * HU) if (solid(boxes, bounds, x + dx * s, y + dy * s, z + dz * s)) { t = Math.max(0, s - 2 * HU - R); break; }
-  return pt(o, x + dx * t, y + dy * t, z + dz * t); }
+  t -= SPAWN_BACK; return pt(o, x + dx * t, y + dy * t, z + dz * t); }
 const TSA = { dx: 0, dy: 0, dz: 0, strength: 'long' }, TSV = { vx: 0, vy: 0, vz: 0 }, pt = (o, x, y, z) => { if (!o) return { x, y, z }; o.x = x; o.y = y; o.z = z; return o; };
 // From (x, y, z), `t` along (dx, dy, dz) at most: the furthest point where the ball touches nothing, stepping back R/2
 // at a time (the start itself at worst).
@@ -254,6 +264,12 @@ function meshFirst(M, ax, ay, az, bx, by, bz, sightOnly = false) {
 // — FITTED to tests/fixtures/cs2-lineups-public.json, not CS2 files). Speed is capped at Source's sv_maxvelocity
 // (3500 u/s). Falling VOID_DEPTH under the map's lowest triangle marks g.void (out of the world); numbers gone non-
 // finite mark g.bad. Allocation-free. Returns true when it hit a floor; lastNy: the most upward-facing surface hit.
+// b12 PHYSICS (nades) — CS2's rest rule for a thrown grenade (WEB: memorin.app/mechanics/grenade-bounce, CS2 server
+// build 1.41.6.8 reverse-engineered, 983 recorded bounces on Mirage / Dust II): after a bounce slower than 20 u/s it stops;
+// on a surface whose normal points up more than 0.1 (any floor or slope, not only Source's 0.7) it is at rest there and
+// then. Off a wall (n.z ≤ 0.1) it only stops and drops (Source: never at rest on a wall). STOP (Source's 30 u/s) stays for
+// the bodies and the dropped items (gd-drop-phys / b11 DROP). Public lineups: neutral (152 → 152 of 297 within 32 HU).
+const NADE_STOP = 20 * HU, REST_NY = .1;
 const STOP = 30 * HU, SUB = R * .8, N = new Float64Array(3), DIRS = [], GLASS_KEEP = .4, MAX_V = 3500 * HU, VOID_DEPTH = 64 * HU, STILL = 1;
 let lastNy = -1, probe = null;
 // Tests: a function called after each substep a flight moves (g, and where it was: ox, oy, oz) — the sweep test checks
@@ -286,6 +302,7 @@ function bodyHit(bodies, thrower, x, y, z) {
 // grenade's 0.45 (GetGrenadeElasticity) × the surface's 1.0 (0.3 off a player: PLAYER_BOUNCE), clamped to 0.9. Then on a
 // floor (normal up > 0.7) at rest once the speed² is under 30² (a player is no floor — IsStandable — so off a body it is
 // only stopped); off a wall that slow it is stopped (and drops). Returns true on a floor.
+// (b12: since PHYSICS nades, one a 1/128 s half tick — CS2's substep, NADE_SUB_HZ; the text below is Source's.)
 // ONE full reflection a 1/64 s tick (full): Source traces a tick's move once and resolves that one impact; on a floor the
 // rest of the tick is a PhysicsPushEntity at the reflected velocity, which stops at whatever it meets without touching
 // the velocity. So a later touch in the same tick (full false: our substeps meet the floor again) only pushes it out
@@ -301,7 +318,8 @@ function bounce(g, nx, ny, nz, keep, full = true, body = false) {
     g.vx = tx * k - g.e * d * nx; g.vy = ty * k - g.e * d * ny; g.vz = tz * k - g.e * d * nz; }
   else { g.vx = (g.vx - 2 * d * nx) * keep; g.vy = (g.vy - 2 * d * ny) * keep; g.vz = (g.vz - 2 * d * nz) * keep; }
   reflected = true;
-  const sp = Math.hypot(g.vx, g.vy, g.vz); if (ny > .7 && !body) { if (sp < STOP) { g.vx = g.vy = g.vz = 0; g.rest = true; } return true; }
+  const sp = Math.hypot(g.vx, g.vy, g.vz); if (g.mu === undefined && !body) { if (sp < NADE_STOP) { g.vx = g.vy = g.vz = 0; if (ny > REST_NY) g.rest = true; } return ny > .7; }   // (b12: CS2's rest — below)
+  if (ny > .7 && !body) { if (sp < STOP) { g.vx = g.vy = g.vz = 0; g.rest = true; } return true; }
   if (sp < STOP) { g.vx = g.vy = g.vz = 0; if (g.mu !== undefined && !body && ++g.wedge >= 4) g.rest = true; } return false; }   // (b11 DROP: an item stopped against a steep face tick after tick — wedged in a groove — is at rest there, not hopping in place to the toss's end)
 // The last contact (the host's development log of a grenade that went wrong: nadesTick → NADE_LOG).
 const LC = new Float64Array(7); let lcSet = false;
@@ -318,7 +336,7 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
   let rk = -1;   // (the tick of this step's last full reflection)
   const sx = g.x, sy = g.y, sz = g.z;   // (b11 DROP: where a dropped item began this step — see the end)
   for (let s = 0; s < n; s++) {
-    const ox = g.x, oy = g.y, oz = g.z, tk = Math.floor(s * h * NADE_HZ + 1e-9);   // (tk: which 1/64 s tick of this step the substep starts in — one full reflection each, bounce)
+    const ox = g.x, oy = g.y, oz = g.z, tk = Math.floor(s * h * NADE_SUB_HZ + 1e-9);   // (tk: which 1/64 s tick of this step the substep starts in — one full reflection each, bounce)
     const gh = grav * h, x = g.x + g.vx * h, y = g.y + (g.vy - gh * .5) * h, z = g.z + g.vz * h; g.vy -= gh;   // (half the step's gravity before the move, half after: Source's PhysicsAddGravityMove — the exact arc, whatever the step; g.grav: a dropped gun falls at the full 800)
     if (propHit !== null && g.kind && propHit(x, y, z, R, g, PROP_N)) { const nx = PROP_N[0], ny = PROP_N[1], nz = PROP_N[2]; let px = x + nx * PROP_N[3], py = y + ny * PROP_N[3], pz = z + nz * PROP_N[3];   // (v53 PROPS: off a physics prop — pushed by the host's own flight only)
       if (M && meshFirst(M, ox, oy, oz, px, py, pz) <= 1) { px = ox; py = oy; pz = oz; }
@@ -400,7 +418,15 @@ const goesOff = (g, hitFloor, age) => { const N = NADES[g.kind]; return isFire(g
 // of CS2's own flashbang lineups (www.cs2util.com: setpos/setang + CS2's recorded pop point, effectPosition — 7 maps,
 // standing, crouched and jump-throws) against these flights: the pop point lies on the flight at step 103 (median miss
 // 5.8 HU; step 96 = 1.5 s: 30+ HU short of it on every one). scratchpad s2/tools/flashstep.mjs; tests/gd-lineups.mjs.
-const thinkStep = N => Math.ceil((Math.floor(N.fuse / N.think + 1e-9) + 1) * N.think / NADE_MS - 1e-9);
+// b12 PHYSICS (nades): one step later — step 104 (1.625 s from the spawn). With CS2's spawn point (throwStart's
+// SPAWN_BACK) and its jump-throw latch (cs2Release) CS2's recorded pop points lie on our flights at step 104: median
+// 0.9 HU standing (33 of 35 within 8 HU), 2.1 HU jumping (26 of 31), the crouched one 0.2 HU; at step 103 5.4 / 10.3 HU
+// (MEASURED on tests/fixtures/cs2-lineups-public.json — WEB data, not CS2 files: the think's moment is 1.6 s, CS2 runs it
+// a tick after the 64 Hz step holding it; why exactly is not known).
+// b12 PHYSICS (nades): the HE too (think: 200) — SDK: CBaseCSGrenadeProjectile::DangerSoundThink, the 0.2 s think that
+// detonates once curtime > m_flDetonateTime, is the HE's and the flashbang's alike (both SetDetonateTimerLength(1.5)); the
+// flash's measured 1.6 s pop is that think, so the HE goes off on the same step 104. No CS2 HE recording to check it on.
+const thinkStep = N => Math.ceil((Math.floor(N.fuse / N.think + 1e-9) + 1) * N.think / NADE_MS - 1e-9) + 1;
 // ── v53: the one fixed-step stepper (host, client copy, preview — see the top of this file) ──
 // nadeStep: one CS2 tick of a flight (stepNade over exactly NADE_DT; g.n counts them). Returns true on a floor.
 export function nadeStep(g, boxes, bounds, bodies = null) { const hit = stepNade(g, boxes, bounds, NADE_DT, bodies); g.n = (g.n || 0) + 1; return hit; }
@@ -447,13 +473,14 @@ export function lookDir(pitch, yaw, out = { dx: 0, dy: 0, dz: 0 }) { const cp = 
 // in the air (a jump-throw, a.jt, or any vertical speed): a free fall under the movement's 800 u/s²; on the ground:
 // on at its speed (approximation: no friction over the 0.1 s — a throw just after letting go of the keys goes ≤ 2 HU
 // too far). Used by the host's throwNade and by simThrow (the preview, the client's copy, tests): one rule for all.
+// (b12: the next three lines are the v53 history — THROW_DELAY is now CS2's 7 ticks, a jump-throw CS2's 0.1 s latch: below.)
 // THROW_DELAY is MEASURED, not read (the server code is not in the install): 27 of CS2's own jump-throw flashbang
 // lineups (www.cs2util.com: getpos + CS2's recorded pop point, 6 maps) fit best at 0.104 s after the take-off (mean
 // miss 5.2 HU, height bias 0); 0.1 s: 7.1 HU, 7 ticks (0.109 s): 7.8 HU; the take-off itself (no delay): 60–1400 HU off.
 // scratchpad s2/tools/fitjump*.mjs, flashpath.mjs. Allocation-free: into REL (reused — read at once by the caller).
 // WHEN (v53 S2 review): the grenade is MADE at the end of the delay, not at the release — the client sends the throw
 // THROW_DELAY after the release moment (arena-ui.js throwNade), so the host's g.at (its arrival) is CS2's spawn moment
-// and a flash pops 1.609 s after it = 1.713 s after the click (CS2: the 0.1 s delay + the first think after 1.5 s).
+// and a flash pops 104 steps (1.625 s) after it (b12: thinkStep).
 // COLLISION during the delay (v53 S2 review; boxes given — the host, the preview, the client copy all pass the map's):
 // the body meets the map as the movement would, in REL_K sub-steps: across, the eye's level path stops the body's
 // radius (16 HU) short of a wall (and the body stops there); rising, the head (the hull's top, 72 HU over the feet:
@@ -461,10 +488,20 @@ export function lookDir(pitch, yaw, out = { dx: 0, dy: 0, dz: 0 }) { const cp = 
 // the feet (the standing eye's height under the eye) land on a floor and it stops there. Without it a jump-throw under
 // an 82-HU ceiling started the grenade above the ceiling. Approximation: the grenade mesh stands in for the player's
 // collision (no player clips; the eye's ray, not the whole hull); a crouched fall lands by the standing eye height.
-export const THROW_DELAY = .104; const JUMP_G = 800 * HU, REL = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, vx: 0, vy: 0, vz: 0, strength: 'long', jt: 0 };
+// b12 PHYSICS (nades) — CS2's own timing (WEB: memorin.app/mechanics/jump-throw, reverse-engineered from CS2's server
+// build 1.41.6.8 and checked on demos), replacing the fitted 0.104 s:
+//  · A throw is made 7 ticks after the release (0.1 s, both clocks tick-quantized: THROW_DELAY = 7/64 s), from the
+//    thrower's pose THEN.
+//  · A jump-throw (a.jt: a jump and a release within CS2's window — arena-move.js resolveThrow) uses the pose CS2 latches
+//    JT_LATCH = 0.1 s after the jump, sub-tick exact: the take-off moved on 0.1 s under 800 u/s² from 298.86838 u/s up —
+//    the jump impulse 301.99338 less half a 128 Hz gravity step (JT_HALF, 3.125 u/s) — so 218.86838 u/s up at the latch
+//    (demos: 218.658 / 218.888 / 218.888); a crouched jump-throw latches JT_HALF faster (221.99, 24 demo throws: a.jd).
+//    CHECKED on CS2's recorded jump-flash pops (66 public flashes): 30 of 31 jump flashes within 16 HU, median 2.1 HU.
+export const THROW_DELAY = 7 / 64, JT_LATCH = .1, JT_HALF = 800 / 256 * HU; const JUMP_G = 800 * HU, REL = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, vx: 0, vy: 0, vz: 0, strength: 'long', jt: 0 };
 const REL_K = 8, HEAD_GAP = 72 * HU - NADE_EYE.stand, BODY_GAP = 16 * HU;
 export function cs2Release(a, d = THROW_DELAY, boxes = null, bounds = null) {
-  let x = num(a.x), y = num(a.y), z = num(a.z), vx = num(a.vx), vy = num(a.vy), vz = num(a.vz), air = !!a.jt || vy !== 0;
+  if (a.jt) d = JT_LATCH;   // (b12: a jump-throw — CS2's latch, 0.1 s after the jump, whenever the release came in its window)
+  let x = num(a.x), y = num(a.y), z = num(a.z), vx = num(a.vx), vy = num(a.vy) - (a.jt && !a.jd ? JT_HALF : 0), vz = num(a.vz), air = !!a.jt || vy !== 0;
   REL.dx = a.dx; REL.dy = a.dy; REL.dz = a.dz; REL.strength = a.strength; REL.jt = a.jt ? 1 : 0;
   if (!boxes) { REL.x = x + vx * d; REL.z = z + vz * d; REL.vx = vx; REL.vz = vz;
     if (air) { REL.y = y + vy * d - JUMP_G / 2 * d * d; REL.vy = vy - JUMP_G * d; } else { REL.y = a.y; REL.vy = vy; }
@@ -487,7 +524,7 @@ export function throwPacket(s, out = null) {   // (out: v53 S2 — into this obj
   const d = lookDir(num(s.pitch), num(s.yaw), out ? TPD : undefined), P = out || {};
   P.x = num(s.x); P.y = num(s.y) + throwEye(s.duck); P.z = num(s.z); P.dx = d.dx; P.dy = d.dy; P.dz = d.dz; P.vx = num(s.vx); P.vy = num(s.vy); P.vz = num(s.vz);
   P.strength = POWER[s.strength] !== undefined ? s.strength : 'long'; P.pitch = num(s.pitch); P.yaw = num(s.yaw); P.frac = Math.max(0, Math.min(1, num(s.frac)));
-  if (s.jt) P.jt = 1; else if (out) P.jt = 0; return P; }
+  if (s.jt) P.jt = 1; else if (out) P.jt = 0; if (s.jt && num(s.duck) >= .5) P.jd = 1; else if (out) P.jd = 0; return P; }   // (jd: b12 — a crouched jump-throw: cs2Release)
 const TPD = { dx: 0, dy: 0, dz: 0 };
 // The living, for grenades (bodies to bounce off, blasts, flashes, fire): players at their pose — feet = the eye less
 // its height over them (e: pose.ey, from the client's true feet, lan/room.mjs; else CS2's eye, 64 HU standing / 46

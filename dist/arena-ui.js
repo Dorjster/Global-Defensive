@@ -5,7 +5,7 @@ import { gdPresetNow } from './gd-preset.js';   // (v53 stage 6: Low / Very Low 
 import { ARENA_MAPS, MAP_LIST, mapOffered, inBuyZone as buyZoneAt, mapFileOf } from './arena-maps.js';
 import { userMapList } from './user-maps.js'; import { progressText } from './load-progress.js';
 import { fx as recFx, play as playSound } from './sound-bank.js';
-import { gdPlay, gdEvent, gdRoundSounds, nadeVoEvent, radioVoEvent, gdPrewarmed } from './gd-sounds.js';   // (Global Defensive's sound events: CS2's when the room has them — gd-sounds.js)
+import { gdPlay, gdEvent, gdRoundSounds, nadeVoEvent, radioVoEvent, gdPrewarmed, clipPlace } from './gd-sounds.js';   // (Global Defensive's sound events: CS2's when the room has them — gd-sounds.js)
 import { playClipAt } from './fp-sounds.js';
 import { ARENA } from './facility-layout.js';
 import { WEAPONS, KNIVES, weaponById, ARMOR, hitDamage, defaultPistol, NADE_ORDER, nadeRefusal, nadeSideRefusal, reserveFor, reserveModeOf } from './weapons-data.js';   // (reserveFor / reserveModeOf: v53 RESERVE)
@@ -21,7 +21,7 @@ import { weaponModel, groundRest } from './weapon-models.js';
 import { createBombLights } from './gd-c4-back.js';   // (v53 DETAILS: the planted bomb's red flash and the dropped bomb's yellow blink, CS2's particles)
 import { NADES, stepNade, TOSS_DT, TOSS_GRAVITY, THROW_DELAY, tossState } from './arena-nades.js';
 import { createC4WaveView } from './gd-c4-wave-view.js';   // (b9: the C4's explosion wave, the red death screen, the shockwave sounds)
-import { dropSpin, spinTime } from './gd-drop-phys.js';   // (b5 DROP: the item's tumble — the same on every screen, from its id)   // (THROW_DELAY: v53 S2)
+import { dropSpin, spinTime, DROP, tumbleStart, tumbleQuat, restShape, liftOf, lowPoint, qRot, qMul, qConj, qAxis, toppleCurve, toppleAt, TOPPLE_DT } from './gd-drop-phys.js';   // (b12 DROP: the 3D tumble, touch-down and topple)   // (b5 DROP: the item's tumble — the same on every screen, from its id)   // (THROW_DELAY: v53 S2)
 import { replay } from './phys-smooth.js';   // (a dropped gun's toss drawn between its steps)
 import { FINISHES, STICKERS, STICKER_IDS, stickerSlots, wearName, skinTitle, SKIN_SLOTS, groundSkin, hasCatalog, isCs2, lookKey as skinLookKey } from './skins.js';
 import { finishSwatch, skinObject, unskinObject } from './skin-render.js';
@@ -708,7 +708,15 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   const groundMeshes = new Map(); let groundSrev = -1, groundKey = -1, pickAt = 0; const tried = new Map();
   // (b5 DROP: it.tn = [nx, nz], the floor's tilt under it — stairs, a slope: the lying pose turned onto that plane and
 // lifted along its normal, so it lies on the floor there rather than level with an end in the air or in the step)
-let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rotation.set(r.x, it.yaw || 0, r.z, 'YXZ'); const tn = it.tn, nx = tn ? +tn[0] || 0 : 0, nz = tn ? +tn[1] || 0 : 0;
+// b12 DROP: the host's rest pose in 3D (it.q: which face, turned however it landed, on the floor's tilt) — lifted along the
+// floor's normal by this model's own lowest point in that pose (its unturned box: groundRest c / hs; the host's shape's
+// rest faces and can axis). Older rooms (no it.q): the largest-face pose at it.yaw, as before.
+const shapeOf = item => { const r = groundRest(item); if (r.shape) return r.shape; const S = restShape(item, weaponById(item)?.kind); return r.shape = r.c && r.hs ? { c: r.c, h: r.hs, ax: S.ax, cyl: S.cyl } : S; };
+const RQ = [0, 0, 0, 1], RN = [0, 1, 0], UP3 = [0, 1, 0];
+let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.length === 4) { const tn = it.tn, nx = tn ? +tn[0] || 0 : 0, nz = tn ? +tn[1] || 0 : 0, ny = Math.sqrt(Math.max(0, 1 - nx * nx - nz * nz));
+    m.quaternion.set(+it.q[0] || 0, +it.q[1] || 0, +it.q[2] || 0, Number.isFinite(+it.q[3]) ? +it.q[3] : 1).normalize(); RQ[0] = m.quaternion.x; RQ[1] = m.quaternion.y; RQ[2] = m.quaternion.z; RQ[3] = m.quaternion.w; RN[0] = nx; RN[1] = ny; RN[2] = nz;
+    const l = liftOf(shapeOf(it.item), RQ, RN); m.position.set(it.x + nx * l, (it.y || 0) + ny * l, it.z + nz * l); return; }
+  const r = groundRest(it.item); m.rotation.set(r.x, it.yaw || 0, r.z, 'YXZ'); const tn = it.tn, nx = tn ? +tn[0] || 0 : 0, nz = tn ? +tn[1] || 0 : 0;
   if (!nx && !nz) { m.position.set(it.x, (it.y || 0) + r.lift, it.z); return; }
   const ny = Math.sqrt(Math.max(0, 1 - nx * nx - nz * nz)); QT ??= m.quaternion.clone(); { const w = 1 + ny, L = Math.hypot(w, nz, nx) || 1; QT.set(nz / L, 0, -nx / L, w / L); } m.quaternion.premultiply(QT);   // (up → n: about up × n)
   m.position.set(it.x + nx * r.lift, (it.y || 0) + ny * r.lift, it.z + nz * r.lift); };
@@ -718,9 +726,9 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
     if (k === groundKey) return; groundKey = k;
     const live = new Set(list.map(it => it.id));
     for (const [id, m] of groundMeshes) if (!live.has(id)) { unskinObject(m); m.removeFromParent(); groundMeshes.delete(id); }   // (its painted copies released: the last user frees them)
-    for (const it of list) if (!groundMeshes.has(it.id)) { const m = weaponModel(it.item, 1); m.userData.ground = true; restOn(m, it); const sk = groundSkin(g().arena, it); m.userData.skin = sk; if (sk) skinObject(m, sk);   /* (a dropped gun keeps its owner's skin, CS2: skins.js groundSkin; shared painted copies) */ scene.group.add(m); groundMeshes.set(it.id, m);
+    for (const it of list) if (!groundMeshes.has(it.id)) { const m = weaponModel(it.item, 1); m.userData.ground = true; m.userData.gid = it.id; restOn(m, it); const sk = groundSkin(g().arena, it); m.userData.skin = sk; if (sk) skinObject(m, sk);   /* (a dropped gun keeps its owner's skin, CS2: skins.js groundSkin; shared painted copies) */ scene.group.add(m); groundMeshes.set(it.id, m);
       // Tossed (a drop, a body's gun): it flies there first — the host's own flight replayed, landing where it lies.
-      if (it.fly && hostNow() - it.at < it.fly.ms + 600) { const f = it.fly; flying.push({ m, it, g: tossState(f, true) /* the host's toss as a copy (arena-nades tossState: its bounce too; view: never switching a pane off in this client's collision — the host breaks it in the map state; the panes it broke slow this copy as they did) */, t: 0, run: Math.min(f.ms / 1000, Math.max(0, (hostNow() - it.at) / 1000)), landed: false, p: new Float64Array(6), started: false, t1: null, sp: Array.isArray(f.sp) ? { x: +f.sp[0] || 0, y: +f.sp[1] || 0, z: +f.sp[2] || 0 } : dropSpin(it.id) /* (b9: a knocked item's own spin, gd-drop-knock.js) */, b0: f.k ? groundRest(it.item) : null /* (b9: knocked where it lay — its tumble starts from its lying pose) */, w: Number.isFinite(+f.w) ? +f.w : Math.atan2(-(+f.vx || 0), -(+f.vz || 0)) }); m.position.set(f.x, f.y, f.z); m.rotation.set(0, Number.isFinite(+f.w) ? +f.w : it.yaw || 0, 0, 'YXZ'); } }   // (run: from the host's moment of the toss — on the host's clock, not when this screen heard of it)
+      if (it.fly && hostNow() - it.at < it.fly.ms + 600) { const f = it.fly; flying.push({ m, it, g: tossState(f, true) /* the host's toss as a copy (arena-nades tossState: its bounce too; view: never switching a pane off in this client's collision — the host breaks it in the map state; the panes it broke slow this copy as they did) */, t: 0, run: Math.min(f.ms / 1000, Math.max(0, (hostNow() - it.at) / 1000)), landed: false, p: new Float64Array(6), started: false, t1: null, sp: Array.isArray(f.sp) ? { x: +f.sp[0] || 0, y: +f.sp[1] || 0, z: +f.sp[2] || 0 } : dropSpin(it.id) /* (b9: a knocked item's own spin, gd-drop-knock.js) */, b0: f.k ? groundRest(it.item) : null /* (b9: knocked where it lay — its tumble starts from its lying pose) */, w: Number.isFinite(+f.w) ? +f.w : Math.atan2(-(+f.vx || 0), -(+f.vz || 0)), qs: tumbleStart(f, restShape(it.item, weaponById(it.item)?.kind)), qa: [0, 0, 0, 1] /* (b12 DROP: the tumble's start — the gun as it leaves the hand, or as it lay when knocked) */ }); m.position.set(f.x, f.y, f.z); m.rotation.set(0, Number.isFinite(+f.w) ? +f.w : it.yaw || 0, 0, 'YXZ'); } }   // (run: from the host's moment of the toss — on the host's clock, not when this screen heard of it)
     { let c4 = null; for (const it of list) if (it.item === 'c4') { c4 = it; break; } bombLights.dropped(c4 ? groundMeshes.get(c4.id) || null : null, c4?.at); }   // (v53 DETAILS: a dropped bomb blinks CS2's yellow from the host's drop moment — only when the list changes)
   }
   // Guns in the air (tossed): stepped like the host stepped them (TOSS_DT, 32 a second), drawn every frame between the
@@ -729,16 +737,31 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
   // spinning as they go; a clatter where they land.
   const flying = [], FLY_AT = { x: 0, y: 0, z: 0 }; let flyAt = 0, flyF = null;
   const tossStep = (G0, h) => { const hit = stepNade(G0, scene.boxes, scene.bounds, h), F = flyF; if (hit && F && F.t1 === null) F.t1 = F.t + h;   /* (the first touch: the tumble dies down from here — the host's t1 too) */ if (hit && F && !F.landed && (F.landed = true) && !F.it.fly.q) { const at = { x: G0.x, y: G0.y, z: G0.z }, k = weaponById(F.it.item)?.kind; if (!gdPlay(F.it.item === 'c4' ? 'c4.drop' : k === 'pistol' ? 'item.drop.pistol' : 'item.drop', { at })) recFx('bounce', { at, volume: .5, rate: .7, kind: 'effect' }); } };   // (CS2's weapon impact where it lands)
+  // b12 DROP: the topple — from the pose it touched down in (where the tumble left it) to the host's rest pose, about its
+  // lowest point (the contact edge) along gd-drop-phys toppleCurve (gravity tips it, a short rock as its face slaps down);
+  // its lowest point kept on the floor all the way. Once per landing: the two poses, the curve (a few dozen samples).
+  function toppleStart(F) { const m = F.m, it = F.it, S = shapeOf(it.item), qa = [m.quaternion.x, m.quaternion.y, m.quaternion.z, m.quaternion.w];
+    restOn(m, it); const q1 = [m.quaternion.x, m.quaternion.y, m.quaternion.z, m.quaternion.w], p1 = [m.position.x, m.position.y, m.position.z];
+    const R = qMul(q1, qConj(qa)); if (R[3] < 0) for (let k = 0; k < 4; k++) R[k] = -R[k]; const ang = 2 * Math.acos(Math.min(1, R[3])), uL = Math.hypot(R[0], R[1], R[2]), u = uL > 1e-9 ? [R[0] / uL, R[1] / uL, R[2] / uL] : [1, 0, 0];
+    const P = lowPoint(S, qa), cm = qRot(qa, S.c), rx = cm[0] - P[0], ry = cm[1] - P[1], rz = cm[2] - P[2], ell = Math.max(.2, Math.hypot(rx, ry, rz)), phi0 = Math.acos(Math.max(-1, Math.min(1, ry / ell)));
+    const curve = toppleCurve(ang, phi0, ell, Math.hypot(F.sp.x, F.sp.y, F.sp.z) * DROP.landSpin), p0 = [FLY_AT.x, Math.max(FLY_AT.y, (it.y || 0) + liftOf(S, qa, UP3)), FLY_AT.z], RP = qRot(R, P), fy = it.y || 0;   /* (b12 review: from where the flight drew it — lifted clear of the floor) */
+    F.tp = { S, qa, q1, p1, u, ang, P, curve, p0, rx: p1[0] - (p0[0] + P[0] - RP[0]), rz: p1[2] - (p0[2] + P[2] - RP[2]), y0: p0[1] - (fy + liftOf(S, qa, UP3)), y1: p1[1] - (fy + liftOf(S, q1, UP3)), fy, t: 0, end: (curve.length - 1) * TOPPLE_DT, R: [0, 0, 0, 1], q: [0, 0, 0, 1], v: [0, 0, 0] };
+    m.quaternion.set(qa[0], qa[1], qa[2], qa[3]); m.position.set(p0[0], p0[1], p0[2]); }
+  function toppleStep(F, dt) { const T = F.tp, m = F.m; T.t += dt;
+    if (T.t >= T.end) { m.quaternion.set(T.q1[0], T.q1[1], T.q1[2], T.q1[3]); m.position.set(T.p1[0], T.p1[1], T.p1[2]); return true; }
+    const th = toppleAt(T.curve, T.t), k = T.ang > 1e-6 ? th / T.ang : 1; qAxis(T.u[0], T.u[1], T.u[2], th, T.R); qMul(T.R, T.qa, T.q); m.quaternion.set(T.q[0], T.q[1], T.q[2], T.q[3]); qRot(T.R, T.P, T.v);
+    m.position.set(T.p0[0] + T.P[0] - T.v[0] + T.rx * k, T.fy + liftOf(T.S, T.q, UP3) + T.y1 * k + T.y0 * Math.max(0, 1 - T.t / .06), T.p0[2] + T.P[2] - T.v[2] + T.rz * k); return false; }
   function flyGround(dtIn) { const t = performance.now(), dt = Number.isFinite(dtIn) ? Math.min(.1, Math.max(0, dtIn)) : flyAt ? Math.min(.1, (t - flyAt) / 1000) : 0; flyAt = t; for (let i = flying.length - 1; i >= 0; i--) { const F = flying[i]; F.run += dt;
       const end = F.it.fly.ms / 1000; flyF = F; replay(F, TOSS_DT, F.run, tossStep, FLY_AT, end, TOSS_GRAVITY); flyF = null;
       // (come to rest: settling from the start of its last step — the arc in drawn under the settle — not after it: it lay still up to a step, 7 frames at 240 Hz, then moved again)
       const done = (F.g.rest && F.run >= F.t - TOSS_DT) || (F.t >= end - 1e-9 && F.run >= F.t) || !F.m.parent;
       if (done && !F.m.parent) { flying.splice(i, 1); continue; }
       // Down: it settles into its resting pose over 150 ms (turned and lowered from how it slid in — it used to snap in one frame). (once per landing: its two poses)
+      if (done && Array.isArray(F.it.q)) { if (!F.tp) toppleStart(F); if (toppleStep(F, dt)) flying.splice(i, 1); continue; }   // (b12 DROP: down in its tumble's pose, it tips over onto a face — the host's rest pose)
       if (done) { if (!F.q1) { F.q0 = F.m.quaternion.clone(); F.p0 = F.m.position.clone(); restOn(F.m, F.it); F.q1 = F.m.quaternion.clone(); F.p1 = F.m.position.clone(); F.s = 0; }
         if (F.g.rest) F.p0.set(FLY_AT.x, FLY_AT.y, FLY_AT.z);   // (from where the replay draws it: its last arc, then lying)
         F.s = Math.min(1, F.s + dt / .15); const e = F.s * F.s * (3 - 2 * F.s); F.m.quaternion.slerpQuaternions(F.q0, F.q1, e); F.m.position.lerpVectors(F.p0, F.p1, e); if (F.s >= 1) flying.splice(i, 1); continue; }
-      F.m.position.set(FLY_AT.x, FLY_AT.y, FLY_AT.z); { const tau = spinTime(F.run, F.t1 === null ? Infinity : F.t1); F.m.rotation.set((F.b0 ? F.b0.x : 0) + F.sp.x * tau, F.w + F.sp.y * tau, (F.b0 ? F.b0.z : 0) + F.sp.z * tau, 'YXZ'); } } }   // (b5 DROP: CS2's tumble from the hand — ≈ 200°/s each way (Weapon_Drop's angular impulse), most of it gone at the first touch; it used to spin 9 rad/s end over end, CS 1.6's look)
+      F.m.position.set(FLY_AT.x, FLY_AT.y, FLY_AT.z); { const tau = spinTime(F.run, Number.isFinite(+F.it.fly.t1) ? +F.it.fly.t1 : F.t1 === null ? Infinity : F.t1); tumbleQuat(F.qa, F.qs, F.sp, tau); F.m.quaternion.set(F.qa[0], F.qa[1], F.qa[2], F.qa[3]); if (Array.isArray(F.it.q)) { const ly = (F.it.y || 0) + liftOf(shapeOf(F.it.item), F.qa, UP3); if (F.m.position.y < ly) F.m.position.y = ly; }   /* (b12 review: the toss is a point 0.35 over the floor — its turned body kept above the floor it comes to rest on, so an end never sinks into the ground on a bounce or the skid, and the topple starts where it is drawn: no pop up) */ /* (b12 DROP: a free 3D tumble — one constant spin about the body's own axis, all three at once, the same on the host) */ } } }   // (b5 DROP: CS2's tumble from the hand — ≈ 200°/s each way (Weapon_Drop's angular impulse), most of it gone at the first touch; it used to spin 9 rad/s end over end, CS 1.6's look)
   const nearest = (r, filter = () => true) => { const at = where(); if (!at) return null; let best = null, bd = r; for (const it of g().combat?.ground || []) { const d = Math.hypot(it.x - at.x, it.z - at.z); if (d < bd && filter(it)) { bd = d; best = it; } } return best; };
   // Walking over an item whose slot is empty picks it up (checked 6×/s).
   // Not right after a drop (as CS2: the gun you let go is not taken straight back — dropped by a wall it lands at your feet).
@@ -846,20 +869,36 @@ let QT = null; const restOn = (m, it) => { const r = groundRest(it.item); m.rota
   const BEEP_OPTS = { at: BEEP_AT, src: 'c4' };
   // Someone planting or defusing (CS2): everyone near hears it where it happens — the case armed and its keypad beeps
   // round the site while it's planted, a defuse's snips and clicks close to the bomb.
-  let plantSeen = 0, plantBeepAt = 0, plantKeyN = 0, defuseSeen = 0, defuseClickAt = 0; const PLANT_AT = { x: 0, y: 0, z: 0 }, DEFUSE_AT = { x: 0, y: 0, z: 0 };   // (reused: nothing made per frame)
+  let plantSeen = 0, plantBeepAt = 0, plantKeyN = 0, defuseSeen = 0, defuseClickAt = 0, defuseSndAt = -1e9, quietSeen = 0; const PLANT_AT = { x: 0, y: 0, z: 0 }, DEFUSE_AT = { x: 0, y: 0, z: 0 };   // (reused: nothing made per frame)
+  const QUIET_AT = { x: 0, y: 0, z: 0 };
   function bombActs(r) {
     // (the host's clock — plant / defuse starts are its times: GD-AUD-09.) Planting: CS2's c4.initiate, then its keypad
     // (c4.keypressquiet) at the plant clip's own moments (fpSounds.c4.plant: CS2's clip events, stopped if the plant is
     // let go) — not the planted bomb's beep, which is what played here before (GD-AUD-07); without CS2's clip, its
-    // keypress event (or a soft synth beep) every ~400 ms. Defusing: CS2's c4.disarmstart (the snips are in it); the
-    // synth clicks only when that file isn't here.
+    // keypress event (or a soft synth beep) every ~400 ms — the keypad the planter's own only (b12, below). Defusing:
+    // CS2's c4.disarmstart (the snips are in it); the synth clicks only when that file isn't here.
+    // (b12 bombsound — CS2's own routing, cstrike15 weapon_c4.cpp + game_sounds_weapons.vsndevts) The plant's start: c4.initiate
+    // (vol .8, Weapons .6, flat to 104 HU then to silence at 1102 HU) emitted to everyone EXCEPT the planter and whoever
+    // watches him in-eye (PlayPlantInitSound: filter.RemoveRecipient(owner)), at the planter + 20 HU (position_offset) —
+    // a one-shot, so a plant let go a moment later is still heard: the fake. The planter (and his in-eye spectators)
+    // hears his view model's clip instead, 2D: c4.initiate at 0.1 s and c4.keypressquiet (vol .3, Foley) at each key —
+    // that event is "localplayeronly" in CS2's file, so nobody else hears the keypad. Before, everyone heard the world
+    // copy AND the clip placed at the planter (two initiates, the keypad), and the planter heard his own plant placed at
+    // his feet (HRTF from below, occlusion, distance filtering) instead of in his head.
+    // The defuse: c4.disarmstart (vol .7, Weapons, 1 to 200 HU, .463 at 657, 0 at 2000) to everyone — the defuser too —
+    // at the bomb + 20 HU, at each start, a cancelled one included (the fake); CS2's block_duration .5: a restart inside
+    // 0.5 s of the last one at the same bomb stays silent. A start more than 1.5 s old when first seen (a page joining or
+    // waking mid-plant / mid-defuse) stays silent: CS2 emits these once, at the start (review). The plant's end: c4.plantquiet (vol .4, Weapons, to 299 HU).
     const now = hostNow(), p = r?.plant, df = r?.defuse;
-    if (p && r.phase === 'live') { const at = PLANT_AT; at.x = p.x; at.y = (p.y ?? 0) + 1.5; at.z = p.z;
-      if (p.start !== plantSeen) { plantSeen = p.start; plantBeepAt = now + 260; plantKeyN = keysBy(Math.max(0, now - p.start) / 1000); if (!gdPlay('c4.initiate', { at, src: p.by, key: 'c4i:' + p.start }) && !playSound('fp-c4_initiate', { at, volume: .9, kind: 'plant' })) beep(at, 1.3);
-        const st = p.start; if (playClipAt('c4', 'plant', 0, at, () => D()?.round?.plant?.start === st, p.by)) plantBeepAt = Infinity; }
-      else if (now >= plantBeepAt && keysBy((now - p.start) / 1000) > plantKeyN) { plantKeyN++; if (!gdPlay('c4.key', { at, src: p.by })) beep(at, 1.45); } }
-    if (df && r.phase === 'planted' && r.planted) { const at = DEFUSE_AT; at.x = r.planted.x; at.y = (r.planted.y ?? 0) + 1; at.z = r.planted.z;
-      if (df.start !== defuseSeen) { defuseSeen = df.start; defuseClickAt = gdPlay('c4.disarm.start', { at, src: df.by, key: 'c4ds:' + df.start }) && gdEvent('c4.disarm.start')?.cs2 ? Infinity : now; }
+    if (p && r.phase === 'live') { const at = PLANT_AT; at.x = p.x; at.y = (p.y ?? 0) + SND_UP; at.z = p.z;
+      const own = p.by === me() || clipPlace(at, p.by) === null;   // (you, or the player you watch in-eye)
+      if (p.start !== plantSeen) { plantSeen = p.start; plantBeepAt = Infinity; const st = p.start, still = () => D()?.round?.plant?.start === st;
+        if (!own) { if (now - p.start > 1500) {} else if (!gdPlay('c4.initiate', { at, src: p.by, key: 'c4i:' + p.start }) && !playSound('fp-c4_initiate', { at, volume: .48, kind: 'plant' })) beep(at, 1.3); }
+        else if (!playClipAt('c4', 'plant', 0, null, still, 'me')) { plantBeepAt = now + 260; plantKeyN = keysBy(Math.max(0, now - p.start) / 1000); if (!gdPlay('c4.initiate', { src: 'me', key: 'c4i:' + p.start })) beep(null, 1.3); } }
+      else if (own && now >= plantBeepAt && keysBy((now - p.start) / 1000) > plantKeyN) { plantKeyN++; if (!gdPlay('c4.key', { src: 'me' })) beep(null, 1.45); } }
+    if (r?.phase === 'planted' && r.planted && r.planted.at !== quietSeen) { quietSeen = r.planted.at; if (now - r.planted.at < 1500) { const at = QUIET_AT; at.x = r.planted.x; at.y = (r.planted.y ?? 0) + SND_UP; at.z = r.planted.z; gdPlay('c4.plantquiet', { at, src: 'c4', key: 'c4pq:' + r.planted.at }); } }
+    if (df && r.phase === 'planted' && r.planted) { const at = DEFUSE_AT; at.x = r.planted.x; at.y = (r.planted.y ?? 0) + SND_UP; at.z = r.planted.z;
+      if (df.start !== defuseSeen) { defuseSeen = df.start; if (df.start - defuseSndAt >= 500 && now - df.start < 1500) { defuseSndAt = df.start; defuseClickAt = gdPlay('c4.disarm.start', { at, src: df.by, key: 'c4ds:' + df.start }) && gdEvent('c4.disarm.start')?.cs2 ? Infinity : now; } else defuseClickAt = gdEvent('c4.disarm.start')?.cs2 ? Infinity : now; }
       if (now >= defuseClickAt) { defuseClickAt = now + 220 + Math.random() * 140; defuseClick(at); } }
   }
   // (bomb fix) The plant / defuse bar, every frame on the host's clock; the DOM written only when its text, its 0.5 % step

@@ -87,6 +87,19 @@ function match({ cpu, gpu1, timer = false, rounds = 8, w = true, ceiling = 1, fl
   }
   return { ev, r, changes: ev.length, midFight: ev.filter(e => e.phase === 'live').length, late: ev.filter(e => e.round >= 3).length, fps: 1000 / (tail.reduce((a, b) => a + b) / tail.length), show: ev.map(e => e.round + e.phase[0] + ':' + e.from + '→' + e.to).join(' ') };
 }
+// (b12 heat) the same model with the GPU's cost a function of time (heat(t): a laptop slowing as it warms) and any phases
+function heatMatch({ cpu, gpu1, heat = () => 1, rounds = 8, w = true, ceiling = 1, floor = .5, phases = [['live', 60], ['over', 7]], sd = 5 }) {
+  const sc = createScaler({ w }), steps = [1, .85, .72, .6, .5].map(k => Math.max(floor, Math.round(ceiling * k * 20) / 20)), V = 1000 / 60, th = frameThresholds(V, V, undefined, 60);
+  let r = ceiling, t = 7000, seed = sd; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, ev = [], fr = new Array(40), perRound = [];
+  for (let k = 0; k < rounds; k++) { const rf = []; for (const [phase, secs] of phases) for (let s = 0; s < secs * 2; s++, t += 500) {
+    const load = phase === 'live' ? 1 : .8; for (let f = 0; f < 40; f++) { const g = gpu1 * heat(t) * load * r * r * (1 + (rnd() - .5) * .1), c = cpu * (1 + (rnd() - .5) * .1); fr[f] = V * Math.max(1, Math.ceil(Math.max(c, g) / V - .02)); }
+    const so = [...fr].sort((a, b) => a - b), median = so[20], mean = fr.reduce((a, b) => a + b) / 40, late = fr.filter(x => x > th.late).length;
+    const next = sc.decide({ now: t, gd: true, median, mean, late, th, interval: V, gpu: null, budget: 14, cap: 60, current: r, ceiling, steps, hold: phase === 'live', cpu });
+    if (Math.abs(next - r) > .01) { ev.push({ round: k, phase, t: Math.round(t / 1000), from: r, to: next }); r = next; sc.applied(t); }
+    if (phase === 'live') rf.push(...fr); }
+    perRound.push(+(1000 / (rf.reduce((a, b) => a + b) / rf.length)).toFixed(1)); }
+  return { ev, r, perRound, show: ev.map(e => e.t + 's ' + e.phase[0] + ':' + e.from + '→' + e.to).join(' ') };
+}
 { // a CPU-bound laptop (i5 main thread ≈ 22 ms a frame, the GPU fine): a smaller picture can't help — never a step mid-fight;
   // one try at a quiet moment, undone back to full resolution when it didn't help, then nothing (no cycle)
   const a = match({ cpu: 22, gpu1: 6 }), b = match({ cpu: 22, gpu1: 6, w: false });
@@ -111,7 +124,26 @@ for (const timer of [false, true]) { // a weak GPU (Iris Xe ≈ 0.5× the M3: 26
 { // a weak GPU whose main thread LOOKS busy (15 ms: Chrome's GL calls wait on a GPU that is behind): the CPU-bound hint only
   // moves the step to the quiet moment — it is still taken, it helps, it stays (60 fps after). Its slow freeze frames alone
   // (CPU-bound-looking) ask for nothing: the first fight asks, so it settles a round later than a plain weak GPU (round index ≤ 3)
-  const a = match({ cpu: 15, gpu1: 26 }); check('GPU-bound with a busy-looking main thread: no step mid-fight, settled at a quiet moment after the first fight, 60 fps, no change after the 4th round', a.midFight === 0 && a.changes >= 1 && a.changes <= 3 && a.fps > 58 && !a.ev.some(e => e.round > 3), a.show + ` (${a.fps.toFixed(1)} fps)`); }
+  // (b12 heat: a main thread under the slot (15 of 16.7 ms) cannot be why the fight runs at 30 fps — the GPU is: the step is
+  // now taken in the first fight (2 s of ≥ 25 % late frames), not a whole fight later; still ≤ 3 changes, none after round 3)
+  const a = match({ cpu: 15, gpu1: 26 }); check('GPU-bound with a busy-looking main thread: settled in the first fight, 60 fps, no change after the 4th round', a.changes >= 1 && a.changes <= 3 && a.fps > 58 && !a.ev.some(e => e.round > 3) && a.ev[0]?.round === 0, a.show + ` (${a.fps.toFixed(1)} fps)`); }
+{ // (b12 heat) the owner's fanless laptop: freeze time 0 (quiet only the 7 s after a round), the GPU 60 % slower after 10 min
+  // of play. Before: the ratio stepped down at a quiet moment, back up at the next, and the following fight ran at 30 fps
+  // (busy main thread: no step mid-fight) — every other round. Now every round from the 4th on holds ≥ 57 fps, ≤ 6 changes.
+  const heat = t => 1 + Math.min(1, t / 600000) * .6, ph = [['live', 60], ['over', 7]];
+  for (const [name, o] of [['GPU 13 → 21 ms, main thread 7', { cpu: 7, gpu1: 13 }], ['GPU 15 → 24 ms, main thread 9', { cpu: 9, gpu1: 15 }], ['GPU 13 → 21 ms, busy-looking main thread 15', { cpu: 15, gpu1: 13 }]]) {
+    const a = heatMatch({ ...o, heat, phases: ph, rounds: 14 }), b = heatMatch({ ...o, heat, phases: ph, rounds: 14, w: false });
+    check('heating laptop, freeze 0 (' + name + '): every round from the 4th ≥ 57 fps, ≤ 6 changes', a.perRound.slice(3).every(f => f >= 57) && a.ev.length <= 6, 'fps/round ' + a.perRound.join(' ') + ' · ' + a.show + ' (before W: ' + b.perRound.join(' ') + ')'); }
+  const c = heatMatch({ cpu: 22, gpu1: 6, phases: ph, rounds: 10 }); check('heating rules leave a CPU-bound laptop alone (22 ms main thread): back at full resolution, no mid-fight step', c.r === 1 && !c.ev.some(e => e.phase === 'live'), c.show); }
+{ // (b12 heat, soak try3 — Medium, freeze 0, M3) the match opens on a quiet moment whose frames are slow (the GPU 24 ms a frame
+  // at full resolution, quiet frames 80 % of a fight's): the step down taken there was judged 6 s later on FIGHT frames, read
+  // "didn't help", undone — and every step down locked out for 15 min while the fights ran at 30 fps with the main thread at
+  // 7 ms. Now the quiet step is judged on quiet frames, undone only when the main thread filled the slot: from the 2nd round
+  // on every round ≥ 57 fps; and the CPU-bound laptop still gets its one quiet try, undone, then nothing mid-fight.
+  const ph = [['over', 7], ['live', 60]];
+  for (const gpu1 of [21, 24, 28]) { const a = heatMatch({ cpu: 7, gpu1, phases: ph, rounds: 8 });
+    check('freeze 0, slow quiet frames first (GPU ' + gpu1 + ' ms, main thread 7): no 15-min lock-out, every round from the 2nd ≥ 57 fps', a.perRound.slice(1).every(f => f >= 57) && a.ev.length <= 6, 'fps/round ' + a.perRound.join(' ') + ' · ' + a.show); }
+  const c = heatMatch({ cpu: 22, gpu1: 18, phases: ph, rounds: 8 }); check('freeze 0, CPU-bound (22 ms main thread): no mid-fight step, at most one quiet try (undone)', !c.ev.some(e => e.phase === 'live') && c.ev.length <= 2 && c.r === 1, c.show); }
 { // a CPU-bound laptop whose processor is the limit in EVERY phase (freeze as heavy as the fight: CPU ×4, render ≈ 10 of the
   // 14 ms anywhere) while the machine's load swings from check to check: quiet frames slow while CPU-bound take no step of
   // their own (as v51) — a step judged on such frames read "helped" by chance and stayed for the match in 20–32 % of runs

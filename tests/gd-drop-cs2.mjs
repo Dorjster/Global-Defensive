@@ -13,6 +13,7 @@ import { ARENA_MAPS, mapBoxes, segmentClear } from '../dist/arena-maps.js';
 import { floorUnder, tossFlight } from '../dist/arena-nades.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { weaponById } from '../dist/weapons-data.js';
+import { landPose } from '../dist/gd-drop-phys.js';
 let seed = 5; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 let pass = 0, fail = 0; const ok = (name, c, info = '') => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 const HU = 2.54 / 16.5, cx = ARENA.cx, cz = ARENA.cz, EYE = 9.7, m = u => (u * .0254).toFixed(2) + ' m';   // (Hammer units → metres)
@@ -38,7 +39,7 @@ ok('open ground found on the yard (16 m along −z, 4 m up)', !!OPEN, JSON.strin
 const flat = (eyeHU, vz = 0, vy = 0) => { const g = { levels: {} }, t = 3e9; startArena(g, { map: 'yard', bots: 0 }, t); const z0 = OPEN.z, y = eyeHU * HU;
   const P = [{ name: 'Ann', pose: { x: OPEN.x, y, z: z0, yaw: 0 } }]; arenaApply(g, { type: 'loadout', primary: 'ak' }, 'Ann', P, t);
   arenaApply(g, { type: 'drop', slot: 'primary', dx: 0, dy: 0, dz: -1, vx: 0, vy: vy * HU, vz: -vz * HU }, 'Ann', P, t); const it = g.combat.ground.find(x => x.item === 'ak');
-  return { it, d: (z0 - it.z) / HU, t1: it.fly.t1, ms: it.fly.ms }; };
+  const LP = landPose(it.item, weaponById(it.item)?.kind, it.fly, it.id); return { it, d: (z0 - (it.z - LP.dz)) / HU, t1: it.fly.t1, ms: it.fly.ms }; };   // (b12 DROP: where its flight ends — the topple onto a face after it moves it by up to half its length)
 const yardFloor = 0;   // (the yard's floor at the drop spot: 0)
 for (const [k, eye, run, vy, room] of [['standing', 64, 0, 0, true], ['running (250 u/s)', 64, 250, 0, true], ['standing jump-throw', 64, 0, 301.993, true], ['at the jump\'s peak', 64 + 301.993 ** 2 / 1600, 0, 0, true], ['crouched', 46, 0, 0, true]]) {
   const want = cs2(eye, run, vy), r = flat(eye + yardFloor, run, vy), first = want.vx * r.t1;

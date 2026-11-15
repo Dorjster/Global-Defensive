@@ -8,7 +8,9 @@ import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
 import { ARENA_MAPS, mapBoxes, segmentClear } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { tossFlight, floorUnder, tossState, stepNade, TOSS_DT } from '../dist/arena-nades.js';
-import { dropToss, checkToss, dropSpin, spinTime, restYaw, restPlane, DROP, HU } from '../dist/gd-drop-phys.js';
+import { dropToss, checkToss, dropSpin, spinTime, restYaw, restPlane, DROP, HU, landPose } from '../dist/gd-drop-phys.js';
+import { weaponById } from '../dist/weapons-data.js';
+const LANDP = it => landPose(it.item, weaponById(it.item)?.kind, it.fly, it.id);   // (b12 DROP: the rest pose and the topple's move the host takes)
 import { teamOf } from '../dist/arena-defuse.js';
 let seed = 11; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 let pass = 0, fail = 0; const ok = (name, c, info = '') => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
@@ -40,13 +42,14 @@ const flat = (who, extra = {}, map = 'yard') => { const g = { levels: {} }, t = 
   const Rj = reach({ vy: 301.993 * HU }); ok('open ground: a standing jump-throw goes ≈ 2× a plain drop', Rj > R0 * 1.7, m(Rj) + ' vs ' + m(R0));
   ok('open ground: standing ≈ 2.4 m to the first touch, running ≈ 5 m, a running jump-throw ≈ 11 m (much farther: CS2\'s jump-throw)', R0 / HU > 110 && R0 / HU < 140 && R1 > R0 * 1.8 && R2 > R1 * 1.8, [R0, R1, R2].map(m).join(' / '));
   ok('it lands ahead where you look (yaw 0: −z)', s.it.z < cz + 50 - 10 && Math.abs(s.it.x - cx) < 1);
-  ok('…the tumble starts at your facing (fly.w) and the lying yaw is where it came down (no turn on landing)', s.it.fly.w === 0 && (a => Math.min(a, 2 * Math.PI - a))(Math.abs(((s.it.yaw - restYaw(s.it.fly, s.it.id) % (2 * Math.PI)) + 4 * Math.PI) % (2 * Math.PI))) < 1e-2 /* (b11: the angle either way round — 2π − ε is no turn) */, s.it.yaw + ' vs ' + restYaw(s.it.fly, s.it.id).toFixed(3));
+  ok('…the tumble starts at your facing (fly.w) and the lying yaw is the heading it tipped over to from the pose it came down in (b12: landPose — no turn after)', s.it.fly.w === 0 && (a => Math.min(a, 2 * Math.PI - a))(Math.abs(((s.it.yaw - LANDP(s.it).yaw % (2 * Math.PI)) + 4 * Math.PI) % (2 * Math.PI))) < 1e-2 /* (b11: the angle either way round — 2π − ε is no turn) */, s.it.yaw + ' vs ' + LANDP(s.it).yaw.toFixed(3));
   ok('on flat ground it lies flat (no tilt)', !s.it.tn, JSON.stringify(s.it.tn));
   // LAN: the room sends only the spawn state and the rest pose; a client's replay (arena-ui: tossState + stepNade at TOSS_DT) lands on it
   const M = ARENA_MAPS.yard, boxes = mapBoxes(M, cx, cz), bounds = { minX: cx - M.size[0] / 2, maxX: cx + M.size[0] / 2, minZ: cz - M.size[1] / 2, maxZ: cz + M.size[1] / 2 };
   for (const [nm, x] of [['standing', s], ['jump-throw', j]]) { const wire = JSON.parse(JSON.stringify(x.it)), G = tossState(wire.fly, true); let t = 0, t1 = null;
     for (; t < 3 && !G.rest; t += TOSS_DT) if (stepNade(G, boxes, bounds, TOSS_DT) && t1 === null) t1 = t + TOSS_DT;
-    ok('LAN (' + nm + '): a client\'s replay of the sent toss comes to rest where the host put it, at its time, with the same first touch', Math.hypot(G.x - wire.x, G.z - wire.z) < 1e-6 && Math.abs(t * 1000 - wire.fly.ms) < 1 && Math.abs(t1 - wire.fly.t1) < 1e-3, Math.hypot(G.x - wire.x, G.z - wire.z).toExponential(1)); }
+    const LP = LANDP(wire), gx = G.x + LP.dx, gz = G.z + LP.dz;   // (b12: then it tips over onto a face — the host's move by the topple, the client's too)
+    ok('LAN (' + nm + '): a client\'s replay of the sent toss comes to rest where the host put it (+ the topple), at its time, with the same first touch', Math.hypot(gx - wire.x, gz - wire.z) < 1e-3 && Math.abs(t * 1000 - wire.fly.ms) < 1 && Math.abs(t1 - wire.fly.t1) < 1e-3, Math.hypot(gx - wire.x, gz - wire.z).toExponential(1)); }
   ok('LAN: a dropped item is a few hundred bytes once (no per-tick stream)', JSON.stringify(s.it).length < 360, JSON.stringify(s.it).length + ' B');
   const a1 = dropSpin('g7'), a2 = dropSpin('g7'), b = dropSpin('g8');
   ok('the tumble is the same on every screen (from the id) and ≈ 200°/s per axis', a1.x === a2.x && a1.y === a2.y && a1.z === a2.z && a1.x !== b.x && [a1.x, a1.y].every(w => Math.abs(w) > 2.5 && Math.abs(w) < 4.5));

@@ -91,9 +91,9 @@ ok('importer: the font fetch is printed (the user\'s Steam login), never run', /
 const tool = readFileSync(new URL('../tools/import-cs2-buymenu.mjs', import.meta.url), 'utf8');
 ok('importer: a main guard, backs up an existing folder, never overwrites (wx)', /process\.argv\[1\][^\n]*fileURLToPath\(import\.meta\.url\)\) await main\(\)/.test(tool) && /\.bak-\$\{/.test(tool) && /flag: 'wx'/.test(tool) && !/DepotDownloader['"`]?\s*,\s*\[/.test(tool));
 
-// ── the main menu: the Loadout card (key 5) and the Esc menu's entry; loaded on first use ──
+// ── the main menu: the Loadout card (key 2) and the Esc menu's entry; loaded on first use ──
 const menu = readFileSync(new URL('../dist/gd-menu.js', import.meta.url), 'utf8');
-ok('main menu: a 5th card "Loadout" (key 5), its click opens the Loadout screen', /card\('loadout', 'Loadout',/.test(menu) && /else if \(k === 'loadout'\) \{ closeSub\(\); openLoadout\(\); \}/.test(menu) && /\/\^\[1-5\]\$\//.test(menu));
+ok('main menu: the "Loadout" card (b12 menu: the 2nd of Play · Loadout · Settings · Quit, key 2), its click opens the Loadout screen', /card\('loadout', 'Loadout',/.test(menu) && /else if \(k === 'loadout'\) \{ closeSub\(\); openLoadout\(\); \}/.test(menu) && /\/\^\[1-3\]\$\//.test(menu));
 ok('main menu: the Esc menu in a match has Loadout too (back to the Esc menu on close)', /<button data-gm="loadout">Loadout<\/button>/.test(menu) && /act === 'loadout'\) openLoadout\(\(\) => gdMenu\(true\)\)/.test(menu));
 ok('main menu: the view is imported lazily (no start-up cost); while open the game counts it as a menu', /import\('\.\/gd-loadout-view\.js'\)/.test(menu) && !/^import[^\n]*gd-loadout-view/m.test(menu) && /get isOpen\(\) \{ return open \|\| startOpen \|\| !!loView; \}/.test(menu));
 const ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');

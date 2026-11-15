@@ -4,8 +4,9 @@
 //     when the release is registered a frame late (weapons.js sees it in its next update).
 //   · Jump-throw: a jump and a release at one moment (the bindable 'jumpthrow', or the "Jump + release" helper) → the
 //     take-off's state: feet on the floor, upward speed exactly the jump impulse (MOVE.jump: 301.993 u/s — sv_jump_impulse,
-//     √(2 · 800 · 57) for the 57-unit jump under sv_gravity 800). A plain jump and a release within one CS2 tick (15.6 ms,
-//     by the time between them, either order) are one too; 16 ms or more apart is not (thrown on the way up / from the floor). Standing, running, crouched.
+//     √(2 · 800 · 57) for the 57-unit jump under sv_gravity 800). A plain jump and a release in CS2's window (b12: from 7.6
+//     ticks = 118.75 ms before the jump to 12.2 ticks = 190.6 ms after it — memorin.app/mechanics/jump-throw) are one too;
+//     further apart is not (thrown on the way up / from the floor). Standing, running, crouched.
 //   · A standing throw after running: the movement stops dead (Source's 1 u/s ground stop), so nothing of the walk carries.
 //   · The throw leaves from CS2's eye (64.06 standing / 46.04 crouched over the feet) along the raw view angles.
 //   · weapons.js: the release keeps its moment and its raw angles; left = full (1), right = underhand (0), both = medium
@@ -57,12 +58,12 @@ const same = (A, k, e = 1e-9) => A.every(r => r.thr && near(r.thr[k], A[0].thr[k
   ok('a running jump-throw: a jump-throw at every frame rate, upward the full impulse', R.every(r => r.thr?.[9] === 1 && near(r.thr[5], MOVE.jump)));
   ok('…the same take-off position and speed at 30 / 60 / 144 / 240 fps (≤ 1e-9)', [1, 2, 3, 4, 6].every(k => same(R, k)), JSON.stringify(R.map(r => +(r.thr[3] / HU).toFixed(6))).slice(0, 200));
   ok('…running speed carried (≈ 245 u/s with a grenade)', Math.abs(Math.hypot(R[0].thr[4], R[0].thr[6]) / HU - 245) < 3, Math.hypot(R[0].thr[4], R[0].thr[6]) / HU); }
-// ── Plain jump + release in the same CS2 tick → a jump-throw; 40 ms apart → not ──
-// (the window is the time between the two moments — |release − jump| ≤ 1/64 s — whatever the phase in the 128 Hz grid:
+// ── Plain jump + release in CS2's window → a jump-throw; outside it → not (b12 PHYSICS: was one CS2 tick) ──
+// (the window is the time between the two moments — −7.6/64 s < release − jump ≤ 12.2/64 s — whatever the phase in the 128 Hz grid:
 // each gap is tried at 8 phases inside a movement tick as well as the 6 frame phases; negative: the release first)
-{ for (const [dtMs, want] of [[0, 1], [5, 1], [-5, 1], [12, 1], [14, 1], [15.5, 1], [-14, 1], [-15.5, 1], [16, 0], [-16, 0], [18, 0], [20, 0], [22, 0], [40, 0]]) {
+{ for (const [dtMs, want] of [[0, 1], [5, 1], [-5, 1], [16, 1], [-16, 1], [60, 1], [120, 1], [185, 1], [-60, 1], [-115, 1], [196, 0], [-123, 0], [250, 0], [-200, 0]]) {
     const R = []; for (let p = 0; p < 8; p++) R.push(...sweep({ events: [{ t: .5037 + p * TICK / 8, jump: 1 }, { t: .5037 + p * TICK / 8 + dtMs / 1000, release: 1 }] }));
-    ok(`a jump and a release ${dtMs} ms apart: ${want ? 'a jump-throw (within one CS2 tick)' : dtMs > 0 ? 'thrown on the way up, not a jump-throw' : 'thrown from the floor before the jump, not a jump-throw'} at every frame rate and tick phase`, R.every(r => r.thr?.[9] === want), R.map(r => r.thr?.[9]).join(''));
+    ok(`a jump and a release ${dtMs} ms apart: ${want ? 'a jump-throw (in CS2\'s window)' : dtMs > 0 ? 'thrown on the way up, not a jump-throw' : 'thrown from the floor before the jump, not a jump-throw'} at every frame rate and tick phase`, R.every(r => r.thr?.[9] === want), R.map(r => r.thr?.[9]).join(''));
     if (!want && dtMs > 0) ok('…on the way up: higher than the floor, slower than the impulse', R.every(r => r.thr[2] > 0 && r.thr[5] < MOVE.jump), JSON.stringify([R[0].thr[2] / HU, R[0].thr[5] / HU]));
     if (!want && dtMs < 0) ok('…from the floor, nothing upward', R.every(r => near(r.thr[2], 0) && r.thr[5] === 0)); } }
 // ── A release registered a frame late (weapons.js's next update) is read off its own tick: the same as on time ──
@@ -120,4 +121,4 @@ for (const [btns, want] of [[[0], 'long'], [[2], 'short'], [[0, 2], 'medium']]) 
   const lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8');
   ok("lab.js: 'jumpthrow' lets go and jumps at one moment (GD only, the key's own e.timeStamp); the helper; throws read off the movement tick; releases carry e.timeStamp; chorded buttons reach the grenade (real mouse: tests/browser/gd-nade-chord.mjs)", /inArena\(\)&&k==='jumpthrow'/.test(lab) && /pistol\.jumpThrow\?\.\(t\);pressJump\(amClk,t\)/.test(lab) && /k==='jumpthrow'&&active&&!spectator\?\.on\)\{e\.preventDefault\(\);const t=evSec\(e\)/.test(lab) && /pistol\.button\(e\.button,false,e\.timeStamp\)/.test(lab) && /addEventListener\('pointermove',e=>\{if\(\(e\.button!==0&&e\.button!==2\)\|\|!inArena\(\)\|\|pistol\.current\?\.kind!=='nade'\)return;/.test(lab) && /settings\.jumpRelease&&/.test(lab) && /pressThrow\(amClk,rel\.t\)/.test(lab)); }
 
-console.log(`PASS: jump-throw and release · ${n} checks (take-off at 301.993 u/s at 30–240 fps, one CS2 tick for a plain jump + release, late releases on their own tick, stop to 0, eye 64.06 / 46.04, strengths 1 / 0.5 / 0, bindable)`);
+console.log(`PASS: jump-throw and release · ${n} checks (take-off at 301.993 u/s at 30–240 fps, CS2’s −118.75…+190.6 ms window for a plain jump + release, late releases on their own tick, stop to 0, eye 64.06 / 46.04, strengths 1 / 0.5 / 0, bindable)`);

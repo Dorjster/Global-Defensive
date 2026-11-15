@@ -81,14 +81,19 @@ console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/
 // differences). The flash's pop moment, checked so it can fail: on every flash whose flight passes CS2's pop point (within
 // 16 HU anywhere in 1.4–1.8 s), that point lies nearer our flight at steps 102–104 (1.6 s) than at 96 (1.5 s) or 110.
 { const { mapFrame, lineupThrow, formatPos, parsePos } = await import('../dist/gd-lineups.js'); const N = await import('../dist/arena-nades.js');
-  const FX = JSON.parse(readFileSync(new URL('./fixtures/cs2-lineups-public.json', import.meta.url), 'utf8')), FLOOR = { 'smoke stand': 54, 'smoke jump': 94, 'flash stand': 33, 'flash jump': 29 }, ALL_FLOOR = 210;   // (v53 S2: 50/80, 83/217, 30/38, 25/31 = 188/366 (189 with the rest-flash measure below); v53 LINEUPS: 54/80, 94/217, 32/38, 29/31 = 209/366 — 'stand' includes the crouched; Source's one reflection a tick, CS2's windows breakable)
+  const FX = JSON.parse(readFileSync(new URL('./fixtures/cs2-lineups-public.json', import.meta.url), 'utf8')), FLOOR = { 'smoke stand': 56, 'smoke jump': 95, 'flash stand': 37, 'flash jump': 30 }, ALL_FLOOR = 218;   // (b12 PHYSICS nades: 56/80, 95/217, 37/38, 30/31 = 218/366 — CS2's spawn point, jump-throw latch, half-tick bounce, rest rule)   // (v53 S2: 50/80, 83/217, 30/38, 25/31 = 188/366 (189 with the rest-flash measure below); v53 LINEUPS: 54/80, 94/217, 32/38, 29/31 = 209/366 — 'stand' includes the crouched; Source's one reflection a tick, CS2's windows breakable)
   // v53 LINEUPS: per map too ([smokes, flashes] hit; they may only go up). Before LINEUPS (v53 S2): mirage 21/11, dust2 29/16,
   // inferno 19/5, nuke 11/3, anubis 20/3, ancient 23/9, overpass 10/8 of 51/12, 57/20, 38/7, 29/5, 53/4, 46/12, 23/9.
   // v53 LINEUPS phase C (tools/lineup-harness.mjs, the same measure): the ball (R + boxWayOut, SHIPPED) 210 of 366 —
   // smoke stand 54, jump 94, flash stand 33, jump 29; Source's ±2 box (arena-nades.js NADE_HULL 'box', held back) 213, but
   // it would lower Mirage 22 → 21, Inferno 20 → 19, Nuke 15 → 13 smokes with losses of 300–400 HU, so the floors stay the
   // ball's, which only go up (Inferno's flashes 5 → 6: the wedged quad flash counted). The box's numbers: --hull box.
-  const MAP_FLOOR = { mirage: [22, 12], dust2: [33, 19], inferno: [20, 6], nuke: [15, 5], anubis: [21, 3], ancient: [27, 9], overpass: [10, 8] }, perMap = {};
+  const POP = 104;   // (b12 PHYSICS: the flash's pop step, arena-nades.js thinkStep — 1.625 s from the spawn)
+  const MAP_FLOOR = { mirage: [24, 12], dust2: [32, 19], inferno: [21, 7], nuke: [14, 5], anubis: [24, 4], ancient: [25, 11], overpass: [11, 9] }, perMap = {};
+  // (b12 PHYSICS nades: the floors reset to the new physics' counts — whole set 210 → 218, flashes 62 → 67 (flight checked: CS2's
+  // recorded flash pops lie a median 1.0 HU standing / 2.9 HU jumping off our flight, 5.9 / 6.3 before). Smokes churn at
+  // bounces off edges (a 4 HU shorter start tips a few over or under a lip): Dust II 33 → 32, Nuke 15 → 14, Ancient 27 → 25,
+  // Mirage 22 → 24, Inferno 20 → 21, Anubis 21 → 24, Overpass 10 → 11 — 148 → 151 in all. tests/gd-smoke-lineups.mjs pins the famous ones.)
   const tally = {}, misses = [], pops = [], PX = new Float64Array(120 * 3); let maps = 0, popN = 0, popBad = 0;
   for (const map of ['mirage', 'dust2', 'inferno', 'nuke', 'anubis', 'ancient', 'overpass']) {
     const F = MAPS + '/' + map + '.bsp'; if (!existsSync(F) || readFileSync(F).subarray(0, 4).toString() !== 'CS2M') continue; const b = readFileSync(F); if (!parseCs2Map(b).nadeMesh) continue;
@@ -96,7 +101,7 @@ console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/
     for (const [m, kind, move, button, pos, land, , name, id] of FX.rows) { if (m !== map) continue;
       const L = { kind, button, move: move === 'crouch' ? 'crouch' : move, pos: formatPos(parsePos(pos)) }, flash = kind === 'flash', ds = [];
       const g = N.simThrow(flash ? 'smoke' : kind, N.throwPacket(lineupThrow(L, fr)), bx, bd, flash ? 1800 : 20000, s => { const q = fr.toHammer(s.x, s.y, s.z); ds[s.n] = Math.hypot(q[0] - land[0], q[1] - land[1], q[2] - land[2]); if (s.n < 120) { PX[s.n * 3] = q[0]; PX[s.n * 3 + 1] = q[1]; PX[s.n * 3 + 2] = q[2]; } });
-      const end = fr.toHammer(g.x, g.y, g.z), miss = flash ? ds[103] ?? (g.off ? ds[g.n] : Infinity) : Math.hypot(end[0] - land[0], end[1] - land[1], end[2] - land[2]), hit = miss <= (flash ? 16 : 32) && !g.void, cat = kind + ' ' + (move === 'jump' ? 'jump' : 'stand');
+      const end = fr.toHammer(g.x, g.y, g.z), miss = flash ? ds[POP] ?? (g.off ? ds[g.n] : Infinity) : Math.hypot(end[0] - land[0], end[1] - land[1], end[2] - land[2]), hit = miss <= (flash ? 16 : 32) && !g.void, cat = kind + ' ' + (move === 'jump' ? 'jump' : 'stand');
       // (v53 LINEUPS: a flash flown as a smoke that lies still before 1.6 s stops there — at rest it pops where it lies, so
       // its miss is from there; it used to count as no point at all: Dust II and Inferno stand flashes, 2 of the set. 'Still'
       // is either way of lying still — g.rest on a floor or wedged, speed under STILL for 0.2 s (goesOff): Inferno's
@@ -104,9 +109,9 @@ console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/
       // compared on the same measure)
       (tally[cat] ??= [0, 0])[1]++; const pm = (perMap[map] ??= [0, 0, 0, 0]); pm[flash ? 3 : 2]++; if (hit) pm[flash ? 1 : 0]++; if (hit) tally[cat][0]++; else misses.push(`${map} · ${kind} · ${move} ${button} · ${name} (${id}): ${Number.isFinite(miss) ? miss.toFixed(0) : '—'} HU`);
       const nearAll = Math.min(...ds.filter(Number.isFinite)); if (!hit) { if (nearAll <= 32) tally[cat][2] = (tally[cat][2] || 0) + 1; misses[misses.length - 1] += ` (its flight passes ${nearAll.toFixed(0)} HU from CS2's point)`; }   // (a miss whose flight passed CS2's point: the bounce / roll / rest differs, not the throw)
-      const gf = flash ? N.simThrow('flash', N.throwPacket(lineupThrow(L, fr)), bx, bd, 4000) : null, ps = gf ? gf.n : 103;   // (the flash's own pop step, as the game flies it — the check below fails if that moves)
+      const gf = flash ? N.simThrow('flash', N.throwPacket(lineupThrow(L, fr)), bx, bd, 4000) : null, ps = gf ? gf.n : POP;   // (the flash's own pop step, as the game flies it — the check below fails if that moves)
       const moving = flash && g.n >= 110 && Math.hypot(PX[96 * 3] - PX[110 * 3], PX[96 * 3 + 1] - PX[110 * 3 + 1], PX[96 * 3 + 2] - PX[110 * 3 + 2]) > 16;   // (still flying through 1.5–1.72 s: the moment can be told apart)
-      if (moving && Math.min(...ds.slice(90, 116)) <= 16) { popN++; const near = Math.min(ds[ps - 1], ds[ps], ds[ps + 1]); pops.push([ds[96], ds[103], ds[110]]); if (!(near < ds[96] && near < ds[110])) { popBad++; console.log(`  pop moment: ${map} ${name}: CS2's pop ${ds[96].toFixed(1)} / ${near.toFixed(1)} / ${ds[110].toFixed(1)} HU off our flight at 1.5 / 1.6 / 1.72 s`); } } } }
+      if (moving && Math.min(...ds.slice(90, 116)) <= 16) { popN++; const near = Math.min(ds[ps - 1], ds[ps], ds[ps + 1]); pops.push([ds[96], ds[ps], ds[110]]); if (!(near < ds[96] && near < ds[110])) { popBad++; console.log(`  pop moment: ${map} ${name}: CS2's pop ${ds[96].toFixed(1)} / ${near.toFixed(1)} / ${ds[110].toFixed(1)} HU off our flight at 1.5 / 1.6 / 1.72 s`); } } } }
   if (maps) { for (const [m, [hs, hf, ns, nf]] of Object.entries(perMap)) check(`all public CS2 lineups · ${m}: no fewer hits than v53 LINEUPS`, hs >= MAP_FLOOR[m][0] && hf >= MAP_FLOOR[m][1], `smokes ${hs}/${ns} (floor ${MAP_FLOOR[m][0]}), flashes ${hf}/${nf} (floor ${MAP_FLOOR[m][1]})`);
     { const all = Object.values(tally).reduce((a, [h]) => a + h, 0), of = Object.values(tally).reduce((a, [, n]) => a + n, 0); check('all public CS2 lineups: the whole set, no fewer hits than v53 LINEUPS', maps < 7 || all >= ALL_FLOOR, `${all}/${of} (floor ${ALL_FLOOR}, on all seven maps)`); }
     for (const [k, [h, n]] of Object.entries(tally)) check(`all public CS2 lineups · ${k}: within ${k.startsWith('flash') ? 16 : 32} HU of CS2's point`, h >= (FLOOR[k] ?? 0), `${h}/${n} (${(100 * h / n).toFixed(0)}%; floor ${FLOOR[k] ?? 0}) · of the ${n - h} misses, ${tally[k][2] || 0} fly within 32 HU of CS2's point first`);

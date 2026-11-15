@@ -1,5 +1,5 @@
 // Global Defensive (b11 hud/loadout) in real browsers (muted): skins on the main menu's LOADOUT screen, as CS2's
-// Inventory → Loadout. From the start screen (key 5): the AK-47's finishes badge opens the grid of its CS2 finishes (this
+// Inventory → Loadout. From the start screen (key 2: b12 menu Play · Loadout · Settings): the AK-47's finishes badge opens the grid of its CS2 finishes (this
 // computer's import: pictures, rarity colours), one equipped with a wear condition — the slot shows it; right-click a gun
 // in the list (the Desert Eagle) opens its finishes; the knife row: a ★ Karambit and one of its finishes; the gloves row:
 // a glove type and finish. Saved at once. Then a LAN match hosted by this page: the host has them all (the room's table:
@@ -27,7 +27,7 @@ const H = await open('Skinner'), p = H.p;
 const imgsIn = sel => p.waitForFunction(s => [...document.querySelectorAll(s + ' img')].every(i => i.complete), sel, { timeout: 30000 }).catch(() => {});
 const mine = () => p.evaluate(() => JSON.parse(localStorage.getItem('gd.skins.v1') || '{}'));
 // ── the main menu's Loadout ──
-await p.keyboard.press('5'); await p.waitForFunction(() => document.querySelector('#gd-loadout .lo-team.t.on'), null, { timeout: 60000 }); await p.waitForTimeout(600);
+await p.keyboard.press('2'); await p.waitForFunction(() => document.querySelector('#gd-loadout .lo-team.t.on'), null, { timeout: 60000 }); await p.waitForTimeout(600);
 check('Loadout opens from the main menu (5), T side; every gun slot has its finishes badge', await p.evaluate(() => document.querySelectorAll('#gd-loadout [data-lo-skin]').length === 30));
 await p.hover('#gd-loadout .lo-team.t [data-lo-slot="r1"]'); await p.click('#gd-loadout .lo-team.t [data-lo-skin="ak"]'); await p.waitForSelector('#gd-loadout .lk-grid'); await imgsIn('#gd-loadout .lk-grid');
 const akN = Object.keys(cat.weapons.ak.finishes).length;
@@ -111,7 +111,7 @@ await G2.bw.close().catch(() => {}); G2.closed = true;
 if (await p.evaluate(() => document.getElementById('gd-menu')?.hidden !== false)) { await p.keyboard.press('Escape'); await p.waitForTimeout(400); }
 await p.evaluate(() => document.querySelector('#gd-menu [data-gm="leave"]').click());
 await p.waitForFunction(() => !document.getElementById('start-screen').hidden && __infra.lab.world.operations.game.mode !== 'arena', null, { timeout: 30000 }).catch(() => {});
-await p.keyboard.press('5'); await p.waitForFunction(() => document.querySelector('#gd-loadout .lo-team.on'), null, { timeout: 30000 }); await p.waitForTimeout(300);
+await p.keyboard.press('2'); await p.waitForFunction(() => document.querySelector('#gd-loadout .lo-team.on'), null, { timeout: 30000 }); await p.waitForTimeout(300);
 await p.click('#gd-loadout .lo-team.on [data-lo-skin="ak"]', { force: true }); await p.waitForSelector('#gd-loadout .lk-grid');
 const ak2 = await p.evaluate(k => [...document.querySelectorAll('#gd-loadout .lk-tile')].map(b => b.dataset.lkFinish).find(f => f && f !== k), akPick);
 await p.click(`#gd-loadout [data-lk-finish="${ak2}"]`); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await p.waitForTimeout(150); await p.keyboard.press('Escape'); await p.waitForTimeout(300);

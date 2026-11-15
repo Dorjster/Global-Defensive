@@ -11,9 +11,11 @@
 // fpsHz: the last display refresh seen (Auto's value at the next launch before the refresh is measured again).
 // musicKit: your CS2 music kit (Settings → Audio; gd-sounds.js kitFor) — a kit id of this computer's import, or 'random'
 // (one per launch). CS2's default kit by default; a kit not imported plays the default one. Yours only: never sent.
+// freezeKit (b12): the freeze's music on its own (Settings → Audio → Freeze time music; gd-sounds.js freezeKitFor) — 'same'
+// (your music kit's), 'off', or a kit id of this computer's import. Yours only: never sent.
 import { snapHz } from './frame-gate.js';
 export const FPS_DEFAULT=120,FPS_MIN=60,FPS_MAX=1000,FPS_CHOICES=[60,90,120,144,165,180,200,240,0],FPS_AUTO_STEPS=[120,144,165,180,200,240];
-export const defaultPreferences={look:1,speed:1,fov:78,headBob:false,toggleSprint:false,toggleCrouch:false,uiScale:1,assistance:'Guided',graphics:'Medium',resolutionScale:1,fpsCap:FPS_DEFAULT,fpsCapV:3,fpsCapAuto:true,musicKit:'valve_cs2_01',showFPS:false,clickToWalk:false,autoRescope:true,viewBob:true};
+export const defaultPreferences={look:1,speed:1,fov:78,headBob:false,toggleSprint:false,toggleCrouch:false,uiScale:1,assistance:'Guided',graphics:'Medium',resolutionScale:1,fpsCap:FPS_DEFAULT,fpsCapV:3,fpsCapAuto:true,musicKit:'valve_cs2_01',freezeKit:'same',showFPS:false,clickToWalk:false,autoRescope:true,viewBob:true};
 // the display refresh (Hz, snapped to a real one) as last reported this session: 0 = not yet known
 const HZ={v:0};const KEY='infra-player-preferences';
 export function displayHz(){return HZ.v;}

@@ -157,7 +157,7 @@ const hammerOf = (gx, gz) => [H.x0 + (gx + H.W / 2) / U, H.y1 - (gz + H.D / 2) /
   delete ARENA_MAPS.__radarC; delete ARENA_MAPS.__radarD; }
 // ---- CS2's options: defaults, persistence, applied live --------------------------------------------------------------
 { G.arena.map = '__radarA'; G.combat.d.round = { id: 'o1', phase: 'live' }; store.clear(); radarEl.clientWidth = 210;
-  const D = PREFS.loadRadarPrefs(); check('defaults = CS2\'s cvars (cl_radar_always_centered 1, cl_radar_rotate 1, cl_hud_radar_scale 1, cl_radar_scale 0.7, cl_radar_square_with_scoreboard 1)', JSON.stringify(D) === JSON.stringify({ centered: true, rotate: true, size: 1, zoom: .7, squareTab: true }), JSON.stringify(D));
+  const D = PREFS.loadRadarPrefs(); check('defaults = CS2\'s cvars (cl_radar_always_centered 1, cl_radar_rotate 1, cl_hud_radar_scale 1, cl_radar_scale 0.7, cl_radar_square_with_scoreboard 1; b12: cl_hud_radar_map_additive 0, blur 1, background 1, cl_radar_scale_alternate 1, cl_radar_square_always 0, cl_radar_scale_dynamic 0, cl_radar_icon_scale_min 0.6)', JSON.stringify(D) === JSON.stringify({ centered: true, rotate: true, size: 1, zoom: .7, squareTab: true, additive: false, blur: true, bgAlpha: 1, zoomAlt: 1, square: false, dynamic: false, iconScale: .6 }), JSON.stringify(D));
   store.set('gd-radar-mode', 'fixed'); check('v51\'s N choice (fixed) carried over', PREFS.loadRadarPrefs().rotate === false); store.clear();
   const ro = createRadar({ world, lan, name: () => 'Me', yaw: () => myYaw, where: () => me, active: () => true, boxes: () => live }), fr = (ms = 70) => { T += ms; ro.update(); };
   me = { x: cx - 50, y: 9.7, z: cz }; myYaw = 1; fr(); check('rotating (default): the radar turns with your view', Math.abs(ro.angle - 1) < 1e-9, ro.angle);

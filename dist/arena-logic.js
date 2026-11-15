@@ -17,7 +17,7 @@ import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPist
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight, floorUnder } from './arena-nades.js';
-import { dropToss, restYaw, restPlane, dropSpin } from './gd-drop-phys.js';
+import { dropToss, restYaw, restPlane, dropSpin, landPose, flatPose, restShape, turnYaw, tiltTo, roundQ } from './gd-drop-phys.js';   // (b12 DROP: the landing as a rigid body — landPose)
 import { USE_R, USE_OWN_MS, itemAt, useAim, useDir } from './gd-use.js';   // (b6 ITEMS: CS2's E pickup — the item aimed at, judged here)
 import { inBuyZone as inBuyZoneAt } from './arena-maps.js';   // (b11 buy: the Dropped Weapons strip's pickup — an item lying in your spawn)
 import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
@@ -132,6 +132,8 @@ const standable = (g, x, z, nearY = Infinity) => g.map.nav ? Number.isFinite(g.m
 // Smoke: with the target's feet (fy) and hull (cr) known, the players' rule (smokeHides: head, chest and legs, each line
 // from SMOKE.near out of the eye) — a head over a cloud's edge is seen by bots as by players; else the one eye line.
 const sees = (game, g, ax, ay, az, bx, by, bz, fy = null, cr = false) => g.map.nav ? g.map.nav.sight(ax - ARENA.cx, ay, az - ARENA.cz, bx - ARENA.cx, by, bz - ARENA.cz) && (Number.isFinite(fy) ? !smokeHides(game, ax, ay, az, bx, fy, bz, cr) : !smokeBlocks(game, ax, ay, az, bx, by, bz)) : clearView(game, g.boxes, ax, az, bx, bz);
+// b12 radar: the host's spotting (gd-radar-spot.js) asks the same sight test the bots use, through the room.
+export const radarSees = (game, ax, ay, az, bx, by, bz, fy = null, cr = false) => sees(game, G(game), ax, ay, az, bx, by, bz, fy, cr);
 // One bot step towards heading h (steering round obstacles); true when it moved.
 function botStep(g, bot, h, step) { for (const turn of [0, .5, -.5, 1, -1, 1.5, -1.5]) { const hh = h + turn, nx = bot.x + Math.sin(hh) * step, nz = bot.z + Math.cos(hh) * step; if (tryMove(g, bot, nx, nz)) return true; } return false; }
 // The nearest walkable spot (within 20 units, reachable in a straight line) that a wall or crate hides from `from`.
@@ -197,12 +199,13 @@ export function shotGlass(game, ex, ey, ez, tx, ty, tz, pen = 0, dmg = 0) { cons
 function dropItem(game, item, x, z, y, by, now, ammo = null, fly = null, own = null) {
   const C = game.combat; C.ground ??= []; C.groundSeq = (C.groundSeq || 0) + 1;
   if (fly) { const g = G(game), end = tossFlight(g.boxes, g.bounds, fly); x = end.x; z = end.z; y = end.y; fly = { ...Object.fromEntries(Object.entries(fly).map(([k, v]) => [k, +(+v).toFixed(3)])), ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id); }   // (fly.glass: the panes it broke — every client's replay slows at them as this toss did, though they are broken there by then) (a pane the gun went through breaks for everyone, as under a grenade — never a hole in the collision alone)
-  y = Math.max(0, Math.min(250, +y || 0)); const gid = 'g' + C.groundSeq, G0 = G(game), y0 = fly && Number.isFinite(+fly.w) ? restYaw(fly, gid, dropSpin(gid)) : Math.random() * Math.PI * 2, LP = liePlace(G0, item, x, y, z, y0); x = LP.x; z = LP.z;   /* (b11 DROP: pushed out of a wall as a body is — liePlace) */   // (b5 DROP: a tossed item starts its lying-direction search at the yaw its tumble comes down at — it settles without a turn)
+  y = Math.max(0, Math.min(250, +y || 0)); const gid = 'g' + C.groundSeq, G0 = G(game), LD = fly ? landAt(G0, item, x, y, z, fly, gid) : null;   /* (a toss without a facing — the kit off a body — tumbles from its flight's heading, tumbleStart) */ if (LD) { x = LD.x; z = LD.z; } const y0 = LD ? LD.yaw : Math.random() * Math.PI * 2, LP = liePlace(G0, item, x, y, z, y0); x = LP.x; z = LP.z;   /* (b12 DROP: it comes down in its tumble's pose and tips over onto a face — landAt) */   /* (b11 DROP: pushed out of a wall as a body is — liePlace) */   // (b5 DROP: a tossed item starts its lying-direction search at the yaw its tumble comes down at — it settles without a turn)
   const yaw = +(((LP.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), L = LIE[weaponById(item)?.kind] || (item === 'c4' ? LIE.bomb : LIE.nade);
   // On stairs, a kerb or a slope it lies along the floor (CS2's physics: on its side, tilted, one end on the step) — the
   // plane through its supports (gd-drop-phys restPlane: 5 floor samples, once per drop), never with an end in a step.
   const pl = restPlane((px, pz, py) => floorUnder(G0.boxes, px, pz, py), x, y, z, yaw, L); y = Math.max(0, Math.min(250, +pl.y.toFixed(3)));
-  C.ground.push({ id: gid, item, x, z, y, yaw, at: now, by, team: C.d?.teams?.[key(by)] || null, ammo: isFirearm(weaponById(item)) ? (ammo || fullAmmo(game, item)) : null, ...(fly ? { fly } : {}), ...(pl.nx || pl.nz ? { tn: [pl.nx, pl.nz] } : {}), ...(own && skinKeyOf(item) ? { own } : {}) });
+  const q = roundQ(tiltTo(LD ? turnYaw(LD.q, LP.yaw - LD.yaw) : flatPose(restShape(item, weaponById(item)?.kind), yaw), pl.nx, pl.nz));   // (b12 DROP: the rest pose in 3D — which face, turned however it landed, on the floor's tilt; it.yaw / tn stay for older pages)
+  C.ground.push({ id: gid, item, x, z, y, yaw, q, at: now, by, team: C.d?.teams?.[key(by)] || null, ammo: isFirearm(weaponById(item)) ? (ammo || fullAmmo(game, item)) : null, ...(fly ? { fly } : {}), ...(pl.nx || pl.nz ? { tn: [pl.nx, pl.nz] } : {}), ...(own && skinKeyOf(item) ? { own } : {}) });
   while (C.ground.length > GROUND_MAX) { const i = C.ground.findIndex(it => it.item !== 'c4' && it.item !== 'kit'); C.ground.splice(i < 0 ? 0 : i, 1); }
   return 'g' + C.groundSeq;
 }
@@ -274,6 +277,12 @@ function liePlace(g, item, x, y, z, yaw0) { const L = LIE[weaponById(item)?.kind
       if (!Number.isFinite(f) || Math.abs(f - y) > .3 || !segmentClear(g.boxes, x, h, z, px, h, pz)) continue; const w = lieYaw(g, item, px, y, pz, yaw0), c = lieCost(g, px, h, pz, L, w); if (c < best.c) best = { x: px, z: pz, yaw: w, c }; }
     if (!best.c) break; }
   return best; }
+// b12 DROP: where a toss comes to lie once it has tipped over (gd-drop-phys landPose: the pose it touches down in → the
+// face it falls onto, about its lowest corner — the origin moves over by up to half the gun's length). The move only on
+// the same floor with a clear way (never through a wall or off a ledge: then it tips where it is). { x, z, yaw, q }.
+function landAt(g, item, x, y, z, fly, gid, spin) { const L = landPose(item, weaponById(item)?.kind, fly, gid, spin || undefined), sx = x + L.dx, sz = z + L.dz, h = y + .35, f = floorUnder(g.boxes, sx, sz, y + .5);
+  const ok = Number.isFinite(f) && Math.abs(f - y) <= .3 && segmentClear(g.boxes, x, h, z, sx, h, sz) && (L.dx * L.dx + L.dz * L.dz < 1e-6 || !lieCost(g, sx, h, sz, LIE[weaponById(item)?.kind] || LIE.nade, lieYaw(g, item, sx, y, sz, L.yaw)));   // (and it fits there lying: by a wall it tips where it stopped and the wall search turns it)
+  return { x: ok ? sx : x, z: ok ? sz : z, yaw: L.yaw, q: L.q }; }
 // A player's loadout (created with the team's starting pistol).
 export const loadoutOf = (game, name) => game.arena.loadout[key(name)] ??= { primary: null, secondary: teamPistol(game, name), nades: [] };
 // A live Defuse round (fighting, bomb down, round end): a skin chosen now waits for the next freeze (arena.skinsNext) —
@@ -892,12 +901,12 @@ export const arenaHp = (game, name) => hpOf(game, name) ?? MAX_HP;
 export function retossItem(game, i, fly, now = Date.now()) {
   const C = game.combat, it = C?.ground?.[i]; if (!it || !fly) return null; const g = G(game), end = tossFlight(g.boxes, g.bounds, fly);
   const sp = Array.isArray(fly.sp) ? { x: +fly.sp[0] || 0, y: +fly.sp[1] || 0, z: +fly.sp[2] || 0 } : null;
-  const F = { ...Object.fromEntries(Object.entries(fly).filter(([k]) => k !== 'sp').map(([k, v]) => [k, +(+v).toFixed(3)])), ...(sp ? { sp: [sp.x, sp.y, sp.z] } : {}), ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id);
-  C.groundSeq = (C.groundSeq || 0) + 1; const gid = 'g' + C.groundSeq, y0 = restYaw(F, gid, sp || dropSpin(gid)), x = end.x, z = end.z; let y = Math.max(0, Math.min(250, +end.y || 0));
-  const yaw = +(((lieYaw(g, it.item, x, y, z, y0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), L = LIE[weaponById(it.item)?.kind] || (it.item === 'c4' ? LIE.bomb : LIE.nade);
+  const F = { ...Object.fromEntries(Object.entries(fly).filter(([k]) => k !== 'sp' && k !== 'q0').map(([k, v]) => [k, +(+v).toFixed(3)])), ...(sp ? { sp: [sp.x, sp.y, sp.z] } : {}), ...(fly.k && Array.isArray(it.q) ? { q0: it.q } : {}) /* (b12: its tumble starts from the pose it lay in) */, ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id);
+  C.groundSeq = (C.groundSeq || 0) + 1; const gid = 'g' + C.groundSeq; let y = Math.max(0, Math.min(250, +end.y || 0)); const LD = landAt(g, it.item, end.x, y, end.z, F, gid, sp), x = LD.x, z = LD.z, y0 = LD.yaw, yw = lieYaw(g, it.item, x, y, z, y0);   // (b12 DROP: tipped over as a G drop — landAt)
+  const yaw = +(((yw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), L = LIE[weaponById(it.item)?.kind] || (it.item === 'c4' ? LIE.bomb : LIE.nade);
   const pl = restPlane((px, pz, py) => floorUnder(g.boxes, px, pz, py), x, y, z, yaw, L); y = Math.max(0, Math.min(250, +pl.y.toFixed(3)));
-  const { id: _i, x: _x, y: _y, z: _z, yaw: _w, at: _a, fly: _f, tn: _t, kb: _k, ...keep } = it;
-  C.ground.splice(i, 1, { ...keep, id: gid, x, z, y, yaw, at: now, fly: F, ...(pl.nx || pl.nz ? { tn: [pl.nx, pl.nz] } : {}), kb: it.id, b0: it.b0 ?? it.at });
+  const { id: _i, x: _x, y: _y, z: _z, yaw: _w, q: _q, at: _a, fly: _f, tn: _t, kb: _k, ...keep } = it, q = roundQ(tiltTo(turnYaw(LD.q, yw - y0), pl.nx, pl.nz));
+  C.ground.splice(i, 1, { ...keep, id: gid, x, z, y, yaw, q, at: now, fly: F, ...(pl.nx || pl.nz ? { tn: [pl.nx, pl.nz] } : {}), kb: it.id, b0: it.b0 ?? it.at });
   for (const list of Object.values(C.d?.bought || {})) for (const b of list || []) if (b?.prev?.ground === it.id) b.prev.ground = gid;
   return gid; }
 setRetoss(retossItem);

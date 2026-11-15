@@ -35,9 +35,11 @@ export const ACTIONS = [
   { id: 'a-inspect', label: 'Inspect weapon', legacy: 'inspect', def: ['KeyF'], ctx: ['arena'] },
   { id: 'a-scores', label: 'Scoreboard (hold)', legacy: 'scores', def: ['Tab'], ctx: ['arena'], hold: true },
   { id: 'a-buy', label: 'Buy menu', legacy: 'buy', def: ['KeyB'], ctx: ['arena'] },
-  { id: 'a-third', label: 'First / third person', legacy: 'p', def: ['KeyP'], ctx: ['arena'] },
+  // (b12 AGENTS: no first / third person toggle — CS2 has none in a match; P is free. Spectating keeps its own third-person view.)
   { id: 'a-team', label: 'Change team', legacy: 'team', def: ['KeyM'], ctx: ['arena'] },
   { id: 'a-radar', label: 'Radar: rotate / fixed', legacy: 'radar', def: ['KeyN'], ctx: ['arena'] },
+  { id: 'a-radarzoom', label: 'Toggle radar zoom (Radar map zoom ⇄ alternate zoom)', legacy: 'radarzoom', def: [], ctx: ['arena'] },   // (b12: CS2's ToggleRadarScale — unbound by default)
+  { id: 'a-ping', label: 'Player ping (mark a spot for your team)', legacy: 'ping', def: ['Mouse1'], ctx: ['arena'] },   // (b12: CS2's player_ping on mouse3 — the middle button)
   { id: 'a-voice', label: 'Team voice: push to talk (hold)', legacy: 'voice', def: ['KeyK'], ctx: ['arena'], hold: true },
   { id: 'a-chat', label: 'Chat: everyone', legacy: 't', def: ['KeyY'], ctx: ['arena'] },
   { id: 'a-teamchat', label: 'Chat: team only', legacy: 'teamchat', def: ['KeyU'], ctx: ['arena'] },
