@@ -67,9 +67,19 @@ jobs:
       - name: Install desktop toolchain
         working-directory: desktop
         run: npm ci
+      # macOS runners sometimes unmount the DMG's scratch volume before the packer does ("hdiutil: detach failed -
+      # No such file or directory"); the build itself is fine, so retry up to 3 times, detaching any leftover volume.
       - name: Build installers
         working-directory: desktop
-        run: npm run make -- --arch=${{ matrix.arch }}
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            npm run make -- --arch=${{ matrix.arch }} && exit 0
+            echo "::warning title=Build installers::attempt $i failed, retrying"
+            if [ "$RUNNER_OS" = macOS ]; then for v in /Volumes/Global*; do [ -d "$v" ] && hdiutil detach -force "$v" || true; done; fi
+            sleep 10
+          done
+          exit 1
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
