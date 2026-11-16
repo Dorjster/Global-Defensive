@@ -25,12 +25,12 @@
 //             blend 0.5), SCREEN_ALIGNED (no m_nOrientationType), life 1–2 s, radius from the filler point (10–30 HU:
 //             fire_filler.vsnap's scratch_float — the game fills the snapshot; the preview file is all the install has)
 //             × 1.1→0.5 from 25→250 HU off the middle × GlobalScale 0.75, grown 0.6→1.2 (ease), clamped 10–55 HU, alpha
-//             0.39–0.59 × 0.59–0.8 (field 16), fading in over 0.1–0.15 / out over the last 0.5 of its life, rising 75–100 HU/s (VelocityFromNormal −75…−100: our
-//             reading — against the snapshot point's normal, which the game sets; the preview file's are flat) capped at
-//             40 HU/s (C_OP_MaxVelocity), +35 HU/s², drag 0.075, pulled to the middle (AttractToControlPoint 30), rotation
+//             0.39–0.59 × 0.59–0.8 (field 16), fading in over 0.1–0.15 / out over the last 0.5 of its life, moving 75–100 HU/s along the floor (VelocityFromNormal −75…−100
+//             against its filler point's normal — fire_filler.vsnap's normals are all horizontal: b13 fx2; v53 FIRELOOK read it
+//             as rising, which stood the carpet up as tall tongues) capped at 40 HU/s (C_OP_MaxVelocity), lifted by +35 HU/s², drag 0.075, pulled to the middle (AttractToControlPoint 30), rotation
 //             −60…90°, colour white…(239,216,135), one flipbook pass per life (field 38 = age × 0.9–1.1).
 //   · fancy   molotov_groundfire_main_fancy: fire_small_sim_b, ADD, overbright 2, life 1–1.1 s, radius (filler) × 1.2→0.5
-//             (0→300 HU) × 1.2→0.5 (25→200 HU), grown 0.5→1 (bias 0.75), clamped 20–65 HU, rising 75–150 HU/s (max 50), +75 HU/s²,
+//             (0→300 HU) × 1.2→0.5 (25→200 HU), grown 0.5→1 (bias 0.75), clamped 20–65 HU, moving 75–150 HU/s along the floor (max 50; b13 fx2, as center), lifted by +75 HU/s²,
 //             colour white…(117,118,112) going black from 0.85 of its life, fading out from 0.85 (FadeAndKill: its fade-in from
 //             its start alpha, 1 by default — none).
 //   · outline molotov_groundfire_outline: C_OP_RenderTrails of fire_small_sim_b_desat through its own gradient (blue
@@ -158,6 +158,41 @@ export const OB_K = .36;      // (v53 FIRELOOK's reading, kept for the parts out
 // yellow-white, which the display does with or without bloom, and the floor fake (lglow) stands in for the glow round it.
 // LUT_G: the colour lookup's coordinate (see the FS).
 export const OB_HDR = .8, OB_LOW = 1, LUT_G = .6, FLASH_L = .85;
+// EDGE_LUT (b13 fx2, the owner's CS2 recording — a Cache molotov: the fire's boundary is drawn in magenta / purple sprites,
+// exactly where it ends): the outlines' colour lookup reads the texel's alpha × the tongue's own alpha over its life
+// (C_OP_FadeIn / FadeOut, × its alpha scale 2), × EDGE_LUT, and the gradient replaces the picture (the renderer's
+// m_bReplaceTextureWithGradient: no picture colour, no vertex tint — its late (255,140,0) ColorInterpolate is not
+// multiplied over the lookup). A young tongue sits on the outline gradient's orange → white stops; as it fades (over the
+// last 0.8–0.9 of its life) it slides down through the purple (108,10,128) at 0.50 and the blue (21,21,199) at 0.40 —
+// CS2's magenta rim. The incendiary's outline gradient puts cyan (0,255,255) there instead (its file). Our reading: CS2's
+// spritecard shader is compiled (the install has no source); the files give the gradients, the recording the result.
+export const EDGE_LUT = .66;   // (b13 fx2, by the recording: × 0.66 onto EDGE_L0…1 — a thick young texel lands on orange, a mid one on purple-red, a fading one on purple: the rim reads magenta, as CS2's does)
+// EDGE_L0 (b13 fx2, the recording): the lookup's floor — CS2's rim reads magenta / pink, never blue: a tongue's coordinate runs
+// EDGE_L0 → 1 (its blue stop at 0.40 lies under it; the purple at 0.50 × its overbright 3 clips to magenta). Ours, by the recording.
+export const EDGE_L0 = .47;
+// EDGE_LEN (b13 fx2, the recording): the rim's tongues run 20–35 HU, low and slanting in. CS2's trail length is the distance to
+// a point its own ops keep (C_OP_RenderTrails m_nPrevPntSource 17, capped by m_flMaxLength 80 — FILES); we draw the distance
+// travelled, capped here instead (OURS, by the recording: at 80 the tongues stood out as long streaks past the carpet).
+export const EDGE_LEN = 24;   // (run 5: 36 still stood out as long purple streaks; the recording's rim is short specks)
+// LOOK_GAIN (b13 fx2, the recording): the carpet's alpha × this. CS2's groundfire reads as one bright, near-opaque yellow-white
+// sheet through its tone map and bloom; the files' alphas (0.39–0.59 × 0.59–0.8) left ours a thin peach veil on a sunlit map.
+// OURS, by the recording (fill cost unchanged: the same sprites).
+export const LOOK_GAIN = { center: 2.1, fancy: 1.7, iCenter: 2.1, surface: 1.6 };   // (run 5: 1.6 / 1.35 still read as a veil next to the recording's sheet)
+// THE BOUNDARY (b13 fx2): CS2 lays the outline's tongues on fire_edge's points — the burning area's rim, each with its
+// outward normal in the floor's plane (fire_edge.vsnap: 177 points, every normal horizontal). Here: a flame's side is open
+// where no other flame of the fire stands within EDGE_NEAR spacings inside ±EDGE_ARC of it (EDGE_DIRS sides a flame); its
+// tongues stand EDGE_R HU out (INFERNO.half: the flame's damage box ends there — the rim shows exactly where it burns) and
+// stop when a flame lights on that side (its `shut`). Ours (the inferno's own boundary code is in the server binary).
+export const EDGE_DIRS = 12, EDGE_ARC = 40 * Math.PI / 180, EDGE_NEAR = 1.35, EDGE_R = 30, EDGE_SPREAD = .45;
+// A fire's flames' open sides: [[{ a (radians, x→z), shut (ms after the burst a flame fills it; Infinity: never) }…] per flame].
+export function edgeSides(flames) { const out = []; const sp = INFERNO.spacing * EDGE_NEAR;
+  for (let i = 0; i < flames.length; i++) { const f = flames[i], S = [];
+    for (let d = 0; d < EDGE_DIRS; d++) { const a = (d + (i % 2) * .5) / EDGE_DIRS * Math.PI * 2; let shut = Infinity;
+      for (let k = 0; k < flames.length; k++) { if (k === i) continue; const g = flames[k], dx = g[FL_X] - f[FL_X], dz = g[FL_Z] - f[FL_Z], dd = Math.hypot(dx, dz); if (dd > sp || dd < 1e-6 || Math.abs(g[FL_Y] - f[FL_Y]) > INFERNO.height) continue;
+        let da = Math.abs(Math.atan2(dz, dx) - a) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da; if (da <= EDGE_ARC && g[FL_T] < shut) shut = Math.max(g[FL_T], f[FL_T]); }
+      if (shut > f[FL_T]) S.push({ a, shut }); }
+    out.push(S); }
+  return out; }
 export const FEATHER = 6;   // (HU, ours — 1d: the floor feather, the cheap stand-in for depth feathering: a sprite fades out over its lowest 6 HU above its floor, so it no longer ends in a hard cut where its lower half goes under the floor)
 export const LIFT = .5;   // (ours — 1d: the floor flames' foot lift, a share of their radius: centred at the floor, their lower half was under it)
 // The parts (aA.w). 0…NG−1 are the table's particle kinds; the rest the special ones.
@@ -189,8 +224,8 @@ const MODE = { SCREEN_ALIGNED: 0, ALIGN_TO_PARTICLE_NORMAL: 1, TRAIL: 2 }, BLEND
 // out (s, or a share of its life when < 0); frames: −1 the whole sheet over its life (manual frames, field 38), > 0 frames a
 // second; endFade: the emitter's own fade at the fire's end (m_flOpStartFadeOutTime → End, s before the end).
 export const SYS = {
-  center: { src: 'molotov_groundfire_main_center', life: [1, 2], cyc: 1, fade: [-.125, -.5], r: [10, 30], rk: .75, sc: [.6, 1.2], bias: 1, clamp: [10, 55], alpha: [.392157, .588235], alpha2: [.588235, .8], grav: 35, vmax: 40, drag: .075, attract: 30, inward: [0, 0], up: [75, 100], hs: 0, jit: 26, z: [-5, 2], propZ: LIFT, tex: 'simA', seqMax: 3, frames: -1, ob: 4, desat: .1, grad: 'molotov', texBlend: .5, col: [[255, 255, 255], [239, 216, 135]], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [25, 1.1, 250, .5], lifeDist: [25, .75, 250, 1], endFade: 1, sfade: [.45, .575], max: 450 },
-  fancy: { src: 'molotov_groundfire_main_fancy', life: [1, 1.1], cyc: 1, fade: [0, -.15], r: [10, 30], rk: 1, sc: [.5, 1], bias: .75, clamp: [20, 65], alpha: [1, 1], grav: 75, vmax: 50, drag: .05, attract: 30, inward: [0, 0], up: [75, 150], hs: 0, jit: 26, z: [-10, 0], propZ: LIFT, tex: 'simB', seqMax: 2, frames: -1, ob: 2, desat: .1, grad: 'molotov', texBlend: .5, col: [[255, 255, 255], [117, 118, 112]], endCol: [0, 0, 0, .85], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [25, 1.2, 200, .5], dist2: [0, 1.2, 300, .5], lifeDist: [25, .75, 500, 1], endFade: 1, sfade: [.45, .575], max: 500 },
+  center: { src: 'molotov_groundfire_main_center', life: [1, 2], cyc: 1, fade: [-.125, -.5], r: [10, 30], rk: .75, sc: [.6, 1.2], bias: 1, clamp: [10, 55], alpha: [.392157, .588235], alpha2: [.588235, .8], grav: 35, vmax: 40, drag: .075, attract: 30, inward: [75, 100], up: [0, 0], hs: 0, jit: 26, z: [-5, 2], propZ: LIFT, tex: 'simA', seqMax: 3, frames: -1, ob: 4, desat: .1, grad: 'molotov', texBlend: .5, col: [[255, 255, 255], [239, 216, 135]], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [25, 1.1, 250, .5], lifeDist: [25, .75, 250, 1], endFade: 1, sfade: [.45, .575], max: 450 },
+  fancy: { src: 'molotov_groundfire_main_fancy', life: [1, 1.1], cyc: 1, fade: [0, -.15], r: [10, 30], rk: 1, sc: [.5, 1], bias: .75, clamp: [20, 65], alpha: [1, 1], grav: 75, vmax: 50, drag: .05, attract: 30, inward: [75, 150], up: [0, 0], hs: 0, jit: 26, z: [-10, 0], propZ: LIFT, tex: 'simB', seqMax: 2, frames: -1, ob: 2, desat: .1, grad: 'molotov', texBlend: .5, col: [[255, 255, 255], [117, 118, 112]], endCol: [0, 0, 0, .85], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [25, 1.2, 200, .5], dist2: [0, 1.2, 300, .5], lifeDist: [25, .75, 500, 1], endFade: 1, sfade: [.45, .575], max: 500 },
   outline: { src: 'molotov_groundfire_outline', life: [.5, 1.5], cyc: 1, fade: [-.075, -.85], r: [20, 30], sc: [.5, 1], bias: .85, clamp: [0, 999], alpha: [1, 1], aScale: 2, grav: 20, vmax: 50, drag: .01, inward: [75, 150], up: [0, 0], hs: 0, jit: 6, z: [5, 5], propZ: LIFT / 2, tex: 'simB', seqMax: 3, frames: -1, ob: 3, desat: 0, grad: 'outline', texBlend: 1, col: [[255, 255, 255], [255, 255, 255]], endCol: [255, 140, 0, .6], rot: [-25, 25], mode: 'TRAIL', blend: 'ADD', maxLen: 80, endFade: .45, sfade: [.45, .575], max: 400 },
   surface: { src: 'molotov_groundfire_snapshot_child_base', life: [1, 2], cyc: 1, fade: [-.075, -.16], r: [25, 30], rk: .85, sc: [1, 1], bias: 1, clamp: [25 * .85, 150 * .85], alpha: [1, 1], grav: 0, vmax: 0, inward: [0, 0], up: [0, 0], hs: 0, jit: 22, z: [3, 3], tex: 'surface', seqMax: 2, frames: 1.29, ob: 2, desat: .15, grad: 'none', texBlend: 0, col: [[255, 255, 255], [85, 80, 80]], rot: [45, 135], mode: 'ALIGN_TO_PARTICLE_NORMAL', blend: 'ADD', endFade: 2, sfade: [9, 9], max: 200 },
   f01: { src: 'molotov_child_flame01a', life: [.65, 1.5], cyc: 1, fade: [0, -.25], r: [28, 45], sc: [1.5, .75], bias: .8, clamp: [0, 999], alpha: [.470588, .588235], lowAlpha: 2, grav: 150, vmax: 0, drag: .2, inward: [0, 0], up: [15, 20], hs: 0, jit: 8, jitAge: [3, 7, 50], z: [16, 16], propZ: .1, shrink: 1, tex: 'simB', seqMax: 7, frames: -1, ob: 6, desat: .15, grad: 'molotov', texBlend: .5, col: [[244, 237, 208], [235, 172, 95]], rot: [-24, 24], mode: 'SCREEN_ALIGNED', blend: 'ADD', endFade: 1, sfade: [.45, .575], max: 20 },
@@ -199,7 +234,7 @@ export const SYS = {
   glow: { src: 'molotov_groundfire_child_base_glow', life: [.4, 1.5], cyc: 1, fade: [-.25, -.5], r: [30, 50], sc: [1, 1], bias: 1, clamp: [0, 999], alpha: [.058824, .137255], grav: 0, vmax: 0, inward: [0, 0], up: [0, 0], hs: 0, jit: 50, z: [1, 1], tex: 'burn', seqMax: 4, frames: 12, ob: 2.15, desat: 0, grad: 'none', texBlend: 0, col: [[249, 249, 243], [245, 204, 10]], rot: [0, 360], mode: 'ALIGN_TO_PARTICLE_NORMAL', blend: 'ADD', endFade: .45, sfade: [.425, .525], emitFor: 4, max: 400 },
   smoke1: { src: 'molotov_smoking_ground_child01', life: [2, 3.5], cyc: 1, fade: [-.25, -.5], r: [25, 35], sc: [.5, 2], bias: 1, clamp: [0, 999], alpha: [.352941, .784314], aScale: 1.6, feather: 0, grav: 40, vmax: 0, drag: .05, inward: [0, 0], up: [1, 3], hs: 1, jit: 45, z: [-30, -10], tex: 'smoke', seqMax: 1, frames: 1.2, ob: 1, desat: 0, grad: 'none', texBlend: 0, col: [[36, 36, 36], [8, 8, 8]], rot: [0, 360], spin: 15, mode: 'SCREEN_ALIGNED', blend: 'PLUME', startAt: 1, endFade: .45, sfade: [.2, .55], max: 70 },
   smoke2: { src: 'molotov_smoking_ground_child02', life: [2, 5], cyc: 1, fade: [-.2, -.5], r: [40, 40], sc: [.75, .833], bias: 1, clamp: [0, 999], alpha: [.392157, .784314], feather: 0, grav: 20, vmax: 0, drag: .01, inward: [0, 0], up: [1, 2], hs: 1.5, jit: 20, z: [15, 20], tex: 'plume', seqMax: 1, frames: .25, ob: 1, desat: 0, grad: 'none', texBlend: 0, col: [[36, 36, 36], [8, 8, 8]], rot: [-45, 60], mode: 'SCREEN_ALIGNED', blend: 'PLUME', startAt: .35, endFade: .45, sfade: [.4, .55], max: 16 },
-  iCenter: { src: 'incendiary_groundfire_main_center', life: [.75, 1.5], cyc: 1, fade: [-.125, -.25], r: [10, 30], rk: .75 * 1.1, sc: [.6, 1], bias: 1, clamp: [10 * 1.1, 55 * 1.1], alpha: [.392157, .588235], alpha2: [.588235, .8], grav: 15, vmax: 50, drag: .05, attract: 30, inward: [0, 0], up: [75, 100], hs: 0, jit: 26, z: [-5, 2], propZ: LIFT, tex: 'incA', seqMax: 5, frames: -1, ob: 3, desat: .25, grad: 'incCenter', texBlend: .5, col: [[255, 255, 255], [255, 255, 255]], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [60, 1.5, 150, .85], lifeDist: [25, .75, 250, 1], endCol: [0, 0, 0, .75], colEnd: .95, endFade: 1, sfade: [.45, .575], max: 450 },
+  iCenter: { src: 'incendiary_groundfire_main_center', life: [.75, 1.5], cyc: 1, fade: [-.125, -.25], r: [10, 30], rk: .75 * 1.1, sc: [.6, 1], bias: 1, clamp: [10 * 1.1, 55 * 1.1], alpha: [.392157, .588235], alpha2: [.588235, .8], grav: 15, vmax: 50, drag: .05, attract: 30, inward: [75, 100], up: [0, 0], hs: 0, jit: 26, z: [-5, 2], propZ: LIFT, tex: 'incA', seqMax: 5, frames: -1, ob: 3, desat: .25, grad: 'incCenter', texBlend: .5, col: [[255, 255, 255], [255, 255, 255]], rot: [-60, 90], mode: 'SCREEN_ALIGNED', blend: 'ADD', dist: [60, 1.5, 150, .85], lifeDist: [25, .75, 250, 1], endCol: [0, 0, 0, .75], colEnd: .95, endFade: 1, sfade: [.45, .575], max: 450 },
   iOutline: { src: 'incendiary_groundfire_outline', life: [.5, 1.5], cyc: 1, fade: [-.075, -.85], r: [20, 30], sc: [.5, 1], bias: .85, clamp: [0, 999], alpha: [1, 1], aScale: 2, grav: 20, vmax: 60, drag: .01, inward: [75, 150], up: [0, 0], hs: 0, jit: 6, z: [5, 5], propZ: LIFT / 2, tex: 'incA', seqMax: 3, frames: -1, ob: 1, desat: .15, grad: 'incOutline', texBlend: 1, col: [[255, 255, 255], [255, 255, 255]], rot: [-25, 25], mode: 'TRAIL', blend: 'HALF_BLEND_ADD', maxLen: 80, endFade: .45, sfade: [.3, .4], max: 400 },
   iF01: { src: 'incendiary_child_flame01a', life: [.75, 1.35], cyc: 1, fade: [0, -.25], r: [28, 45], sc: [.9, 1.25], bias: .8, clamp: [0, 999], alpha: [.470588, .588235], lowAlpha: 2, grav: 150, vmax: 0, drag: .2, inward: [0, 0], up: [15, 20], hs: 0, jit: 8, jitAge: [3, 7, 50], z: [16, 16], propZ: .1, shrink: 1, tex: 'incA', seqMax: 7, frames: -1, ob: 3, desat: .3, grad: 'incendiary', texBlend: .5, breakup: .1, col: [[244, 237, 208], [235, 172, 95]], rot: [-24, 24], mode: 'SCREEN_ALIGNED', blend: 'HALF_BLEND_ADD', endFade: 1, sfade: [.45, .575], max: 20 },
   iSparks: { src: 'incendiary_groundfire_filler_replicator', life: [1, 2], cyc: 1, fade: [0, -.1], r: [10, 30], rk: .1 * 8, sc: [.5, 1.2], bias: .6, clamp: [0, 999], alpha: [1, 1], grav: 0, vmax: 0, inward: [0, 0], up: [0, 0], hs: 0, jit: 26, z: [4, 4], tex: 'sparks', seqMax: 3, frames: -1, ob: 12, desat: .3, grad: 'none', texBlend: 0, col: [[240, 170, 124], [169, 163, 147]], endCol: [0, 0, 0, .8], dist: [15, 2, 100, 1], rot: [0, 0], mode: 'SCREEN_ALIGNED', blend: 'ADD', endFade: 1, sfade: [.45, .575], max: 450 },
@@ -219,8 +254,8 @@ export const FLAME_ROLES = ['center', 'fancy', 'outline', 'surface', 'ember', 'g
 export const FIRE_ROLES = ['f01', 'f03', 'smoke1', 'smoke2'];
 export const DENSITY = {
   High: { center: 12, fancy: 6, outline: 8, surface: 6, ember: 12, glow: 4, lglow: 1, exSmoke: 1, f01: 12, f03: 12, smoke1: 28, smoke2: 16 },
-  Medium: { center: 8, fancy: 4, outline: 6, surface: 4, ember: 6, glow: 2, lglow: 1, exSmoke: 1, f01: 10, f03: 8, smoke1: 20, smoke2: 12 },
-  Low: { center: 5, fancy: 2, outline: 4, surface: 3, ember: 0, glow: 0, lglow: 1, exSmoke: 1, f01: 8, f03: 0, smoke1: 12, smoke2: 6 },
+  Medium: { center: 10, fancy: 5, outline: 6, surface: 4, ember: 6, glow: 2, lglow: 1, exSmoke: 1, f01: 10, f03: 8, smoke1: 20, smoke2: 12 },
+  Low: { center: 6, fancy: 2, outline: 4, surface: 3, ember: 0, glow: 0, lglow: 1, exSmoke: 1, f01: 8, f03: 0, smoke1: 12, smoke2: 6 },
   'Very Low': { center: 4, fancy: 1, outline: 3, surface: 2, ember: 0, glow: 0, lglow: 1, exSmoke: 1, f01: 6, f03: 0, smoke1: 8, smoke2: 4 },
 };
 DENSITY.Ultra = DENSITY.High;
@@ -242,7 +277,7 @@ function buildTable() {
     put(0, s.life[0], s.life[1], s.cyc, s.fade[0]);
     put(1, s.r[0] * rk * HU, s.r[1] * rk * HU, s.sc[0], s.sc[1]);
     put(2, s.bias, s.clamp[0] * (s.clamp[1] < 999 ? HU : HU), s.clamp[1] * HU, s.fade[1]);
-    put(3, s.alpha[0] * (s.aScale || 1), s.alpha[1] * (s.aScale || 1), s.grav * HU, s.vmax * HU);
+    const lg = LOOK_GAIN[name] || 1; put(3, s.alpha[0] * (s.aScale || 1) * lg, s.alpha[1] * (s.aScale || 1) * lg, s.grav * HU, s.vmax * HU);   // (b13 fx2: × LOOK_GAIN)
     put(4, s.inward[0] * HU, s.inward[1] * HU, s.up[0] * HU, s.up[1] * HU);
     put(5, s.hs * HU, s.jit * HU, s.z[0] * HU, s.z[1] * HU);
     put(6, at[0], seqs, at[2], s.frames);
@@ -257,7 +292,7 @@ function buildTable() {
     put(16, s.drag || 0, (s.attract || 0) * HU, s.colEnd ?? 1, 0);   // (z: C_OP_ColorInterpolate's m_flFadeEndTime)
     const a2 = s.alpha2 || [1, 1]; put(17, a2[0], a2[1], (s.feather ?? (s.mode === 'ALIGN_TO_PARTICLE_NORMAL' ? 0 : FEATHER)) * HU, 0);   // (field 16, alpha alternate: C_INIT_InitFloat on it — multiplied in, as its end cap's LerpEndCapScalar → 0 fades the flame; z: the floor feather's height, 1d)
     const d2 = s.dist2 || [0, 1, 1, 1]; put(18, d2[0] * HU, d2[1], Math.max(d2[2], d2[0] + 1) * HU, d2[3]);   // (a second C_INIT_DistanceToCPInit on the radius)
-    put(15, s.propZ || 0, MODE[s.mode] + 10 * BLEND[s.blend], (s.spin || 0) * Math.PI / 180, (s.maxLen || 0) * HU + (s.breakup || 0) * 1000 + (s.flicker ? 2e6 : 0)); }
+    put(15, s.propZ || 0, MODE[s.mode] + 10 * BLEND[s.blend], (s.spin || 0) * Math.PI / 180, Math.min(s.maxLen || 0, s.grad === 'outline' || s.grad === 'incOutline' ? EDGE_LEN : 1e9) * HU + (s.breakup || 0) * 1000 + (s.flicker ? 2e6 : 0)); }
   return T; }
 export const TABLE = buildTable();
 
@@ -327,12 +362,16 @@ void main() {
       vFx = P7; fth = P17.z; vAge = tt; vBreak = mod(floor(P15.w / 1000.0), 1000.0) / 1000.0;
       rot = mix(P8.w, P9.w, rj) + P15.z * tt * (rg - 0.5) * 2.0; w = hh = 2.0 * rad;
       if (mode == 3) {   // a trail (C_OP_RenderTrails): a tongue from its edge point, leaning in, as long as it has travelled
-        float maxL = mod(P15.w, 1000.0); len = min(maxL, 5.0 * HU + vcap * tt); vec3 ax = normalize(vec3(dirIn.x * 0.35, 1.0, dirIn.y * 0.35)); axis = ax;
-        float rw = min(rad, 0.5 * len); w = 2.0 * rw; hh = len + rw; p = vec3(aA.x + off.x, aA.y + z0, aA.z + off.y) + ax * (hh * 0.5 - rw * 0.5);
+        float maxL = mod(P15.w, 1000.0); len = min(maxL, 5.0 * HU + vcap * tt);
+        // (b13 fx2) along its velocity, as C_OP_RenderTrails draws it: in along the floor (VelocityFromNormal against fire_edge's
+        // horizontal normals, capped at its max speed), lifted only by its gravity — the recording's rim lies low on the ground.
+        // Its head is where it has got to (p); the tongue trails back out to where it was born, at the fire's edge.
+        float vy = P3.w > 0.0 ? min(P3.z * tt, P3.w) : P3.z * tt; vec3 ax = normalize(vec3(dirIn.x * vcap, max(vy, 0.0) + 0.1 * vcap + 1e-4, dirIn.y * vcap)); axis = ax;
+        float rw = min(rad, 0.5 * len); w = 2.0 * rw; hh = len + rw; p -= ax * (hh * 0.5 - rw * 0.5);
       }
     }
   } else if (k > ${K.scorch}.0 - 0.5 && k < ${K.scorch}.0 + 0.5) {   // the scorch on the floor (darkens), from just after its flame lit, kept SCORCH_S after it
-    mode = 2; float sa = t - t0; a = 0.8 * (sa < 0.75 ? mix(0.11, 0.87, sa / 0.75) : mix(0.87, 1.0, clamp((sa - 0.75) / 4.35, 0.0, 1.0))) * (1.0 - smoothstep(t1 - 4.0, t1, t)) * step(t0, t);   // (molotov_groundfire_projected's alpha: 0.11 → 0.87 by 0.075 → 1 by 0.51 of its 10 s) cell = ${A_.scorch[0]}.0; vBlend = 4.0;
+    mode = 2; float sa = t - t0; a = 0.8 * (sa < 0.75 ? mix(0.11, 0.87, sa / 0.75) : mix(0.87, 1.0, clamp((sa - 0.75) / 4.35, 0.0, 1.0))) * (1.0 - smoothstep(t1 - 4.0, t1, t)) * step(t0, t); cell = ${A_.scorch[0]}.0; vBlend = 4.0;   // (molotov_groundfire_projected's alpha: 0.11 → 0.87 by 0.075 → 1 by 0.51 of its 10 s. b13 fx2 review: cell / vBlend sat inside this comment, so the scorch drew as red additive flame strokes, not a dark mark)
   } else if (k > ${K.exSmoke}.0 - 0.5 && k < ${K.exSmoke}.0 + 0.5) {   // put out: CS2's extinguish swirl, where the flame was
     mode = 1; float L = 0.2 + 0.8 * fract(seed * 7.0), tt = t - outT, u = clamp(tt / L, 0.0, 1.0); w = hh = 2.0 * s * mix(6.0, 20.0, u); p.y += s * 2.0 + 0.5 * 650.0 * tt * tt * HU * 0.6;
     a = step(outT, t) * step(tt, L) * (0.156863 + 0.078431 * fract(seed * 3.9)) * (1.0 - u * u) * smoothstep(0.0, 0.05, tt); cell = ${A_.ext[0]}.0 + floor(fract(seed * 5.0) * 3.99); vTint = mix(vec3(1.0), c2(vec3(37.0)), fract(seed * 11.3)); rot = seed * 6.2832 + u * 1.2; vBlend = 5.0;
@@ -379,11 +418,12 @@ void main() {
   if (vBlend > 3.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, min(a, 1.0) * (1.0 - 0.5 * dot(tx.rgb, vec3(0.33)))); return; }   // scorch: darkens
   if (vBlend > 2.5) { a = min(a, 1.0); gl_FragColor = vec4(vTint * a, a); return; }   // dark smoke (the plume: its colour, the picture's coverage)
   vec3 c = tx.rgb; float gid = vFx.z;
-  if (gid > 0.5) { float L = gid > 6.5 ? tx.a : gid > 5.5 ? tx.a * ${FLASH_L.toFixed(3)} : mix(0.5, 1.0, pow(tx.a, ${LUT_G.toFixed(3)}));   // (the lookup's coordinate: the texel's density, its alpha, read onto the gradients' upper half — our reading, 1d. CS2's flame texels sit at alpha 0.4–0.7 (fire_small_sim_a/_b, measured); read as the bare alpha they landed on the outline's blue / purple and the incendiary's teal / cyan stops (0.40–0.50), which CS2's overbright cores, tone map and bloom bury — here they showed as purple and cyan fire. Now the body lands on the orange → yellow-white stops (the incendiary's pale yellow), and the dim stops weigh in only where the texel is thick (below))
-    vec3 g = gid < 1.5 ? gM(L) : gid < 2.5 ? gO(L) : gid < 3.5 ? gI(L) : gid < 4.5 ? gIC(L) : gid < 5.5 ? gIO(L) : gid < 6.5 ? gF(L) : gS(L); c = mix(tx.rgb, g, vFx.w * smoothstep(0.15, 0.5, tx.a)); }   // (thin edges keep the picture's own dark red / orange. The flash: its alpha × FLASH_L — explosion_fireball_01's thick texels sit at 0.9, which put its core on the gradient's peach-white stops: a cream cloud; × 0.85 lands it on the orange its gradient holds for the core, its edges on the smoky stops. The splash: its bare alpha)
+  bool edgeL = gid > 1.5 && gid < 2.5 || gid > 4.5 && gid < 5.5;   // (b13 fx2: the outlines — molotov_groundfire_outline / incendiary_groundfire_outline — see EDGE_LUT)
+  if (gid > 0.5) { float L = edgeL ? mix(${EDGE_L0.toFixed(3)}, 1.0, clamp(tx.a * min(vA, 1.0) * ${EDGE_LUT.toFixed(3)}, 0.0, 1.0)) : gid > 6.5 ? tx.a : gid > 5.5 ? tx.a * ${FLASH_L.toFixed(3)} : mix(0.5, 1.0, pow(tx.a, ${LUT_G.toFixed(3)}));   // (the lookup's coordinate: the texel's density, its alpha, read onto the gradients' upper half — our reading, 1d. CS2's flame texels sit at alpha 0.4–0.7 (fire_small_sim_a/_b, measured); read as the bare alpha they landed on the outline's blue / purple and the incendiary's teal / cyan stops (0.40–0.50), which CS2's overbright cores, tone map and bloom bury — here they showed as purple and cyan fire. Now the body lands on the orange → yellow-white stops (the incendiary's pale yellow), and the dim stops weigh in only where the texel is thick (below))
+    vec3 g = gid < 1.5 ? gM(L) : gid < 2.5 ? gO(L) : gid < 3.5 ? gI(L) : gid < 4.5 ? gIC(L) : gid < 5.5 ? gIO(L) : gid < 6.5 ? gF(L) : gS(L); c = edgeL ? g : mix(tx.rgb, g, vFx.w * smoothstep(0.15, 0.5, tx.a)); }   // (thin edges keep the picture's own dark red / orange. The flash: its alpha × FLASH_L — explosion_fireball_01's thick texels sit at 0.9, which put its core on the gradient's peach-white stops: a cream cloud; × 0.85 lands it on the orange its gradient holds for the core, its edges on the smoky stops. The splash: its bare alpha)
   if (vBreak > 0.0) { float z = 1.0 + vBreak * vAge, b = cellAt(${A_.breakup[0]}.0, (vUv - 0.5) / z + 0.5).a * vBreak; c = max(c - b, 0.0); a = max(tx.a - b, 0.0) * vA * fz; }
   c = mix(c, vec3(dot(c, LUM)), vFx.y);
-  vec3 o = c * vTint * vFx.x;   // (overbright, linear: stacked flames add past 1 and clip yellow-white, as CS2's do through its tone map)
+  vec3 o = c * (edgeL ? vec3(1.0) : vTint) * vFx.x;   // (overbright, linear: stacked flames add past 1 and clip yellow-white, as CS2's do through its tone map)
   if (vBlend > 1.5) { a = min(a, 1.0); o = min(o, vec3(1.0)); gl_FragColor = vec4(o * a, a); return; }   // ALPHA (flame03a's gas, the flash, shards): the file's overbright whole
   if (vK < ${NG}.0 - 0.5) o *= uOb;   // (the added parts of CS2's systems: × uOb, the preset's — 1d; the bottle in flight keeps its own OB_K look)
   gl_FragColor = vec4(o * a, vBlend > 0.5 ? min(a, 1.0) * 0.5 : 0.0);   // ADD (alpha 0) — HALF_BLEND_ADD half its coverage
@@ -473,6 +513,8 @@ export function createFireView({ scene = null, quality = () => 'Medium', hostNow
     const ox = Number.isFinite(g.x) ? g.x : cx, oz = Number.isFinite(g.z) ? g.z : cz, oy = flames.length ? flames[0][FL_Y] : (g.y || 0); f.cx = cx; f.cy = cy; f.cz = cz;
     let rMax = 1e-3; for (const fl of flames) rMax = Math.max(rMax, Math.hypot(fl[FL_X] - ox, fl[FL_Z] - oz));
     let e0 = Infinity, e1 = -Infinity; for (const fl of flames) { e0 = Math.min(e0, fl[FL_T]); e1 = Math.max(e1, fl[FL_END]); } f.t0 = fired + (Number.isFinite(e0) ? e0 : 0) / 1000; f.t1 = fired + (Number.isFinite(e1) ? e1 : 0) / 1000;
+    // (b13 fx2) the fire's boundary: each flame's open sides (edgeSides) — where its outline's tongues stand, until a flame lights there
+    const sides = edgeSides(flames);
     // per flame: its roles' slots
     for (let i = 0; i < MAX_FLAMES; i++) { const fl = flames[i];
       for (const role of FLAME_ROLES) { const at = b0 + i * PER_FLAME + ROLE_AT[role], k = roleKind(role, inc);
@@ -481,11 +523,14 @@ export function createFireView({ scene = null, quality = () => 'Medium', hostNow
           const t0 = fired + fl[FL_T] / 1000, t1 = fired + fl[FL_END] / 1000, sd = hash(i * 31 + j, ROLE_AT[role] + fl[FL_X] + fl[FL_Z]);
           if (role === 'exSmoke') { put(idx, fl[FL_X], fl[FL_Y], fl[FL_Z], K.exSmoke, 5.5 * HU, fired, fired + 600, sd, look, 1e9, 0, 0); continue; }
           let x = fl[FL_X], z = fl[FL_Z]; const dx = ox - x, dz = oz - z, dl = Math.hypot(dx, dz);
-          if (role === 'outline') {   // its edge point: out from the middle (its open side), a flame inside the fire has none
-            const e = dl / rMax; if (n > 1 && e < .45) { off(idx); continue; }
-            const ang = Math.atan2(-dz, -dx) + (hash(i, j * 7 + 3) - .5) * 2.4, rr = 21 * HU; x += Math.cos(ang) * rr; z += Math.sin(ang) * rr; }
-          const emitEnd = SYS[role]?.emitFor ? Math.min(t1, fired + SYS[role].emitFor + 1) : t1;
-          put(idx, x, fl[FL_Y], z, k, 1, t0, emitEnd, sd, look, 1e9, ox - x, oz - z); } } }
+          let inX = ox - x, inZ = oz - z, tEnd = t1;
+          if (role === 'outline') {   // its edge point (b13 fx2): on one of its flame's open sides (the fire's real boundary, concave sides too), EDGE_R out; a flame with none (inside the fire) has no outline
+            const S = sides[i]; if (!S.length) { off(idx); continue; }
+            const sd2 = S[Math.floor((j + .5) * S.length / Math.max(1, Math.min(CAP[role], Dn[role]))) % S.length], ang = sd2.a + (hash(i, j * 7 + 3) - .5) * EDGE_SPREAD, rr = EDGE_R * HU; x += Math.cos(ang) * rr; z += Math.sin(ang) * rr;
+            const L = Math.max(dl, 1e-3); inX = -Math.cos(ang) * L; inZ = -Math.sin(ang) * L;   // (its lean: back in through its own side — the edge snapshot's normal, fire_edge.vsnap — at its flame's distance from the middle)
+            if (Number.isFinite(sd2.shut)) tEnd = Math.min(t1, fired + sd2.shut / 1000); if (tEnd <= t0) { off(idx); continue; } }   // (a side a later flame fills: its tongues stop as that flame lights)
+          const emitEnd = SYS[role]?.emitFor ? Math.min(tEnd, fired + SYS[role].emitFor + 1) : tEnd;
+          put(idx, x, fl[FL_Y], z, k, 1, t0, emitEnd, sd, look, 1e9, inX, inZ); } } }
     // the fire's own: flame01a / flame03a at its middle, the plume over its flames (the molotov's: _00high's)
     for (const role of FIRE_ROLES) { const k = roleKind(role, inc), at = b0 + ROLE_AT[role];
       for (let j = 0; j < CAP[role]; j++) { const idx = at + j; if (k < 0 || j >= Dn[role] || !flames.length || ((role === 'smoke1' || role === 'smoke2') && inc)) { off(idx); continue; }

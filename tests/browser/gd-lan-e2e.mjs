@@ -1,5 +1,7 @@
 // Global Defensive over LAN, two browsers (host + guest), Defuse on Dune with 2 bots:
-// lobby (confirmed mode + map, countdown, the guest listed, no damage in warmup, host starts early) → rounds:
+// lobby (confirmed mode + map, countdown, the guest listed, the team menu opens by itself and each player picks a side in
+// it with a real click, as in CS2 — nobody is put on a team automatically — no damage in warmup, host starts early,
+// freeze time 0) → rounds:
 // Tab two-team scoreboard, unique spawns, buying two rifles drops the first, the guest finds the host's dropped gun in
 // the B menu and picks it up with its rounds (one claim only), ammo agrees host ↔ client, M team change next round,
 // the host changes the map and both land on the new map in the same round state. No page errors.
@@ -13,10 +15,20 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 260) : '')); }; const errs = [];
 async function open(who, w = 1280, h = 760) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: w, height: h } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { timeout: 120000 /* (a busy Mac with the CS2 assets can take over 30 s) */ }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
 const host = await open('Host'), guest = await open('Guest', 1100, 700);
 const G = p => p.evaluate(() => { const g = __infra.lab.world.operations.game, d = g.combat?.d; return { mode: g.mode, kind: g.arena?.kind, map: g.arena?.map, lobby: g.arena?.lobby, teams: d?.teams, phase: d?.round?.phase, n: d?.n, score: d?.score }; });
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }), a);
+// The CS2 team menu (arena-ui.js): it opens by itself when a player enters a Defuse lobby; the player clicks a side card,
+// the host places them (arena-logic.js setTeam: at once in the lobby / warmup) and the menu closes.
+async function pickTeam(p, who, side) {
+  const opened = await p.waitForFunction(() => !document.getElementById('ar-team')?.hidden && !!document.querySelector('#ar-team .side.t'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  if (!opened) await p.evaluate(() => __infra.lab.arenaUI.teamMenu(true));   // (M, as a player would)
+  const spec = await p.evaluate(k => __infra.lab.world.operations.game.combat?.d?.teams?.[k], who);
+  await p.click('#ar-team .side.' + side);
+  const placed = await p.waitForFunction(([k, s]) => __infra.lab.world.operations.game.combat?.d?.teams?.[k] === s && document.getElementById('ar-team').hidden, [who, side], { timeout: 10000 }).then(() => true).catch(() => false);
+  return { opened, spec, placed };
+}
 // Host: Defuse · Dune · 2 bots · Host on LAN → lobby.
 await host.evaluate(() => document.querySelector('[data-start=arena]').click()); await host.waitForTimeout(400); await host.selectOption('#ss-ar-kind', 'defuse'); await host.selectOption('#ss-ar-map', 'dust2'); await host.selectOption('#ss-ar-bots', '2');
 await host.evaluate(() => document.getElementById('ss-ar-host').click());
@@ -31,15 +43,23 @@ await guest.evaluate(() => document.querySelector('[data-start=join]').click());
 await guest.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.guest && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 30000 });
 const sg = await G(guest); check('the guest lands in the same lobby: Defuse · Dune · warmup', sg.kind === 'defuse' && sg.map === 'dust2' && sg.phase === 'warmup');
 await host.waitForTimeout(800); check('the guest is listed in the host lobby', await host.evaluate(() => /Guest/.test(document.getElementById('ar-lobby').textContent)));
+{ const tris = await guest.evaluate(() => __infra.renderer?.info?.render?.triangles || 0), msg = `the imported CS2 map is drawn on the guest (${(tris / 1e6).toFixed(2)} M triangles a frame)`;   // (only with GD_ASSETS_DIR / GD_MAPS_DIR set: the bare game has no CS2 map)
+  if (process.env.GD_MAPS_DIR) check(msg, tris > 300000, tris); else console.log('INFO ' + msg + ' · no GD_MAPS_DIR: the built-in map'); }
+// Nobody is put on a team automatically: the team menu is open on both screens; the host takes T, the guest CT.
+{ const ph = await pickTeam(host, 'host', 't'), pg = await pickTeam(guest, 'guest', 'ct');
+  check('the team menu opens by itself on entering the lobby (both players start as spectators, not auto-placed)', ph.opened && pg.opened && (ph.spec ?? 'spec') === 'spec' && (pg.spec ?? 'spec') === 'spec', JSON.stringify({ ph, pg }));
+  check('…a click on a side card places each player at once in the lobby (host T, guest CT; menu closes)', ph.placed && pg.placed, JSON.stringify({ ph, pg }));
+  await host.waitForFunction(() => { const t = __infra.lab.world.operations.game.combat?.d?.teams; return t?.host === 't' && t?.guest === 'ct'; }, null, { timeout: 5000 }).catch(() => {});
+  check('…the host and the guest see the same sides', JSON.stringify(await host.evaluate(() => __infra.lab.world.operations.game.combat.d.teams)) === JSON.stringify(await guest.evaluate(() => __infra.lab.world.operations.game.combat.d.teams)), JSON.stringify(await host.evaluate(() => __infra.lab.world.operations.game.combat.d.teams))); }
 const gid = await host.evaluate(() => (__infra.lab.lan.players || []).find(p => p.name === 'Guest')?.id);
 const warm = await host.evaluate(id => __infra.lab.lan.combat({ type: 'hit', target: id, weapon: 'pistol', zone: 'chest', n: 1 }), gid);
 check('warmup: no damage', /Warmup/.test(warm?.error || ''), JSON.stringify(warm));
-// Ready + host starts early.
-await act(guest, { type: 'ready', ready: true });
+// Ready + host starts early (freeze time 0: round 1 goes live at once).
+await act(guest, { type: 'ready', ready: true }); await act(host, { type: 'settings', freeze: 0 });
 const st = await act(host, { type: 'start-match' }); check('the host starts the match early', !st?.error, JSON.stringify(st));
-await host.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'freeze', null, { timeout: 8000 });
-await guest.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'freeze' && __infra.lab.world.operations.game.combat.d.n === 1, null, { timeout: 8000 }).catch(() => {});
-s = await G(host); const s2 = await G(guest); check('both in round 1 (freeze), same teams', s.n === 1 && s2.n === 1 && JSON.stringify(s.teams) === JSON.stringify(s2.teams), JSON.stringify(s.teams));
+await host.waitForFunction(() => ['freeze', 'live'].includes(__infra.lab.world.operations.game.combat?.d?.round?.phase), null, { timeout: 8000 });
+await guest.waitForFunction(() => ['freeze', 'live'].includes(__infra.lab.world.operations.game.combat?.d?.round?.phase) && __infra.lab.world.operations.game.combat.d.n === 1, null, { timeout: 8000 }).catch(() => {});
+s = await G(host); const s2 = await G(guest); check('both in round 1 (freeze 0: live), same teams, the picked sides kept', s.n === 1 && s2.n === 1 && JSON.stringify(s.teams) === JSON.stringify(s2.teams) && s.teams.host === 't' && s.teams.guest === 'ct', JSON.stringify(s.teams));
 await guest.waitForTimeout(1200);
 const pos = await host.evaluate(() => { const out = [[__infra.camera.position.x, __infra.camera.position.z]]; for (const [, m] of __infra.lab.lan.models) if (m.g.visible) out.push([m.g.position.x, m.g.position.z]); return out; });
 let minD = Infinity; for (let i = 0; i < pos.length; i++) for (let j = i + 1; j < pos.length; j++) minD = Math.min(minD, Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]));
@@ -50,6 +70,10 @@ await host.evaluate(() => __infra.lab.enter()); await host.keyboard.down('Tab');
 check('Tab: two team columns with scores, K/D/A, ping, money', await host.evaluate(() => { const b = document.getElementById('ar-board'); return !b.hidden && /TERRORISTS/.test(b.textContent) && /COUNTER-TERRORISTS/.test(b.textContent) && /PING/.test(b.textContent) && /\$800/.test(b.textContent) && b.querySelector('tr.me'); }));
 await host.screenshot({ path: path.join(out, 'lan-tab.png') });
 await host.keyboard.up('Tab'); await host.waitForTimeout(200); check('releasing Tab closes it', await host.evaluate(() => document.getElementById('ar-board').hidden));
+// (freeze time 0: the round is live, so the bots would fight on while the host and the guest test the drop below — the
+// guest, a CT, walks into the T spawn to take the host's pistol. As the original test did before its death check, the host
+// removes the bots now, after the 4-player round-start checks; the host and the guest stay one on each side.)
+await act(host, { type: 'settings', bots: 0 }); await host.waitForFunction(() => Object.keys(__infra.lab.world.operations.game.combat.d.teams).every(k => !/^bot /.test(k)), null, { timeout: 5000 }).catch(() => {});
 // Buy two rifles in a row (money for it), then the host drops one for the guest.
 const hostTeam = s.teams.host; await host.evaluate(t => { __infra.lab.world.operations.game.combat.d.money.host; }, hostTeam);
 await host.evaluate(() => { /* rich for the test */ });
@@ -89,8 +113,14 @@ await guest.keyboard.press('Escape');
       const hx = await host.evaluate(() => __infra.camera.position.x); check('a dead body does not block: the host walks through it', hx > body.x + 2, (hx - body.x).toFixed(1)); }
   } else check('a death clears the victim\'s loadout (skipped: same team)', true); }
 // M: the guest asks to switch side → next round.
-const tm = await act(guest, { type: 'team', team: s.teams.guest === 't' ? 'ct' : 't' });
-check('M during a match: change at the next round', /next round/.test(String(tm)) || /too many/.test(tm?.error || ''), JSON.stringify(tm));
+// (1 v 1 after the bots left: a switch would make it 2 v 0, which the balance rule refuses — checked first. Then the bots
+// come back, one each side, so a bot can give way and the switch really is queued for the next round, on both screens.)
+{ const gs = s.teams.guest === 't' ? 'ct' : 't', ref = await act(guest, { type: 'team', team: gs });
+  check('M during a match, 1 v 1: a switch to 2 v 0 is refused (team balance)', /too many/.test(ref?.error || ''), JSON.stringify(ref));
+  await act(host, { type: 'settings', bots: 2 }); await host.waitForFunction(() => Object.keys(__infra.lab.world.operations.game.combat.d.teams).filter(k => /^bot /.test(k)).length === 2, null, { timeout: 5000 }).catch(() => {});
+  const tm = await act(guest, { type: 'team', team: gs });
+  const pend = await Promise.all([host, guest].map(p => p.waitForFunction(s => __infra.lab.world.operations.game.combat?.d?.pending?.guest === s, gs, { timeout: 5000 }).then(() => true).catch(() => false)));
+  check('M during a match: change at the next round (a bot gives way; queued on host and guest)', /next round/.test(String(tm)) && pend[0] && pend[1], JSON.stringify({ tm, pend })); }
 // Host changes the map: both clients land on Mirage, round 1, same state.
 await host.evaluate(() => __infra.lab.arenaUI.teamMenu(true)); await host.waitForTimeout(300);
 await host.evaluate(() => document.querySelector('#ar-team [data-tab=host]')?.click()); await host.waitForTimeout(200);   // (the menu's Host tab)

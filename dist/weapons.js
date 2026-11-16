@@ -25,7 +25,8 @@ import { seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y,
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
-import { bombSelf, plantPose, holster, PLANT_DONE_MS } from './gd-bomb-anim.js';   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
+import { bombSelf, plantPose, holster, PLANT_DONE_MS } from './gd-bomb-anim.js';
+import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b13 plantdefuse: CS2 fires again 150 ms after a defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
 import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
 import { live } from './live-settings.js';
@@ -112,7 +113,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (b5 anim) The plant: its start on the page clock (host-clock aligned), whether the set's own clip plays it, the last t
   // of the procedural one (eased out after a let-go); the defuse: yours running (the host's r.defuse), its start, how far
   // the weapon is lowered (0 … 1: gone). PP: plantPose's reused output.
-  let plantT0 = 0, plantClip = false, plantLastT = 0, defusing = false, defuseT0 = 0, defHide = 0; const PP = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 };
+  let plantT0 = 0, plantClip = false, plantLastT = 0, defusing = false, defuseT0 = 0, defHide = 0, defRaiseAt = 0, defRaiseFrom = 1;   /* (b13 review: a short defuse raises from how far the weapon got) */ const PP = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 };
   const ammo = new Map(), origin = new THREE.Vector3(), muzzle = new THREE.Vector3(), base = new THREE.Vector3(), tmpD = new THREE.Vector3();
   // CS2 aim (weapons-data createAim: penalty, spray, punch, trigger times) for the gun in hand; wantShot: a semi-automatic
   // click waiting for the gun to be ready (fired then if the button is still held); MV: this frame's movement (reused).
@@ -427,6 +428,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       // Left: a press fires now if the gun is ready; else a semi-automatic gun's press waits and fires the moment it is,
       // as long as the button is still held (CS2); an automatic one fires on while held (update).
       if (btn === 0) { heldLeft = on; wantShot = false; if (!on) { letHammerGo(); return; } readMove(); const ct = clickAt(at); advance(ct); if (!fire(ct) && isFirearm(current) && left(current.id)[0] > 0) wantShot = true; return; }   // (an empty gun clicks once per press, as before: nothing to wait for)
+      if (btn === 2 && on && defusing) return;   // (b13 plantdefuse: CS2 — no scope, heavy slash or R8 fan while defusing)
       if (btn === 2 && !on) fanHeld = false;   // (v53 GUNS8: any right release ends the R8's fan, whatever is in hand)
       if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); const ct = clickAt(at); advance(ct); fire(ct); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
       if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading()) {
@@ -520,8 +522,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       // nadeButton, inspect); a reload running is cut as a switch cuts it (catchUp first).
       { const bs = bombSelf(), df = !!bs && bs.defuse >= 0;
         if (df && !defusing) { defusing = true; defuseT0 = now() - bs.defuse; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); scope = 0; wantShot = false; if (reloadId) { catchUp(now()); stopReload(); } cancelNade(); }
-        else if (!df && defusing) { defusing = false; defHide = 0; drawAt = now(); drawMs = DRAW_MS[current.id] || 500; setView(current.id, true); }
-        if (defusing) { defHide = holster((now() - defuseT0) / 1000); ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; } }
+        else if (!df && defusing) { defusing = false; defRaiseFrom = defHide; defRaiseAt = now(); setView(current.id); drawAt = now(); drawMs = DEFUSE_FIRE_DELAY_MS; }   /* (b13 plantdefuse: CS2 1.41.1.3 — the lowered weapon comes back up and fires 150 ms after the defuse ends; no deploy: it never left your hands) */
+        if (defusing) { defHide = holster((now() - defuseT0) / 1000); ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; }
+        else if (defRaiseAt) { const u = (now() - defRaiseAt) / 1000; defHide = defRaiseFrom * (1 - holster(u)); if (defHide <= 0) { defHide = 0; defRaiseAt = 0; } else { ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; } } }
       // Viewmodel lag (CS2): turning, the weapon trails the view a touch and springs back — a critically damped spring
       // on the look's turn rate, never more than about 2° (a hint of weight; a snap of the mouse doesn't throw it about).
       { const a = aim(); if (swayYaw === null) { swayYaw = a.yaw; swayPitch = a.pitch; } let dy = a.yaw - swayYaw, dp = a.pitch - swayPitch; swayYaw = a.yaw; swayPitch = a.pitch;

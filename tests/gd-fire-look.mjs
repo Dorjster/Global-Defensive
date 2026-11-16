@@ -18,14 +18,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process'; import { existsSync, mkdtempSync, readFileSync, rmSync, readdirSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as THREE from '../dist/three.module.js';
-import { createFireView, SYS, GRAD, K, DENSITY, FLAME_ROLES, FIRE_ROLES, MAX_FIRES, MAX_FLAMES, LIGHT, HU, ATLAS, TABLE, KW, NG, BASE, PER_FIRE, OB_HDR, OB_LOW, LUT_G, FEATHER, LIFT, FLASH_L, PLUME_Z } from '../dist/gd-fire-view.js';
+import { createFireView, SYS, GRAD, K, DENSITY, FLAME_ROLES, FIRE_ROLES, MAX_FIRES, MAX_FLAMES, LIGHT, HU, ATLAS, TABLE, KW, NG, BASE, PER_FIRE, OB_HDR, OB_LOW, LUT_G, FEATHER, LIFT, FLASH_L, PLUME_Z, EDGE_LEN } from '../dist/gd-fire-view.js';
 import { PLAN, GRID } from '../tools/import-cs2-fire.mjs';
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const near = (a, b, t = 1e-3) => Math.abs(a - b) <= t, rng = (a, b, t = 1e-3) => near(Math.min(...a), Math.min(...b), t) && near(Math.max(...a), Math.max(...b), t);
 
 // ── The table the shader reads is SYS's (game units) ──
 ok(TABLE.length === KW * 4 * NG && Object.keys(SYS).every(k => K[k] < NG), 'every SYS kind has its row in the shader\'s table (' + NG + ' kinds × ' + KW + ' texels)');
-{ const row = (k, i) => TABLE.slice((K[k] * KW + i) * 4, (K[k] * KW + i) * 4 + 4); ok(near(row('center', 1)[0], 10 * .75 * HU, 1e-6) && near(row('f01', 3)[2], 150 * HU, 1e-6) && near(row('outline', 15)[3] % 1000, 80 * HU, 1e-3), 'sizes and speeds in game units (HU × ' + HU.toFixed(4) + ')'); }
+{ const row = (k, i) => TABLE.slice((K[k] * KW + i) * 4, (K[k] * KW + i) * 4 + 4); ok(near(row('center', 1)[0], 10 * .75 * HU, 1e-6) && near(row('f01', 3)[2], 150 * HU, 1e-6) && near(row('outline', 15)[3] % 1000, Math.min(80, EDGE_LEN) * HU, 1e-3), 'sizes and speeds in game units (HU × ' + HU.toFixed(4) + '; the rim\'s tongues capped at EDGE_LEN ' + EDGE_LEN + ' HU — b13 fx2, the recording; the file\'s m_flMaxLength 80)'); }
 ok(ATLAS.grid === GRID && PLAN.every(([n, , , c, k]) => c + k <= GRID * GRID) && PLAN.find(p => p[0] === 'simB')[3] === ATLAS.simB[0] && PLAN.find(p => p[0] === 'incA')[3] === ATLAS.incA[0], 'the importer fills the view\'s atlas layout (16 × 16)');
 ok(PLAN.find(p => p[0] === 'simB')[4] === ATLAS.simB[1] * ATLAS.simB[2] && ATLAS.simB[2] === 16, 'flame flipbooks keep 16 frames of each sequence (v53 FIRE kept 4 of 32: the flame never showed its full body)');
 

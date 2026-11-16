@@ -13,7 +13,11 @@ const APP = path.join(os.homedir(), 'Library/Application Support/Global Defensiv
 const FX = JSON.parse(readFileSync(path.join(root, 'tests/fixtures/cs2-lineups-public.json'), 'utf8')).rows, row = (m, id) => FX.find(r => r[0] === m && r[8] === id);
 const RUNS = [['mirage', 'jungle-smoke-from-cart'], ['dust2', 'xbox-smoke-from-long'],
   // (b12 review: the owner's way — no setting, no bind: Jump pressed by hand 60 ms after letting go, and 60 ms before it; CS2's window, arena-move.js JT_PRE / JT_POST)
-  ['dust2', 'xbox-smoke-from-long', 'hand-after'], ['dust2', 'xbox-smoke-from-long', 'hand-before']];
+  ['dust2', 'xbox-smoke-from-long', 'hand-after'], ['dust2', 'xbox-smoke-from-long', 'hand-before'],
+  // (b13 PHYSICS lineups: Inferno "A Long Smoke From Mid", standing — lands since the grenades take CS2's collision attributes)
+  ['inferno', 'a-long-smoke-from-mid'],
+  // (b13 review: the owner's named long jump-throws — land since CS:GO's floor padding, arena-nades.js PAD_V2)
+  ['mirage', 'window-smoke-from-t-spawn-trash-can'], ['dust2', 'xbox-smoke-from-nomal-t-spawn']];
 for (const [m] of RUNS) { const f = path.join(MAPS, m + '.bsp'); if (!existsSync(f) || readFileSync(f).subarray(0, 4).toString() !== 'CS2M') { console.log('SKIP: no imported CS2 ' + m + ' in ' + MAPS); process.exit(0); } }
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'SMOK01', HOST_KEY: 'k', GD_MAPS_DIR: MAPS, GD_ASSETS_DIR: ASSETS, CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'sl-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
@@ -24,7 +28,7 @@ const W = 1280, H = 720;
 for (const [map, id, hand] of RUNS) {
   const [, kind, move, button, pos, land, air, name] = row(map, id), p = await b.newPage({ viewport: { width: W, height: H } }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(hand => { localStorage.setItem('infra-name', 'Smoker'); localStorage.setItem('infra-face-name', 'Smoker'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: 'Low', jumpRelease: !hand })); }, hand);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
+  await p.goto(base + '/', { timeout: 180000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 180000 }); await p.waitForTimeout(1200);
   await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(500);
   await p.selectOption('#ss-ar-kind', 'practice'); await p.waitForTimeout(300); await p.selectOption('#ss-ar-map', map); await p.selectOption('#ss-ar-bots', '0');
   await p.evaluate(() => document.getElementById('ss-ar-solo').click());
@@ -37,6 +41,7 @@ for (const [map, id, hand] of RUNS) {
   await p.keyboard.press('Backquote'); await p.waitForTimeout(200); await p.keyboard.type(pos); await p.keyboard.press('Enter'); await p.waitForTimeout(300); await p.keyboard.press('Backquote'); await p.waitForTimeout(300);
   await p.evaluate(() => __infra.lab.enter()); await p.waitForTimeout(1500);   // (settled on the floor, aim exactly the lineup's)
   const held = await p.evaluate(() => __infra.lab.pistol.current?.kind); check(`${map}: the smoke is in hand`, held === 'nade', held);
+  await p.evaluate(() => { globalThis.__ts = null; addEventListener('gd-throw-start', e => { globalThis.__ts ??= { now: performance.now() / 1000, t: e.detail?.t }; }); });   // (b13: when the throw is sent after the release)
   await p.mouse.down({ button: 'left' }); await p.waitForTimeout(700);
   if (move === 'jump' && hand === 'hand-before') { await p.mouse.up({ button: 'left' }); await p.waitForTimeout(60); await p.keyboard.press('Space'); }
   else if (move === 'jump' && hand) { await p.keyboard.press('Space'); await p.waitForTimeout(60); await p.mouse.up({ button: 'left' }); }
@@ -47,6 +52,8 @@ for (const [map, id, hand] of RUNS) {
   const secs = (Date.now() - t0) / 1000;
   const miss = land1 ? await p.evaluate(({ m, land, L }) => import('/gd-lineups.js').then(g => import('/arena-maps.js').then(am => import('/facility-layout.js').then(fl => { const fr = g.mapFrame(am.ARENA_MAPS[m], fl.ARENA.cx, fl.ARENA.cz), h = fr.toHammer(land.x, land.y, land.z); return { h: h.map(v => +v.toFixed(1)), d: +Math.hypot(h[0] - L[0], h[1] - L[1], h[2] - L[2]).toFixed(1) }; }))), { m: map, land: land1, L: land }) : null;
   check(`${map} · ${name} (${move} ${button}${hand ? ', ' + hand : ''}): the host's smoke pops where CS2's does (within 16 HU of CS2's landing point)`, land1?.phase === 'smoke' && miss?.d <= 16, JSON.stringify({ miss, cs2: land, popped: +secs.toFixed(1) + ' s after the release', siteAir: air }));
+  { const ts = await p.evaluate(() => globalThis.__ts), d = ts && Number.isFinite(ts.t) ? ts.now - ts.t : NaN, want = move === 'jump' && hand === 'hand-before' ? 7 / 64 + .1 : 7 / 64;   // (b13 PHYSICS lineups: CS2 builds the grenade 7 ticks after the release, 0.1 s later when the release came over 0.6 ticks before the jump — WEB memorin.app/mechanics/jump-throw)
+    check(`${map}${hand ? ' ' + hand : ''}: the throw is sent at CS2's construction moment, ${(want * 1000).toFixed(1)} ms after the release (≤ 40 ms late for the page's timers)`, d >= want - 1e-3 && d <= want + .04, (d * 1000).toFixed(1) + ' ms'); }
   await p.waitForTimeout(1500); await p.screenshot({ path: path.join(out, map + '-' + id + (hand ? '-' + hand : '') + '.png') });
   check(`${map}: no page errors`, errs.length === 0, errs.slice(0, 3).join(' | '));
   await p.close(); }

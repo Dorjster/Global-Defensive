@@ -17,13 +17,21 @@ import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPist
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight, floorUnder } from './arena-nades.js';
-import { dropToss, restYaw, restPlane, dropSpin, landPose, flatPose, restShape, turnYaw, tiltTo, roundQ } from './gd-drop-phys.js';   // (b12 DROP: the landing as a rigid body — landPose)
+import { dropToss, restYaw, restPlane, dropSpin, landPose, flatPose, restShape, turnYaw, tiltTo, roundQ, headingOf, liftOf } from './gd-drop-phys.js';
+import { bodyLand, BODY_VER } from './gd-drop-body.js';   // (b13 GUN DROP: the toss as a rigid body)
+let DROP_BODY = true; export const setDropBody = on => { DROP_BODY = !!on; };   // (tests: the b12 point toss + topple to compare)
+const itemKind = item => weaponById(item)?.kind;
+// The floor a rigid-body drop lies on (it.y: what pickups, the bomb's touch box and E aim measure from): the floor right
+// under its origin when that is between its lowest point and its origin (one end down a step, a kerb: the step it lies on),
+// else its lowest point (overhanging a ledge: never the floor far under the drop).
+const bodyFloor = (g, B) => { const f = floorUnder(g.boxes, B.x, B.z, B.oy + .05), y = Number.isFinite(f) && f >= B.y - .05 && f <= B.oy + 1e-6 ? f : B.y; return Math.max(0, Math.min(250, +(+y).toFixed(3))); };   // (b12 DROP: the landing as a rigid body — landPose)
 import { USE_R, USE_OWN_MS, itemAt, useAim, useDir } from './gd-use.js';   // (b6 ITEMS: CS2's E pickup — the item aimed at, judged here)
 import { inBuyZone as inBuyZoneAt } from './arena-maps.js';   // (b11 buy: the Dropped Weapons strip's pickup — an item lying in your spawn)
 import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
 import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy } from './arena-defuse.js';
 import { hurt, poseFeet } from './combat-logic.js';
 import { c4BlastTick } from './gd-c4-blast-host.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
+import { bombTouch, bombReady, bombReachable, inBombReset, noteHeld, lastHeld } from './gd-bomb-pickup.js';   // (b13 BOMB: CS2's touch box for the dropped C4; a bomb nobody can reach goes back to where a T last held it)
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
 import { KNIFE_IDS, STAR_KNIVES, knifeTitle } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)
 
@@ -119,7 +127,7 @@ setSmokeSolids(game => game?.arena?.map && ARENA_MAPS[game.arena.map] ? G(game).
 const feetOf = (g, bot) => { if (!g.map.nav) return 0; if (!Number.isFinite(bot.y)) { const f = g.map.nav.floorAt(bot.x - ARENA.cx, bot.z - ARENA.cz); bot.y = Number.isFinite(f) ? f : 0; } return bot.y; };
 // Bots open the doors on their way, as CS2's do (their walking map has no doors): a shut door their step reaches swings
 // open away from them. TICK: the game and time of the tick running (arenaTick sets them).
-const TICK = { game: null, now: 0 };
+const TICK = { game: null, now: 0, gap: 0, c4wait: false };
 function openDoorOnPath(g, bot, nx, nz) { const movers = g.map.movers, game = TICK.game; if (!movers?.length || !game) return; const st = mapStateOf(game), y = feetOf(g, bot), x1 = nx - ARENA.cx, z1 = nz - ARENA.cz, r = 1.7;   /* (a body's radius and a little) */
   for (let id = 0; id < movers.length; id++) { const m = movers[id]; if (m.kind === 'break' || st.broken[id] || st.doors[id]?.open) continue; const b = m.box;
     if (y + 6 < b[4] || y > b[5] || x1 < b[0] - r || x1 > b[1] + r || z1 < b[2] - r || z1 > b[3] + r) continue;
@@ -198,6 +206,16 @@ export function shotGlass(game, ex, ey, ez, tx, ty, tz, pen = 0, dmg = 0) { cons
 // own: the gun's owner (a player key; null: a bot's) — its skin is the owner's wherever it goes (CS2, skins.js skinFor).
 function dropItem(game, item, x, z, y, by, now, ammo = null, fly = null, own = null) {
   const C = game.combat; C.ground ??= []; C.groundSeq = (C.groundSeq || 0) + 1;
+  // b13 GUN DROP: a toss flies as a rigid body (gd-drop-body.js: the item's box against the map and the items lying there —
+  // it bounces, slides, tips and settles on whatever face its motion leaves it on). The host runs it once: where it lies
+  // (x, z; y its lowest point — the floor; oy the origin's height), its pose (q) and the toss (fly.b: every page replays
+  // the same flight from it). The point toss still runs for the glass it breaks (a pane it flies through breaks for everyone).
+  if (fly && DROP_BODY) { const g = G(game), end = tossFlight(g.boxes, g.bounds, fly); for (const id of end.glass || []) breakPane(game, id);
+    const F0 = Object.fromEntries(Object.entries(fly).filter(([, v]) => Number.isFinite(+v) && typeof v !== 'object').map(([k, v]) => [k, +(+v).toFixed(3)])), gid = 'g' + C.groundSeq, B = bodyLand(g.boxes, g.bounds, item, weaponById(item)?.kind, F0, C.ground, now, gid, itemKind);   // (from the toss exactly as it is sent: every page starts from the same numbers)
+    const F = { ...F0, b: BODY_VER, ms: B.ms, ...(B.t1 !== null ? { t1: B.t1 } : {}), ...(B.on.length ? { on: B.on } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) };
+    C.ground.push({ id: gid, item, x: B.x, z: B.z, y: bodyFloor(g, B), oy: B.oy, yaw: +(((headingOf(B.q) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), q: B.q, at: now, by, team: C.d?.teams?.[key(by)] || null, ammo: isFirearm(weaponById(item)) ? (ammo || fullAmmo(game, item)) : null, fly: F, ...(own && skinKeyOf(item) ? { own } : {}) });
+    while (C.ground.length > GROUND_MAX) { const i = C.ground.findIndex(it => it.item !== 'c4' && it.item !== 'kit'); C.ground.splice(i < 0 ? 0 : i, 1); }
+    return gid; }
   if (fly) { const g = G(game), end = tossFlight(g.boxes, g.bounds, fly); x = end.x; z = end.z; y = end.y; fly = { ...Object.fromEntries(Object.entries(fly).map(([k, v]) => [k, +(+v).toFixed(3)])), ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id); }   // (fly.glass: the panes it broke — every client's replay slows at them as this toss did, though they are broken there by then) (a pane the gun went through breaks for everyone, as under a grenade — never a hole in the collision alone)
   y = Math.max(0, Math.min(250, +y || 0)); const gid = 'g' + C.groundSeq, G0 = G(game), LD = fly ? landAt(G0, item, x, y, z, fly, gid) : null;   /* (a toss without a facing — the kit off a body — tumbles from its flight's heading, tumbleStart) */ if (LD) { x = LD.x; z = LD.z; } const y0 = LD ? LD.yaw : Math.random() * Math.PI * 2, LP = liePlace(G0, item, x, y, z, y0); x = LP.x; z = LP.z;   /* (b12 DROP: it comes down in its tumble's pose and tips over onto a face — landAt) */   /* (b11 DROP: pushed out of a wall as a body is — liePlace) */   // (b5 DROP: a tossed item starts its lying-direction search at the yaw its tumble comes down at — it settles without a turn)
   const yaw = +(((LP.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), L = LIE[weaponById(item)?.kind] || (item === 'c4' ? LIE.bomb : LIE.nade);
@@ -210,6 +228,24 @@ function dropItem(game, item, x, z, y, by, now, ammo = null, fly = null, own = n
   return 'g' + C.groundSeq;
 }
 // The floor a bot stands on (raised floors and stairs of grid maps).
+// b13 BOMB — the bomb stays reachable (gd-bomb-pickup.js): each tick, where its carrier stands on a floor is noted (CS:GO's
+// last valid player-held position); a dropped bomb, once it lies still (a knock that moved it: again), is checked once —
+// in one of the map's trigger_bomb_reset volumes (CS2's, de_cache) or out of reach of every floor a T can stand on (OURS:
+// fallen out of the map, onto a roof), it is put back there (no carrier noted yet: the T spawn). Host only.
+const BOMB_SEEN = new WeakMap(), BOMB_GONE = new WeakMap();
+const bombHome = (game, M) => { const h = lastHeld(game, M), t0 = M.t?.[0]; return h || (t0 ? { x: ARENA.cx + t0[0], z: ARENA.cz + t0[1], y: Number.isFinite(t0[2]) ? t0[2] : floorAt(M, ARENA.cx, ARENA.cz, ARENA.cx + t0[0], ARENA.cz + t0[1]) } : null); };   // (where it goes back to: the last place a T held it standing, else the T spawn)
+function bombKeep(game, players, now) { const C = game.combat, d = C.d, g = G(game), M = g.map, cx = ARENA.cx, cz = ARENA.cz, ck = d.bomb?.carrier;
+  if (ck) { const bb = game.arena.bots.find(b => key(b.name) === ck), pl = bb ? null : players.find(x => key(x.name) === ck); if (bb) noteHeld(game, g.boxes, M, cx, cz, bb.x, bb.z, botFloor(game, bb)); else if (pl?.pose) noteHeld(game, g.boxes, M, cx, cz, pl.pose.x, pl.pose.z, poseFeet(pl.pose));
+    // The carrier left the room: CS2 drops a leaver's weapons, the C4 too — here after 3 s gone (a Wi-Fi blip that comes back keeps it: OURS), where they last stood with it (the freeze: it goes to another T).
+    if (bb || pl) { BOMB_GONE.delete(game); return false; } const gone = BOMB_GONE.get(game); if (!gone || gone.k !== ck) { BOMB_GONE.set(game, { k: ck, at: now }); return false; } if (now - gone.at < 3000) return false;
+    BOMB_GONE.delete(game); d.bomb.carrier = null; if (d.round?.phase === 'live') { const h = bombHome(game, M); if (h) dropItem(game, 'c4', h.x, h.z, h.y, ck, now); } return true; }
+  const L = C.ground; if (!L?.length) return false;
+  for (let i = 0; i < L.length; i++) { const it = L[i]; if (it.item !== 'c4' || !landed(it, now, 0)) continue; const tag = it.x + ',' + it.z + ',' + it.y; if (BOMB_SEEN.get(it) === tag) continue; BOMB_SEEN.set(it, tag);
+    if (!inBombReset(M, cx, cz, it) && bombReachable(segmentClear, g.boxes, M, cx, cz, it)) continue;
+    const at = bombHome(game, M); if (!at) return false;
+    L.splice(i, 1); const id = dropItem(game, 'c4', at.x, at.z, at.y, it.by, now), nu = L.find(x => x.id === id); if (nu) { nu.rs = 1; BOMB_SEEN.set(nu, nu.x + ',' + nu.z + ',' + nu.y); }   /* (rs: put back — a page may show it appear) */
+    return true; }
+  return false; }
 const botFloor = (game, b) => Number.isFinite(b.y) ? b.y : floorAt(ARENA_MAPS[game.arena?.map], ARENA.cx, ARENA.cz, b.x, b.z);
 // Rules changed before the match: the warmup round has no clock, so nothing to retime (kept for clarity).
 // This round's purchases per player (for refunds), newest last.
@@ -298,7 +334,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // v53 S2: the console's practice commands — your god mode, bot_kick (one by name, or all), a new practice round
   if (a.type === 'practice-god') { if (!A.practice) throw Error('Only in practice'); const k = key(name); if (a.on) A.practice.god[k] = 1; else delete A.practice.god[k]; return 'god ' + (a.on ? 'ON' : 'OFF'); }
   if (a.type === 'practice-kick') { if (!A.practice) throw Error('Only in practice'); const want = a.name ? key(a.name) : null; let n = 0;
-    for (let i = A.bots.length - 1; i >= 0; i--) { if (want && key(A.bots[i].name) !== want) continue; const b = A.bots.splice(i, 1)[0]; A.bots.push(b); removeBot(game); n++; }
+    for (let i = A.bots.length - 1; i >= 0; i--) { if (want && key(A.bots[i].name) !== want) continue; const b = A.bots.splice(i, 1)[0]; A.bots.push(b); removeBot(game, now); n++; }
     if (!n) throw Error(want ? 'No bot named ' + a.name : 'No bots to kick'); return 'Kicked ' + n + ' bot' + (n > 1 ? 's' : ''); }
   if (a.type === 'practice' && a.settings && ('roundtime' in a.settings || 'freezetime' in a.settings)) { if (!A.practice) throw Error('Only in practice'); A.practice = cleanPractice({ ...A.practice, ...a.settings }); practiceRound(A.practice, now); return 'Practice round: ' + (A.practice.roundtime ? A.practice.roundtime + ' min, freeze ' + A.practice.freezetime + ' s' : 'no clock'); }
   if (a.type === 'practice') { if (!A.practice) throw Error('Only in practice'); A.practice = cleanPractice({ ...A.practice, ...(a.settings || {}) }); return 'Practice: ' + ({ stand: 'bots stand still', move: 'bots move', fight: 'bots fight back' })[A.practice.bots]; }   // its settings, changed during the session
@@ -389,7 +425,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     if (a.freeze !== undefined) { const v = clampS(a.freeze, TIMER_LIMITS.freeze, 15) * 1000, live = !!game.combat?.d && !(A.lobby && !A.lobby.started); if (live) A.freezeNext = v; else A.freezeMs = v; }
     if (a.warmup !== undefined && A.lobby && !A.lobby.started) { A.warmupS = clampS(a.warmup, TIMER_LIMITS.warmup, 120); A.lobby.until = A.startedAt + A.warmupS * 1000; }
     if (a.difficulty !== undefined) { if (!DIFFICULTY[a.difficulty]) throw Error('Unknown difficulty'); A.difficulty = a.difficulty; }
-    if (a.bots !== undefined) { const want = Math.max(0, Math.min(MAX_BOTS, Math.floor(+a.bots) || 0)); while (A.bots.length < want) addBot(game, now, players); while (A.bots.length > want) removeBot(game); }
+    if (a.bots !== undefined) { const want = Math.max(0, Math.min(MAX_BOTS, Math.floor(+a.bots) || 0)); while (A.bots.length < want) addBot(game, now, players); while (A.bots.length > want) removeBot(game, now); }
     return 'Bots: ' + A.bots.length + ' · ' + A.difficulty + (a.freeze !== undefined ? ' · freeze ' + Math.round((A.freezeNext ?? A.freezeMs) / 1000) + ' s' + (A.freezeNext !== undefined ? ' from the next round' : '') : '') + (a.warmup !== undefined && A.lobby && !A.lobby.started ? ' · warmup ' + A.warmupS + ' s' : ''); }
   if (a.type === 'change-map') { if (!perm.isHost) throw Error('Only the host changes the map'); const m = ARENA_MAPS[a.map]; if (!m) throw Error('That map is not available');
     rematch(game, players, now, a.map);   // a new match there with the host's settings; people keep their side, the new bots even the sides, round 1 on everyone's own side's spots
@@ -428,10 +464,14 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const C = game.combat, p = poseOf(players, name), use = !!a.use && !a.walk, D = use && p ? useDir(p, a, USE_D) : null;
     let i = (C.ground || []).findIndex(it => it.id === a.id); if (use && (a.id === undefined || a.id === null || a.id === '')) { i = p ? bestUse(game, p, D, name, now) : -1; if (i < 0) throw Error(p ? 'Nothing to pick up' : 'Too far away'); }
     const it = C.ground?.[i]; if (!it) throw Error('Already taken');
-    if (D) { const why = useError(it, p, D, now); if (why) throw Error(why); }   // (reach and aim first: the wall check is the dearer one)
-    const ok = a.menu && !use && !a.walk && menuReach(game, name, p, it, now) || reachable(game, p, it, D ? itemAt(it, now, USE_AT) : null); if (ok !== true) throw Error(ok);
+    // b13 BOMB: the C4 by CS2's rules whoever asks — a page's walk-over (a.walk) only by the touch box (gd-bomb-pickup.js), never in its first second
+    // (CBaseCombatWeapon::Drop's 1 s, the dropper too); E on it is also granted when the box touches (a bomb at a wall's foot: inside GD's player column, in no line of aim).
+    const c4t = it.item === 'c4' && p && (use || a.walk) ? (bombReady(it, now) ? bombTouch(segmentClear, G(game).boxes, it, now, p.x, p.z, poseFeet(p), p.y ?? EYE, !!p.crouched) : (() => { throw Error('Just dropped'); })()) : false;
+    if (it.item === 'c4' && a.walk && !c4t) throw Error('Too far away');
+    if (D && !c4t) { const why = useError(it, p, D, now); if (why) throw Error(why); }   // (reach and aim first: the wall check is the dearer one)
+    const ok = c4t || a.menu && !use && !a.walk && menuReach(game, name, p, it, now) || reachable(game, p, it, D ? itemAt(it, now, USE_AT) : null); if (ok !== true) throw Error(ok);
     if (a.walk && !landed(it, now)) throw Error('Not landed yet');
-    if ((use || a.walk) && key(it.by) === key(name) && now - it.at < (a.walk ? 1500 : USE_OWN_MS)) throw Error('Just dropped');   // (as the host's own walk-over: your own drop is not taken straight back)   // (the walk-over pickup a client sends 6×/s (a.walk) waits for the landing, as the host's own walk-over does — v52 review: it took guns 50 ms into a 1.5 s flight; an E press may still take one out of the air, as CS2's +use does)
+    if ((use || a.walk) && it.item !== 'c4' && key(it.by) === key(name) && now - it.at < (a.walk ? 1500 : USE_OWN_MS)) throw Error('Just dropped');   /* (b13 BOMB: the C4's own 1 s is above) */   // (as the host's own walk-over: your own drop is not taken straight back)   // (the walk-over pickup a client sends 6×/s (a.walk) waits for the landing, as the host's own walk-over does — v52 review: it took guns 50 ms into a 1.5 s flight; an E press may still take one out of the air, as CS2's +use does)
     const slot = slotOf(it.item); if (!slot) throw Error('Cannot pick that up');
     if (slot === 'bomb') { if (teamOf(game, name) !== 't') throw Error('Only Terrorists carry the bomb'); if (!game.combat.d?.bomb || game.combat.d.bomb.carrier) throw Error('Cannot pick that up'); C.ground.splice(i, 1); game.combat.d.bomb.carrier = key(name); return 'You have the bomb'; }
     if (slot === 'kit') { const d = game.combat.d; if (!d) throw Error('Cannot pick that up'); if (teamOf(game, name) !== 'ct') throw Error('Only CTs use a defuse kit'); if ((d.kits ??= {})[key(name)]) throw Error('You already have a defuse kit'); C.ground.splice(i, 1); d.kits[key(name)] = true; return 'Picked up a defuse kit'; }   // (b11 KIT)
@@ -447,7 +487,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // Plant / defuse: where the client says it stands (the host's copy of its position is a few frames old and a
   // CS2 stop still slides), as long as that agrees with the host's copy within a few units (8: arena-defuse.js ACT_TOL.accept).
   // The host's copy goes along as the record's second anchor, so the tick never cancels what this just accepted (ACT_TOL).
-  if (isDefuse(game) && ['buy-kit', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z } : null;
+  if (isDefuse(game) && ['buy-kit', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z, ...(a.fy !== undefined && a.fy !== null && Number.isFinite(+a.fy) ? { fy: +a.fy } : {}), crouched: a.cr === true } : null;   /* (b13 plantdefuse: fy / cr — the client's feet and crouch: CS2's planter is crouched, arena-defuse feetOfPose) */
     return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now, hp); }
   if (['loadout', 'buy-nade', 'buy-armor'].includes(a.type) && isDown(game, name, now)) throw Error('You are dead');
   // Undo a purchase (CS2): during buy time, in your spawn, an item bought this round and not used yet goes back for
@@ -500,7 +540,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     list.push(kind); return 'Bought ' + weaponById(kind).name; }
   if (a.type === 'throw') { if (isDown(game, name, now)) throw Error('You are dead'); return throwNade(game, name, a.kind, a, now); }
   if (a.type === 'add-bot') { const n = Math.max(1, Math.min(MAX_BOTS, Math.floor(+a.count || 1))); let added = 0; for (let i = 0; i < n && A.bots.length < MAX_BOTS; i++, added++) addBot(game, now, players); return added ? 'Added ' + added + ' bot' + (added > 1 ? 's' : '') : 'The arena is full of bots'; }
-  if (a.type === 'remove-bot') { const b = removeBot(game); if (!b) throw Error('No bots to remove'); return 'Removed ' + b.name; }
+  if (a.type === 'remove-bot') { const b = removeBot(game, now); if (!b) throw Error('No bots to remove'); return 'Removed ' + b.name; }
   if (a.type === 'restart') { if (!perm.isHost) throw Error('Only the host starts a new match'); if (a.map && (!ARENA_MAPS[a.map] || ARENA_MAPS[a.map].stub)) throw Error('That map is not available'); const map = a.map && ARENA_MAPS[a.map]?.kind === A.kind ? a.map : A.map; rematch(game, players, now, map); return 'New match · ' + ARENA_MAPS[game.arena.map].name; }
   // E at a door: opens it away from you, or shuts it. A shot into a breakable: its damage, broken at its health (glass:
   // a hit) — the client sends what its bullet crossed (weapons.js).
@@ -532,12 +572,12 @@ function moveBot(game, b, side, players) { const d = game.combat.d, k = key(b.na
 function splitBots(game, players, now, wantT, wantCT) { const A = game.arena, d = game.combat.d, sideOf = b => d.botNext?.[key(b.name)] ?? d.teams[key(b.name)];
   const has = s => A.bots.filter(b => sideOf(b) === s), num = (v, s) => v === undefined ? has(s).length : Math.max(0, Math.min(MAX_BOTS, Math.floor(+v) || 0));
   const want = { t: num(wantT, 't'), ct: num(wantCT, 'ct') }; if (want.t + want.ct > MAX_BOTS) throw Error('At most ' + MAX_BOTS + ' bots');
-  for (const b of A.bots.filter(b => sideOf(b) !== 't' && sideOf(b) !== 'ct')) { A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game); }   // (a bot with no side: none should be — dropped)
-  for (const s of ['t', 'ct']) while (A.bots.length > want.t + want.ct && has(s).length > want[s]) { const b = has(s).pop(); A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game); }
+  for (const b of A.bots.filter(b => sideOf(b) !== 't' && sideOf(b) !== 'ct')) { A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game, now); }   // (a bot with no side: none should be — dropped)
+  for (const s of ['t', 'ct']) while (A.bots.length > want.t + want.ct && has(s).length > want[s]) { const b = has(s).pop(); A.bots.splice(A.bots.indexOf(b), 1); A.bots.push(b); removeBot(game, now); }
   while (A.bots.length < want.t + want.ct) { const s = has('t').length < want.t ? 't' : 'ct', b = addBot(game, now, players); if (botsNow(game)) seatBot(game, players, b, s); else { d.teams[key(b.name)] = s; botArm(b, defaultPistol(s)); } }   // (a bot added mid-round sits it out: defuseTick's newcomer rule)
   for (const s of ['t', 'ct']) { const o = s === 't' ? 'ct' : 't'; for (const b of has(s).slice(want[s]).reverse()) moveBot(game, b, o, players); }
   return 'T ' + want.t + ' · CT ' + want.ct + (botsNow(game) || !Object.keys(d.botNext || {}).length ? '' : ' from the next round'); }
-function removeBot(game) { const A = game.arena, b = A.bots.pop(); if (!b) return null; const k = key(b.name), C = game.combat; for (const f of ['hp', 'down', 'kills', 'deaths', 'assists']) if (C[f]) delete C[f][k]; if (C.d) { delete C.d.teams[k]; delete C.d.money[k]; if (C.d.bomb?.carrier === k) C.d.bomb.carrier = null; } return b; }
+function removeBot(game, now = Date.now()) { const A = game.arena, b = A.bots.pop(); if (!b) return null; const k = key(b.name), C = game.combat; for (const f of ['hp', 'down', 'kills', 'deaths', 'assists']) if (C[f]) delete C[f][k]; if (C.d) { delete C.d.teams[k]; delete C.d.money[k]; if (C.d.bomb?.carrier === k) { C.d.bomb.carrier = null; if (C.d.round?.phase === 'live') dropItem(game, 'c4', b.x, b.z, botFloor(game, b), k, now); }   /* (b13 BOMB review: a bot kicked mid-round with the bomb drops it where it stood — before, the bomb was gone for the round) */ const D = C.d, i = (D.botMoves || []).indexOf(k); if (i >= 0) D.botMoves.splice(i, 1); for (const [p, g] of Object.entries(D.gave || {})) if (g === k) delete D.gave[p]; if (D.botNext) delete D.botNext[k]; } return b; }   // (b13: a removed bot leaves no queued move behind — the person it was giving way for keeps theirs)
 // Players present in the arena (from the room roster): not bots.
 const humans = (players, game) => players.filter(p => !p.bot && p.pose && !stillLoading(game, p));   // (still loading this map: not here yet — arena-defuse.js members)
 // The players in this map (the host's tick, per tick: one reused list): someone still loading it stands at their last map's
@@ -551,7 +591,7 @@ function lobbyShort(game, players) {
 }
 // The lobby ends: a clean match for everyone in it (fresh money, loadouts, scores; sides kept).
 function beginMatch(game, players, now) {
-  const A = game.arena, teams = game.combat.d ? { ...game.combat.d.teams } : null, lobby = A.lobby; lobby.started = true; lobby.startedAt = now; A.startedAt = now; A.endsAt = now + DM_MS; A.match = matchId(now);   // (a new startedAt: every client re-enters — fresh hands, recoil, reload, HUD)
+  const A = game.arena, teams = game.combat.d ? sidesNext(game.combat.d) : null, lobby = A.lobby; lobby.started = true; lobby.startedAt = now; A.startedAt = now; A.endsAt = now + DM_MS; A.match = matchId(now);   // (a new startedAt: every client re-enters — fresh hands, recoil, reload, HUD)
   freshMatch(game);
   if (A.kind === 'defuse') startDefuse(game, now, players, teams);
   for (const b of A.bots) { botArm(b, game.combat.d ? defaultPistol(game.combat.d.teams[key(b.name)]) : BOT_GUNS[(+b.id.slice(4) || 0) % BOT_GUNS.length]); if (!game.combat.d) place(game, b, players); }
@@ -583,7 +623,7 @@ function freshMatch(game) { const A = game.arena, C = game.combat, keep = { grou
 // new bots even them out, and round 1 places everyone on their own side's spots.
 // (map: the host's change-map / restart choice; else the scheduled next map, else this one.)
 export function rematch(game, players = [], now = Date.now(), map = null) {
-  const A = game.arena, C = game.combat, manual = manualBots(game), id = map || (A.nextMap && ARENA_MAPS[A.nextMap] && !ARENA_MAPS[A.nextMap].stub ? A.nextMap : A.map), m = ARENA_MAPS[id], teams = C.d?.teams ? { ...C.d.teams } : null;
+  const A = game.arena, C = game.combat, manual = manualBots(game), id = map || (A.nextMap && ARENA_MAPS[A.nextMap] && !ARENA_MAPS[A.nextMap].stub ? A.nextMap : A.map), m = ARENA_MAPS[id], teams = C.d?.teams ? sidesNext(C.d) : null;   // (b13: with the moves waiting for the next round — a spectator's mid-round pick survives a restart / map change)
   startArena(game, { map: id, kind: m.kind, bots: A.bots.length, difficulty: A.difficulty, freezeS: (A.freezeNext ?? A.freezeMs ?? 15000) / 1000, rules: A.rulesNext || A.rules, practice: A.practice || null, teamSelect: !!A.teamSelect }, now);
   if (teams && game.combat.d) { for (const [k, t] of Object.entries(teams)) if (!/^bot /.test(k) || manual && game.combat.d.teams[k]) game.combat.d.teams[k] = t; balanceBots(game, players); game.arena.restarting = true; newRound(game, players, now); }   // (Manual bot teams: the bots keep the host's sides too — same names, same order; balanceBots is off)
   return game.arena; }
@@ -673,6 +713,19 @@ function changeTeam(game, name, team, players, now) {
 }
 // k's move waiting for the next round taken back, with the bot move queued to make room for it (d.gave: person → bot).
 function dropPending(d, k) { const b = d.gave?.[k]; if (b) { const i = (d.botMoves || []).indexOf(b); if (i >= 0) d.botMoves.splice(i, 1); delete d.gave[k]; } if (d.pending) delete d.pending[k]; }
+// b13 (the owner: "a spectator's mid-round team pick is lost if the host restarts the match"): the sides as the next round
+// start would make them — d.teams with the moves waiting for it, in newRound's order (people's picks d.pending, the bots
+// giving way for them d.botMoves, the host's Manual bot moves d.botNext). A NEW MATCH (restart, map change, rematch, the
+// warmup ending: rematch / beginMatch) starts from these: CS2 applies a pending team change at the next round start, and
+// a restart (mp_restartgame) or a new map is a round start too: the pick plays from its first round (WEB: CS2 / CS:GO
+// community docs of the team menu; the side switch itself is OURS — changeTeam). Before, startDefuse's fresh d dropped them.
+export function sidesNext(d) { const s = { ...(d?.teams || {}) }; for (const [k, t] of Object.entries(d?.pending || {})) if (t === 't' || t === 'ct' || t === 'spec') s[k] = t;
+  for (const b of d?.botMoves || []) if (s[b] === 't' || s[b] === 'ct') s[b] = s[b] === 't' ? 'ct' : 't';
+  for (const [b, t] of Object.entries(d?.botNext || {})) if (s[b] && (t === 't' || t === 'ct')) s[b] = t; return s; }
+// b13: a person who LEFT the room (lan/room.mjs: /api/leave, or gone 30 s / stream closed 10 s — not a reloaded page coming
+// back) loses the move they had waiting, and the bot that was to give way for it stays (CS2: a disconnect drops a queued
+// team change; their side itself stays theirs for a rejoin, as before). true when something was dropped (a frame to send).
+export function forgetPending(game, name) { const d = game?.mode === 'arena' && game.combat?.d, k = key(name); if (!d || d.pending?.[k] === undefined) return false; dropPending(d, k); return true; }
 const TEAM_NAME = { t: 'Terrorists', ct: 'Counter-Terrorists', spec: 'Spectator' };
 // give: the bot that gives way for this move (teamRoom), moved now too. Only k's own queued moves are touched (another
 // player's move waiting for the next round keeps its bot move: before, every queued bot move was applied here).
@@ -721,7 +774,7 @@ function blastMovers(game, x, y, z, r, dmg) { const movers = ARENA_MAPS[game.are
 // The way a rotating door swings open from (x, z) (map-relative): away from you (CS) — the side whose swung middle is farther.
 function awaySide(m, x, z) { if (m.kind !== 'rotdoor') return 1; const cx = (m.box[0] + m.box[1]) / 2 - m.hinge[0], cz = (m.box[2] + m.box[3]) / 2 - m.hinge[2], far = sg => { const t = sg * m.angle; return Math.hypot(m.hinge[0] + cx * Math.cos(t) + cz * Math.sin(t) - x, m.hinge[2] - cx * Math.sin(t) + cz * Math.cos(t) - z); };
   return far(1) >= far(-1) ? 1 : -1; }
-export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK.game = game; TICK.now = now; routesLeft = ROUTES_PER_TICK; if (game.arena) game.arena.botAt = now;   // (the bots' positions are of this moment: botRoster stamps them so)
+export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK.game = game; TICK.now = now; TICK.gap = game.arena?.botAt ? now - game.arena.botAt : 0; TICK.c4wait = TICK.gap > 250 && !TICK.c4wait;   /* (b13 BOMB review: the C4 touch waits ONE tick after a host stall, never two in a row — a host ticking slowly all the time still hands it out) */ routesLeft = ROUTES_PER_TICK; if (game.arena) game.arena.botAt = now;   // (the bots' positions are of this moment: botRoster stamps them so)
   if (game.mode !== 'arena' || !game.arena) return false; const A = game.arena, C = game.combat, g = G(game); let changed = false;
   if (A.skinsNext && !skinsLive(game)) flushSkins(A);   // skins chosen during the last round: on at the freeze (the room sends them; no arena frame needed)
   // Doors and breakables: bots open the doors they reach and smash what blocks their way (they walk the map's paths,
@@ -755,7 +808,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     // Weapon_Drop toss — SDK, from memory: 100 u ahead of the body's middle, VecCheckToss — plus the body's own velocity),
     // never v52's random 50–90 u/s fall. Several items (a gun, a grenade, the Zeus): each a little to a side (40 u/s per
     // item, alternating — OURS: CS2's bodies collide with one another; ours are points), so they don't lie in one spot.
-    const fy0 = bot ? botFloor(game, bot) : Math.max(0, (at.y ?? EYE) - EYE), deathToss = (i = 0) => { const yaw = +at.yaw || 0, f = tossOf({ x: at.x, y: fy0 + EYE, z: at.z, yaw, vx: bot ? 0 : at.vx, vy: bot ? 0 : at.vy, vz: bot ? 0 : at.vz }); if (i) { const s = (i % 2 ? 1 : -1) * 40 * HU_ * Math.ceil(i / 2); f.vx = +(f.vx + Math.cos(yaw) * s).toFixed(3); f.vz = +(f.vz - Math.sin(yaw) * s).toFixed(3); } return f; };
+    const fy0 = bot ? botFloor(game, bot) : Math.max(0, (at.y ?? EYE) - EYE), deathToss = (i = 0) => { const yaw = +at.yaw || 0, f = dropToss({ x: at.x, y: fy0 + EYE, z: at.z, yaw, ...(DROP_BODY ? { ahead: 0 } : {}), vx: bot ? 0 : at.vx, vy: bot ? 0 : at.vy, vz: bot ? 0 : at.vz });   /* (b13 GUN DROP: SDK cstrike15 — DropWeapons → DropWeaponSlot → CSWeaponDrop(w, false): no throw forward, the toss aimed at the body's middle (too short for VecCheckToss: none of its own); it leaves the hands with the body's motion — the ragdoll keeps the body's velocity, m_vecRagdollVelocity) */ if (i) { const s = (i % 2 ? 1 : -1) * 40 * HU_ * Math.ceil(i / 2); f.vx = +(f.vx + Math.cos(yaw) * s).toFixed(3); f.vz = +(f.vz - Math.sin(yaw) * s).toFixed(3); } return f; };
     if (bot) { if (bot.weapon && slotOf(bot.weapon)) { dropItem(game, bot.weapon, bot.x, bot.z, botFloor(game, bot), bot.name, now, [bot.ammo, bot.reserve ?? reserveFor(weaponById(bot.weapon), bot.rm)], deathToss(), botOwn(bot)); bot.weapon = null; changed = true; } if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, bot.name, bot, botFloor(game, bot), now); changed = true; } continue; }   // (b11 KIT: a bot CT's kit falls too)
     const l = A.loadout[k] || {}, slot = l.primary ? 'primary' : l.secondary ? 'secondary' : null;
     if (slot) dropFrom(game, p.name, l[slot], at.x, at.z, fy0, now, deathToss());
@@ -766,11 +819,12 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     // Everything else is gone with them right away (pistol, grenades, armor, kit), so nothing old shows while dead or
     // at the next round: they come back with the team's starting pistol only (CS2).
     A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
+  if (C.d && bombKeep(game, players, now)) changed = true;   // (b13 BOMB: a dropped bomb no Terrorist can reach goes back to where one last held it)
   // Walking over a dropped gun with that slot empty picks it up (CS2): a rifle into an empty primary, a pistol into an
   // empty secondary; grenades while there's room; the bomb (Terrorists). An occupied slot is never replaced (E or the
   // B menu swap); your own drop isn't picked straight back up. One claim: it leaves the ground as it's taken.
   if (C.ground?.length) for (const p of players) { if (!p.pose || stillLoading(game, p) || !(p.pose.z < ARENA.maxZ) || isDown(game, p.name, now)) continue; const k = key(p.name), l = loadoutOf(game, p.name), fy = Math.max(0, (p.pose.y ?? EYE) - EYE);
-    for (let i = C.ground.length - 1; i >= 0; i--) { const it = C.ground[i]; if (Math.hypot(it.x - p.pose.x, it.z - p.pose.z) > 3.2 || Math.abs((it.y || 0) - fy) > 4 || !landed(it, now) || (key(it.by) === k && now - it.at < 1500)) continue;
+    for (let i = C.ground.length - 1; i >= 0; i--) { const it = C.ground[i]; if (it.item === 'c4' ? !(!TICK.c4wait && C.d && !C.d.bomb.carrier && teamOf(game, p.name) === 't' && bombTouch(segmentClear, G(game).boxes, it, now, p.pose.x, p.pose.z, poseFeet(p.pose), p.pose.y ?? EYE, !!p.pose.crouched)) : (Math.hypot(it.x - p.pose.x, it.z - p.pose.z) > 3.2 || Math.abs((it.y || 0) - fy) > 4 || !landed(it, now) || (key(it.by) === k && now - it.at < 1500))) continue;   /* (b13 BOMB: the C4 by CS2's touch — its trigger box on the hull, in sight, 1 s after any drop, the dropper's too: gd-bomb-pickup.js); not in the first tick after the host stood still > 250 ms — the poses that came in meanwhile are read first, as Source runs the players' queued moves before the world's touches: a dropper who walked off during a hitch doesn't get it back from where he stood) */
       const slot = slotOf(it.item); let took = false;
       if (slot === 'bomb') { if (C.d && teamOf(game, p.name) === 't' && !C.d.bomb.carrier) { C.d.bomb.carrier = k; took = true; } }
       else if (slot === 'kit') { if (C.d && teamOf(game, p.name) === 'ct' && !(C.d.kits ??= {})[k]) { C.d.kits[k] = true; took = true; } }   // (b11 KIT: CS2's item_defuser is taken by touch — a living CT without one)
@@ -791,6 +845,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     const team = C.d ? C.d.teams[key(bot.name)] : null;
     if (A.practice?.bots === 'stand') continue;   // practice: targets that stand still
     // Defuse: the bomb carrier on a site plants straight away (even under fire) and keeps at it.
+    if (C.d && C.d.round?.defuse?.by === key(bot.name)) continue;   // (b13 plantdefuse: a defusing bot holds still, weapon down — CS2: no shot while defusing; defuseBot below would cancel it on a move)
     if (C.d && team === 't' && C.d.bomb.carrier === key(bot.name) && C.d.round.phase === 'live') { if (C.d.round.plant?.by === key(bot.name)) continue; if (!C.d.round.plant) { const site = siteAt(game, { x: bot.x, z: bot.z, y: feetOf(g, bot) + EYE }); if (site) { C.d.round.plant = { by: key(bot.name), start: now, x: bot.x, z: bot.z, y: feetOf(g, bot), site }; changed = true; continue; } } }
     const wpn = weaponById(bot.weapon), foes = alive(game, players, bot.name).filter(f => !team || C.d.teams[key(f.name)] !== team), DF = DIFFICULTY[A.difficulty] || DIFFICULTY.normal;
     // Grenades: run from a live HE close by; never stand in fire.
@@ -838,6 +893,27 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   return changed;
 }
 
+// b13 BOMB — CS2's bots fetch a loose bomb (cs_bot's FetchBombState: a Terrorist bot that knows where the dropped C4
+// lies walks to it; the radar shows a dropped bomb to every T). One bot goes: the living T bot nearest to it (a straight
+// line), chosen again each second (it died, someone nearer); it walks the navigation's route to the bomb's floor, takes
+// it by touch and walks on to this round's site. Host only; FETCH per game (never streamed).
+const FETCH = new WeakMap(), FETCH_MS = 20000;
+function fetchBomb(game, bot, g, k, now) { const d = game.combat.d, r = d.round, it = r.phase === 'live' ? (game.combat.ground || []).find(x => x.item === 'c4') : null;
+  if (!it || !landed(it, now, 0)) { if (bot.fetch) { bot.fetch = null; bot.path = null; } return false; }
+  let f = FETCH.get(game); if (!f || f.id !== it.id) FETCH.set(game, f = { id: it.id, k: null, until: 0, since: now, bad: new Set() });
+  if (f.k && now - f.since > FETCH_MS) { f.bad.add(f.k); f.k = null; f.until = 0; }   // (20 s and not there: that bot gives up, the next nearest tries)
+  if (now >= f.until) { let bk = null, bd = Infinity; for (const b of game.arena.bots) { const bk2 = key(b.name); if (b.ctl || d.teams[bk2] !== 't' || f.bad.has(bk2) || isDown(game, b.name, now)) continue; const dd = Math.hypot(b.x - it.x, b.z - it.z); if (dd < bd) { bd = dd; bk = bk2; } } if (bk !== f.k) { f.k = bk; f.since = now; } f.until = now + 1000; }
+  if (f.k !== k) { if (bot.fetch) { bot.fetch = null; bot.path = null; } return false; }
+  if (bot.fetch === it.id || !routeTurn()) return false;
+  // The navigation's way to the bomb's floor; none (on a crate the navigation doesn't reach): to any floor under it, then
+  // to a floor beside it within the touch box (a ring 4 units out).
+  const m = g.map, cx = ARENA.cx, cz = ARENA.cz, fy = feetOf(g, bot); let fresh = [];
+  if (m.nav) for (let a = -2; a < 8 && !fresh.length; a++) { const tx = a < 0 ? it.x : it.x + Math.cos(a * Math.PI / 4) * 4, tz = a < 0 ? it.z : it.z + Math.sin(a * Math.PI / 4) * 4; fresh = m.nav.route(bot.x - cx, bot.z - cz, fy, tx - cx, tz - cz, null, a === -2 ? it.y : null) || []; }
+  if (!fresh.length) { f.bad.add(k); f.until = 0; return false; }   // (no way at all from here: another bot tries)
+  bot.fetch = it.id; bot.path = [...fresh.map(([x, z, y]) => [cx + x, cz + z, y]), [it.x, it.z, it.y]]; bot.pi = 0; bot.replanAt = now; return true; }
+// With the bomb: on to this round's site from where it stands (the site route's end, by the navigation).
+function toSite(game, bot, g) { const r = game.combat.d.round, m = g.map, cx = ARENA.cx, cz = ARENA.cz, R = m.routes?.t?.[r.tSite]; bot.fetch = null; bot.path = null; if (!R?.length || !m.nav) return;
+  const e = R[R.length - 1], fresh = m.nav.route(bot.x - cx, bot.z - cz, feetOf(g, bot), e[0], e[1], null, e[2]); if (fresh.length) { bot.path = fresh.map(([x, z, y]) => [cx + x, cz + z, y]); bot.pi = 0; bot.site = r.tSite; } }
 // Defuse bots: Terrorists walk a route to this round's site (the carrier plants there); CTs hold a site and, once the
 // bomb is down, walk to it and defuse. Same steering as deathmatch bots.
 function defuseBot(game, bot, team, g, dt, now) {
@@ -849,7 +925,9 @@ function defuseBot(game, bot, team, g, dt, now) {
   if (team === 't' && d.bomb.carrier === k && r.phase === 'live' && !r.plant) { const site = siteAt(game, { x: bot.x, z: bot.z, y: feetOf(g, bot) + EYE }); if (site) { r.plant = { by: k, start: now, x: bot.x, z: bot.z, y: feetOf(g, bot), site }; return true; } }
   if (r.plant?.by === k) return false;   // standing still while planting
   // A Terrorist without the bomb picks it up if it lies near.
-  if (team === 't' && !d.bomb.carrier) { const bf = botFloor(game, bot), i = (game.combat.ground || []).findIndex(it => it.item === 'c4' && Math.hypot(it.x - bot.x, it.z - bot.z) < 4 && Math.abs((it.y || 0) - bf) <= 4 && landed(it, now, 0)); if (i >= 0) { game.combat.ground.splice(i, 1); d.bomb.carrier = k; return true; } }
+  if (team === 't' && !d.bomb.carrier) { const bf = botFloor(game, bot), i = (game.combat.ground || []).findIndex(it => it.item === 'c4' && bombTouch(segmentClear, g.boxes, it, now, bot.x, bot.z, bf, bf + EYE)); if (i >= 0) { game.combat.ground.splice(i, 1); d.bomb.carrier = k; if (bot.fetch) toSite(game, bot, g); return true; }   /* (b13 BOMB: CS2's touch, as a player's; a bot that walked to it goes on to the site) */
+    if (fetchBomb(game, bot, g, k, now)) return true; } else if (bot.fetch) { bot.fetch = null; bot.path = null; }
+  if (!bot.path) return true;   // (b13 BOMB: a fetch ended — the site route is planned again next tick)   // (b13 BOMB: CS2's bots fetch a loose bomb — the nearest T bot walks to it; someone else took it: back to the site)
   // b11 KIT: a CT without a kit takes one it walks over (CS2: by touch).
   if (team === 'ct' && !d.kits[k]) { const bf = botFloor(game, bot), i = (game.combat.ground || []).findIndex(it => it.item === 'kit' && Math.hypot(it.x - bot.x, it.z - bot.z) < 4 && Math.abs((it.y || 0) - bf) <= 4 && landed(it, now, 0)); if (i >= 0) { game.combat.ground.splice(i, 1); d.kits[k] = true; return true; } }   // (landed and on its own floor, as a gun: a dropped bomb flies now — v52 review: a bot took it mid-air from the floor below)
   // Past the last waypoint but not there (it was skipped while stuck): walk a fresh route to it (at most every 2 s).
@@ -900,6 +978,17 @@ export const arenaHp = (game, name) => hpOf(game, name) ?? MAX_HP;
 // was. A refund that would take it back (this round's purchases) follows the new id. Returns the new id.
 export function retossItem(game, i, fly, now = Date.now()) {
   const C = game.combat, it = C?.ground?.[i]; if (!it || !fly) return null; const g = G(game), end = tossFlight(g.boxes, g.bounds, fly);
+  // b13 GUN DROP: knocked, it flies on as the same rigid body (gd-drop-body.js) from the pose it lay in (q0) — lying, from its
+  // origin where it lay; in the air (no k), from the point the knock found it at — with the knock's spin (sp, world rad/s).
+  if (DROP_BODY && Array.isArray(it.q)) { for (const id of end.glass || []) breakPane(game, id);
+    const kind = weaponById(it.item)?.kind, oy = Number.isFinite(+it.oy) ? +it.oy : (+it.y || 0) + liftOf(restShape(it.item, kind), it.q.map(Number));
+    const r3 = v => +(+v).toFixed(3), F0 = { x: r3(fly.k ? it.x : fly.x), y: r3(fly.k ? oy : fly.y), z: r3(fly.k ? it.z : fly.z), vx: r3(fly.vx), vy: r3(fly.vy), vz: r3(fly.vz), w: r3(fly.w || 0), q0: it.q.slice(0, 4), ...(Array.isArray(fly.sp) ? { sp: fly.sp.slice(0, 3).map(r3) } : {}) };
+    C.groundSeq = (C.groundSeq || 0) + 1; const gid = 'g' + C.groundSeq, B = bodyLand(g.boxes, g.bounds, it.item, kind, F0, C.ground, now, it.id, itemKind);
+    const F = { ...F0, b: BODY_VER, ms: B.ms, ...(B.t1 !== null ? { t1: B.t1 } : {}), ...(B.on.length ? { on: B.on } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) };
+    const { id: _i, x: _x, y: _y, z: _z, oy: _o, yaw: _w, q: _q, at: _a, fly: _f, tn: _t, kb: _k, ...keep } = it;
+    C.ground.splice(i, 1, { ...keep, id: gid, x: B.x, z: B.z, y: bodyFloor(g, B), oy: B.oy, yaw: +(((headingOf(B.q) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).toFixed(3), q: B.q, at: now, fly: F, kb: it.id, b0: it.b0 ?? it.at });
+    for (const list of Object.values(C.d?.bought || {})) for (const b of list || []) if (b?.prev?.ground === it.id) b.prev.ground = gid;
+    return gid; }
   const sp = Array.isArray(fly.sp) ? { x: +fly.sp[0] || 0, y: +fly.sp[1] || 0, z: +fly.sp[2] || 0 } : null;
   const F = { ...Object.fromEntries(Object.entries(fly).filter(([k]) => k !== 'sp' && k !== 'q0').map(([k, v]) => [k, +(+v).toFixed(3)])), ...(sp ? { sp: [sp.x, sp.y, sp.z] } : {}), ...(fly.k && Array.isArray(it.q) ? { q0: it.q } : {}) /* (b12: its tumble starts from the pose it lay in) */, ms: end.ms, ...(end.t1 !== null && end.t1 !== undefined ? { t1: end.t1 } : {}), ...(end.glass?.length ? { glass: end.glass.slice(0, 8) } : {}) }; for (const id of end.glass || []) breakPane(game, id);
   C.groundSeq = (C.groundSeq || 0) + 1; const gid = 'g' + C.groundSeq; let y = Math.max(0, Math.min(250, +end.y || 0)); const LD = landAt(g, it.item, end.x, y, end.z, F, gid, sp), x = LD.x, z = LD.z, y0 = LD.yaw, yw = lieYaw(g, it.item, x, y, z, y0);   // (b12 DROP: tipped over as a G drop — landAt)

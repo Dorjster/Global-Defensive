@@ -37,7 +37,8 @@
 //   decals     bullet-hole decals kept (gd-impacts.js pool DECAL_N = 128; a cap below it reuses the ring sooner)
 //   ragdolls   active ragdolls (gd-ragdoll.js CAP / CAP_LOW: base 'Low' → 4)
 //   voices     sound voices at once (gd-sounds.js VOICES 40; Low / Very Low 24)
-//   radarHz    radar redraws a second (0 = every frame; Low / Very Low 15)
+//   radarHz    radar redraws a second (0 = every frame). b13 radar: 0 on every preset — at 15 a second the radar
+//              stepped (the map's turn and every icon), which the owner saw as lag; a frame of it costs ~0.1–0.3 ms
 //   draws      the draw-call budget of a full 10-player fight (tests/gd-low-preset.mjs; < 400 on Low)
 //   bloom      (v53 LOOK) the map's own CS2 bloom (its .vpost CBloomLayer, gd-exposure.js / graphics.js): Medium and up
 //   ssao       (v53 LOOK) screen-space ambient occlusion at half resolution (gd-ssao.js): High and Ultra only (spec §4.1)
@@ -70,8 +71,8 @@ export const GD_PRESETS = Object.freeze({
   Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
-  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 0, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
-  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 15, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 0, fpCap: 512, fpStandby: 256, armsCap: 512 }),
+  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 0, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
+  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 0, fpCap: 512, fpStandby: 256, armsCap: 512 }),
 });
 // The render scale is of the screen's own pixels, but never more than a 1080p screen's (a Retina laptop on Low would
 // otherwise draw 2.6 Mpx × 0.8): Low on a 1920×1080 display at 150 % Windows scaling draws 1536 × 864. And never more

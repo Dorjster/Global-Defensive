@@ -10,6 +10,7 @@ import { THEMES, CS_MAP_IDS, FILE_MAP_IDS } from './cs-maps/themes.js';
 import dust2 from './cs-maps/dust2-nav.js'; import mirage from './cs-maps/mirage-nav.js'; import inferno from './cs-maps/inferno-nav.js'; import nuke from './cs-maps/nuke-nav.js';
 import cache from './cs-maps/cache-nav.js'; import anubis from './cs-maps/anubis-nav.js'; import ancient from './cs-maps/ancient-nav.js';
 import { textureSize } from './texture-quality.js';
+import { waterOf } from './gd-water.js';   // (b13 water: CS2's func_water volumes on the boxes — boxes.water)
 import { penLoss, PEN } from './gd-surface-props.js';   // (v53: CS2's wallbang — bulletPath)
 const NAV = { dust2, mirage, inferno, nuke, cache, anubis, ancient };
 const B = (x, z, w, d, h, m, y0 = 0) => [x, z, w, d, h, m, y0];
@@ -122,7 +123,7 @@ export function mapBoxes(map, cx, cz) {
     sealDoorFrames(map, bl, cx, cz);
     boxes.bullets = indexBoxes(bl.concat(boxes.movers)); }
   if (map.nadeSolid) boxes.nadeSolid = (x, y, z) => map.nadeSolid(x - cx, y, z - cz);   // (map files: grenades by the real shapes, arena-nades.js)
-  if (map.nadeMesh) { const M = map.nadeMesh; boxes.nadeMesh = { tris: M.tris, minY: M.minY, contact: (x, y, z, r, out) => M.contact(x - cx, y, z - cz, r, out), blocked: (ax, ay, az, bx, by, bz, sightOnly = false) => M.blocked(ax - cx, ay, az - cz, bx - cx, by, bz - cz, sightOnly) };   // (CS2 maps, newer files: grenades off CS2's own triangles)
+  if (map.nadeMesh) { const M = map.nadeMesh; boxes.nadeMesh = { tris: M.tris, minY: M.minY, contact: (x, y, z, r, out) => M.contact(x - cx, y, z - cz, r, out), ...(M.region ? { region: (x, y, z, r) => M.region(x - cx, y, z - cz, r) } : {}), blocked: (ax, ay, az, bx, by, bz, sightOnly = false) => M.blocked(ax - cx, ay, az - cz, bx - cx, by, bz - cz, sightOnly) };   // (CS2 maps, newer files: grenades off CS2's own triangles)
     if (M.first) { const N = boxes.nadeMesh; N.sight = !!M.sight; N.first = (ax, ay, az, bx, by, bz, sightOnly = false, out = null) => M.first(ax - cx, ay, az - cz, bx - cx, by, bz - cz, sightOnly, out);
       if (M.anyIn) N.anyIn = (x0, y0, z0, x1, y1, z1, sightOnly = false) => M.anyIn(x0 - cx, y0, z0 - cz, x1 - cx, y1, z1 - cz, sightOnly);
       N.trianglesIn = (x0, y0, z0, x1, y1, z1, out, flags, max) => { const n = M.trianglesIn(x0 - cx, y0, z0 - cz, x1 - cx, y1, z1 - cz, out, flags, max); for (let k = 0; k < n * 9; k += 3) { out[k] += cx; out[k + 2] += cz; } return n; };
@@ -130,6 +131,7 @@ export function mapBoxes(map, cx, cz) {
   // A body's radius on these boxes (CS2 map files: their boxes stand 0–8 units proud of the walls, bsp-map.js trimOf — a
   // body this wide keeps CS2's 16-unit stand-off on average; arena-move.js takes it when present).
   if (map.bodyRadius) boxes.bodyRadius = map.bodyRadius;
+  boxes.water = waterOf(map, cx, cz);   // (b13 water: CS2's water here — dropped items sink in it, gd-drop-body.js; null: none)
   BOX_CACHE.delete(key); BOX_CACHE.set(key, { map, boxes }); while (BOX_CACHE.size > 4) BOX_CACHE.delete(BOX_CACHE.keys().next().value); return boxes;
 }
 // The round's doors and breakables (game.combat.mapState: doors[id] = { open, side, at }, broken[id]) on these boxes: a

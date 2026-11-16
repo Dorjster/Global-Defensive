@@ -31,6 +31,7 @@ import { clearView, smokeHides } from './arena-nades.js';   // (spotted through 
 import * as NADE_RULES from './arena-nades.js';   // (decoyBlip, read when there: see the decoy dots below)
 import { weaponById, EYE } from './weapons-data.js';
 import { isQuiet } from './sound-bank.js';
+import { REF } from './gd-sounds-ref.js';   // (b13 radar: CS2's sound events' distance curves — how far each of your sounds is heard)
 import { radarImage, locationOf, cs2Picture, cs2RadarIndex } from './gd-radar-art.js';
 import { loadRadarPrefs, saveRadarPrefs, cleanRadarPrefs } from './gd-radar-prefs.js';
 import { hostNow } from './host-clock.js';   // (who is dead, when a decoy fires: the host's clock)
@@ -55,11 +56,11 @@ function glyph(text, px, weight, fill, stroke = null, lw = 0) {
 const DUCK_EYE = 46 * 2.54 / 16.5;   // CS2's crouched eye, 46 HU (the feet of a crouched pose without fy)
 const FLOOR = 15;   // FLOOR: eye heights this far apart (game units, ~100 Hammer units) are different floors
 // CS2's player colours in slot order (cl_color 0–4: yellow, purple, green, blue, orange), per side, by the host's join
-// order (the order of d.teams, the same on every client). ENEMY: the red of a spotted enemy (v51's #ff4040 kept — the
-// decoy-dot tests in gd-grenade-slots count fills of exactly this colour).
+// order (the order of d.teams, the same on every client). ENEMY: the red of a spotted enemy — b13 radar: CS2's own
+// hudradar.vcss .PI_Color_Enemy #ff1919 (FILES; v51's #ff4040 before — the decoy-dot tests count fills of this colour).
 // v53 stage 4: CS2's own values (csgostyles.vcss @define color-player-yellow rgb(248,246,45), -purple rgb(192,54,153),
 // -green rgb(29,162,132), -blue rgb(136,206,245), -orange rgb(255,155,37)) — v52's were close guesses.
-export const TEAM_COLORS = Object.freeze(['#f8f62d', '#c03699', '#1da284', '#88cef5', '#ff9b25']); const ENEMY = '#ff4040', NUMS = ['1', '2', '3', '4', '5'];
+export const TEAM_COLORS = Object.freeze(['#f8f62d', '#c03699', '#1da284', '#88cef5', '#ff9b25']); const ENEMY = '#ff1919', NUMS = ['1', '2', '3', '4', '5'];
 const MATE_GL = [[], []];   // (v53 stage 6: a team mate's glyph picture per slot — [0] numbers, [1] colour-blind letters — looked up by index each frame, no string built)
 let LETTERS = !!loadHudPrefs().letters; globalThis.addEventListener?.('gd-hud-prefs', e => { LETTERS = !!e.detail?.letters; });   // (Settings → HUD → letters: CS2's cl_teammate_colors_show 2)
 // How much of the map the radar shows: ZOOM_K / zoom of the overview picture's width (CS2's cl_radar_scale zooms its
@@ -111,7 +112,8 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
   // CS2's HUD radar: a square panel top left (inside the game view: package A's --gd-view-left / --gd-view-top when its
   // black bars are on), the map over a dark see-through backing, a thin light rim; the place name at its foot. Its size
   // is "Radar HUD size" (--gd-radar-h, set from the options); Tab's big map sits beside the scoreboard.
-  const css = document.createElement('style'); css.textContent = `#gd-radar{position:fixed;left:calc(var(--gd-view-left, 0px) + 25 * var(--gd-u, calc(var(--gd-view-h, 100vh) / 1080)));top:calc(var(--gd-view-top, 0px) + 21 * var(--gd-u, calc(var(--gd-view-h, 100vh) / 1080)));z-index:36;width:var(--rs);height:var(--rs);pointer-events:none;--rs:var(--gd-radar-h, min(210px,26vh))}#gd-radar[hidden]{display:none}#gd-radar>.clipc{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:rgba(0,0,0,calc(.627 * var(--gd-rbg, 1)));box-shadow:inset 0 0 0 1px #ffffff59,0 0 0 1px #0006}#gd-radar.blur>.clipc{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}#gd-radar.sq{--rs:calc(var(--gd-radar-h, min(210px,26vh)) * 1.16)}#gd-radar.sq>.clipc{border-radius:0}#gd-radar.add .map{mix-blend-mode:plus-lighter}#gd-radar .map>*{transition:opacity .25s linear}#gd-radar .map>.out{transition:opacity .5s linear}#gd-radar.big{--rs:min(60vh,36vw,620px);z-index:47}#gd-radar.big>.clipc{border-radius:3px;background:rgba(6,9,11,.86);box-shadow:inset 0 0 0 1px #ffffff5c}body.gd-mapopen #ar-board{padding-left:calc(min(60vh,36vw,620px) + 30px);box-sizing:border-box}body.gd-mapopen #ar-board>div{width:min(1040px,calc(100vw - min(60vh,36vw,620px) - 54px))}#gd-radar .map{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}#gd-radar .map canvas,#gd-radar .map img{display:block;max-width:none}#gd-radar .map.cs2{opacity:.95}#gd-radar .clipc>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#gd-radar small{position:absolute;left:0;right:0;top:calc(100% + 3px);text-align:center;font:800 11px system-ui;color:#eef3f4;letter-spacing:.08em;text-shadow:0 1px 2px #000,0 0 4px #000}`;
+  // (b13: CS2's rim — .Radar__Round--BorderClass 1 px solid white at full opacity; the square one has none: #Radar__Square--Border collapsed, FILES)
+  const css = document.createElement('style'); css.textContent = `#gd-radar{position:fixed;left:calc(var(--gd-view-left, 0px) + 25 * var(--gd-u, calc(var(--gd-view-h, 100vh) / 1080)));top:calc(var(--gd-view-top, 0px) + 21 * var(--gd-u, calc(var(--gd-view-h, 100vh) / 1080)));z-index:36;width:var(--rs);height:var(--rs);pointer-events:none;--rs:var(--gd-radar-h, min(210px,26vh))}#gd-radar[hidden]{display:none}#gd-radar>.clipc{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:rgba(0,0,0,calc(.627 * var(--gd-rbg, 1)));box-shadow:inset 0 0 0 1px #fff}#gd-radar.blur>.clipc{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}#gd-radar.sq{--rs:calc(var(--gd-radar-h, min(210px,26vh)) * 1.16)}#gd-radar.sq>.clipc{border-radius:0;box-shadow:none}#gd-radar.add .map{mix-blend-mode:plus-lighter}#gd-radar .map>*{transition:opacity .25s linear}#gd-radar .map>.out{transition:opacity .5s linear}#gd-radar.big{--rs:min(60vh,36vw,620px);z-index:47}#gd-radar.big>.clipc{border-radius:3px;background:rgba(6,9,11,.86);box-shadow:inset 0 0 0 1px #ffffff5c}body.gd-mapopen #ar-board{padding-left:calc(min(60vh,36vw,620px) + 30px);box-sizing:border-box}body.gd-mapopen #ar-board>div{width:min(1040px,calc(100vw - min(60vh,36vw,620px) - 54px))}#gd-radar .map{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}#gd-radar .map canvas,#gd-radar .map img{display:block;max-width:none}#gd-radar .map.cs2{opacity:.95}#gd-radar .clipc>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}#gd-radar small{position:absolute;left:0;right:0;top:calc(100% + 3px);text-align:center;font:800 11px system-ui;color:#eef3f4;letter-spacing:.08em;text-shadow:0 1px 2px #000,0 0 4px #000}`;
   (document.head || document.body).append?.(css);
   document.body.insertAdjacentHTML('beforeend', '<div id="gd-radar" hidden><div class="clipc"><div class="map"></div><canvas width="420" height="420"></canvas></div><small></small></div>');
   const el = document.getElementById('gd-radar'), mapEl = el.querySelector('.map'), cv = el.querySelector('canvas'), x = cv.getContext('2d'), label = el.querySelector('small');
@@ -175,7 +177,7 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
   const isFoe = (G, me, other) => { const t = G.combat?.d?.teams; return !t || !t[me] || t[other] !== t[me]; };
   const byKeys = new Map(), byKey = n => { let k = byKeys.get(n); if (k === undefined) { if (byKeys.size > 64) byKeys.clear(); k = key(n); byKeys.set(n, k); } return k; };   // (a grenade's thrower → key, remembered: nothing made per frame)
   // Everyone we know of, refreshed every frame into reused records: { k, x, y, z, yaw, dead, shot, weapon }.
-  const people = []; let np = 0;
+  const people = []; let np = 0, selfShot, selfWeapon = null;   // (selfShot / selfWeapon: your own pose's shot count and gun — your noise ring)
   // Per-frame drawing state (the map's place on the canvas) and helpers that read it: nothing allocated per frame.
   // (lmx, lmz: the picture point at the panel's centre this frame; T0, T1, T4, T5: the map layer's matrix as last written)
   let k = 1, ang = 0, mw = 0, md = 0, mcx = 0, mcz = 0, py = EYE, lmx = 0, lmz = 0, view = 1, T0 = NaN, T1 = NaN, T4 = NaN, T5 = NaN;
@@ -185,19 +187,27 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
   // rel: +1 a floor above you, −1 below (a small ▲ / ▼ beside the dot, the dot a little faded), 0 your floor. alpha: a
   // last known place (faded, dashed ring).
   const dot = (wx, wz, color, r = 5, ring = null, rel = 0, alpha = 1) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.globalAlpha = rel ? .7 * alpha : alpha; x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.fillStyle = color; x.fill(); if (ring) { x.lineWidth = 2; x.strokeStyle = ring; if (alpha < 1) x.setLineDash(LKP_DASH); x.stroke(); if (alpha < 1) x.setLineDash(NO_DASH); }
-    if (rel) relMark(r, rel); x.restore(); };
+    if (rel) { x.rotate(-ang); relMark(r, rel); } x.restore(); };
   // CS2's PI_Above / PI_Below (hudradar.vcss: 13 × 7 px, wash #CCCCCC, opacity 0.65, 8 px off the dot): a chevron over a
   // player on a floor above you, under one below. Drawn upright in the dot's frame (already scaled to radar units).
-  const relMark = (r, rel) => { x.rotate(-ang); x.globalAlpha = .65; const s = rel > 0 ? -1 : 1, y0 = s * (r + 2.5), y1 = s * (r + 8); x.beginPath(); x.moveTo(-6, y0); x.lineTo(0, y1); x.lineTo(6, y0); x.closePath(); x.fillStyle = '#cccccc'; x.fill(); x.lineWidth = 1; x.strokeStyle = '#000'; x.stroke(); };
+  const relMark = (r, rel) => { x.globalAlpha = .65; const rs = sprite(rel > 0 ? 'radar_above' : 'radar_below', '#cccccc'); if (rs) { blit(rs, 0, (rel > 0 ? 8 : -8) * PXU); return; } const s = rel > 0 ? -1 : 1, y0 = s * (r + 2.5), y1 = s * (r + 8); x.beginPath(); x.moveTo(-6, y0); x.lineTo(0, y1); x.lineTo(6, y0); x.closePath(); x.fillStyle = '#cccccc'; x.fill(); x.lineWidth = 1; x.strokeStyle = '#000'; x.stroke(); };
   const LKP_DASH = [3, 2], NO_DASH = [];
+  // (b13 radar) A spotted enemy: CS2's red diamond (icon-enemy-on-map, .PI_EnemyOnMap 13 px at 0.95), upright; ours the same shape.
+  const enemy = (wx, wz, rel = 0, alpha = 1) => { nEnemy++; const s = sprite('radar_enemy', ENEMY); x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); x.globalAlpha = (rel ? .7 : 1) * alpha;
+    if (s) { x.globalAlpha *= .95; blit(s); } else { x.beginPath(); x.moveTo(0, -8); x.lineTo(8, 0); x.lineTo(0, 8); x.lineTo(-8, 0); x.closePath(); x.fillStyle = ENEMY; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#810000'; x.stroke(); }
+    if (rel) relMark(6.5, rel); x.restore(); };
   const relOf = o => { const dy = (o.y ?? EYE) - py; return dy > FLOOR ? 1 : dy < -FLOOR ? -1 : 0; };
   // You (or who you watch): CS2's arrow in your colour, white-rimmed, with a faint view cone ahead.
-  const arrow = (wx, wz, yw, color) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.rotate(-yw); x.scale(q / k, q / k); x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 34, -Math.PI / 2 - CONE, -Math.PI / 2 + CONE); x.closePath(); x.fillStyle = 'rgba(255,255,255,.11)'; x.fill();
+  const arrow = (wx, wz, yw, color) => { const ds = sprite('radar_onmap', color), dr = sprite('radar_dir', '#ffffff');
+    if (ds && dr) { const vs = sprite('radar_view', '#ffffff'); x.save(); x.translate(mapX(wx), mapZ(wz)); x.rotate(-yw); x.scale(q / k, q / k); if (vs) { x.globalAlpha = .08; blit(vs, 0, -30 * PXU); x.globalAlpha = 1; } blit(dr, 0, -9 * PXU); blit(ds); x.restore(); return; }   /* (b13: CS2's own — the view cone, the facing arrow, the dot in your colour) */
+    x.save(); x.translate(mapX(wx), mapZ(wz)); x.rotate(-yw); x.scale(q / k, q / k); x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 34, -Math.PI / 2 - CONE, -Math.PI / 2 + CONE); x.closePath(); x.fillStyle = 'rgba(255,255,255,.11)'; x.fill();
     x.beginPath(); x.moveTo(0, -11); x.lineTo(7.5, 7.5); x.lineTo(0, 3.5); x.lineTo(-7.5, 7.5); x.closePath(); x.fillStyle = color; x.fill(); x.lineWidth = 1.6; x.strokeStyle = '#fff'; x.stroke(); x.restore(); };
   // A team mate: his colour, a black rim, a tick the way he faces, his number on the big map, a C4 beside the carrier.
-  const mate = (o, color, n, carrier, rel) => { dot(o.x, o.z, color, 5.5, '#000', rel); x.save(); x.translate(mapX(o.x), mapZ(o.z)); x.scale(q / k, q / k); const fx = -Math.sin(o.yaw || 0), fz = -Math.cos(o.yaw || 0);
-    x.beginPath(); x.moveTo(fx * 6.5, fz * 6.5); x.lineTo(fx * 11, fz * 11); x.lineWidth = 2.2; x.strokeStyle = color; x.stroke(); x.rotate(-ang);
-    if (LETTERS || (big && n)) { const si = NUMS.indexOf(n), row = LETTERS ? MATE_GL[1] : MATE_GL[0]; let gl = si >= 0 ? row[si] : null; if (gl === undefined || gl === null) { gl = glyph(LETTERS ? PLAYER_LETTERS[si] || '' : n, 7, 800, '#000'); if (si >= 0) row[si] = gl; } if (gl) x.drawImage(gl, -gl.w / 2, .5 - gl.h / 2, gl.w, gl.h); }   /* (colour-blind letters: Y P G B O; else the number on the big map — cached pictures, see glyph; MATE_GL: per slot, so the draw path builds no key) */
+  const mate = (o, color, n, carrier, rel) => { const ms = sprite('radar_onmap', color), md = ms && sprite('radar_dir', '#ffffff');
+    if (md) { x.save(); x.translate(mapX(o.x), mapZ(o.z)); x.scale(q / k, q / k); x.globalAlpha = rel ? .7 : 1; x.save(); x.rotate(-(o.yaw || 0)); blit(md, 0, -9 * PXU); x.restore(); x.rotate(-ang); blit(ms); if (rel) { relMark(6.5, rel); x.globalAlpha = .7; } }   /* (b13: CS2's dot washed in his colour, its facing arrow) */
+    else { dot(o.x, o.z, color, 5.5, '#000', rel); x.save(); x.translate(mapX(o.x), mapZ(o.z)); x.scale(q / k, q / k); const fx = -Math.sin(o.yaw || 0), fz = -Math.cos(o.yaw || 0);
+    x.beginPath(); x.moveTo(fx * 6.5, fz * 6.5); x.lineTo(fx * 11, fz * 11); x.lineWidth = 2.2; x.strokeStyle = color; x.stroke(); x.rotate(-ang); }
+    if (LETTERS || (big && n)) { const si = NUMS.indexOf(n), row = LETTERS ? MATE_GL[1] : MATE_GL[0]; let gl = si >= 0 ? row[si] : null; if (gl === undefined || gl === null) { gl = glyph(LETTERS ? PLAYER_LETTERS[si] || '' : n, ms ? 10 : 7, 800, '#000'); if (si >= 0) row[si] = gl; } if (gl) x.drawImage(gl, -gl.w / 2, .5 - gl.h / 2, gl.w, gl.h); }   /* (colour-blind letters: Y P G B O; else the number on the big map — cached pictures, see glyph; MATE_GL: per slot, so the draw path builds no key) */
     if (carrier) { if (c4Img?.complete && c4Img.naturalWidth) x.drawImage(c4Img, 9 - 8 * PXU / 2, -7 - 6 * PXU / 2, 8 * PXU, 6 * PXU); else c4At(9, -7, '#ff4a2a'); } x.restore(); };
   const c4At = (ox, oy, fill) => { x.fillStyle = fill; x.fillRect(ox - 5.5, oy - 3.5, 11, 7); x.lineWidth = 1.4; x.strokeStyle = '#000'; x.strokeRect(ox - 5.5, oy - 3.5, 11, 7); x.fillStyle = '#000'; x.fillRect(ox - 3, oy - 1.4, 6, 1.6); };
   const c4 = (wx, wz, fill) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); c4At(0, 0, fill); x.restore(); };   // (the bomb, upright: dropped, planted)
@@ -215,6 +225,9 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
   // else our C4. Px → radar units: one unit is 0.65 CSS px on CS2's 250 px radar (q above), so 1 CS2 px = 1.54 units.
   const PXU = 1 / .65, BOMB = { carrier: null, dropped: false, dx: 0, dz: 0, ring: 0, planted: false, lit: 0, ctSees: false, glow: null };
   let c4Img = null, c4PlantImg = null;
+  // (b13 radar) CS2's radar pictures by name, and their size in CS2 px [w, h, img-shadow colour, its strength] (hudradar.vcss).
+  const ICO = {}, SPR = new Map(), SPR_S = 4, SPR_SZ = { radar_onmap: [11, 11, '#000000aa', 1], radar_enemy: [13, 13, '#810000', 1], radar_enemy_ghost: [9, 15], radar_death: [19, 19], radar_dir: [10, 14],
+    radar_above: [13, 7], radar_below: [13, 7], radar_view: [128, 64], radar_defuser: [24, 24], radar_speaking: [18, 18], radar_zone_a: [24, 38, '#111111', 2], radar_zone_b: [23, 38, '#111111', 2] };
   let rS = 0, rO = 0; const ringAt = ph => { if (ph < .2) { rS = .01 + ph / .2 * .09; rO = 1; } else if (ph < .5) { rS = .1 + (ph - .2) / .3 * .15; rO = 1; } else if (ph < .75) { rS = .25 + (ph - .5) / .25 * .15; rO = 1 - (ph - .5) / .25 * .5; } else { rS = .4 + (ph - .75) / .25 * .2; rO = .5 - (ph - .75) / .25 * .5; } };   // (DroppedBomb--Animate, linear; into rS / rO: nothing made per frame)
   const pulseAt = ph => ph < .25 ? .1 + ph / .25 * .5 : ph < .5 ? .6 + (ph - .25) / .25 * .2 : ph < .75 ? .8 - (ph - .5) / .25 * .2 : .6 - (ph - .75) / .25 * .5;   // (RadarBombPlantPulse--Animate, back to 0.1)
   // The red glow's colour per step of its pulse (PlantedBombAnimateRed keyframes, linear between them): a table of 17
@@ -228,14 +241,35 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
     if (img?.complete && img.naturalWidth) { let dw = w, dh = h; if (fit) { const r = img.naturalWidth / img.naturalHeight; if (r >= w / h) dh = w / r; else dw = h * r; } x.drawImage(img, ox - dw * PXU / 2, oy - dh * PXU / 2, dw * PXU, dh * PXU); if (glow) x.drawImage(img, ox - dw * PXU / 2, oy - dh * PXU / 2, dw * PXU, dh * PXU); } else c4At(ox, oy, fill); x.restore(); };
   const bombRing = (wx, wz, size, color, ph) => { ringAt(ph); const sc = rS, op = rO; if (op <= 0) return; x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.globalAlpha = op; x.lineWidth = 2 * sc * PXU; x.strokeStyle = color; x.beginPath(); x.arc(0, 0, size / 2 * sc * PXU, 0, Math.PI * 2); x.stroke(); x.restore(); };
   if (typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && typeof Image !== 'undefined') fetch('/user-assets/icons/hud/hud.json').then(r => r.ok ? r.json() : null).then(m => { const u = f => `/user-assets/icons/hud/${encodeURIComponent(f)}?h=${encodeURIComponent(m.hash || '')}`;
-    if (m?.icons?.radar_c4) { c4Img = new Image(); c4Img.src = u(m.icons.radar_c4); } if (m?.icons?.radar_c4_planted || m?.icons?.radar_c4) { c4PlantImg = new Image(); c4PlantImg.src = u(m.icons.radar_c4_planted || m.icons.radar_c4); } }).catch(() => {});
-  const cross = (wx, wz, color, alpha) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); x.globalAlpha = alpha; x.lineCap = 'round'; x.strokeStyle = '#000'; x.lineWidth = 4.2; for (let j = 0; j < 2; j++) { x.beginPath(); x.moveTo(-4.5, -4.5); x.lineTo(4.5, 4.5); x.moveTo(4.5, -4.5); x.lineTo(-4.5, 4.5); x.stroke(); x.strokeStyle = color; x.lineWidth = 2.2; } x.restore(); };   // (a death: CS2's ✕)
+    if (m?.icons?.radar_c4) { c4Img = new Image(); c4Img.src = u(m.icons.radar_c4); } if (m?.icons?.radar_c4_planted || m?.icons?.radar_c4) { c4PlantImg = new Image(); c4PlantImg.src = u(m.icons.radar_c4_planted || m.icons.radar_c4); }
+    for (const n in SPR_SZ) if (m?.icons?.[n]) { const im = new Image(); im.decoding = 'async'; im.src = u(m.icons[n]); ICO[n] = im; } }).catch(() => {});
+  // b13 radar — CS2's own radar pictures (tools/import-cs2-hud.mjs radar_*: hudradar.vxml's images, FILES) with their
+  // hudradar.vcss sizes, washes and shadows: team mates icon-on-map (.PI_OnMap 11 px, img-shadow 0 0 1px 1 #000000AA,
+  // washed in the player's colour) with CS2's facing arrow (icon_direction_indicator, #DirectionArrow 10 × 14 px);
+  // enemies icon-enemy-on-map (.PI_EnemyOnMap 13 px, opacity 0.95, img-shadow #810000, .PI_Color_Enemy #ff1919); the
+  // lost-enemy ghost icon-enemy-ghost (.PI_Ghost 9 × 15 px, 0.8); a death map_death (.PI_Death 19 px); other floors
+  // map_bomb_above / _below (.PI_Above / .PI_Below 13 × 7 px, #CCCCCC, 0.65, ±8 px); your view cone map_view_angle
+  // (#ViewFrustrum 128 × 64 px, opacity 0.08, its point on you); the bomb sites icon-bomb-zone-a / -b (.BombZone: 6 % of
+  // the map's height, opacity .7, wash #ffcc00, img-shadow 0 0 1px 2 #111111); the defuser icons-defuser (#Defuser 24
+  // px); a speaking team mate map_speaking_onmap (#SpeakingOnMap 18 px, wash #78ff00). Each is washed and shadowed ONCE
+  // into a small picture of its own (sprite) — a frame only copies pictures (no shadow blur, nothing made per frame).
+  // Without the import: our own drawings of the same shapes (the code below each).
+  const sprite = (n, wash) => { let byW = SPR.get(n); if (!byW) SPR.set(n, byW = new Map()); let c = byW.get(wash); if (c !== undefined) return c;
+    const im = ICO[n]; if (!im || !im.complete || !im.naturalWidth) return null; const [w, h, sh, ss] = SPR_SZ[n], pad = sh ? 3 : 0, S = SPR_S;
+    const mk = (a, b) => { const o = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(a, b) : document.createElement('canvas'); o.width = a; o.height = b; return o; };
+    const t = mk(Math.ceil(w * S), Math.ceil(h * S)), g = t.getContext('2d'); if (!g) { byW.set(wash, null); return null; } g.drawImage(im, 0, 0, t.width, t.height);
+    if (wash && wash !== '#ffffff') { g.globalCompositeOperation = 'multiply'; g.fillStyle = wash; g.fillRect(0, 0, t.width, t.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0, t.width, t.height); }   /* (panorama's wash-color: the picture times the colour, its own alpha kept) */
+    c = mk(Math.ceil((w + pad * 2) * S), Math.ceil((h + pad * 2) * S)); const f = c.getContext('2d'); if (sh) { f.shadowColor = sh; f.shadowBlur = 1.5 * S; for (let i = 0; i < (ss || 1); i++) f.drawImage(t, pad * S, pad * S); f.shadowColor = 'transparent'; f.shadowBlur = 0; } f.drawImage(t, pad * S, pad * S);   /* (img-shadow 0 0 1px <strength>: the blur drawn <strength> times) */
+    c.w = w + pad * 2; c.h = h + pad * 2; byW.set(wash, c); return c; };
+  // A sprite centred at (ox, oy) in the current radar-unit frame (CS2 px × PXU), scaled by f.
+  const blit = (c, ox = 0, oy = 0, f = 1) => { const w = c.w * PXU * f, h = c.h * PXU * f; x.drawImage(c, ox - w / 2, oy - h / 2, w, h); };
+  const cross = (wx, wz, color, alpha) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); x.globalAlpha = alpha; const xs = sprite('radar_death', color); if (xs) { blit(xs); x.restore(); return; } x.lineCap = 'round'; x.strokeStyle = '#000'; x.lineWidth = 4.2; for (let j = 0; j < 2; j++) { x.beginPath(); x.moveTo(-4.5, -4.5); x.lineTo(4.5, 4.5); x.moveTo(4.5, -4.5); x.lineTo(-4.5, 4.5); x.stroke(); x.strokeStyle = color; x.lineWidth = 2.2; } x.restore(); };   // (a death: CS2's ✕)
   // CS2's lost-enemy ghost (icon-enemy-ghost, .PI_Ghost: 9 × 15 px at opacity 0.8): a red "?" at his last known spot.
-  const ghost = (wx, wz, alpha, rel) => { const gl = GHOST_GL ??= glyph('?', 13, 900, '#ff1919', 'rgba(0,0,0,.9)', 3); x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.globalAlpha = alpha; if (rel) { x.save(); relMark(5, rel); x.restore(); x.globalAlpha = alpha; } x.rotate(-ang); if (gl) x.drawImage(gl, -gl.w / 2, -gl.h / 2, gl.w, gl.h); x.restore(); };
+  const ghost = (wx, wz, alpha, rel) => { const gl = GHOST_GL ??= glyph('?', 13, 900, '#ff1919', 'rgba(0,0,0,.9)', 3); x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.globalAlpha = alpha; if (rel) { x.save(); x.rotate(-ang); relMark(5, rel); x.restore(); x.globalAlpha = alpha; } x.rotate(-ang); const gs = sprite('radar_enemy_ghost', '#ffffff'); if (gs) blit(gs); else if (gl) x.drawImage(gl, -gl.w / 2, -gl.h / 2, gl.w, gl.h); x.restore(); };
   let GHOST_GL = null;
   // DroppedDefuser--Animate (0.75 s, linear): scale 0.1, 0.25, 0.5, 0.75, 1 at 0 / 25 / 50 / 75 / 100 %, opacity 1 then 0 over the last quarter.
   const kitRing = (wx, wz, ph) => { const sc = .1 + ph * .9, op = ph < .75 ? 1 : 1 - (ph - .75) / .25; x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.globalAlpha = op; x.globalCompositeOperation = 'screen'; x.lineWidth = 2 * sc * PXU; x.strokeStyle = '#0000ff'; x.beginPath(); x.arc(0, 0, 55 * sc * PXU, 0, Math.PI * 2); x.stroke(); x.restore(); };
-  const kitIcon = (wx, wz) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); x.fillStyle = '#7fb0ff'; x.strokeStyle = '#000'; x.lineWidth = 1.4; x.fillRect(-6, -4, 12, 8); x.strokeRect(-6, -4, 12, 8); x.beginPath(); x.moveTo(-3.5, -4); x.lineTo(-3.5, -7); x.lineTo(3.5, -7); x.lineTo(3.5, -4); x.stroke(); x.restore(); };
+  const kitIcon = (wx, wz) => { x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); const ks = sprite('radar_defuser', '#ffffff'); if (ks) { blit(ks, 0, 0, .75); x.restore(); return; } x.fillStyle = '#7fb0ff'; x.strokeStyle = '#000'; x.lineWidth = 1.4; x.fillRect(-6, -4, 12, 8); x.strokeRect(-6, -4, 12, 8); x.beginPath(); x.moveTo(-3.5, -4); x.lineTo(-3.5, -7); x.lineTo(3.5, -7); x.lineTo(3.5, -4); x.stroke(); x.restore(); };
   // CS2's #PlayerPing (80 px white ring, DroppedBomb--Animate 0.75 s, screen blend) at the mark; off the radar, at its edge
   // (#PlayerPingOffMap 50 px with #PlayerPingOffMapArrow 20 px pointing to it). The pinger's colour in its centre (OURS).
   const PINGS = []; let npg = 0;
@@ -244,16 +278,34 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
     x.save(); x.setTransform(1, 0, 0, 1, R + dx, R + dy); x.scale(q, q); x.save(); x.globalCompositeOperation = 'screen'; x.globalAlpha = rO; x.lineWidth = 2 * rS * PXU; x.strokeStyle = '#ffffff'; x.beginPath(); x.arc(0, 0, (off ? 25 : 40) * rS * PXU, 0, Math.PI * 2); x.stroke(); x.restore();
     x.beginPath(); x.arc(0, 0, 3, 0, Math.PI * 2); x.fillStyle = col; x.fill(); x.lineWidth = 1.2; x.strokeStyle = '#000'; x.stroke();
     if (off) { x.rotate(Math.atan2(dy, dx)); x.beginPath(); x.moveTo(13, 0); x.lineTo(6, -5); x.lineTo(6, 5); x.closePath(); x.fillStyle = '#ffffff'; x.fill(); x.strokeStyle = '#000'; x.stroke(); } x.restore(); };
-  // CS2's .PlayerSound: your noise's reach as a faint ring round you — your steps (over 135 HU/s on the ground: CS2's step
-  // rule, multiplayer.js) are heard to 1100 HU (the steps' curve ends there, FILES), a landing too, and it flares
-  // (.player-sound-max: 3 px white, brightness, 0.5 s) when it lands. Fades out over 0.3 s when you stop (OURS).
-  const STEP_GU = 1100 * 2.54 / 16.5, STEP_MIN = 135 * 2.54 / 16.5, SOUND = { r: 0, a: 0, max: 0, land: 0 }; let sndAt = 0;
-  const soundRing = (p, now) => { const nz = noise(), dt = Math.min(.1, Math.max(0, (now - sndAt) / 1000)); sndAt = now; if (!nz) { SOUND.a = 0; SOUND.max = 0; return; }
-    const step = nz.onGround !== false && (speed() || 0) > STEP_MIN; if (nz.landAt && nz.landAt !== SOUND.land) { if (SOUND.land) SOUND.max = now; SOUND.land = nz.landAt; }
-    const maxed = now - SOUND.max < 500; SOUND.a = step || maxed ? 1 : Math.max(0, SOUND.a - dt / .3); SOUND.r = STEP_GU; if (SOUND.a <= 0) return;
-    const px = W / (cssW || W); x.save(); x.globalCompositeOperation = 'lighter'; x.beginPath(); x.arc(mapX(p.x), mapZ(p.z), SOUND.r * scale, 0, Math.PI * 2);
-    if (maxed) { const f = 1 - (now - SOUND.max) / 500; x.globalAlpha = .25 + .75 * f; x.lineWidth = (1 + 2 * f) * px / k; x.strokeStyle = '#ffffff'; } else { x.globalAlpha = SOUND.a; x.lineWidth = px / k; x.strokeStyle = 'rgba(255,255,255,.25)'; } x.stroke(); x.restore(); };
-  const KITS = []; let nkit = 0, nspec = 0;   // (nspec: players a spectator's radar drew this frame — tests)
+  // CS2's .PlayerSound: your noise's reach as a ring round you (RI_PlayerSoundContainer: 1 px #ffffff40, additive,
+  // FILES) — b13: drawn from the sounds you make, each at the distance CS2's own sound event is heard to (the end of its
+  // distance curve, gd-sounds-ref.js, FILES): your steps (running over 135 HU/s on the ground: CS2's step rule) and a
+  // landing 1100 HU (CT_Concrete.StepLeft / Land_Concrete.StepLeft), a jump's push-off 494 HU (Default.WalkJump), a shot
+  // your gun's own (Weapon_AK47.Single 2500 HU …, SingleDistant when it reaches further; the USP-S / M4A1-S 1400 HU).
+  // Silent (walking, crouching, standing): no ring (WEB: it disappears when you move silently). A sound heard past the
+  // radar's edge rings AT the edge, and a sudden one (landing, jump, shot) flares there with CS2's .player-sound-max
+  // (PlayerSoundMaxxedOut 0.5 s: 3 px white, brightness 5 → back to 1 px #ffffff40). A sudden sound holds its ring 0.35 s;
+  // a ring fades over 0.3 s once you are silent (OURS: the vcss gives no timing). Your own only, never a team mate's (CS2).
+  const HUG = 2.54 / 16.5, STEP_GU = 1100 * HUG, STEP_MIN = 135 * HUG, JUMP_GU = 493.7 * HUG, SOUND = { r: 0, a: 0, max: 0, land: 0, at: -1e9, hold: -1e9, src: '', edge: false }; let sndAt = 0, sndAir = false, sndShot, sndW = null, sndWR = 0;
+  let GUN = null; import('./gd-sounds.js').then(m => { GUN = m.CS2_GUN || null; }).catch(() => {});
+  const reachOf = (end, ...ks) => { let r = 0; for (const kk of ks) { const c = REF[kk]?.[1]; if (c?.length) r = Math.max(r, c[c.length - 1][0]); } return r || end; };
+  const shotReach = w => { if (w === sndW) return sndWR; sndW = w; const n = GUN?.[w]; sndWR = !n ? 0 : isQuiet(w) ? reachOf(1400, 'Weapon_' + n + '.SilencedShot', 'Weapon_' + n + '.Silenced') : reachOf(2500, 'Weapon_' + n + '.Single', 'Weapon_' + n + '.SingleDistant'); return sndWR; };
+  const soundEv = (gu, now, src, sudden) => { if (SOUND.a <= 0 || now > SOUND.hold || gu >= SOUND.r) { SOUND.r = gu; SOUND.src = src; } SOUND.at = now; SOUND.a = 1; if (sudden) { SOUND.max = now; SOUND.hold = now + 350; } };
+  const soundRing = (p, now, shotN, weapon) => { const nz = noise(), dt = Math.min(.1, Math.max(0, (now - sndAt) / 1000)); sndAt = now; if (!nz) { SOUND.a = 0; SOUND.max = 0; sndShot = shotN; return; }
+    const ground = nz.onGround !== false; if (ground && (speed() || 0) > STEP_MIN) soundEv(STEP_GU, now, 'step', false);
+    if (nz.landAt && nz.landAt !== SOUND.land) { if (SOUND.land) soundEv(STEP_GU, now, 'land', true); SOUND.land = nz.landAt; }
+    if (!ground && !nz.ladder && !sndAir && (nz.vy || 0) > 0) soundEv(JUMP_GU, now, 'jump', true); sndAir = !ground && !nz.ladder;
+    if (shotN !== undefined && sndShot !== undefined && shotN !== sndShot) { const gr = shotReach(weapon); if (gr) soundEv(gr * HUG, now, 'shot', true); } sndShot = shotN;
+    if (now - SOUND.at > 20 && now > SOUND.hold) SOUND.a = Math.max(0, SOUND.a - dt / .3); if (SOUND.a <= 0) { SOUND.edge = false; return; }
+    const px = W / (cssW || W), lim = (R - 2 * px) / k, rr = SOUND.r * scale; SOUND.edge = rr >= lim; const maxed = now - SOUND.max < 500 && SOUND.edge;
+    x.save(); x.globalCompositeOperation = 'lighter'; x.beginPath(); x.arc(mapX(p.x), mapZ(p.z), Math.min(rr, lim), 0, Math.PI * 2);
+    if (maxed) { const f = 1 - (now - SOUND.max) / 500; x.globalAlpha = SOUND.a * (.25 + .75 * f); x.lineWidth = (1 + 2 * f) * px / k; x.strokeStyle = '#ffffff'; } else { x.globalAlpha = SOUND.a; x.lineWidth = px / k; x.strokeStyle = 'rgba(255,255,255,.25)'; } x.stroke(); x.restore(); };
+  // (b13) A Counter-Terrorist defusing: CS2's #Defuser (icons-defuser, 24 px) on his icon, blinking at the planted bomb's
+  // 0.65 s (RadarBombPlantPulse) — for his side and spectators (where on the icon: OURS).
+  const defIcon = (wx, wz) => { const ds = sprite('radar_defuser', '#ffffff'); x.save(); x.translate(mapX(wx), mapZ(wz)); x.scale(q / k, q / k); x.rotate(-ang); x.globalAlpha = .4 + .6 * pulseAt((performance.now() % 650) / 650);
+    if (ds) blit(ds, 0, -12 * PXU, .75); else { x.fillStyle = '#7fb0ff'; x.fillRect(-5, -24, 10, 7); } x.restore(); };
+  const KITS = []; let nkit = 0, nspec = 0, nEnemy = 0;   // (nEnemy: enemy marks drawn this frame, decoys included — tests)   // (nspec: players a spectator's radar drew this frame — tests)
   applyPrefs();
   return {
     // CS2's "Toggle Radar Zoom" key: cl_radar_scale ⇄ cl_radar_scale_alternate (this session).
@@ -277,17 +329,20 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
     // radar's turn (radians; 0 when north up), the dots' canvas size (device px), how many floor pictures the map layer holds.
     get drawn() { return drawn.slice(0, nd).map(o => ({ ...o })); }, get angle() { return ang; }, get canvasPx() { return W; }, get iconCss() { return q * (cssW || W) / W; }, get pictures() { return imgLow ? 2 : img ? 1 : 0; },
     get bombShown() { return bombShownNow; },
+    // Tests (b13): everyone as placed this frame ({ k, x, z } — the interpolated body when there is one); CS2's radar pictures loaded.
+    get people() { return people.slice(0, np).map(o => ({ k: o.k, x: o.x, z: o.z })); }, get enemyMarks() { return nEnemy; }, get cs2Icons() { return Object.keys(ICO).filter(n => ICO[n].complete && ICO[n].naturalWidth); },
     // Tests (v53 Addendum 8): the bomb marks drawn in the last frame (a reused record).
     get bomb() { return BOMB; },
     update() {
       const G = world.operations.game, on = G.mode === 'arena' && !!G.arena && active(); if (el.hidden === on) el.hidden = !on;
       const A = G.arena, m = A && ARENA_MAPS[A.map]; if (!m || m.stub || G.mode !== 'arena') return;   /* (a file-only map's stand-in: its file is still on the way) */
-      { const ph = G.combat?.d?.round?.phase; picture(A, m, on, ph !== 'live' && ph !== 'planted'); } if (!on) return;   /* the picture made while the radar is still hidden (the loading card, the lobby): never mid-round; a map file loaded under the same name gets its own */
+      { const ph = G.combat?.d?.round?.phase, mk = byKey(name()), spec = G.combat?.d?.teams?.[mk] === 'spec' || (G.combat?.down?.[mk]?.until || 0) > hostNow(); picture(A, m, on, spec || (ph !== 'live' && ph !== 'planted')); }   /* (b13 review: a spectator or a dead player — someone who joined mid-round — gets CS2's picture as soon as it is decoded, not the built-in one until the round ends: nobody of theirs is fighting) */ if (!on) return;   /* the picture made while the radar is still hidden (the loading card, the lobby): never mid-round; a map file loaded under the same name gets its own */
       const now = performance.now(), p = where(), feet = (p?.y ?? EYE) - EYE, layer = lowerFeet !== null && feet < lowerFeet ? 'lower' : null; showLayer(layer);   /* (Nuke: CS2's own split for its pictures — the feet under −495 Hammer units — else the built-in map's) */
       const me = key(name()), d = G.combat?.d, [w, dd] = m.size, cx = ARENA.cx, cz = ARENA.cz; { const lb = liveBoxes?.(); if (lb && lb.length !== undefined) boxes = lb; else if (boxMap !== m) boxes = mapBoxes(m, cx, cz); boxMap = m; }   /* the scene's own boxes (doors as they are now); else the map's, once per map */
       // A new round, side, map or match: nobody is known any more (their spots were last round's).
       { const myT = d?.teams?.[me] || null, rid = d?.round?.id ?? d?.n ?? null; if (rid !== eRound || myT !== eTeam || A.map !== eMap || A.match !== eMatch || A.startedAt !== eStart) { eRound = rid; eTeam = myT; eMap = A.map; eMatch = A.match; eStart = A.startedAt; seen.clear(); known.clear(); lastShots.clear(); spPrev.clear(); why.clear(); bombSpot = null; at = 0; } }
-      np = 0; for (const pl of lan.players || []) { if (!pl.pose || byKey(pl.name) === me) continue; const o = people[np] ??= {}; np++; o.k = byKey(pl.name); o.x = pl.pose.x; o.y = pl.pose.y; o.z = pl.pose.z; o.yaw = pl.pose.yaw; o.cr = !!pl.pose.crouched; o.fy = Number.isFinite(pl.pose.fy) ? pl.pose.fy : (o.y ?? EYE) - (o.cr ? DUCK_EYE : EYE); o.dead = (G.combat?.down?.[o.k]?.until || 0) > hostNow(); o.shot = pl.pose.shot?.n; o.weapon = pl.pose.weapon; o.sp = pl.sp; if (pl.sp !== undefined) hostSpot = true; }
+      np = 0; selfShot = undefined; selfWeapon = null; const MODELS = lan.models; for (const pl of lan.players || []) { if (!pl.pose) continue; if (byKey(pl.name) === me) { selfShot = pl.pose.shot?.n; selfWeapon = pl.pose.weapon; continue; } const o = people[np] ??= {}; np++; o.k = byKey(pl.name); o.x = pl.pose.x; o.y = pl.pose.y; o.z = pl.pose.z; o.yaw = pl.pose.yaw; o.cr = !!pl.pose.crouched; o.fy = Number.isFinite(pl.pose.fy) ? pl.pose.fy : (o.y ?? EYE) - (o.cr ? DUCK_EYE : EYE); o.dead = (G.combat?.down?.[o.k]?.until || 0) > hostNow(); o.shot = pl.pose.shot?.n; o.weapon = pl.pose.weapon; o.sp = pl.sp; if (pl.sp !== undefined) hostSpot = true;
+        const mm = MODELS?.get?.(pl.id), mg = mm?.g?.position; if (mg && mm.buf?.length && !o.dead && Number.isFinite(mg.x + mg.z)) { o.x = mg.x; o.z = mg.z; if (Number.isFinite(mm.iyaw)) o.yaw = mm.iyaw; } }   /* (b13 radar: where his body is drawn this frame — multiplayer.js place(): the host's snapshots interpolated on the room clock, never stepping at the stream's rate) */
       // 15× a second: which enemies are revealed — seen by a living team mate or you (alive: dead, the camera you watch
       // with is nobody's eyes — GDUI-05), or heard firing (unsuppressed) within 90 units of where you
       // are — and where you are (the callout under the radar).
@@ -330,7 +385,8 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
       x.save(); x.translate(R, R); x.rotate(ang); x.scale(k, k); x.translate(-mx, -mz);
       const myTeam = d?.teams?.[me] || null;
       // Bomb sites on CS2's picture (it has none of its own): CS2's A / B, upright.
-      if (sites.length) { for (let i = 0; i < sites.length; i++) { const s = sites[i]; if (s.low !== null && s.low !== (imgLayer === 'lower')) continue; x.save(); x.translate(mapX(cx + s.x), mapZ(cz + s.z)); x.scale(q / k, q / k); x.rotate(-ang); const gl = s.gl === undefined ? (s.gl = glyph(s.L, 15, 900, '#f4f4f4', 'rgba(0,0,0,.85)', 3.5)) : s.gl; if (gl) x.drawImage(gl, -gl.w / 2, -gl.h / 2, gl.w, gl.h); x.restore(); } }
+      if (sites.length) { for (let i = 0; i < sites.length; i++) { const s = sites[i]; if (s.low !== null && s.low !== (imgLayer === 'lower')) continue; const zs = sprite(s.L === 'B' ? 'radar_zone_b' : 'radar_zone_a', '#ffcc00'); if (zs && (s.L === 'A' || s.L === 'B')) { const f = .06 * (img?.naturalHeight || img?.height || 1024) / 38; x.save(); x.translate(mapX(cx + s.x), mapZ(cz + s.z)); x.rotate(-ang); x.globalAlpha = .7; x.drawImage(zs, -zs.w * f / 2, -zs.h * f / 2, zs.w * f, zs.h * f); x.restore(); continue; }   /* (b13: CS2's .BombZone letters — 6 % of the map's height, so they zoom with it) */
+        x.save(); x.translate(mapX(cx + s.x), mapZ(cz + s.z)); x.scale(q / k, q / k); x.rotate(-ang); const gl = s.gl === undefined ? (s.gl = glyph(s.L, 15, 900, '#f4f4f4', 'rgba(0,0,0,.85)', 3.5)) : s.gl; if (gl) x.drawImage(gl, -gl.w / 2, -gl.h / 2, gl.w, gl.h); x.restore(); } }
       // The bomb: planted (a flashing C4), on the ground (Terrorists see it), carried by a team mate (beside his dot).
       const r = d?.round; bombShownNow = !!(r?.phase === 'planted' && r.planted && (!ctBombSpotted || myTeam !== 'ct' || bombSpot === r.planted.at));
       BOMB.planted = bombShownNow; BOMB.lit = 0; BOMB.dropped = false; BOMB.carrier = d?.bomb?.carrier && myTeam === 't' ? d.bomb.carrier : null;
@@ -338,12 +394,12 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
       if (d && (myTeam === 't' || myTeam === 'spec' || BOMB.ctSees)) { const gl = G.combat?.ground; if (gl) for (let i = 0; i < gl.length; i++) if (gl[i].item === 'c4') { const b = gl[i], ph = (now % 750) / 750; BOMB.dropped = true; BOMB.dx = b.x; BOMB.dz = b.z; BOMB.ring = ph; bombRing(b.x, b.z, 110, '#880000', ph); bombIcon(b.x, b.z, c4Img, 16, 12, '#f0a030', 1); break; } }
       // Dropped defuse kits, for the Counter-Terrorists (CS2's #DefuserIconDropped: a blue ring growing every 0.75 s, the kit icon).
       nkit = 0; if (d && (myTeam === 'ct' || myTeam === 'spec')) { const gl = G.combat?.ground; if (gl) for (let i = 0; i < gl.length && nkit < 6; i++) if (gl[i].item === 'kit') { const b = gl[i]; kitRing(b.x, b.z, (now % 750) / 750); kitIcon(b.x, b.z); const kr = KITS[nkit] ??= {}; nkit++; kr.x = b.x; kr.z = b.z; } }
-      nd = 0; nspec = 0; for (let i = 0; i < np; i++) { const o = people[i], foe = isFoe(G, me, o.k);
+      const defBy = r?.phase === 'planted' ? r.defuse?.by || null : null; nd = 0; nspec = 0; nEnemy = 0; for (let i = 0; i < np; i++) { const o = people[i], foe = isFoe(G, me, o.k); if (defBy === o.k && !o.dead && (!foe || myTeam === 'spec')) defIcon(o.x, o.z);
         if (myTeam === 'spec') { const st = d?.teams?.[o.k]; if (st === 't' || st === 'ct') { nspec++; const c = st === 'ct' ? SPEC_CT : SPEC_T; if (o.dead) cross(o.x, o.z, c, .85); else mate(o, c, null, d?.bomb?.carrier === o.k, relOf(o)); } continue; }   /* (b12 review: a spectator sees everyone, in CS2's side colours — hudradar.vcss .PI_Color_CT / .PI_Color_T) */
         if (!foe) { const s = slot.get(o.k) ?? 0; if (o.dead) cross(o.x, o.z, TEAM_COLORS[s], .85); else mate(o, TEAM_COLORS[s], NUMS[s], d?.bomb?.carrier === o.k, relOf(o)); continue; }
         if (o.dead) { if (d?.teams?.[o.k]) cross(o.x, o.z, ENEMY, .8); continue; }   /* (an enemy killed: CS2's red ✕ where he fell) */
         const kn = known.get(o.k); if (!kn || now - kn.at >= LINGER) continue;   /* seen now: where he is; lost: faded at his last known place (GDUI-05) */
-        const lx = kn.live ? o.x : kn.x, lz = kn.live ? o.z : kn.z, fl = (now - kn.flash) / 500, heard = !kn.live && now - (kn.heard || -1e9) < HEARD_SHOW; if (kn.live || heard) dot(lx, lz, ENEMY, 5.5, '#000', relOf(kn.live ? o : kn), 1); else ghost(lx, lz, .8 * Math.min(1, (LINGER - (now - kn.at)) / 500), relOf(kn));
+        const lx = kn.live ? o.x : kn.x, lz = kn.live ? o.z : kn.z, fl = (now - kn.flash) / 500, heard = !kn.live && now - (kn.heard || -1e9) < HEARD_SHOW; if (kn.live || heard) enemy(lx, lz, relOf(kn.live ? o : kn), 1); else ghost(lx, lz, .8 * Math.min(1, (LINGER - (now - kn.at)) / 500), relOf(kn));
         if (fl >= 0 && fl < 1) { x.save(); x.translate(mapX(lx), mapZ(lz)); x.scale(q / k, q / k); x.globalAlpha = 1 - fl; x.lineWidth = 2; x.strokeStyle = ENEMY; x.beginPath(); x.arc(0, 0, 7 + fl * 12, 0, Math.PI * 2); x.stroke(); x.restore(); }
         const dr = drawn[nd] ??= {}; nd++; dr.k = o.k; dr.x = lx; dr.z = lz; dr.live = kn.live; dr.flash = fl >= 0 && fl < 1; dr.ghost = !kn.live && !heard; dr.heard = heard; }
       // Decoys (CS2): an enemy's decoy, while it fires, shows here as an enemy at its spot — the host's rule, worked out
@@ -356,13 +412,15 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
       { const cn = G.combat?.nades; if (cn?.length) { const blip = NADE_RULES.decoyBlip, hn = hostNow(), tm = d?.teams?.[me];
         for (let i = 0; i < cn.length; i++) { const n = cn[i]; if (n.kind !== 'decoy') continue; const by = byKey(n.by); if (by === me || (tm && (n.team || d.teams[by]) === tm)) continue;
           if (!(typeof blip === 'function' ? blip(n, hn) : n.phase === 'decoy')) continue; const dy = (n.y ?? 0) + EYE - py;
-          dot(n.x, n.z, ENEMY, 5.5, '#000', dy > FLOOR ? 1 : dy < -FLOOR ? -1 : 0); } } }
+          enemy(n.x, n.z, dy > FLOOR ? 1 : dy < -FLOOR ? -1 : 0); } } }
       // Radio calls from team mates (their own position), pulsing for 3 s (v51 — gd-comms.js pings; restored in the b12 review: the player pings below had replaced them).
-      { const rl = radio(); for (let i = 0; i < rl.length; i++) { const pg = rl[i], t = (now - pg.at) / 3000; if (t < 0 || t >= 1) continue; x.save(); x.translate(mapX(pg.x), mapZ(pg.z)); x.scale(q / k, q / k); x.strokeStyle = '#ffd65a'; x.globalAlpha = 1 - t; x.lineWidth = 2.5; for (let j = 0; j < 2; j++) { x.beginPath(); x.arc(0, 0, 6 + ((t * 26) + 13 * j) % 26, 0, Math.PI * 2); x.stroke(); } x.restore(); } }
+      { const rl = radio(), sp = sprite('radar_speaking', '#78ff00'); for (let i = 0; i < rl.length; i++) { const pg = rl[i], t = (now - pg.at) / 3000; if (t < 0 || t >= 1) continue;
+        if (sp) { let sx = pg.x, sz = pg.z; if (pg.name) { const kk = byKey(pg.name); for (let j = 0; j < np; j++) if (people[j].k === kk) { sx = people[j].x; sz = people[j].z; break; } } x.save(); x.translate(mapX(sx), mapZ(sz)); x.scale(q / k, q / k); x.rotate(-ang); x.globalAlpha = Math.min(1, (1 - t) * 4); blit(sp, 0, -14 * PXU); x.restore(); continue; }   /* (b13: CS2's #SpeakingOnMap over the caller, following him) */
+        x.save(); x.translate(mapX(pg.x), mapZ(pg.z)); x.scale(q / k, q / k); x.strokeStyle = '#ffd65a'; x.globalAlpha = 1 - t; x.lineWidth = 2.5; for (let j = 0; j < 2; j++) { x.beginPath(); x.arc(0, 0, 6 + ((t * 26) + 13 * j) % 26, 0, Math.PI * 2); x.stroke(); } x.restore(); } }
       // CS2's player pings (gd-ping.js).
       npg = 0; { const pl = pings(); for (let i = 0; i < pl.length; i++) pingAt(pl[i], now, full); }
       // Your noise ring (CS2's .PlayerSound) — yours only, never while watching someone.
-      if (!full) soundRing(p, now); else SOUND.a = 0;
+      if (!full && !p.name) soundRing(p, now, selfShot, selfWeapon); else SOUND.a = 0;
       // You (dead: who you watch) last, on top: centred and pointing up when centred and rotating, else where you are.
       arrow(p.x, p.z, yaw() || 0, colorOf(p.name ? byKey(p.name) : me));
       if (BOMB.carrier && BOMB.carrier === (p.name ? byKey(p.name) : me)) bombIcon(p.x, p.z, c4Img, 8, 6, '#ff4a2a', 1, 13, -11);   /* (you carry it: the C4 on your own arrow, CS2) */

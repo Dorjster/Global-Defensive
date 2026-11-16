@@ -13,11 +13,11 @@
 // Presets lower the resolution and the number of steps, never the density: every preset hides the same.
 // Nothing here runs unless a smoke is up (scene.userData.gdSmoke.active()).
 import * as THREE from './three.module.js';
-import { NADES, SMOKE, VOX, VOX_DMAX, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, smokeNoise } from './arena-nades.js';
+import { NADES, SMOKE, VOX, VOX_DMAX, VOX_DROP, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, smokeNoise } from './arena-nades.js';
 
 export const SLOTS = 12;   // (clouds drawn at once: more than a 5v5 throws in 18 s)
 // One slot of the atlas: a fill grid (arena-nades fillSmoke: nx × ny × nz) with a border of empty cells all round.
-const GX = Math.ceil(2 * NADES.smoke.radius * VOX_DMAX / VOX), GY = Math.ceil((NADES.smoke.radius * SMOKE.top + VOX) / VOX), SX = GX + 2, SY = GY + 2, SZ = GX + 2;
+const GX = Math.ceil(2 * NADES.smoke.radius * VOX_DMAX / VOX), GY = Math.ceil((NADES.smoke.radius * SMOKE.top + VOX) / VOX) + VOX_DROP, SX = GX + 2, SY = GY + 2, SZ = GX + 2;
 // Per preset: the march's resolution (1 / scale of the screen, coarser still to keep it under px pixels — a Retina screen
 // at High is 2.8 Mpx: marched at a third, ~0.31 Mpx), its step (game units) and most steps per ray. Measured on an M3 Air
 // at 1470×956 @2×, High (tests/browser/gd-smoke-stress.mjs): every preset hides the same, only the sharpness changes.
@@ -25,12 +25,18 @@ export const SMOKE_QUALITY = { Low: { scale: 3, px: 120e3, step: 2.4, steps: 32 
 // The light in each cell (G of the atlas): the sun and the sky through the cloud's own density (its full shape), a march
 // of cells toward each — e^(−k·depth). Once per smoke (a few thousand cells).
 const SMOKE_SUN = [.42, .82, .38];   // (from above and a side, as CS2's maps' suns)
-function smokeLight(v) { const { nx, ny, nz, d, dFill } = v, N = nx * ny * nz, den = new Float32Array(N), g = new Uint8Array(N);
+// (b13 smoke) The map shades it too: a ray toward the sun or the sky that meets a solid cell (a roof, the ledge a
+// waterfall pours from, a wall on the sun's side) gets the shade's share only (SHADE_SUN / SHADE_SKY, OURS: by look —
+// CS2 lights its voxels with the map's shadows; a spill under a ledge and a smoke indoors are greyer than one in the sun.
+// FILES: CS2's materials/dev/smoke_volume.vmat — g_flDirectStrength 0.35, g_flAmbientStrength 0.6, g_flDensity 0.85,
+// g_flRayStepLength 6 HU, g_nShadowQuality 4: the sun's light is the smaller share, the shaded part keeps the ambient).
+const SHADE_SUN = .35, SHADE_SKY = .55;
+function smokeLight(v) { const { nx, ny, nz, d, dFill } = v, N = nx * ny * nz, den = new Float32Array(N), g = new Uint8Array(N), sol = v.solid, hit = (i, j, k) => sol && i >= 0 && j >= 0 && k >= 0 && i < nx && j < ny && k < nz && sol[(k * ny + j) * nx + i] === 1;
   for (let c = 0; c < N; c++) den[c] = d[c] === Infinity ? 0 : Math.min(1, (dFill - d[c]) / (3 * VOX) + .4);
   const L = Math.hypot(...SMOKE_SUN), sx = SMOKE_SUN[0] / L, sy = SMOKE_SUN[1] / L, sz = SMOKE_SUN[2] / L, at = (i, j, k) => i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? 0 : den[(k * ny + j) * nx + i];
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { if (!den[c]) continue; let ts = 0, tu = 0;
-    for (let s = 1; s <= 10; s++) { ts += at(Math.round(i + sx * s), Math.round(j + sy * s), Math.round(k + sz * s)); tu += at(i, j + s, k); }
-    g[c] = Math.round(255 * Math.min(1, .62 * Math.exp(-ts * .55) + .38 * Math.exp(-tu * .35))); }
+    let hs = 1, hu = 1; for (let s = 1; s <= 10; s++) { const a = Math.round(i + sx * s), b = Math.round(j + sy * s), e = Math.round(k + sz * s); if (hs === 1 && hit(a, b, e)) hs = SHADE_SUN; if (hu === 1 && hit(i, j + s, k)) hu = SHADE_SKY; ts += at(a, b, e); tu += at(i, j + s, k); }
+    g[c] = Math.round(255 * Math.min(1, .62 * hs * Math.exp(-ts * .55) + .38 * hu * Math.exp(-tu * .35))); }
   return g; }
 
 const VS = `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;

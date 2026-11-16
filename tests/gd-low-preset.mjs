@@ -108,7 +108,7 @@ for (const r of lo) {
   ok(r.sharpen === true && r.hudBlur === false && r.fps === 60, `${r.name}: sharpen pass, no HUD backdrop blur, holds 60 fps`);
   ok(r.base === 'Low', `${r.name}: the existing GD modules run as Low (no shadows, no glow, smoke march ≤ half resolution, CS2 LOD0 particles, one flame, 4 ragdolls)`);
   ok(r.texCap >= 512 && r.texCap <= 1024, `${r.name}: textures capped at ${r.texCap} (512–1024)`);
-  ok(r.lodM === 15 && r.voices === 24 && r.radarHz === 15 && r.draws === 400 && r.decals <= 64 && r.ragdolls <= 4, `${r.name}: LOD past 15 m, 24 voices, radar 15 Hz, < 400 draws, decals ${r.decals}, ragdolls ${r.ragdolls}`);
+  ok(r.lodM === 15 && r.voices === 24 && r.radarHz === 0 && r.draws === 400 && r.decals <= 64 && r.ragdolls <= 4, `${r.name}: LOD past 15 m, 24 voices, radar every frame (b13), < 400 draws, decals ${r.decals}, ragdolls ${r.ragdolls}`);
 }
 ok(GD_PRESETS.Low.scale > GD_PRESETS['Very Low'].scale && GD_PRESETS.Low.texCap > GD_PRESETS['Very Low'].texCap, 'Very Low is below Low (scale, textures)');
 for (const k of ['Medium', 'High', 'Ultra']) { const r = GD_PRESETS[k]; ok(r.scale === null && r.hudBlur === true && r.sharpen === false && r.voices === 40 && r.radarHz === 0 && r.texCap === 0 && r.base === k, `${k}: v52's own sizing and look (blur on, all voices, radar every frame)`); }
@@ -168,7 +168,7 @@ setGdPresetNow('Medium', true); ok(LOD.nearFull() === LOD.NEAR_FULL && LOD.agent
 }
 // radar, decals: the source follows the preset (their behaviour is checked by the browser run: radar redraws counted)
 const src = f => readFileSync(new URL('../dist/' + f, import.meta.url), 'utf8');
-ok(/const hz = gdPresetNow\(\)\.radarHz; if \(hz > 0\) \{ if \(now - drawAt < 1000 \/ hz - 4\) return; drawAt = now; \}/.test(src('gd-radar.js')), 'radar: redrawn at the preset\'s radarHz (15 on Low), the canvas keeps its picture between');
+ok(/const hz = gdPresetNow\(\)\.radarHz; if \(hz > 0\) \{ if \(now - drawAt < 1000 \/ hz - 4\) return; drawAt = now; \}/.test(src('gd-radar.js')), 'radar: redrawn at the preset\'s radarHz (b13: 0 = every frame on every preset), the canvas keeps its picture between');
 ok(!/x\.font\s*=/.test(src('gd-radar.js')) && /function glyph\(/.test(src('gd-radar.js')), 'radar: no font is set on the on-page canvas (its text drawn from cached pictures: no mid-frame style recalc)');
 ok(/DN = Math\.min\(DECAL_N, gdPresetNow\(\)\.decals \|\| DECAL_N\)/.test(src('gd-impacts.js')), 'impacts: the bullet-hole ring capped by the preset (Low 64, Very Low 32 of 128)');
 // (1.0.0) Infra Simulator's emotes.js (whose #emote-preview-tag wrote hidden every frame in GD until v53 fixed it) is not

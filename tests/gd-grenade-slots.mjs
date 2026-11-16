@@ -101,7 +101,7 @@ ok('with no decoy, 9 picks nothing (the game says so; nothing is thrown)', nadeI
 // which stands still in a quiet game (the host sends a frame only when something changes; a firing decoy alone changes
 // nothing): here the landing frame is the only one. The page's DOM and canvases are stand-ins; red fills are counted.
 { let mono = 5000, wall = 1.8e12; const realDate = Date.now, realPerf = performance.now; Date.now = () => wall; performance.now = () => mono;
-  const canvas = () => { const c = { red: 0 }, ctx = new Proxy(c, { get: (o, k) => k in o ? o[k] : k === 'fill' ? () => { if (o.fillStyle === '#ff4040') o.red++; } : k === 'measureText' ? () => ({ width: 0 }) : () => {}, set: (o, k, v) => { o[k] = v; return true; } }); return { width: 420, height: 420, style: {}, ctx, getContext: () => ctx }; };
+  const canvas = () => { const c = { red: 0 }, ctx = new Proxy(c, { get: (o, k) => k in o ? o[k] : k === 'fill' ? () => { if (o.fillStyle === '#ff1919') o.red++; } : k === 'measureText' ? () => ({ width: 0 }) : () => {}, set: (o, k, v) => { o[k] = v; return true; } }); return { width: 420, height: 420, style: {}, ctx, getContext: () => ctx }; };
   const cv = canvas(), el = { hidden: true, clientWidth: 210, style: {}, classList: { toggle() {} }, querySelector: s => s === 'canvas' ? cv : s === 'small' ? { textContent: '' } : { style: {}, replaceChildren() {} } };
   globalThis.document = { createElement: t => t === 'canvas' ? canvas() : { textContent: '' }, head: { append() {} }, body: { insertAdjacentHTML() {}, classList: { toggle() {} } }, getElementById: () => el };
   const { createRadar } = await import('../dist/gd-radar.js'), H = await import('../dist/host-clock.js'), { decoyBlip } = await import('../dist/arena-nades.js');

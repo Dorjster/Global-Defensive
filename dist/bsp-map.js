@@ -243,6 +243,7 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   // the grenades' Source box hull, arena-nades.js boxWayOut; NMF holds it in Hammer axes)
   const NMC = bsp.nadeMesh ? createNadeMesh(bsp.nadeMesh) : null, NMO = new Float64Array(4), NMF = new Float64Array(3);
   const nadeMesh = NMC ? { tris: NMC.tris, contact: (gx, gy, gz, r, out) => { if (!NMC.contact(x0 + (gx + W / 2) / U, y1 - (gz + D / 2) / U, zLow + gy / U, r / U, NMO)) return false; out[0] = NMO[0]; out[1] = NMO[2]; out[2] = -NMO[1]; out[3] = NMO[3] * U; if (out.length > 6 && NMC.faceOf && NMC.faceOf(NMF)) { out[4] = NMF[0]; out[5] = NMF[2]; out[6] = -NMF[1]; } return true; },
+    region: (gx, gy, gz, r) => NMC.region(x0 + (gx + W / 2) / U, y1 - (gz + D / 2) / U, zLow + gy / U, r / U),   // (b13 GUN DROP review: nade-mesh.js regionAt — r ≤ 0 off)
     blocked: (ax, ay, az, bx, by, bz, sightOnly) => NMC.blocked(x0 + (ax + W / 2) / U, y1 - (az + D / 2) / U, zLow + ay / U, x0 + (bx + W / 2) / U, y1 - (bz + D / 2) / U, zLow + by / U, sightOnly),   // (blocked: does a→b cross a surface — sightOnly: one that stops sight)
     // first: the fraction of a→b where it first crosses a surface (the same in either units: the map is only scaled and
     // turned) or Infinity, and that triangle's outward normal in game axes into out (bullets: arena-maps.js bulletPath).

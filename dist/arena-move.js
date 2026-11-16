@@ -8,6 +8,7 @@
 // moment — and a release on a take-off's tick is a jump-throw at the take-off state (state machine above moveTicks).
 import { boxesNear } from './box-grid.js';
 import { weaponById } from './weapons-data.js';
+import { waterLevel, SWIM } from './gd-water.js';   // (b13 water: CS2's water volumes — world.water, gd-water.js waterOf)
 export const HU = 2.54 / 16.5;
 // CS2's cvar defaults: sv_friction 5.2, sv_stopspeed 80, sv_accelerate 5.5, sv_airaccelerate 12, sv_air_max_wishspeed 30,
 // sv_gravity 800, sv_jump_impulse 301.993377; step 18, hull 72 (crouched 54); walking .52 and crouching .34 of the max
@@ -201,6 +202,99 @@ function wallHit(boxes, nh, bounds, s, tx, tz, nx, nz, h, dmax) { const vn = s.v
   const d = c - (nx * tx + nz * tz) + 1e-9, px = tx + nx * d, pz = tz + nz * d;
   if (d > 0 && d <= dmax + EPS && !blockedBy(boxes, nh, bounds, px, pz, s.y, h)) { s.x = px; s.z = pz; s.wall = 1; s.wnx = nx; s.wnz = nz; s.wc = c; s.owx = s.owz = 0; }
   else if (d > 0 && d < STAIR && inSteps(boxes, bounds, s.x, s.z, nx, nz, s.y, h)) { s.wall = 1; s.wnx = nx; s.wnz = nz; s.wc = c; s.owx = s.owz = 0; } }
+// v54 (b13 wallslide — the owner: "if we collide to a map's wall we shouldn't stop"): a wall at ANY angle. CS2 slides a
+// body along any wall it is pushed into at an angle (Source SDK CGameMovement::TryPlayerMove: ClipVelocity against the
+// plane hit, overbounce 1.0) and stops it only head-on — under ~17.6° here, where sv_stopspeed's friction beats the
+// sideways acceleration (OURS from the SDK's Friction / Accelerate with CS2's cvars). The maps' walls are staircases of
+// collision columns (16 HU, trimmed to 8 at many walls: bsp-map.js trimOf), regular only at 45° (stairSide above); at
+// any other angle, or with uneven steps, the body met each step's riser square on and stopped dead (the scan in
+// gd-plans/b13/move: 40–60 % of the runs into slanted walls on the eight CS2 maps). wallPlane finds the smooth wall the
+// steps stand for: seen along the blocked axis (the forward one) from the body, every column within ±PL.side units
+// sideways (no further than the first column beside the body that it could not pass: its riser) shows its near face; the
+// lower convex hull of those faces' corners over the body's line is the plane through the steps' outer corners — what
+// Source's smooth wall would be. Taken only when it stands on PL.min or more columns' corners (a staircase, never a
+// door jamb beside a flat wall or an inner corner: those keep their own faces, and you stop in a corner) and is neither
+// flat nor along the move. out: [nx, nz, c] — the plane's normal (out of the wall) and n·p on it.
+const PL = { side: 12, ahead: STAIR * 1.2, behind: STAIR * 1.5, lo: Math.tan(10 * Math.PI / 180), sinLo: Math.sin(10 * Math.PI / 180), loG: Math.tan(5 * Math.PI / 180), sinLoG: Math.sin(5 * Math.PI / 180), hi: Math.tan(85 * Math.PI / 180), eps: .05, tol: .5, min: 3, agree: Math.cos(20 * Math.PI / 180), proud: 1.6, flat: Math.sin(3 * Math.PI / 180), d45: Math.SQRT2 * Math.sin(8 * Math.PI / 180), coarse: Math.tan(20 * Math.PI / 180), trim: STAIR * .85, same: Math.cos(3 * Math.PI / 180) };   // (coarse / trim: a flat run of columns at a mesh wall up to 20° off the grid that strays from it by under ~a column's trim)   // (d45: | |nx| − |nz| | of a wall 8° off 45°)
+const NP = [], PT = [], PB = [], PS = [], SEEN = [];
+function wallPlane(boxes, bounds, s, ax, k, dmove, h, out, loose = false, mexp = NaN, strict = false) { const r = RAD, st = Math.min(s.y + MOVE.step, STEP_TOP) + EPS, pf = ax ? s.z : s.x, pl = ax ? s.x : s.z, FA = Math.abs(dmove) + PL.ahead, FB = PL.behind, LW = PL.side, FQ = loose ? LW : FB;
+  const f0 = k > 0 ? pf - FQ : pf - FA, f1 = k > 0 ? pf + FA : pf + FQ, list = ax ? boxesNear(boxes, pl - LW - r, f0 - r, pl + LW + r, f1 + r, NP) : boxesNear(boxes, f0 - r, pl - LW - r, f1 + r, pl + LW + r, NP);
+  let lneg = pl - LW, lpos = pl + LW, n = 0; PB.length = 0; PS.length = 0;
+  for (let i = 0; i < list.length; i++) { const b = list[i]; if (b.off || !(b.y1 > st && b.y0 < s.y + h - EPS)) continue;   // (a wall at this body's height: what blocked() stops on)
+    const fa = (ax ? b.minZ : b.minX) - r, fb = (ax ? b.maxZ : b.maxX) + r; if (k > 0 ? fb <= pf : fa >= pf) continue;   // (wholly behind the body)
+    const side = fa < pf && fb > pf; PB.push(b); PS.push(side); if (side) { const la = (ax ? b.minX : b.minZ) - r, lb = (ax ? b.maxX : b.maxZ) + r; if (lb <= pl) { if (lb > lneg) lneg = lb; } else if (la >= pl) { if (la < lpos) lpos = la; } } }   // (beside the body: the side can't be passed beyond it)
+  for (let i = 0; i < PB.length; i++) { const b = PB[i], fa = (ax ? b.minZ : b.minX) - r, fb = (ax ? b.maxZ : b.maxX) + r, d = k > 0 ? fa - pf : pf - fb; if (d < -(PS[i] ? FQ : FB) || d > FA) continue;
+    const la = (ax ? b.minX : b.minZ) - r, lb = (ax ? b.maxX : b.maxZ) + r; if (la > lpos + 1e-9 || lb < lneg - 1e-9) continue;
+    if (mexp === mexp && Math.max(d - mexp * (Math.max(la, lneg) - pl), d - mexp * (Math.min(lb, lpos) - pl)) < -STAIR) continue;   // (loose, given the real wall's slope: a column standing well behind the line it draws through the body — a pillar or jamb beside it, not a step of this wall)
+    PT[n * 3] = Math.max(la, lneg); PT[n * 3 + 1] = d; PT[n * 3 + 2] = la >= lneg - 1e-9 ? i : -1; n++; PT[n * 3] = Math.min(lb, lpos); PT[n * 3 + 1] = d; PT[n * 3 + 2] = lb <= lpos + 1e-9 ? i : -1; n++; }
+  let best = Infinity, bi = -1, bj = -1, bs = 0;   // (bs: on a tie, the pair with more real corners — a window's edge can sit on a corner)
+  for (let i = 0; i < n; i++) { const li = PT[i * 3]; if (li > pl + 1e-9) continue; for (let j = 0; j < n; j++) { const lj = PT[j * 3]; if (lj < pl - 1e-9 || lj - li < 1e-6) continue;
+    const v = PT[i * 3 + 1] + (PT[j * 3 + 1] - PT[i * 3 + 1]) * (pl - li) / (lj - li), sc = (PT[i * 3 + 2] >= 0) + (PT[j * 3 + 2] >= 0); if (v < best - 1e-9 || (v < best + 1e-9 && sc > bs)) { best = v; bi = i; bj = j; bs = sc; } } }
+  if (bi < 0 || best < -STAIR) return false; const A = PT[bi * 3 + 2], B = PT[bj * 3 + 2];
+  if (loose) { const m = (PT[bj * 3 + 1] - PT[bi * 3 + 1]) / (PT[bj * 3] - PT[bi * 3]), q = 1 / Math.hypot(1, m); out[0] = ax ? m * q : -k * q; out[1] = ax ? -k * q : m * q; return true; }   // (loose: only the way the columns run here, for meshWall's check)
+  if (PT[bi * 3 + 1] < -FB || PT[bj * 3 + 1] < -FB) return false;
+  if (A < 0 || B < 0 || A === B || (PS[A] && PS[B])) return false;   // (a window's edge; one face; between two sides: a recess, a doorway — no plane across it)
+  const m = (PT[bj * 3 + 1] - PT[bi * 3 + 1]) / (PT[bj * 3] - PT[bi * 3]); if (!(Math.abs(m) >= (AIR ? PL.lo : PL.loG) && Math.abs(m) <= PL.hi)) return false;
+  // A staircase: PL.min or more columns' own outer corners on the line — a corner nothing else stands just in front of (a
+  // seam between two columns of one flat wall is no corner: the column next to it covers it), both ends among them — and
+  // no notch between deeper than a column (a flat face that ends at a jamb is no staircase).
+  const exposed = e => { const q = PT[e * 3 + 2], b = PB[q], le = e & 1 ? (ax ? b.maxX : b.maxZ) + r - PL.eps : (ax ? b.minX : b.minZ) - r + PL.eps, fe = k > 0 ? (ax ? b.minZ : b.minX) - r - PL.eps : (ax ? b.maxZ : b.maxX) + r + PL.eps;
+    for (let i = 0; i < PB.length; i++) { if (i === q) continue; const c = PB[i], fa = (ax ? c.minZ : c.minX) - r, fb = (ax ? c.maxZ : c.maxX) + r, la = (ax ? c.minX : c.minZ) - r, lb = (ax ? c.maxX : c.maxZ) + r; if (fe > fa && fe < fb && le > la && le < lb) return false;
+      const lo = e & 1 ? le + 2 * PL.eps : le - 2 * PL.eps, dc = k > 0 ? fa - pf : pf - fb; if (lo > la && lo < lb && dc <= PT[e * 3 + 1] + PL.eps && (k > 0 ? fb > pf : fa < pf)) return false; } return true; };   // (and the face goes on past it no further off: no step there)
+  if (AIR || strict) { if (!exposed(bi) || !exposed(bj)) return false;   // (strict: seen from the side — sidePlane — always a staircase of PL.min steps: two corners there are a doorway's, a corridor's)
+  const l0 = PT[bi * 3], l1 = PT[bj * 3], seen = SEEN; seen.length = 0;
+  for (let i = 0; i < n; i++) { const l = PT[i * 3]; if (l < l0 - 1e-9 || l > l1 + 1e-9) continue; const dev = PT[i * 3 + 1] - best - m * (l - pl); if (dev > STAIR) return false;
+    const bx = PT[i * 3 + 2]; if (bx >= 0 && dev < PL.tol && !seen.includes(bx) && exposed(i)) seen.push(bx); }
+  if (seen.length < PL.min) return false; }
+  const q = 1 / Math.hypot(1, m), nx = ax ? m * q : -k * q, nz = ax ? -k * q : m * q, fx = ax ? s.x : s.x + k * best, fz = ax ? s.z + k * best : s.z;
+  out[0] = nx; out[1] = nz; out[2] = nx * fx + nz * fz; return true; }
+// Blocked moving to (tx, tz) at a wall wallPlane found: as wallHit, on that plane (s.wall = 2): the velocity loses the
+// part into it, the body goes onto it — the part of the move past it pushed back out along its normal, never more than
+// the move (deep in a notch at the first touch, it waits on that axis). False (nothing changed): the plane does not
+// explain the block (the spot is clear of it: something else is in the way).
+// Still on such a wall: a body pushed a column's width on into it (past the plane) meets a step.
+const planeBacked = (boxes, bounds, s, dep, h) => blocked(boxes, bounds, s.x - s.wnx * (Math.max(0, dep) + STAIR), s.z - s.wnz * (Math.max(0, dep) + STAIR), s.y, h, RAD);
+// The real wall's own angle where the map has one (CS2 map files: its grenade triangles — boxes.nadeMesh, the same file on
+// the host and every client): the face nearest the body at its waist (40, 56, then 26 HU up; within a body's radius and
+// a column), vertical. 1: out = its normal, turned to face the body; −1: there is one, but square to the move or along
+// it (a jamb, a pillar, a flat wall: its own face stops you as CS2's does); 0: none (a player clip — wallPlane decides).
+const CO = new Float64Array(7), MH = [20 * HU, 31 * HU, 43 * HU, 56 * HU];
+function meshWall(boxes, s, ax, k, out) { const N = boxes.nadeMesh; if (!N || !N.contact) return 0; let deep = -1, nx = 0, nz = 0, edge = false;
+  for (const hh of MH) { CO[4] = CO[5] = CO[6] = NaN; if (!N.contact(s.x, s.y + hh, s.z, RAD + STAIR, CO) || !(CO[3] > deep)) continue; const ny = CO[5], l = Math.hypot(CO[4], CO[6]);
+    if (!(l > .95 * Math.hypot(CO[4], ny, CO[6]))) continue; deep = CO[3]; nx = CO[4] / l; nz = CO[6] / l; if (CO[0] * nx + CO[2] * nz < 0) { nx = -nx; nz = -nz; } edge = CO[0] * nx + CO[2] * nz < .9 * Math.hypot(CO[0], CO[1], CO[2]); }   // (the nearest wall over the body's height above its step: a chamfer or a sill further off is not the wall it is at)
+  if (deep < 0) return 0; if (edge || (AIR && deep < STAIR - PL.proud)) return -1;   // (…or further off than the columns' trim from where the body touches them: a face behind a clip — CS2's player collision there is the columns')   // (at a wall's edge or corner, not on its face: the face beside it says nothing of the way along — the columns' own faces, as before)
+  const f = -(ax ? nz : nx) * k, lat = Math.abs(ax ? nx : nz); const lo = AIR ? PL.sinLo : PL.sinLoG; if (f < lo || lat < lo) return -1; out[0] = nx; out[1] = nz; return 1; }
+// n·p of the plane (normal nx, nz) just clear of the walls a body at (x, z) is in: their outermost corner along the normal
+// within a body's radius of it (a long column's far end is not where the body meets it: on a face a few degrees off the
+// grid that end would hold the body a unit off the face — and off a ledge it is jumping onto).
+function supportAt(boxes, x, z, nx, nz, feet, h) { const r = RAD, st = Math.min(feet + MOVE.step, STEP_TOP) + EPS; let c = -Infinity;
+  for (const b of boxesNear(boxes, x - r, z - r, x + r, z + r, NB)) if (b.y1 > st && b.y0 < feet + h - EPS && x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r)
+    c = Math.max(c, nx * (nx > 0 ? Math.min(b.maxX + r, x + r) : Math.max(b.minX - r, x - r)) + nz * (nz > 0 ? Math.min(b.maxZ + r, z + r) : Math.max(b.minZ - r, z - r)));
+  return c; }
+// A flat face of the columns ahead no longer than `max` along the lateral axis (ax: the blocked one; k: the way blocked):
+// probed sideways from the body (clear there, blocked a hair further on). A face this short at a wall a few degrees off
+// the grid is the columns' coarse step (it strays from the real wall by under a step), not a flat wall of its own.
+// The map's wall triangle at the body is the wall's own face there, not a bevel or a trim: the faces a few units along
+// the wall each way (at the waist) have its angle too (within 3°).
+function meshAlong(boxes, s, nx, nz) { const N = boxes.nadeMesh; for (const o of [-2.5, 2.5]) { CO[4] = CO[6] = NaN; if (!N.contact(s.x - nz * o, s.y + MH[1], s.z + nx * o, RAD + STAIR, CO)) return false; const l = Math.hypot(CO[4], CO[6]); if (!(Math.abs(CO[4] * nx + CO[6] * nz) >= PL.same * l)) return false; } return true; }
+function shortFace(boxes, bounds, s, ax, k, h, max) { const f = .1 * k, q = .5; let run = 0;
+  for (const sd of [1, -1]) { let o = q; for (; o <= max + q; o += q) { const x = ax ? s.x + sd * o : s.x, z = ax ? s.z : s.z + sd * o; if (blocked(boxes, bounds, x, z, s.y, h, RAD) || !blocked(boxes, bounds, ax ? x : x + f, ax ? z + f : z, s.y, h, RAD)) break; } run += o - q; if (run > max) return false; }
+  return true; }
+const WP = [0, 0, 0];
+// A wall steeper than 45° to the move's axis (a 2:1 Hammer wall run along: its steps are two or more columns deep, past
+// what wallPlane looks ahead for): its steps are seen from the side instead — the columns' faces across the other axis,
+// on the side the wall stands (both tried); taken only facing back against the move.
+function sidePlane(boxes, bounds, s, ax, k, h) { for (const kk of [1, -1]) if (wallPlane(boxes, bounds, s, ax ^ 1, kk, 0, h, WP, false, NaN, true) && (ax ? WP[1] : WP[0]) * k < 0) return true; return false; }
+function planeHit(boxes, nh, bounds, s, ax, k, dmove, h, not45 = false) { if (climbX === climbX) return false; const tx = ax ? s.x : s.x + dmove, tz = ax ? s.z + dmove : s.z;
+  if (!blocked(boxes, bounds, tx, tz, s.y, h, RAD)) return false;   // (a player in the way: their own flat hull)
+  const mw = meshWall(boxes, s, ax, k, WP); if (mw < 0) return false;
+  if (mw > 0) { const nx = WP[0], nz = WP[1]; const me = ax ? -k * nx / nz : -k * nz / nx; if (!wallPlane(boxes, bounds, s, ax, k, dmove, h, WP, true, me) || ((WP[0] * nx + WP[1] * nz < PL.agree || Math.abs(ax ? WP[0] : WP[1]) < PL.flat) && !(Math.abs(me) <= PL.coarse && meshAlong(boxes, s, nx, nz) && shortFace(boxes, bounds, s, ax, k, h, PL.trim / Math.max(Math.abs(me), 1e-3))))) return false;   // (the columns must run the real wall's way — not square here, and within PL.agree: CS2's player collision, which they sample, is the say for bodies; a grenade-only chamfer or sill off the wall it touches is not)
+    WP[0] = nx; WP[1] = nz; WP[2] = supportAt(boxes, tx, tz, nx, nz, s.y, h); if (!(WP[2] > -Infinity)) return false; }   // (on the real wall's angle, through the columns that block)
+  else if (!wallPlane(boxes, bounds, s, ax, k, dmove, h, WP) && !sidePlane(boxes, bounds, s, ax, k, h)) return false;
+  const nx = WP[0], nz = WP[1], c = WP[2], d = c - (nx * tx + nz * tz) + 1e-9; if (d <= 0 || (not45 && Math.abs(Math.abs(nx) - Math.abs(nz)) < PL.d45)) return false;   // (not45: a 45° staircase is wallHit's — its steps' own plane)
+  const vn = s.vx * nx + s.vz * nz; if (vn < 0) { s.vx -= nx * vn; s.vz -= nz * vn; }
+  const px = tx + nx * d, pz = tz + nz * d; if (d <= Math.abs(dmove) + EPS && !blockedBy(boxes, nh, bounds, px, pz, s.y, h)) { s.x = px; s.z = pz; }
+  s.wall = 2; s.wnx = nx; s.wnz = nz; s.wc = c; s.owx = s.owz = 0; return true; }
 export function moveStep(s, input, world, dt) {
   const bounds = world?.bounds || null, boxes = world?.boxes || NONE; RAD = radiusOf(boxes); CUR = s; AIR = false; STEP_TOP = Infinity; s.dy = 0;
   const nh = world?.others?.length ? hullsFor(s, world.others, s.ducked ? MOVE.duckHeight : MOVE.height) : 0;
@@ -217,10 +311,13 @@ export function moveStep(s, input, world, dt) {
     else if (roomToStand(boxes, nh, s.x, s.z, s.y, MOVE.duckHeight)) { s.lift = 0; s.ducked = false; } }
   if (!wantDuck && !s.ducked && s.duck > 0) s.duck = s.onGround ? Math.max(0, s.duck - rate * dt) : 0;
   const height = s.ducked ? MOVE.duckHeight : MOVE.height;
+  // (b13 water: Source's water level — SDK CGameMovement::CheckWater; waist deep or more the body swims: WaterMove)
+  const wlv = world?.water ? waterLevel(world.water, s.x, s.y, s.z, height) : 0, swim = wlv >= 2 && !s.onLadder; s.wl = wlv;
   const W = input.wish; let wx = W ? +W[0] || 0 : 0, wz = W ? +W[1] || 0 : 0; const wl = Math.hypot(wx, wz); if (wl > 1e-6) { wx /= wl; wz /= wl; } else wx = wz = 0;
   let wishspeed = wl > 1e-6 ? maxSpeed(input.weapon, input.scoped) : 0;
   if (input.firing && wishspeed) wishspeed *= weaponById(input.weapon)?.atkMove ?? 1;   // (v53 GUNS: CS2's m_flAttackMovespeedFactor while the trigger is held and the gun fires — only the Negev's 0.5: 150 → 75 HU/s; how long CS2 keeps it after a shot is not in the files)
   wishspeed *= Math.min(input.walk ? MOVE.walk : 1, 1 + (MOVE.duck - 1) * (s.onGround ? s.duck || 0 : 0));   // crouching (as far down as you are) or walking: the slower
+  if (swim) wishspeed *= SWIM.speed;   // (WaterMove: wishspeed × 0.8)
   if ((s.velMod ?? 1) < 1) { s.velMod = Math.min(1, s.velMod + TAG.recover * dt); wishspeed *= s.velMod; if (s.onGround) { const top = maxSpeed(input.weapon, input.scoped) * s.velMod, sp = Math.hypot(s.vx, s.vz); if (sp > top) { s.vx *= top / sp; s.vz *= top / sp; } } }   // tagged: slower, and no faster than that on the ground
   // Jumping: a fresh press only (CS2's sv_autobunnyhopping 0: holding the key never jumps again).
   const held = !!input.jump, press = input.jumpPress === undefined ? held && !s.jumpHeld : !!input.jumpPress; s.jumpHeld = held;
@@ -275,6 +372,12 @@ export function moveStep(s, input, world, dt) {
     if (sp > 0) { const drop = Math.max(sp, MOVE.stopspeed) * MOVE.friction * dt, k = Math.max(0, sp - drop) / sp * (s.stamina > 0 ? Math.pow((100 - s.stamina) / 100, dt * STAMINA.ref) : 1); s.vx *= k; s.vz *= k; }
     accelerate(s, wx, wz, wishspeed, MOVE.accelerate, dt, Infinity, wishspeed > 0 ? Math.max(MOVE.accelScale, wishspeed) : 0);
     if (s.vx * s.vx + s.vz * s.vz < STOP_SNAP * STOP_SNAP) s.vx = s.vz = 0;
+  } else if (!climbing && swim) {
+    // (b13 water, SDK WaterMove: sv_waterfriction 1, sv_wateraccelerate 10, no air cap; no keys: sinking at 60 HU/s, jump
+    // held: swimming up — the vertical speed eased toward it at the water's acceleration, no gravity)
+    const sp = Math.hypot(s.vx, s.vz); if (sp > 0) { const k = Math.max(0, sp - sp * SWIM.friction * dt) / sp; s.vx *= k; s.vz *= k; }
+    accelerate(s, wx, wz, wishspeed, SWIM.accelerate, dt, Infinity);
+    vy0 = s.vy; const want = held ? SWIM.up : -SWIM.sink; s.vy += (want - s.vy) * Math.min(1, SWIM.accelerate * dt);
   } else if (!climbing) {
     accelerate(s, wx, wz, wishspeed, MOVE.airaccelerate, dt, MOVE.aircap);
     vy0 = s.vy; s.vy -= MOVE.gravity * dt;
@@ -294,7 +397,7 @@ export function moveStep(s, input, world, dt) {
   // a plane guessed from a staircase's last steps never holds anyone off the open floor beside them.
   let moved = false;
   if (s.wall) { const dep = s.wc - (s.wnx * s.x + s.wnz * s.z);
-    if ((AIR || s.onGround) && dep > -1e-6 && dep < STAIR && inSteps(boxes, bounds, s.x, s.z, s.wnx, s.wnz, s.y, height)) {
+    if ((AIR || s.onGround) && dep > -1e-6 && dep < STAIR && (s.wall === 2 ? planeBacked(boxes, bounds, s, dep, height) : inSteps(boxes, bounds, s.x, s.z, s.wnx, s.wnz, s.y, height))) {
       const vn = s.vx * s.wnx + s.vz * s.wnz; if (vn < 0) { s.vx -= s.wnx * vn; s.vz -= s.wnz * vn; }
       const mx = s.vx * dt, mz = s.vz * dt, e = Math.max(0, Math.min(dep + 1e-9, Math.hypot(mx, mz))), px = s.x + mx + s.wnx * e, pz = s.z + mz + s.wnz * e;
       if (!blockedBy(boxes, nh, bounds, px, pz, s.y, height)) { s.x = px; s.z = pz; moved = true; } }
@@ -304,13 +407,13 @@ export function moveStep(s, input, world, dt) {
   if (!moved) { let dx = s.vx * dt; if (s.owx) { if (s.owx * dx > 0) { const p = Math.sign(dx) * Math.min(Math.abs(dx), Math.abs(s.owx)); dx -= p; s.owx -= p; } else s.owx = 0; }
     if (!blockedBy(boxes, nh, bounds, s.x + dx, s.z, s.y, height)) s.x += dx;
     else { const k = Math.sign(dx), sz = stairSide(boxes, nh, bounds, s.x + dx, s.z, 0, 1, k, 0, s.y, height);
-      if (sz && inSteps(boxes, bounds, s.x, s.z, -k, sz, s.y, height)) wallHit(boxes, nh, bounds, s, s.x + dx, s.z, -k * Math.SQRT1_2, sz * Math.SQRT1_2, height, Math.abs(dx));
-      else { const n = corner(boxes, nh, bounds, s, s.x + dx, s.z, 0, 1, s.vz, height); if (n) { s.x += dx; s.z += n; s.owz = n; } else s.vx = 0; } }
+      if (sz && inSteps(boxes, bounds, s.x, s.z, -k, sz, s.y, height)) { if (!planeHit(boxes, nh, bounds, s, 0, k, dx, height, true)) wallHit(boxes, nh, bounds, s, s.x + dx, s.z, -k * Math.SQRT1_2, sz * Math.SQRT1_2, height, Math.abs(dx)); }
+      else if (!planeHit(boxes, nh, bounds, s, 0, k, dx, height)) { const n = corner(boxes, nh, bounds, s, s.x + dx, s.z, 0, 1, s.vz, height); if (n) { s.x += dx; s.z += n; s.owz = n; } else s.vx = 0; } }
     let dz = s.vz * dt; if (s.owz) { if (s.owz * dz > 0) { const p = Math.sign(dz) * Math.min(Math.abs(dz), Math.abs(s.owz)); dz -= p; s.owz -= p; } else s.owz = 0; }
     if (!blockedBy(boxes, nh, bounds, s.x, s.z + dz, s.y, height)) s.z += dz;
     else { const k = Math.sign(dz), sx = stairSide(boxes, nh, bounds, s.x, s.z + dz, 1, 0, 0, k, s.y, height);
-      if (sx && inSteps(boxes, bounds, s.x, s.z, sx, -k, s.y, height)) wallHit(boxes, nh, bounds, s, s.x, s.z + dz, sx * Math.SQRT1_2, -k * Math.SQRT1_2, height, Math.abs(dz));
-      else { const n = corner(boxes, nh, bounds, s, s.x, s.z + dz, 1, 0, s.vx, height); if (n) { s.z += dz; s.x += n; s.owx = n; } else s.vz = 0; } } }
+      if (sx && inSteps(boxes, bounds, s.x, s.z, sx, -k, s.y, height)) { if (!planeHit(boxes, nh, bounds, s, 1, k, dz, height, true)) wallHit(boxes, nh, bounds, s, s.x, s.z + dz, sx * Math.SQRT1_2, -k * Math.SQRT1_2, height, Math.abs(dz)); }
+      else if (!planeHit(boxes, nh, bounds, s, 1, k, dz, height)) { const n = corner(boxes, nh, bounds, s, s.x, s.z + dz, 1, 0, s.vx, height); if (n) { s.z += dz; s.x += n; s.owx = n; } else s.vz = 0; } } }
   climbX = climbZ = NaN; climbLad = null; AIR = false; STEP_TOP = Infinity;
   // Vertical: fall / rise (the exact parabola: the tick's mean velocity, so a jump peaks at 57.0 HU at any tick), land
   // on the highest surface below, bump the head on ceilings. On the ground a step down keeps you on it; a head that
@@ -328,7 +431,7 @@ export function moveStep(s, input, world, dt) {
     if (s.vy > 0 && (ceilingIn(near, near.length, s.x, s.z, s.y, ny, height, climbing ? lad : null) || headIn(nh, s.x, s.z, s.y, ny, height))) s.vy = 0;
     else s.y = ny;
     const g = groundBy(boxes, nh, s.x, s.z, Math.max(s.y, ground), y0);
-    if (s.vy <= 0 && s.y <= g) { if (!climbing) { s.landed = 1; s.landSpeed = -s.vy / HU; s.stamina = Math.min(STAMINA.max, s.stamina + STAMINA.land * s.landSpeed); } s.y = g; s.vy = 0; s.onGround = true; s.lift = 0; }
+    if (s.vy <= 0 && s.y <= g) { if (!climbing) { s.landed = 1; s.landSpeed = -s.vy / HU; s.landWet = !!world?.water && waterLevel(world.water, s.x, g, s.z, height) > 0;   /* (b13 water: SDK CheckFalling — landing in water costs no fall damage) */ s.stamina = Math.min(STAMINA.max, s.stamina + STAMINA.land * s.landSpeed); } s.y = g; s.vy = 0; s.onGround = true; s.lift = 0; }
   }
   return s;
 }
@@ -362,32 +465,40 @@ export function moveFor(s, input, world, dt) { s.acc = (s.acc || 0) + dt; while 
 //   as CS2's jump and release on the same sub-tick give. So the bindable 'jumpthrow' (both at one moment) is always
 //   exact, and a plain Space + release within a CS2 tick are too. A release older than the history: its oldest tick. A
 //   clock without moments (now NaN): only a take-off on the release's own tick counts.
-// thr: [ready, x, y (feet), z, vx, vy, vz, duck, f, jump, t] (game units, s). Allocation-free (arrays made once per clock).
+// thr: [ready, x, y (feet), z, vx, vy, vz, duck, f, jump, t, live (b13: CS2's deferred band — the live pose this long after the take-off, s; −1 none), send (b13: CS2's construction moment, s after the release: 7/64, or 7/64 + 0.1 when CS2 defers it)] (game units, s). Allocation-free (arrays made once per clock).
 // b12 PHYSICS (nades) — CS2's jump-throw window (WEB: memorin.app/mechanics/jump-throw, CS2's server reverse-engineered,
 // 59 replayed releases): a release from 7.6 ticks (64 Hz) before the jump to 12.2 ticks after it throws from CS2's latch
 // (the pose 0.1 s after the jump — arena-nades.js cs2Release), whatever the moment in between: CS2 made jump-throws
 // "reliable without any special scripting or binds (i.e., by jumping and quickly throwing a grenade)" (Valve, CS2 news
-// "Side-stepping Skill", 2024-08-19). JT_PRE / JT_POST in seconds; GD's old window was one tick either way. Not modelled:
-// CS2's band 13.4–7.6 ticks before the jump (thrown 0.1 s late from the live pose, mid-jump): a ground throw here.
-const JT_PRE = 7.6 / 64, JT_POST = 12.2 / 64, JT_WIN = JT_PRE, HIST = 32, HS = 25, TKO = 4, TS = 9;   // (b12: the last TKO take-offs kept apart from the 250 ms tick history — a release may come JT_POST after its jump and resolve JT_PRE later: clk.tko, TS each: tk, take-off x y z vx vy vz duck, the jump press's moment)   // (HS: one tick's entry — at, tk, start x y z vx vy vz duck, end x y z vx vy vz duck, jump, take-off x y z vx vy vz duck, the jump press's moment)
+// "Side-stepping Skill", 2024-08-19). JT_PRE / JT_POST in seconds; GD's old window was one tick either way.
+// b13 PHYSICS (lineups) — the rest of that page's table (WEB, same source): a release 0.6–7.6 ticks before the jump is
+// deferred 0.1 s, then built from the latch (thr[12]: sent 7/64 + 0.1 s after the release). The release resolves at CS2's
+// construction moment, 7 ticks after it (JT_WIN = THROW_DELAY): the jump must have been pressed by then — the table's
+// −7.6 edge is in tick indices less the sub-tick phase, 7 ticks of real time with exact moments — so an ordinary throw
+// goes out at CS2's 109 ms (it was 119, waiting the full 7.6) and the answer is the same at every frame rate. A release
+// 7.6–13.4 ticks before the jump: CS2 defers it and builds it from the LIVE pose 0.2 s after the release, mid-jump —
+// cs2Release a.jl (τ after the take-off) flies it; live input cannot know of a jump that comes after the construction
+// moment, so here it stays a ground throw (thr[11] −1).
+const JT_PRE = 7.6 / 64, JT_POST = 12.2 / 64, JT_WIN = 7 / 64, HIST = 32, HS = 25, TKO = 4, TS = 9;   // (b12: the last TKO take-offs kept apart from the 250 ms tick history — a release may come JT_POST after its jump and resolve JT_PRE later: clk.tko, TS each: tk, take-off x y z vx vy vz duck, the jump press's moment)   // (HS: one tick's entry — at, tk, start x y z vx vy vz duck, end x y z vx vy vz duck, jump, take-off x y z vx vy vz duck, the jump press's moment)
 function resolveThrow(clk) {
   const rt = clk.rt, H = clk.hist, cnt = Math.min(clk.hn, HIST); if (rt !== rt || !cnt) return;
   const last = (clk.hn - 1) % HIST, lastAt = H[last * HS], lastTk = H[last * HS + 1]; let e = -1;
   if (lastAt !== lastAt) e = last;   // (a clock without moments: the newest tick)
   else { if (rt > lastAt) return;   // (its tick has not run yet)
-    if (lastAt < rt + JT_WIN - 1e-9) return;   // (a jump pressed up to one CS2 tick after the release still makes it a jump-throw: wait for its tick)
+    if (lastAt < rt + JT_WIN - 1e-9) return;   // (b13: waits to CS2's construction moment, 7 ticks after the release — THROW_DELAY — for a jump after it, so the throw is sent at CS2's 109 ms, not 119)
     for (let i = 0; i < cnt; i++) { const j = (clk.hn - 1 - i) % HIST; if (rt > H[j * HS] - TICK - 1e-12) { e = j; break; } }
     if (e < 0) e = (clk.hn - cnt) % HIST; }
   const o = e * HS, rk = H[o + 1];
   const T = clk.thr, at = H[o], f = at === at ? Math.max(0, Math.min(1, 1 - (at - rt) / TICK)) : 1;
-  const K = clk.tko; let jo = -1, best = Infinity; if (K) for (let i = 0, nk = Math.min(clk.tkn || 0, TKO); i < nk; i++) { const q = ((clk.tkn - 1 - i) % TKO) * TS;   // the take-off whose press is nearest the release, within CS2's window (b12: JT_PRE before the jump … JT_POST after it)
-    const dj = at === at ? rt - K[q + 8] : K[q] === rk ? 0 : Infinity, gap = Math.abs(dj); if (dj > -JT_PRE - 1e-9 && dj <= JT_POST + 1e-9 && gap < best) { best = gap; jo = q; } }
-  if (jo >= 0) { for (let k = 1; k <= 7; k++) T[k] = K[jo + k]; T[9] = 1; }   // a jump-throw: the take-off's state
+  const K = clk.tko; let jo = -1, best = Infinity; if (K) for (let i = 0, nk = Math.min(clk.tkn || 0, TKO); i < nk; i++) { const q = ((clk.tkn - 1 - i) % TKO) * TS;   // the take-off whose press is nearest the release, within CS2's window (b13: JT_WIN — the construction moment — before the jump … JT_POST after it)
+    const dj = at === at ? rt - K[q + 8] : K[q] === rk ? 0 : Infinity, gap = Math.abs(dj); if (dj > -JT_WIN - 1e-9 && dj <= JT_POST + 1e-9 && gap < best) { best = gap; jo = q; } }
+  T[11] = -1; T[12] = 7 / 64;
+  if (jo >= 0) { for (let k = 1; k <= 7; k++) T[k] = K[jo + k]; T[9] = 1; if (at === at && rt - K[jo + 8] <= -.6 / 64) T[12] = 7 / 64 + .1; }   // a jump-throw: the take-off's state (b13: released over 0.6 ticks before the jump, CS2 defers the throw 0.1 s and builds it then from the latch)
   else { for (let k = 0; k < 7; k++) T[1 + k] = H[o + 2 + k] + (H[o + 9 + k] - H[o + 2 + k]) * f; T[9] = 0; }
   T[8] = f; T[10] = rt; T[0] = 1; clk.rt = NaN; }
-export function pressThrow(clk, t) { clk.thr ??= new Float64Array(11); clk.hist ??= new Float64Array(HIST * HS); clk.hn ??= 0; clk.rt = t; clk.thr[0] = 0; resolveThrow(clk); }
+export function pressThrow(clk, t) { clk.thr ??= new Float64Array(13); clk.hist ??= new Float64Array(HIST * HS); clk.hn ??= 0; clk.rt = t; clk.thr[0] = 0; resolveThrow(clk); }
 export const MAX_TICKS = 8;
-export function createMoveClock() { return { acc: 0, alpha: 0, ticks: 0, q: new Float64Array(8), nq: 0, px: NaN, py: 0, pz: 0, pd: 0, x: 0, y: 0, z: 0, duck: 0, lift: 0, landed: 0, landSpeed: 0, rt: NaN, thr: new Float64Array(11), hist: new Float64Array(HIST * HS), hn: 0, tko: new Float64Array(TKO * TS), tkn: 0, jt: new Float64Array(8), kq: new Float64Array(KEYQ * 2), kn: 0, kb: 0 }; }
+export function createMoveClock() { return { acc: 0, alpha: 0, ticks: 0, q: new Float64Array(8), nq: 0, px: NaN, py: 0, pz: 0, pd: 0, x: 0, y: 0, z: 0, duck: 0, lift: 0, landed: 0, landSpeed: 0, rt: NaN, thr: new Float64Array(13), hist: new Float64Array(HIST * HS), hn: 0, tko: new Float64Array(TKO * TS), tkn: 0, jt: new Float64Array(8), kq: new Float64Array(KEYQ * 2), kn: 0, kb: 0 }; }
 export function pressJump(clk, t) { if (clk.nq < clk.q.length) clk.q[clk.nq++] = t; else clk.q[clk.nq - 1] = t; }
 // b11 feel (S1 — CS2's sub-tick movement keys): CS2 stamps every button change with its own moment and moves from that
 // moment, where CS:GO (and GD before b11) used one set of keys for a whole command / frame: a key pressed late in a
@@ -456,10 +567,11 @@ export function poseGate(g, x, z, ct, now, spawn = null, tp = 0) {
 // speed, HU/s }. A new one costs fallDamage(v), its speed capped by the drop the host saw (from the highest the feet were
 // in the last 3–6 s: a landing is never harder than the fall that made it — √(2·800·drop), with 15 % and 40 HU/s to spare
 // for the poses' timing: our margin, not a CS2 value). Returns the damage (0: none).
-export function fallCheck(st, land, fy, now) {
+export function fallCheck(st, land, fy, now, wet = false) {   // (b13 water — wet: the feet in water on the host's pose; SDK CheckFalling: a landing in water costs nothing)
   if (!Number.isFinite(fy)) return 0;
   if (!(now - (st.at ?? -Infinity) < 3000)) { st.hi0 = st.hi ?? fy; st.hi = fy; st.at = now; } else if (fy > st.hi) st.hi = fy;
   if (!land || !Number.isInteger(land.n)) return 0; if (st.n === undefined || land.n < st.n) { st.n = land.n; return 0; } if (land.n === st.n) return 0; st.n = land.n;
   const drop = Math.max(0, Math.max(st.hi, st.hi0 ?? st.hi) - fy) / HU, cap = Math.sqrt(2 * 800 * drop) * 1.15 + 40; st.hi = st.hi0 = fy;
+  if (wet) return 0;
   return fallDamage(Math.min(+land.v || 0, cap));
 }

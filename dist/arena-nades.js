@@ -59,6 +59,8 @@ import { hurt, applyHit, isDown, recording, statOf } from './combat-logic.js';
 import { lineOfSight, segmentClear, ARENA_MAPS, floorAt } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { boxesNear, boxesAlong } from './box-grid.js';
+import { waterTop, bedAt } from './gd-water.js';
+import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: no throw while defusing — CS2)   // (b13 water: a grenade into CS2's water)
 const SO = [], FA = [], FB = [], GU = [];   // nearby boxes per query (box-grid.js)
 
 const HU = 2.54 / 16.5;
@@ -182,7 +184,8 @@ export function throwNade(game, name, kind, a, now = Date.now()) {
   const P = game.arena?.practice, again = !!(P && a.rethrow);   // (v53 S2, practice only: sv_rethrow_last_grenade throws your last one again without one in hand; sv_infinite_ammo 1 keeps a thrown one)
   if (i < 0 && !again) throw Error('You have no ' + NADES[kind].name);
   const r = game.combat?.d?.round; if (r && (['freeze', 'warmup'].includes(r.phase) || r.phase === 'over' && game.combat.d.matchOver) || game.arena?.lobby && !game.arena.lobby.started || game.combat?.d?.paused) throw Error('You can’t throw now');
-  for (const f of ['x', 'y', 'z', 'dx', 'dy', 'dz', 'vx', 'vy', 'vz', 'pitch', 'yaw', 'frac']) if (a[f] !== undefined && a[f] !== null && !Number.isFinite(+a[f])) throw Error('Bad throw');   // (pitch / yaw / frac: v53's sub-tick release, throwPacket)
+  { const no = bombActRefusal(r, name, now, 'throw'); if (no) throw Error(no); }   // (b13 plantdefuse: CS2 — a defuser's attack does nothing; the client never sends it, this refuses a stale or forged one)
+  for (const f of ['x', 'y', 'z', 'dx', 'dy', 'dz', 'vx', 'vy', 'vz', 'pitch', 'yaw', 'frac', 'jl']) if (a[f] !== undefined && a[f] !== null && !Number.isFinite(+a[f])) throw Error('Bad throw');   // (pitch / yaw / frac: v53's sub-tick release, throwPacket)
   const bx = solidsOf?.(game) || null, boxes = bx?.length ? bx : null, bounds = boundsOf(game);
   if (i >= 0 && !again && !P?.nades) list.splice(i, 1); const C = game.combat; C.nades ??= []; C.nadeSeq = (C.nadeSeq || 0) + 1; const ar = cs2Release(a, THROW_DELAY, boxes, bounds), v = launch(ar), s0 = throwStart(ar, boxes, bounds), id = 'n' + C.nadeSeq;   // (v53 S2: CS2's throw delay — cs2Release, with the map's collision)
   const g = { id, kind, by: String(name).slice(0, 40), ...(game.combat?.d?.ctl?.[key(name)] ? { cb: game.combat.d.ctl[key(name)].n } : {}), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
@@ -269,7 +272,7 @@ function meshFirst(M, ax, ay, az, bx, by, bz, sightOnly = false) {
 // on a surface whose normal points up more than 0.1 (any floor or slope, not only Source's 0.7) it is at rest there and
 // then. Off a wall (n.z ≤ 0.1) it only stops and drops (Source: never at rest on a wall). STOP (Source's 30 u/s) stays for
 // the bodies and the dropped items (gd-drop-phys / b11 DROP). Public lineups: neutral (152 → 152 of 297 within 32 HU).
-const NADE_STOP = 20 * HU, REST_NY = .1;
+const NADE_STOP = 20 * HU, REST_NY = .1, PAD_V2 = 96000 * HU * HU;   // (PAD_V2: the floor padding's speed², bounce below)
 const STOP = 30 * HU, SUB = R * .8, N = new Float64Array(3), DIRS = [], GLASS_KEEP = .4, MAX_V = 3500 * HU, VOID_DEPTH = 64 * HU, STILL = 1;
 let lastNy = -1, probe = null;
 // Tests: a function called after each substep a flight moves (g, and where it was: ox, oy, oz) — the sweep test checks
@@ -318,6 +321,14 @@ function bounce(g, nx, ny, nz, keep, full = true, body = false) {
     g.vx = tx * k - g.e * d * nx; g.vy = ty * k - g.e * d * ny; g.vz = tz * k - g.e * d * nz; }
   else { g.vx = (g.vx - 2 * d * nx) * keep; g.vy = (g.vy - 2 * d * ny) * keep; g.vz = (g.vz - 2 * d * nz) * keep; }
   reflected = true;
+  // b13 PHYSICS (lineups review): the floor branch's padding — CS:GO's CBaseCSGrenadeProjectile::ResolveFlyCollisionCustom
+  // (the cstrike15 code CS2's grenades came from, SDK; not in the CS2 files, not on memorin's page): on a floor (normal up
+  // > 0.7), when the reflected speed² is over 96000 (≈ 310 u/s) and it leaves within 60° of the normal (along > 0.5), the
+  // velocity is scaled again by (1 − along) + 0.5 — "to keep it from bouncing up like crazy when you throw it at the
+  // ground on the first toss". No parameter fitted; the 297 public smokes with CS2's recorded landing (tests/fixtures/
+  // cs2-lineups-public.json): 154 → 251 within 32 HU (100 gained, 3 lost) — Mirage window from T spawn 325 → 0.9 HU, Dust II
+  // xbox from T spawn 136 → 8.9, B doors 467 / 216 / 163 → 24 / 25 / 0.5, Anubis window 13 of 16 within 16 HU.
+  if (g.mu === undefined && !body && ny > .7) { const s2 = g.vx * g.vx + g.vy * g.vy + g.vz * g.vz; if (s2 > PAD_V2) { const al = (g.vx * nx + g.vy * ny + g.vz * nz) / Math.sqrt(s2); if (al > .5) { const p = 1.5 - al; g.vx *= p; g.vy *= p; g.vz *= p; } } }
   const sp = Math.hypot(g.vx, g.vy, g.vz); if (g.mu === undefined && !body) { if (sp < NADE_STOP) { g.vx = g.vy = g.vz = 0; if (ny > REST_NY) g.rest = true; } return ny > .7; }   // (b12: CS2's rest — below)
   if (ny > .7 && !body) { if (sp < STOP) { g.vx = g.vy = g.vz = 0; g.rest = true; } return true; }
   if (sp < STOP) { g.vx = g.vy = g.vz = 0; if (g.mu !== undefined && !body && ++g.wedge >= 4) g.rest = true; } return false; }   // (b11 DROP: an item stopped against a steep face tick after tick — wedged in a groove — is at rest there, not hopping in place to the toss's end)
@@ -331,7 +342,7 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
   keepPanes = g.view && g.panes?.length ? g.panes : null;   // (only for this step: reset below)
   const M = boxes.nadeMesh, grav = g.grav ?? GRAVITY, voidY = M ? (M.minY ?? 0) - VOID_DEPTH : -Infinity; let sp = Math.hypot(g.vx, g.vy, g.vz);
   if (sp > MAX_V) { const k = MAX_V / sp; g.vx *= k; g.vy *= k; g.vz *= k; sp = MAX_V; }
-  if (g.rest && !solid(boxes, bounds, g.x, g.y - R * 1.2, g.z)) g.rest = false;   // (the floor went: a door opened, a crate broke)
+  if (g.rest && !solid(boxes, bounds, g.x, g.y - R * 1.2, g.z) && !(boxes.water && bedAt(boxes.water, g.x, g.y, g.z, R * 1.3, .5) === bedAt(boxes.water, g.x, g.y, g.z, R * 1.3, .5))) g.rest = false;   // (b13 water: lying on a pool's bed — gd-water.js bedAt)   // (the floor went: a door opened, a crate broke)
   const n = g.rest ? 0 : Math.max(1, Math.ceil((sp + Math.abs(grav) * dt) * dt / SUB)), h = dt / Math.max(1, n);
   let rk = -1;   // (the tick of this step's last full reflection)
   const sx = g.x, sy = g.y, sz = g.z;   // (b11 DROP: where a dropped item began this step — see the end)
@@ -372,6 +383,11 @@ export function stepNade(g, boxes, bounds, dt, bodies = null) {
     if (g.mu !== undefined && !reflected) { g.vx = g.vz = 0; if (g.vy > 0) g.vy = 0; if (++g.wedge >= 8) { g.vy = 0; g.rest = true; break; } } }   // (b11 DROP: a dropped item that met the map without moving into its face — a corner the face's normal misreads — stays put with no speed: wedged)
   keepPanes = null; if (!Number.isFinite(g.x + g.y + g.z + g.vx + g.vy + g.vz)) g.bad = true;
   if (g.mu !== undefined && !g.rest && n > 0) { if (Math.abs(g.x - sx) + Math.abs(g.y - sy) + Math.abs(g.z - sz) < 1e-4 && Math.hypot(g.vx, g.vy, g.vz) > 0) { if (++g.stall >= 2) { g.vx = g.vy = g.vz = 0; if (++g.wedge >= 4) g.rest = true; } } else g.stall = 0; }   // (b11 DROP: a dropped item that did not move at all this step though it had speed is held fast where it is — wedged: no speed, then at rest, never gaining speed it cannot use)
+  // (b13 water: SDK CBaseEntity::PhysicsCheckWaterTransition — a grenade crossing into water keeps half its vertical speed
+  // (and plays BaseEntity.EnterWater: the views, g.wet counts the entries); boxes.water: gd-water.js, mapBoxes)
+  if (boxes.water && n > 0) { const W = boxes.water, w1 = waterTop(W, g.x, g.y, g.z); if (w1 === w1) { const w0 = waterTop(W, sx, sy, sz); if (w0 !== w0) { g.vy *= .5; g.wet = (g.wet || 0) + 1; } }
+    // (and the pool's bed where the map's grenade triangles have none — Ancient: a grenade fell out of the world there)
+    const bd = bedAt(W, g.x, g.y, g.z, R, Math.max(.5, sy - g.y + R)); if (bd === bd && g.y - R < bd) { g.y = bd + R; if (bounce(g, 0, 1, 0, g.keep || BOUNCE, true)) hitFloor = true; } }
   const speed = Math.hypot(g.vx, g.vy, g.vz); g.still = speed < STILL ? (g.still || 0) + dt : 0; return hitFloor;
 }
 // A dropped gun's toss (CS2: thrown forward with your run, it bounces and slides to a stop): the same flight as a
@@ -500,7 +516,7 @@ export function lookDir(pitch, yaw, out = { dx: 0, dy: 0, dz: 0 }) { const cp = 
 export const THROW_DELAY = 7 / 64, JT_LATCH = .1, JT_HALF = 800 / 256 * HU; const JUMP_G = 800 * HU, REL = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, vx: 0, vy: 0, vz: 0, strength: 'long', jt: 0 };
 const REL_K = 8, HEAD_GAP = 72 * HU - NADE_EYE.stand, BODY_GAP = 16 * HU;
 export function cs2Release(a, d = THROW_DELAY, boxes = null, bounds = null) {
-  if (a.jt) d = JT_LATCH;   // (b12: a jump-throw — CS2's latch, 0.1 s after the jump, whenever the release came in its window)
+  if (a.jt) { const jl = num(a.jl); d = a.jl !== undefined && a.jl !== null && jl >= 0 && jl < JT_LATCH ? jl : JT_LATCH; }   // (b12: a jump-throw — CS2's latch, 0.1 s after the jump, whenever the release came in its window; b13: a.jl — CS2's deferred band, a release 7.6–13.4 ticks before the jump: the LIVE pose jl s after the take-off, arena-move.js resolveThrow)
   let x = num(a.x), y = num(a.y), z = num(a.z), vx = num(a.vx), vy = num(a.vy) - (a.jt && !a.jd ? JT_HALF : 0), vz = num(a.vz), air = !!a.jt || vy !== 0;
   REL.dx = a.dx; REL.dy = a.dy; REL.dz = a.dz; REL.strength = a.strength; REL.jt = a.jt ? 1 : 0;
   if (!boxes) { REL.x = x + vx * d; REL.z = z + vz * d; REL.vx = vx; REL.vz = vz;
@@ -524,7 +540,7 @@ export function throwPacket(s, out = null) {   // (out: v53 S2 — into this obj
   const d = lookDir(num(s.pitch), num(s.yaw), out ? TPD : undefined), P = out || {};
   P.x = num(s.x); P.y = num(s.y) + throwEye(s.duck); P.z = num(s.z); P.dx = d.dx; P.dy = d.dy; P.dz = d.dz; P.vx = num(s.vx); P.vy = num(s.vy); P.vz = num(s.vz);
   P.strength = POWER[s.strength] !== undefined ? s.strength : 'long'; P.pitch = num(s.pitch); P.yaw = num(s.yaw); P.frac = Math.max(0, Math.min(1, num(s.frac)));
-  if (s.jt) P.jt = 1; else if (out) P.jt = 0; if (s.jt && num(s.duck) >= .5) P.jd = 1; else if (out) P.jd = 0; return P; }   // (jd: b12 — a crouched jump-throw: cs2Release)
+  if (s.jt) P.jt = 1; else if (out) P.jt = 0; if (s.jt && num(s.duck) >= .5) P.jd = 1; else if (out) P.jd = 0; if (s.jt && num(s.jl) >= 0 && num(s.jl) < JT_LATCH && s.jl !== undefined && s.jl !== null) P.jl = num(s.jl); else if (out) P.jl = undefined; return P; }   // (jd: b12 — a crouched jump-throw: cs2Release)
 const TPD = { dx: 0, dy: 0, dz: 0 };
 // The living, for grenades (bodies to bounce off, blasts, flashes, fire): players at their pose — feet = the eye less
 // its height over them (e: pose.ey, from the client's true feet, lan/room.mjs; else CS2's eye, 64 HU standing / 46
@@ -559,6 +575,19 @@ const people = (game, players) => { const out = []; for (const p of players) if 
 // approximation, not a CS2 value; see: 2 % of the light through counts as unseen)
 export const SMOKE = { lift: .42, vert: .91, top: 1.54, grow: 1800, fade: 3000, holeR: 217 * HU, holeGrow: 150, holeOpen: 1100, holeClose: 750, k: 1.1, see: .02, block: Math.log(1 / .02) / 1.1, near: 1.2 };   // (near: the screen's march starts this far from the eye — arm's length, your gun and hands never in it — and smokeHides' lines too)   // (holes: in the middle it clears the whole cloud, at its side the part round it; about 2 s)
 export const VOX = 3, VOX_UP = 1, VOX_DMAX = 1.7;   // (CS2's cloud: a dome about 300 units across and 150 high)
+// (b13 smoke: the waterfall) CS2's smoke spills: out of open windows, over ledges and roofs, down stairs, pouring to the
+// floor below and pooling there (WEB: CS2's launch coverage of its volumetric smoke — "spills out of open windows … seeps
+// over staircases"; the exact rule is not public). Here, gravity in the fill: a step down costs VOX_DOWN of a step across
+// (OURS, by look against CS2 footage), so a cloud whose floor ends pours over the edge and pools below before it piles
+// higher. From a canister on open ground no path gains by going down (it starts in the lowest air), so the dome there is
+// as before; on a slope it now runs downhill (the grid used to stop one cell under the canister: a flat cut). The grid
+// reaches VOX_DROP cells under the canister (OURS: 48 units ≈ 312 HU — Nuke's heaven down to A site; a deeper fall is not
+// filled: it pours only onto a floor in the grid, fillSmoke).
+// (1.9.0 prerelease) A pour down a deep drop was a thin column that ended in its soft rim (Nuke heaven, Overpass B heaven):
+// the fall's far cells had path lengths near the fill's end. Now a step down costs .15 of a step across, and a step across
+// a floor at least two cells under the canister's (the pool, where the fall lands) costs VOX_POOL: the poured smoke runs out
+// over the floor below and stays dense there before the cloud above grows (OURS, by look; same cells, grid and budget).
+export const VOX_DOWN = .15, VOX_DROP = 16, VOX_POOL = .7;   // (VOX_POOL below .7 ran the pool out as a thin bright sheet ~300 HU over Mirage's A site)
 let solidsOf = null;
 // (game) → the arena map's collision boxes (arena-logic.js on the host; the client's scene, which has them built).
 export function setSmokeSolids(fn) { solidsOf = fn; smokeNoise(); }   // (the billows' bytes made now, at start — not at the first smoke)
@@ -582,29 +611,30 @@ export function smokeVoxels(game, s) {
 }
 // The open / broken door and pane parts (mover:role) within a smoke's grid, sorted: its stamp.
 const MV = [];
-function moverStamp(boxes, s) { const M = boxes.movers; if (!M?.length) return ''; const R = NADES.smoke.radius * VOX_DMAX + 2 * VOX, y0 = (s.y || 0) - 2 * VOX, y1 = (s.y || 0) + NADES.smoke.radius * SMOKE.top + 2 * VOX; MV.length = 0;
+function moverStamp(boxes, s) { const M = boxes.movers; if (!M?.length) return ''; const R = NADES.smoke.radius * VOX_DMAX + 2 * VOX, y0 = (s.y || 0) - (2 + VOX_DROP) * VOX, y1 = (s.y || 0) + NADES.smoke.radius * SMOKE.top + 2 * VOX; MV.length = 0;
   for (const b of M) if (b.off && b.maxX > s.x - R && b.minX < s.x + R && b.maxZ > s.z - R && b.minZ < s.z + R && b.y1 > y0 && b.y0 < y1) MV.push(b.mover + ':' + b.role);
   return MV.sort().join('|'); }
 // The 26 neighbours of a cell in an nx × ny × nz grid: offsets (NO), steps (NI, NJ, NK) and lengths (NW).
-function neighbours(nx, ny, up = VOX_UP) { const NI = new Int8Array(26), NJ = new Int8Array(26), NK = new Int8Array(26), NO = new Int32Array(26), NW = new Float32Array(26); let m = 0;
-  for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj || dk) { NI[m] = di; NJ[m] = dj; NK[m] = dk; NO[m] = (dk * ny + dj) * nx + di; NW[m] = VOX * Math.hypot(di, dj * up, dk); m++; }
+function neighbours(nx, ny, up = VOX_UP, down = up) { const NI = new Int8Array(26), NJ = new Int8Array(26), NK = new Int8Array(26), NO = new Int32Array(26), NW = new Float32Array(26); let m = 0;
+  for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (di || dj || dk) { NI[m] = di; NJ[m] = dj; NK[m] = dk; NO[m] = (dk * ny + dj) * nx + di; NW[m] = VOX * Math.hypot(di, dj * (dj < 0 ? down : up), dk); m++; }
   return { NI, NJ, NK, NO, NW }; }
 // Nearest first through the open cells of a smoke's grid (Dijkstra, buckets of half a unit) from `start`, path lengths
 // into d (pre-filled with Infinity, d[start] set), never past dMax; stops after `budget` cells. Returns the cells done
 // (in order) and the longest path reached.
-function flood(nx, ny, nz, solid, d, start, dMax, budget = Infinity, up = VOX_UP) {
-  const { NI, NJ, NK, NO, NW } = neighbours(nx, ny, up), done = new Uint8Array(nx * ny * nz), sx = nx * ny, BW = .5, buckets = [[start]]; let filled = 0, far = 0;
+function flood(nx, ny, nz, solid, d, start, dMax, budget = Infinity, up = VOX_UP, down = up, hang = null, jPool = -1) {
+  const { NI, NJ, NK, NO, NW } = neighbours(nx, ny, up, down), done = new Uint8Array(nx * ny * nz), sx = nx * ny, BW = .5, buckets = [[start]]; let filled = 0, far = 0;
   for (let b = 0; b < buckets.length && filled < budget; b++) { const list = buckets[b]; if (!list) continue;
     for (let q = 0; q < list.length && filled < budget; q++) { const c = list[q]; if (done[c]) continue; done[c] = 1; filled++; const dc = d[c]; far = dc;
       const k = (c / sx) | 0, j = ((c - k * sx) / nx) | 0, i = c - k * sx - j * nx, edge = i === 0 || j === 0 || k === 0 || i === nx - 1 || j === ny - 1 || k === nz - 1;
       for (let t = 0; t < 26; t++) { if (edge) { const ii = i + NI[t], jj = j + NJ[t], kk = k + NK[t]; if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue; }
-        const n = c + NO[t]; if (solid[n] || done[n]) continue;
+        const n = c + NO[t]; if (solid[n] || done[n] || (hang !== null && hang[n])) continue;
         if (NI[t] && NK[t] && (solid[c + NI[t]] || solid[c + NK[t] * sx])) continue;   // (no squeezing diagonally past a wall's corner)
-        const nd = dc + NW[t]; if (nd >= d[n] || nd > dMax) continue; d[n] = nd; const bi = (nd / BW) | 0; (buckets[bi] ??= []).push(n); } } }
+        if (NJ[t] < 0 && (NI[t] || NK[t]) && solid[c + NJ[t] * nx] && solid[c + NI[t] + NK[t] * sx]) continue;   // (b13: nor down through a crack between a floor's edge and a wall)
+        const nd = dc + (j < jPool && !NJ[t] && j > 0 && solid[c - nx] ? NW[t] * VOX_POOL : NW[t]); if (nd >= d[n] || nd > dMax) continue; /* (1.9.0: across a floor it fell onto — pooling — VOX_POOL) */ d[n] = nd; const bi = (nd / BW) | 0; (buckets[bi] ??= []).push(n); } } }
   return { done, far };
 }
 function fillSmoke(boxes, s, mv = null) {
-  const R = NADES.smoke.radius, D = R * VOX_DMAX, nx = Math.ceil(2 * D / VOX), nz = nx, ny = Math.ceil((R * SMOKE.top + VOX) / VOX), x0 = s.x - nx * VOX / 2, z0 = s.z - nz * VOX / 2, y0 = (s.y || 0) - VOX;
+  const R = NADES.smoke.radius, D = R * VOX_DMAX, nx = Math.ceil(2 * D / VOX), nz = nx, ny = Math.ceil((R * SMOKE.top + VOX) / VOX) + VOX_DROP, x0 = s.x - nx * VOX / 2, z0 = s.z - nz * VOX / 2, y0 = (s.y || 0) - VOX * (1 + VOX_DROP);   // (b13: VOX_DROP cells under it, for the spill)
   const N = nx * ny * nz, solid = new Uint8Array(N), d = new Float32Array(N).fill(Infinity), at = (i, j, k) => (k * ny + j) * nx + i, near = [], off = typeof mv === 'string' ? new Set(mv ? mv.split('|') : []) : null;
   // Solid cells: a box reaching more than half a unit into the cell (a thin wall always fills one; a doorway always
   // leaves one) — each box near drawn into the grid once. Doors and panes as the stamp has them (smokeVoxels).
@@ -618,7 +648,10 @@ function fillSmoke(boxes, s, mv = null) {
   let dFill = 0;
   if (start >= 0) {
     // Nearest first, until the volume is used up.
-    d[start] = 0; const { done, far } = flood(nx, ny, nz, solid, d, start, D, Math.round(4 / 3 * Math.PI * R * R * R * SMOKE.vert / VOX ** 3 * .85)); dFill = far;
+    // (b13) It pours only onto something: a cell more than one under the canister's whose column has no floor under it
+    // in the grid (the void beneath a map's floor, reached through a seam; a drop deeper than VOX_DROP) is not filled.
+    const jS = ((start / nx) | 0) % ny, hang = new Uint8Array(N); for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < jS - 1; j++) { const c = at(i, j, k); if (solid[c]) break; hang[c] = 1; }
+    d[start] = 0; const { done, far } = flood(nx, ny, nz, solid, d, start, D, Math.round(4 / 3 * Math.PI * R * R * R * SMOKE.vert / VOX ** 3 * .85), VOX_UP, VOX_DOWN, hang, jS - 1); dFill = far;   // (b13: gravity — down is cheap, VOX_DOWN)
     for (let c = 0; c < N; c++) if (!done[c]) d[c] = Infinity;   // (reached but not filled: outside)
   }
   // As the view's texture holds it and the rules read it — the same bytes the GPU filters: r8 = path / scaleD in 8 bits

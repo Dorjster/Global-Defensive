@@ -2,7 +2,8 @@
 // bounce off CS2's real surfaces: thin walls, slanted roofs, rails, ledges and corners as they are (arena-nades.js).
 // contact(x, y, z, r, out): does a ball of radius r at (x, y, z) (Hammer units) touch a surface? out = [nx, ny, nz,
 // depth]: the way out from the nearest surface point (a face's own direction on a face, round at an edge or a corner)
-// and how far in. r < 0 (v53 LINEUPS): a BOX of half-size −r instead — Source's grenade hull (boxAt below; contactBox). blocked(ax, ay, az, bx, by, bz, sightOnly): does the segment a→b cross a surface (sightOnly: only
+// and how far in (b13: a triangle whose sight byte is 2 stops sight only — CS2's collision attribute that keeps thrown
+// grenades out, on an opaque surface: no contact and no plain first / blocked, only the sightOnly ones). r < 0 (v53 LINEUPS): a BOX of half-size −r instead — Source's grenade hull (boxAt below; contactBox). blocked(ax, ay, az, bx, by, bz, sightOnly): does the segment a→b cross a surface (sightOnly: only
 // those that stop sight — a flash's light passes grenade clips, fences, grates and glass)? first(…): where a→b first
 // crosses one (bullets: arena-maps.js). Pure, allocation-free (a fixed stack); the host and every client get the same answer.
 // v53 LINEUPS (scratchpad lineups/harness2.mjs: all 366 public lineups replayed):
@@ -106,16 +107,40 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
     let best = -1, bt = -1, bnx = 0, bny = 0, bnz = 0, sp = 0; stack[sp++] = 0;
     while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
       const a = links[n * 2], c = links[n * 2 + 1];
-      if (c) { for (let t = a; t < a + c; t++) { const d = boxTri(t); if (d > best) { best = d; bt = t; bnx = BA[0]; bny = BA[1]; bnz = BA[2]; } } }
+      if (c) { for (let t = a; t < a + c; t++) { if (sight && sight[t] === 2) continue; const d = boxTri(t); if (d > best) { best = d; bt = t; bnx = BA[0]; bny = BA[1]; bnz = BA[2]; } } }
       else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
     if (bt < 0) return false;
     out[0] = bnx; out[1] = bny; out[2] = bnz; out[3] = best; lastT = bt; return true; }
+  // b13 GUN DROP (review): region(x, y, z, r) — the triangles near a ball gathered once (in the tree's own order, their
+  // boxes with them), so the many contacts a dropped item asks for in one step, all inside that ball, test a short list
+  // instead of walking the tree each time: the very same answer (the same triangles in the same order; one whose box is
+  // wholly outside the ball cannot be nearer than r) at a fraction of the cost. A contact not inside it walks the tree as
+  // before. region(…, 0): off (the caller turns it off after its step: grenades and bodies never see it).
+  let RN = -1, RT = new Int32Array(512), RB = new Float64Array(512 * 6); const RG = new Float64Array(6);
+  function regionAt(px, py, pz, r) { if (!(r > 0)) { RN = -1; return 0; }
+    const x0 = Math.floor((px - r - ox) / sx), x1 = Math.ceil((px + r - ox) / sx), y0 = Math.floor((py - r - oy) / sy), y1 = Math.ceil((py + r - oy) / sy), z0 = Math.floor((pz - r - oz) / sz), z1 = Math.ceil((pz + r - oz) / sz);
+    RG[0] = px - r; RG[1] = py - r; RG[2] = pz - r; RG[3] = px + r; RG[4] = py + r; RG[5] = pz + r; RN = 0; let sp = 0; stack[sp++] = 0;
+    while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
+      const a = links[n * 2], c = links[n * 2 + 1];
+      if (c) { for (let t = a; t < a + c; t++) { if (sight && sight[t] === 2) continue; const k = t * 9, ax = ox + tri[k] * sx, ay = oy + tri[k + 1] * sy, az = oz + tri[k + 2] * sz, bx = ox + tri[k + 3] * sx, by = oy + tri[k + 4] * sy, bz = oz + tri[k + 5] * sz, cx = ox + tri[k + 6] * sx, cy = oy + tri[k + 7] * sy, cz = oz + tri[k + 8] * sz;
+          const mnx = Math.min(ax, bx, cx), mny = Math.min(ay, by, cy), mnz = Math.min(az, bz, cz), mxx = Math.max(ax, bx, cx), mxy = Math.max(ay, by, cy), mxz = Math.max(az, bz, cz); if (mnx > RG[3] || mxx < RG[0] || mny > RG[4] || mxy < RG[1] || mnz > RG[5] || mxz < RG[2]) continue;
+          if (RN >= RT.length) { const T2 = new Int32Array(RT.length * 2), B2 = new Float64Array(RT.length * 12); T2.set(RT); B2.set(RB); RT = T2; RB = B2; }
+          const j = RN * 6; RT[RN] = t; RB[j] = mnx; RB[j + 1] = mny; RB[j + 2] = mnz; RB[j + 3] = mxx; RB[j + 4] = mxy; RB[j + 5] = mxz; RN++; } }
+      else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
+    return RN; }
   function contactAt(out) { if (PC[3] < 0) return boxAt(out); const px = PC[0], py = PC[1], pz = PC[2], r = PC[3];
+    if (RN >= 0 && px - r >= RG[0] && px + r <= RG[3] && py - r >= RG[1] && py + r <= RG[4] && pz - r >= RG[2] && pz + r <= RG[5]) {
+      const lx = px - r, hx = px + r, ly = py - r, hy = py + r, lz = pz - r, hz = pz + r; let best = r * r, bt = -1, bx = 0, by = 0, bz = 0;
+      for (let i = 0; i < RN; i++) { const j = i * 6; if (RB[j] > hx || RB[j + 3] < lx || RB[j + 1] > hy || RB[j + 4] < ly || RB[j + 2] > hz || RB[j + 5] < lz) continue;
+        const t = RT[i]; closest(t); const qx = QC[0], qy = QC[1], qz = QC[2], dx = px - qx, dy = py - qy, dz = pz - qz, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; bt = t; bx = qx; by = qy; bz = qz; } }
+      if (bt < 0) return false;
+      const d = Math.sqrt(best); if (d > 1e-4) { out[0] = (px - bx) / d; out[1] = (py - by) / d; out[2] = (pz - bz) / d; } else faceNormal(bt, out);
+      out[3] = r - d; lastT = bt; return true; }
       const x0 = Math.floor((px - r - ox) / sx), x1 = Math.ceil((px + r - ox) / sx), y0 = Math.floor((py - r - oy) / sy), y1 = Math.ceil((py + r - oy) / sy), z0 = Math.floor((pz - r - oz) / sz), z1 = Math.ceil((pz + r - oz) / sz);
       let best = r * r, bt = -1, bx = 0, by = 0, bz = 0, sp = 0; stack[sp++] = 0;
       while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
         const a = links[n * 2], c = links[n * 2 + 1];
-        if (c) { for (let t = a; t < a + c; t++) { closest(t); const qx = QC[0], qy = QC[1], qz = QC[2], dx = px - qx, dy = py - qy, dz = pz - qz, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; bt = t; bx = qx; by = qy; bz = qz; } } }
+        if (c) { for (let t = a; t < a + c; t++) { if (sight && sight[t] === 2) continue; closest(t); const qx = QC[0], qy = QC[1], qz = QC[2], dx = px - qx, dy = py - qy, dz = pz - qz, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; bt = t; bx = qx; by = qy; bz = qz; } } }
         else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
       if (bt < 0) return false;
       const d = Math.sqrt(best); if (d > 1e-4) { out[0] = (px - bx) / d; out[1] = (py - by) / d; out[2] = (pz - bz) / d; } else faceNormal(bt, out);
@@ -130,7 +155,7 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
         ta = (box[b + 2] - qaz) * iz; tb = (box[b + 5] - qaz) * iz; if (ta > tb) { const t = ta; ta = tb; tb = t; } if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1) continue;
         const a = links[n * 2], c = links[n * 2 + 1];
         if (!c) { if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } continue; }
-        for (let t = a; t < a + c; t++) { if (sightOnly && sight && !sight[t]) continue; const k = t * 9, Ax = ox + tri[k] * sx, Ay = oy + tri[k + 1] * sy, Az = oz + tri[k + 2] * sz;
+        for (let t = a; t < a + c; t++) { if (sight && (sightOnly ? !sight[t] : sight[t] === 2)) continue; const k = t * 9, Ax = ox + tri[k] * sx, Ay = oy + tri[k + 1] * sy, Az = oz + tri[k + 2] * sz;
           const e1x = ox + tri[k + 3] * sx - Ax, e1y = oy + tri[k + 4] * sy - Ay, e1z = oz + tri[k + 5] * sz - Az, e2x = ox + tri[k + 6] * sx - Ax, e2y = oy + tri[k + 7] * sy - Ay, e2z = oz + tri[k + 8] * sz - Az;
           const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz; if (det > -1e-9 && det < 1e-9) continue; const inv = 1 / det;
           const tx = ax - Ax, ty = ay - Ay, tz = az - Az, u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) continue;
@@ -139,6 +164,7 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
       return false; }
   return {
     tris: tri.length / 9,
+    region: regionAt,   // (b13 GUN DROP review: see regionAt)
     // (v53 LINEUPS) the touched triangle's own face normal (its winding's side: the caller turns it towards the ball) of
     // the last contact that touched something, into out; false before any. Separate from contact() so a caller that
     // does not ask (ragdolls, props) pays nothing (arena-nades.js boxWayOut, through bsp-map.js).
@@ -171,7 +197,7 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
         ta = (box[b + 2] - qaz) * iz; tb = (box[b + 5] - qaz) * iz; if (ta > tb) { const t = ta; ta = tb; tb = t; } if (ta > t0) t0 = ta; if (tb < t1) t1 = tb; if (t0 > t1 || t0 > best + tie) continue;
         const a = links[n * 2], c = links[n * 2 + 1];
         if (!c) { if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } continue; }
-        for (let t = a; t < a + c; t++) { if (sightOnly && sight && !sight[t]) continue; const k = t * 9, Ax = ox + tri[k] * sx, Ay = oy + tri[k + 1] * sy, Az = oz + tri[k + 2] * sz;
+        for (let t = a; t < a + c; t++) { if (sight && (sightOnly ? !sight[t] : sight[t] === 2)) continue; const k = t * 9, Ax = ox + tri[k] * sx, Ay = oy + tri[k + 1] * sy, Az = oz + tri[k + 2] * sz;
           const e1x = ox + tri[k + 3] * sx - Ax, e1y = oy + tri[k + 4] * sy - Ay, e1z = oz + tri[k + 5] * sz - Az, e2x = ox + tri[k + 6] * sx - Ax, e2y = oy + tri[k + 7] * sy - Ay, e2z = oz + tri[k + 8] * sz - Az;
           const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz; if (det > -1e-9 && det < 1e-9) continue; const inv = 1 / det;
           const tx = ax - Ax, ty = ay - Ay, tz = az - Az, u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) continue;
@@ -191,7 +217,7 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
       while (sp > 0) { const nd = stack[--sp], b = nd * 6; if (box[b] > qx1 || box[b + 3] < qx0 || box[b + 1] > qy1 || box[b + 4] < qy0 || box[b + 2] > qz1 || box[b + 5] < qz0) continue;
         const a = links[nd * 2], c = links[nd * 2 + 1];
         if (!c) { if (sp < 94) { stack[sp++] = a; stack[sp++] = nd + 1; } continue; }
-        for (let t = a; t < a + c; t++) { if (sightOnly && sight && !sight[t]) continue; const k = t * 9;
+        for (let t = a; t < a + c; t++) { if (sight && (sightOnly ? !sight[t] : sight[t] === 2)) continue; const k = t * 9;
           if (Math.min(tri[k], tri[k + 3], tri[k + 6]) > qx1 || Math.max(tri[k], tri[k + 3], tri[k + 6]) < qx0 || Math.min(tri[k + 1], tri[k + 4], tri[k + 7]) > qy1 || Math.max(tri[k + 1], tri[k + 4], tri[k + 7]) < qy0 || Math.min(tri[k + 2], tri[k + 5], tri[k + 8]) > qz1 || Math.max(tri[k + 2], tri[k + 5], tri[k + 8]) < qz0) continue;
           return true; } }
       return false; },

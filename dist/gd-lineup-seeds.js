@@ -10,6 +10,11 @@
 // b12 PHYSICS (nades): six smokes that no longer matched CS2 under CS2's own spawn point / rest rule / half-tick bounces
 // (or only to the site's hand-timed air time) swapped for well-known ones that do: Mirage stairs from T roof, Dust II xbox
 // from long, Inferno top mid and CT from CT spawn / car, Overpass CT from alley and fast monster (scratch reseed.mjs).
+// b13 PHYSICS (lineups): with CS2's grenade collision attributes (railings and grenade-exclude detail meshes no longer
+// stop a grenade) Inferno's fountain from banana no longer matched; swapped for A long from mid, which now lands 1.8 HU off.
+// b13 PHYSICS (lineups review): with CS:GO's floor-bounce padding (arena-nades.js bounce) Inferno's pit from mid (crouched)
+// no longer matched (186 HU); swapped for top mid (jump-throw), which lands 2.6 HU off — and, the library's one crouched
+// lineup gone, Ancient's A site flash from A main (crouched) added: it pops 4.9 HU from CS2's point.
 export const SEEDS = {
  "mirage": [
   {"id":"stairs-smoke-from-troof","name":"Stairs Smoke From Troof","kind":"smoke","button":"both","move":"jump","pos":"setpos 813.885132 -1550.067871 -44.968750;setang -3.552863 178.614059 0.000000","place":"BombsiteA","land":[-484.69,-1518.659,-37.969],
@@ -70,16 +75,16 @@ export const SEEDS = {
   {"id":"ct-long-anti-push-flash-from-corner","name":"CT Long Anti-Push Flash from Corner","kind":"flash","button":"left","move":"stand","pos":"setpos 1262.194580 1271.851807 63.431496;setang -28.076235 75.761742 0.000000","place":"LongA","land":[1400.412,1261.21,131.006],
  "air":null,"src":"https://www.cs2util.com/dust2/flash/ct-long-anti-push-flash-from-corner"}],
  "inferno": [
-  {"id":"fountain-smoke-from-banana","name":"Fountain Smoke From Banana","kind":"smoke","button":"left","move":"jump","pos":"setpos 120.583611 1593.892090 169.533478;setang -1.293614 44.616016 0.000000","place":"BombsiteB","land":[500.105,2714.878,165.066],
- "air":5.2,"src":"https://www.cs2util.com/inferno/smoke/fountain-smoke-from-banana"},
+  {"id":"a-long-smoke-from-mid","name":"A Long Smoke From Mid","kind":"smoke","button":"left","move":"stand","pos":"setpos 729.145447 243.439896 155.573059;setang -32.383102 40.304146 0.000000","place":"TopofMid","land":[1465.703,1045.18,157.969],
+ "air":6.1,"src":"https://www.cs2util.com/inferno/smoke/a-long-smoke-from-mid"},
   {"id":"banana-t-ramp-smoke-from-ct-spawn","name":"Banana T Ramp Smoke From CT Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos 2035.949097 1914.967773 200.335556;setang -38.835342 -161.328506 0.000000","place":"Banana","land":[105.2,1153.69,90.851],
  "air":7,"src":"https://www.cs2util.com/inferno/smoke/banana-t-ramp-smoke-from-ct-spawn"},
   {"id":"moto-smoke-from-boiler","name":"Moto Smoke From Boiler","kind":"smoke","button":"left","move":"stand","pos":"setpos 1290.403564 307.031555 193.371246;setang -44.814632 21.080427 0.000000","place":"BombsiteA","land":[2229.416,829.162,156.505],
  "air":6.1,"src":"https://www.cs2util.com/inferno/smoke/moto-smoke-from-boiler"},
   {"id":"mid-smoke-from-ct-spawn","name":"Top Mid Smoke From CT Spawn","kind":"smoke","button":"left","move":"jump","pos":"setpos 2552.312744 2193.123779 201.033737;setang -25.502487 -126.112991 0.000000","place":"Middle","land":[1047.6,556.644,103.246],
  "air":6.5,"src":"https://www.cs2util.com/inferno/smoke/mid-smoke-from-ct-spawn"},
-  {"id":"pit-smoke-from-mid","name":"Pit Smoke From Mid","kind":"smoke","button":"left","move":"crouch","pos":"setpos 617.061523 -264.968262 153.031250;setang -54.932327 13.960412 0.000000","place":"BombsiteA","land":[2201.123,70.481,124.308],
- "air":6.6,"src":"https://www.cs2util.com/inferno/smoke/pit-smoke-from-mid"},
+  {"id":"top-mid-smoke","name":"Top Mid Smoke","kind":"smoke","button":"left","move":"jump","pos":"setpos -851.005249 787.913391 39.871250;setang -29.040327 -6.074952 0.000000","place":"TopofMid","land":[1448.91,540.563,120.373],
+ "air":6.6,"src":"https://www.cs2util.com/inferno/smoke/top-mid-smoke"},
   {"id":"bottom-mid-faze-smoke","name":"Bottom Smoke FAZE Smoke","kind":"smoke","button":"left","move":"jump","pos":"setpos 2214.049072 1926.969849 200.876923;setang -25.597467 -140.691254 0.000000","place":"Middle","land":[240.28,589.937,82.879],
  "air":6.5,"src":"https://www.cs2util.com/inferno/smoke/bottom-mid-faze-smoke"},
   {"id":"ct-smoke-from-car","name":"CT Smoke From Car","kind":"smoke","button":"left","move":"jump","pos":"setpos 340.361420 2020.982178 199.871170;setang -12.619629 46.975891 0.000000","place":"Ruins","land":[1592.198,2799.675,126.032],
@@ -167,6 +172,8 @@ export const SEEDS = {
  "air":null,"src":"https://www.cs2util.com/ancient/flash/lamp-room-self-pop-flash","pop":true},
   {"id":"mid-flash-from-t-spawn","name":"Mid Pop Flash From T Spawn","kind":"flash","button":"left","move":"jump","pos":"setpos -217.478638 -1972.686279 -102.697464;setang -26.411612 96.259224 0.000000","place":"","land":[-318.681,-1049.957,562.15],
  "air":null,"src":"https://www.cs2util.com/ancient/flash/mid-flash-from-t-spawn"},
+  {"id":"a-site-flash-from-a-main","name":"A Site Flash From A Main","kind":"flash","button":"left","move":"crouch","pos":"setpos -2167.644531 -442.842041 120.855743;setang -9.349958 76.304962 0.000000","place":"BombsiteA","land":[-1919.165,576.836,56.783],
+ "air":null,"src":"https://www.cs2util.com/ancient/flash/a-site-flash-from-a-main"},
   {"id":"lamp-room-flash-from-lane","name":"Lamp Room Flash From Lane","kind":"flash","button":"left","move":"stand","pos":"setpos 338.032166 -736.031250 249.871246;setang -15.564963 -99.587776 0.000000","place":"SideEntrance","land":[244.572,-585.933,181.001],
  "air":null,"src":"https://www.cs2util.com/ancient/flash/lamp-room-flash-from-lane","pop":true},
   {"id":"donut-flash-from-donut","name":"Donut Self-serve Fash","kind":"flash","button":"left","move":"stand","pos":"setpos -1487.031372 -102.161377 169.871246;setang -72.242363 -171.282394 0.000000","place":"SideHall","land":[-1192.942,-126.541,185.97],

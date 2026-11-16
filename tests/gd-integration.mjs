@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { startArena, arenaTick } from '../dist/arena-logic.js';
 import { hurt } from '../dist/combat-logic.js';
-import { ARENA_MAPS } from '../dist/arena-maps.js';
+import { ARENA_MAPS, mapBoxes } from '../dist/arena-maps.js';
+import { indexBoxes } from '../dist/box-grid.js';
 import { ARENA } from '../dist/facility-layout.js';
-import { smokeBlocks, smokeHides } from '../dist/arena-nades.js';
+import { smokeBlocks, smokeHides, setSmokeSolids, VOX } from '../dist/arena-nades.js';
 import { weaponById, NADE_ORDER, EYE } from '../dist/weapons-data.js';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? ' · ' + d : '')); };
 let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -26,6 +27,12 @@ const live = (bots = 0) => { const g = { levels: {} }; let t = 2e10; startArena(
 { const { g, P } = live(1); let t = g.combat.clock || 2e10; const b = g.arena.bots[0], M = ARENA_MAPS.dust2, nav = M.nav, cx = ARENA.cx, cz = ARENA.cz;
   g.combat.d.teams[b.name.toLowerCase()] = 't'; g.combat.d.teams.ann = 'ct'; P.length = 1;
   ok('dust2 has its nav (bots use the map\'s sight lines)', !!nav);
+  // (b13 smoke: the fill has gravity — a cloud pours down to the floor under it, so a cloud stays raised only when it rests
+  // on something: here a catwalk under it, in the smoke's fill only — the sight lines pass under it as under a grate. Its
+  // top is where the fill's grid used to end, one cell under the canister, so the cloud is the raised cloud of v51.)
+  const base = mapBoxes(M, cx, cz), raised = new Map(), up = gm => { const s = gm?.combat?.nades?.find(q => q.kind === 'smoke'); return s && s.y > b.y + .1 ? s : null; };
+  setSmokeSolids(gm => { if (gm?.arena?.map !== 'dust2') return null; const s = up(gm); if (!s) return base; let a = raised.get(s.y);
+    if (!a) { a = base.slice(); a.movers = base.movers; a.push({ minX: s.x - 48, maxX: s.x + 48, minZ: s.z - 48, maxZ: s.z + 48, y0: s.y - 2 * VOX, y1: s.y - VOX, mat: 'metal', prop: null, walk: false, mover: null, role: null, off: false }); indexBoxes(a); raised.set(s.y, a); } return a; });
   let found = null;   // a clear sight line 30 units long on one floor, and a cloud on it raised so the eye line crosses it but the legs pass under
   for (let a = 0; a < 6.28 && !found; a += .2) { const px = b.x + Math.sin(a) * 30, pz = b.z + Math.cos(a) * 30, fy = nav.floorAt(px - cx, pz - cz), by = b.y;
     if (!Number.isFinite(fy) || Math.abs(fy - by) > 1 || !nav.sight(b.x - cx, by + EYE, b.z - cz, px - cx, fy + EYE, pz - cz)) continue;
@@ -36,7 +43,8 @@ const live = (bots = 0) => { const g = { levels: {} }; let t = 2e10; startArena(
     P[0].pose = { x: found.px, y: found.fy + EYE, z: found.pz, yaw: 0 }; b.target = null; arenaTick(g, P, .05, t += 50); return b.target; };
   const bx = b.x, bz = b.z;
   ok('legs showing under the cloud: the bot sees the player (as a player would; v50 used the one eye line)', look(found.y) === 'Ann');
-  b.x = bx; b.z = bz; ok('wholly behind a cloud on the floor: the bot does not', look(b.y) === null); }
+  b.x = bx; b.z = bz; ok('wholly behind a cloud on the floor: the bot does not', look(b.y) === null);
+  const maps = new Map(); setSmokeSolids(gm => gm?.arena?.map && ARENA_MAPS[gm.arena.map] ? (maps.get(gm.arena.map) ?? maps.set(gm.arena.map, mapBoxes(ARENA_MAPS[gm.arena.map], cx, cz)).get(gm.arena.map)) : null); }   // (as arena-logic sets it)
 
 // ── CS2 agents: every grenade kind is held as a grenade (cs2-agents.js lists; a kind missing there posed a rifle) ──
 { const src = readFileSync(new URL('../dist/cs2-agents.js', import.meta.url), 'utf8'), m = src.match(/const NADE_IDS = new Set\(\[([^\]]*)\]\)/), ids = m ? m[1].match(/'[^']+'/g).map(s => s.slice(1, -1)) : [];

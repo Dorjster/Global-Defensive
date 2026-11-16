@@ -45,7 +45,7 @@ players[1].sp = 1; tick(); tick();
 check('Foe behind the wall, host sp 1: drawn where he is, live', drawn('foe')?.live === true && Math.abs(drawn('foe').x - (cx + 20)) < 1e-6, JSON.stringify(radar.drawn) + ' ' + JSON.stringify(radar.why));
 players[1].pose = pose(25, 5); players[1].sp = 0; tick(); tick();
 check('host sp back to 0: CS2\'s ghost at his last known spot (not where he is now)', drawn('foe')?.ghost === true && Math.abs(drawn('foe').x - (cx + 20)) < 1e-6, JSON.stringify(drawn('foe')));
-{ const L = frame(); check('…drawn as the "?" picture (drawImage), no red dot', L.some(c => c.k === 'drawImage') && !L.some(c => c.k === 'fill' && c.fill === '#ff4040'), L.filter(c => c.k !== 'arc').map(c => c.k + ':' + (c.fill || '')).join(' ')); }
+{ const L = frame(); check('…drawn as the "?" picture (drawImage), no red dot', L.some(c => c.k === 'drawImage') && !L.some(c => c.k === 'fill' && c.fill === '#ff1919'), L.filter(c => c.k !== 'arc').map(c => c.k + ':' + (c.fill || '')).join(' ')); }
 T += 2100; tick(); check('…gone after 2 s', !drawn('foe'));
 players[1].sp = 2; players[1].pose = { ...players[1].pose, shot: { n: 1 } }; tick();
 check('host sp 2 (heard firing): flashes as a full dot with CS2\'s spotted ring (not a ghost)', drawn('foe')?.heard === true && drawn('foe')?.flash === true, JSON.stringify(drawn('foe')));

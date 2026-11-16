@@ -41,6 +41,15 @@ export const HUD_ICONS = {
   ...Object.fromEntries(['magazine', 'shotgun_shell', 'box', 'revolver_loader', 'banana_mag', 'bizon_tube', 'p90', 'generic_bullet'].map(t => ['ammo_' + t, `panorama/images/hud/ammo_reserve_${t}.vsvg_c`])),
   agent_ct: 'panorama/images/econ/characters/customplayer_ctm_sas_square_png.vtex_c', agent_t: 'panorama/images/econ/characters/customplayer_tm_phoenix_square_png.vtex_c',
   kill_dots: 'panorama/images/backgrounds/bluedots_large_png.vtex_c',
+  // b13 radar: the rest of CS2's radar pictures (hudradar.vxml's own list) — players, enemies, ghosts, deaths, the view
+  // cone, the facing arrow, the bomb-site letters, the floor marks, the defuser and the speaking mark (dist/gd-radar.js).
+  radar_onmap: 'panorama/images/hud/radar/icon-on-map_png.vtex_c', radar_enemy: 'panorama/images/hud/radar/icon-enemy-on-map_png.vtex_c',
+  radar_enemy_ghost: 'panorama/images/hud/radar/icon-enemy-ghost_png.vtex_c', radar_ct_ghost: 'panorama/images/hud/radar/icon-ct-ghost_png.vtex_c', radar_t_ghost: 'panorama/images/hud/radar/icon-t-ghost_png.vtex_c',
+  radar_zone_a: 'panorama/images/hud/radar/icon-bomb-zone-a_png.vtex_c', radar_zone_b: 'panorama/images/hud/radar/icon-bomb-zone-b_png.vtex_c',
+  radar_defuser: 'panorama/images/hud/radar/icons-defuser_png.vtex_c', radar_defuse_dropped: 'panorama/images/hud/radar/icon-defuse-dropped_png.vtex_c',
+  radar_dir: 'panorama/images/hud/radar/icon_direction_indicator.vsvg_c', radar_death: 'panorama/images/icons/ui/map_death.vsvg_c', radar_view: 'panorama/images/icons/ui/map_view_angle.vsvg_c',
+  radar_above: 'panorama/images/icons/ui/map_bomb_above.vsvg_c', radar_below: 'panorama/images/icons/ui/map_bomb_below.vsvg_c', radar_speaking: 'panorama/images/icons/ui/map_speaking_onmap.vsvg_c',
+  radar_enemy_offmap: 'panorama/images/icons/ui/map_enemy_offmap.vsvg_c',
 };
 const exported = f => f.replace(/\.vsvg_c$/, '.svg').replace(/_png\.vtex_c$/, '_png.png');
 

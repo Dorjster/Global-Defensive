@@ -20,7 +20,7 @@ const THREE = await import('../dist/three.module.js');
 const { createWeapons } = await import('../dist/weapons.js');
 const { weaponById, THROW } = await import('../dist/weapons-data.js');
 const { createMoveState, createMoveClock, moveTicks, pressJump, pressThrow, MOVE, TICK, HU } = await import('../dist/arena-move.js');
-const { throwPacket, launch, throwEye, NADE_EYE, POWER, THROW: NADE_SPEED, simThrow, NADE_MS } = await import('../dist/arena-nades.js');
+const { throwPacket, launch, throwEye, NADE_EYE, POWER, THROW: NADE_SPEED, simThrow, NADE_MS, cs2Release, THROW_DELAY, JT_LATCH, JT_HALF } = await import('../dist/arena-nades.js');
 const { ACTIONS, actionsIn } = await import('../dist/input.js');
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); };
 const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
@@ -40,7 +40,7 @@ function run({ fps, phase = 0, seed = 1, events, keys = () => [0, 0], duck = () 
     moveTicks(s, clk, I, W, dt, nt); t = nt;
     for (const e of ev) if (!e.done && e.late && e.t <= nt) { e.done = true; if (e.release) pressThrow(clk, e.t); }   // (registered in this frame's update, after the movement ran)
     if (clk.thr?.[0]) { thr = Array.from(clk.thr); clk.thr[0] = 0; } }
-  return { thr, s };
+  return { thr, s, t };
 }
 const FPS = [30, 60, 144, 240];
 const sweep = (opts) => { const out = []; for (const fps of FPS) for (let ph = 0; ph < 6; ph++) out.push({ fps, ph, ...run({ ...opts, fps, phase: ph / 6, seed: fps * 31 + ph }) }); return out; };
@@ -59,9 +59,10 @@ const same = (A, k, e = 1e-9) => A.every(r => r.thr && near(r.thr[k], A[0].thr[k
   ok('…the same take-off position and speed at 30 / 60 / 144 / 240 fps (≤ 1e-9)', [1, 2, 3, 4, 6].every(k => same(R, k)), JSON.stringify(R.map(r => +(r.thr[3] / HU).toFixed(6))).slice(0, 200));
   ok('…running speed carried (≈ 245 u/s with a grenade)', Math.abs(Math.hypot(R[0].thr[4], R[0].thr[6]) / HU - 245) < 3, Math.hypot(R[0].thr[4], R[0].thr[6]) / HU); }
 // ── Plain jump + release in CS2's window → a jump-throw; outside it → not (b12 PHYSICS: was one CS2 tick) ──
-// (the window is the time between the two moments — −7.6/64 s < release − jump ≤ 12.2/64 s — whatever the phase in the 128 Hz grid:
+// (the window is the time between the two moments — −7/64 s ≤ release − jump ≤ 12.2/64 s (b13: −7 ticks, CS2's construction moment; −7.6 is that page's
+// tick-index edge less the sub-tick phase) — whatever the phase in the 128 Hz grid:
 // each gap is tried at 8 phases inside a movement tick as well as the 6 frame phases; negative: the release first)
-{ for (const [dtMs, want] of [[0, 1], [5, 1], [-5, 1], [16, 1], [-16, 1], [60, 1], [120, 1], [185, 1], [-60, 1], [-115, 1], [196, 0], [-123, 0], [250, 0], [-200, 0]]) {
+{ for (const [dtMs, want] of [[0, 1], [5, 1], [-5, 1], [16, 1], [-16, 1], [60, 1], [120, 1], [185, 1], [-60, 1], [-105, 1], [196, 0], [-115, 0], [-123, 0], [250, 0], [-200, 0]]) {
     const R = []; for (let p = 0; p < 8; p++) R.push(...sweep({ events: [{ t: .5037 + p * TICK / 8, jump: 1 }, { t: .5037 + p * TICK / 8 + dtMs / 1000, release: 1 }] }));
     ok(`a jump and a release ${dtMs} ms apart: ${want ? 'a jump-throw (in CS2\'s window)' : dtMs > 0 ? 'thrown on the way up, not a jump-throw' : 'thrown from the floor before the jump, not a jump-throw'} at every frame rate and tick phase`, R.every(r => r.thr?.[9] === want), R.map(r => r.thr?.[9]).join(''));
     if (!want && dtMs > 0) ok('…on the way up: higher than the floor, slower than the impulse', R.every(r => r.thr[2] > 0 && r.thr[5] < MOVE.jump), JSON.stringify([R[0].thr[2] / HU, R[0].thr[5] / HU]));
@@ -114,6 +115,25 @@ for (const [btns, want] of [[[0], 'long'], [[2], 'short'], [[0, 2], 'medium']]) 
   ok('changing strength while holding: left = full, then right pressed too = medium (the preview follows)', s1 === 'long' && s2 === 'medium', s1 + ' → ' + s2); }
 { const { P, thrown } = rig(); ok('jumpthrow with no grenade pin pulled lets nothing go (lab.js still jumps: CS2\'s bind is +jump;-attack;-attack2)', P.jumpThrow(T / 1000) === false && thrown.length === 0); }
 
+// ── b13 PHYSICS (lineups): CS2's construction moment (WEB memorin.app/mechanics/jump-throw: the throw is built 7 ticks after
+// the release; a release 0.6–7.6 ticks before the jump is deferred 0.1 s, then built from the latch; 7.6–13.4 ticks before:
+// deferred, then the live pose mid-jump) ──
+{ const R = sweep({ events: [{ t: .5037, release: 1 }] });
+  ok('an ordinary throw resolves at CS2\'s construction moment, 7 ticks (109.4 ms) after the release — not 7.6 (118.75 ms) — at every frame rate (sent then: arena-ui.js)', R.every(r => r.thr && r.t - .5037 >= 7 / 64 - 1e-9 && r.t - .5037 <= 7 / 64 + 1.1 / r.fps + TICK + 1e-9), R.map(r => r.fps + ':' + ((r.t - .5037) * 1000).toFixed(1)).join(' '));
+  ok('…its send moment is THROW_DELAY (thr[12] = 7/64 s), no live-pose band (thr[11] = −1)', R.every(r => near(r.thr[12], 7 / 64) && r.thr[11] === -1 && near(THROW_DELAY, 7 / 64)));
+  for (const [dtMs, want] of [[-60, 7 / 64 + .1], [-100, 7 / 64 + .1], [-15, 7 / 64 + .1], [-5, 7 / 64], [0, 7 / 64], [5, 7 / 64], [120, 7 / 64]]) {
+    const J = sweep({ events: [{ t: .5037, jump: 1 }, { t: .5037 + dtMs / 1000, release: 1 }] });
+    ok(`a release ${dtMs} ms from the jump: a jump-throw sent ${(want * 1000).toFixed(1)} ms after the release (${want > .15 ? 'CS2 defers one released over 0.6 ticks before the jump by 0.1 s' : 'CS2 builds it at once'})`, J.every(r => r.thr[9] === 1 && near(r.thr[12], want)), J.map(r => r.thr[12]).join(' ')); }
+  const lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8'), ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8');
+  ok('lab.js hands the send moment (rel.dl = thr[12]) and the live band (jl = thr[11]) on; arena-ui.js sends the throw rel.dl after the release', /w\.rel\.dl=T\[12\]>0\?T\[12\]:undefined/.test(lab) && /jl:T\[9\]&&T\[11\]>=0\?T\[11\]:undefined/.test(lab) && /rel\.dl > 0 && rel\.dl < \.25 \? rel\.dl : THROW_DELAY/.test(ui));
+  // the deferred band's live pose: a.jl s after the take-off (cs2Release), against the latch
+  const base = { x: 10, y: 0, z: 10, dx: 0, dy: 0, dz: -1, vx: 0, vy: MOVE.jump, vz: 0, strength: 'long', jt: 1 };
+  const lat = { ...cs2Release(base) }, live = { ...cs2Release({ ...base, jl: .05 }) }, zero = { ...cs2Release({ ...base, jl: 0 }) }, bad = { ...cs2Release({ ...base, jl: .5 }) };
+  ok('cs2Release: a jump-throw latches 0.1 s after the take-off (218.868 u/s up)', near(lat.vy / HU, 218.86838, 1e-3), lat.vy / HU);
+  ok('…a.jl = 0.05 (CS2\'s deferred band): the live pose 0.05 s after the take-off — 258.868 u/s up, higher on its way', near(live.vy / HU, 298.86838 - 40, 1e-3) && near(live.y, (MOVE.jump - JT_HALF) * .05 - 800 * HU / 2 * .05 * .05, 1e-9), live.vy / HU);
+  ok('…a.jl = 0: the take-off itself (298.868 u/s); out of range (≥ JT_LATCH) → the latch', near(zero.vy / HU, 298.86838, 1e-3) && near(bad.vy, lat.vy, 1e-12));
+  const P = throwPacket({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, jt: 1, jl: .03 }), Q = throwPacket({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, jt: 0, jl: .03 }), O = throwPacket({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, jt: 1, jl: .03 }, {}); throwPacket({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, jt: 1 }, O);
+  ok('throwPacket keeps jl only on a jump-throw (and clears it from a reused packet)', P.jl === .03 && Q.jl === undefined && O.jl === undefined); }
 // ── The bindable action ──
 { const A = ACTIONS.find(a => a.id === 'a-jumpthrow');
   ok("'Jump-throw' is a Global Defensive action, unbound by default (CS2: bind it yourself)", A && A.legacy === 'jumpthrow' && A.ctx.length === 1 && A.ctx[0] === 'arena' && Array.isArray(A.def) && A.def.length === 0 && actionsIn('arena').includes(A));
@@ -121,4 +141,4 @@ for (const [btns, want] of [[[0], 'long'], [[2], 'short'], [[0, 2], 'medium']]) 
   const lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8');
   ok("lab.js: 'jumpthrow' lets go and jumps at one moment (GD only, the key's own e.timeStamp); the helper; throws read off the movement tick; releases carry e.timeStamp; chorded buttons reach the grenade (real mouse: tests/browser/gd-nade-chord.mjs)", /inArena\(\)&&k==='jumpthrow'/.test(lab) && /pistol\.jumpThrow\?\.\(t\);pressJump\(amClk,t\)/.test(lab) && /k==='jumpthrow'&&active&&!spectator\?\.on\)\{e\.preventDefault\(\);const t=evSec\(e\)/.test(lab) && /pistol\.button\(e\.button,false,e\.timeStamp\)/.test(lab) && /addEventListener\('pointermove',e=>\{if\(\(e\.button!==0&&e\.button!==2\)\|\|!inArena\(\)\|\|pistol\.current\?\.kind!=='nade'\)return;/.test(lab) && /settings\.jumpRelease&&/.test(lab) && /pressThrow\(amClk,rel\.t\)/.test(lab)); }
 
-console.log(`PASS: jump-throw and release · ${n} checks (take-off at 301.993 u/s at 30–240 fps, CS2’s −118.75…+190.6 ms window for a plain jump + release, late releases on their own tick, stop to 0, eye 64.06 / 46.04, strengths 1 / 0.5 / 0, bindable)`);
+console.log(`PASS: jump-throw and release · ${n} checks (take-off at 301.993 u/s at 30–240 fps, CS2’s −109.4…+190.6 ms window (b13: to the construction moment) for a plain jump + release, late releases on their own tick, stop to 0, eye 64.06 / 46.04, strengths 1 / 0.5 / 0, bindable)`);

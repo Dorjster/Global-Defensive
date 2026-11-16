@@ -73,7 +73,11 @@ const AK = restShape('ak', 'rifle'), HE = restShape('he', 'nade'), C4 = restShap
     arenaApply(g, { type: 'drop', slot: weaponById(id)?.kind === 'pistol' ? 'secondary' : 'primary', dx: 0, dy: 0, dz: -1, ...a }, 'Ann', P, t + n * 10); n++;
     const it = g.combat.ground[g.combat.ground.length - 1]; if (!it?.q) continue; const S = restShape(it.item, weaponById(it.item)?.kind), up = Math.abs(axisUp(it.q, S.ax));
     if (Math.abs(Math.hypot(...it.q) - 1) < 1e-3 && up > .999 && Math.abs((((headingOf(it.q) - it.yaw) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI) < 2e-3) good++; sides.add(Math.sign(axisUp(it.q, S.ax)));
-    const wire = JSON.parse(JSON.stringify(it)), L = landPose(wire.item, weaponById(wire.item)?.kind, wire.fly, wire.id), qc = roundQ(turnYaw(L.q, wire.yaw - L.yaw));   // (open ground: no wall turn but the yaw's rounding)
+    const wire = JSON.parse(JSON.stringify(it));
+    if (wire.fly?.b) { const { ARENA_MAPS, mapBoxes } = await import('../dist/arena-maps.js'), { bodyReplay } = await import('../dist/gd-drop-body.js'), M = ARENA_MAPS[g.arena.map], B = mapBoxes(M, ARENA.cx, ARENA.cz), bd = { minX: ARENA.cx - M.size[0] / 2, maxX: ARENA.cx + M.size[0] / 2, minZ: ARENA.cz - M.size[1] / 2, maxZ: ARENA.cz + M.size[1] / 2 };   // (b13 GUN DROP: the page replays the rigid body from the sent toss)
+      const R = bodyReplay(B, bd, wire.item, weaponById(wire.item)?.kind, wire.fly, g.combat.ground, k => weaponById(k)?.kind), wl = Math.hypot(...wire.q);
+      if (Math.abs(R.q[0] * wire.q[0] + R.q[1] * wire.q[1] + R.q[2] * wire.q[2] + R.q[3] * wire.q[3]) / wl > 1 - 1e-7 && Math.hypot(R.x - wire.x, R.y - wire.oy, R.z - wire.z) < 2e-3 && R.ms === wire.fly.ms) lan++; continue; }
+    const L = landPose(wire.item, weaponById(wire.item)?.kind, wire.fly, wire.id), qc = roundQ(turnYaw(L.q, wire.yaw - L.yaw));   // (open ground: no wall turn but the yaw's rounding)
     if (qc.every((v, i) => Math.abs(v - wire.q[i]) < 2e-3)) lan++; }
   ok('host G drops carry their 3D rest pose (it.q, unit) — on a side face, at the heading it.yaw names (older pages)', good === n, good + '/' + n);
   ok('a LAN client gets the very same pose from the sent toss (same landing, same face — no jitter, nothing streamed)', lan === n, lan + '/' + n);

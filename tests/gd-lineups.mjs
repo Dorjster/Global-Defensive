@@ -10,7 +10,7 @@ const MAPS = mapsDir() || 'user-maps';
 import { ARENA_MAPS, useMapFile, mapBoxes } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { parseCs2Map } from '../dist/cs2-map.js';
-import { throwStart, launch, stepNade } from '../dist/arena-nades.js';
+import { throwStart, launch, stepNade, THROW_DELAY } from '../dist/arena-nades.js';
 const FILE = MAPS + '/mirage.bsp';
 if (!existsSync(FILE) || readFileSync(FILE).subarray(0, 4).toString() !== 'CS2M') { skipLoud('gd-lineups: no converted CS2 Mirage on this computer'); process.exit(0); }
 const buf = readFileSync(FILE), P = parseCs2Map(buf); if (!P.nadeMesh) { console.log('SKIP: this Mirage has no grenade mesh (convert it again)'); process.exit(0); }
@@ -28,7 +28,7 @@ for (const [name, want, air, [x, y, z], [pitch, yaw]] of [
   const p = pitch * Math.PI / 180, a = yaw * Math.PI / 180, f = [Math.cos(p) * Math.cos(a), Math.cos(p) * Math.sin(a), -Math.sin(p)], [ex, ey, ez] = toGame(x, y, z), A = { x: ex, y: ey, z: ez, dx: f[0], dy: f[2], dz: -f[1], strength: 'long' };
   const g = { kind: 'smoke', ...throwStart(A, boxes, bounds), ...launch(A), still: 0 }; let t = 0; for (; t < 12 && !g.rest; t += 1 / 64) stepNade(g, boxes, bounds, 1 / 64);
   const end = toH(g.x, g.y, g.z), at = placeAt(end);
-  check(name + ': lands where CS2\'s does, when', at.includes(want) && Math.abs(t - air) <= .4, `${at.join('/') || 'nowhere named'} at ${end.map(Math.round).join(', ')} after ${t.toFixed(2)} s (CS2: ${want}, ${air} s)`);
+  check(name + ': lands where CS2\'s does, when', at.includes(want) && Math.abs(t + THROW_DELAY - air) <= .4, `${at.join('/') || 'nowhere named'} at ${end.map(Math.round).join(', ')} after ${t.toFixed(2)} s + ${THROW_DELAY} s throw delay (CS2: ${want}, ${air} s from the click)`);   // (b13 review: the site's air time runs from the click, as the library check below counts it)
 }
 console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/' + (pass + fail)); if (fail) process.exitCode = 1;
 
@@ -81,7 +81,7 @@ console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/
 // differences). The flash's pop moment, checked so it can fail: on every flash whose flight passes CS2's pop point (within
 // 16 HU anywhere in 1.4–1.8 s), that point lies nearer our flight at steps 102–104 (1.6 s) than at 96 (1.5 s) or 110.
 { const { mapFrame, lineupThrow, formatPos, parsePos } = await import('../dist/gd-lineups.js'); const N = await import('../dist/arena-nades.js');
-  const FX = JSON.parse(readFileSync(new URL('./fixtures/cs2-lineups-public.json', import.meta.url), 'utf8')), FLOOR = { 'smoke stand': 56, 'smoke jump': 95, 'flash stand': 37, 'flash jump': 30 }, ALL_FLOOR = 218;   // (b12 PHYSICS nades: 56/80, 95/217, 37/38, 30/31 = 218/366 — CS2's spawn point, jump-throw latch, half-tick bounce, rest rule)   // (v53 S2: 50/80, 83/217, 30/38, 25/31 = 188/366 (189 with the rest-flash measure below); v53 LINEUPS: 54/80, 94/217, 32/38, 29/31 = 209/366 — 'stand' includes the crouched; Source's one reflection a tick, CS2's windows breakable)
+  const FX = JSON.parse(readFileSync(new URL('./fixtures/cs2-lineups-public.json', import.meta.url), 'utf8')), FLOOR = { 'smoke stand': 69, 'smoke jump': 182, 'flash stand': 37, 'flash jump': 30 }, ALL_FLOOR = 318;   // (b13 lineups review: CS:GO's floor-bounce padding — 69/80, 182/217, 37/38, 30/31 = 318/366)   // (b13 PHYSICS lineups: CS2's grenade collision attributes — 59/80 standing smokes, 221/366 in all)   // (b12 PHYSICS nades: 56/80, 95/217, 37/38, 30/31 = 218/366 — CS2's spawn point, jump-throw latch, half-tick bounce, rest rule)   // (v53 S2: 50/80, 83/217, 30/38, 25/31 = 188/366 (189 with the rest-flash measure below); v53 LINEUPS: 54/80, 94/217, 32/38, 29/31 = 209/366 — 'stand' includes the crouched; Source's one reflection a tick, CS2's windows breakable)
   // v53 LINEUPS: per map too ([smokes, flashes] hit; they may only go up). Before LINEUPS (v53 S2): mirage 21/11, dust2 29/16,
   // inferno 19/5, nuke 11/3, anubis 20/3, ancient 23/9, overpass 10/8 of 51/12, 57/20, 38/7, 29/5, 53/4, 46/12, 23/9.
   // v53 LINEUPS phase C (tools/lineup-harness.mjs, the same measure): the ball (R + boxWayOut, SHIPPED) 210 of 366 —
@@ -89,7 +89,7 @@ console.log((fail ? 'FAIL' : 'PASS') + ': CS2 lineups on Mirage · ' + pass + '/
   // it would lower Mirage 22 → 21, Inferno 20 → 19, Nuke 15 → 13 smokes with losses of 300–400 HU, so the floors stay the
   // ball's, which only go up (Inferno's flashes 5 → 6: the wedged quad flash counted). The box's numbers: --hull box.
   const POP = 104;   // (b12 PHYSICS: the flash's pop step, arena-nades.js thinkStep — 1.625 s from the spawn)
-  const MAP_FLOOR = { mirage: [24, 12], dust2: [32, 19], inferno: [21, 7], nuke: [14, 5], anubis: [24, 4], ancient: [25, 11], overpass: [11, 9] }, perMap = {};
+  const MAP_FLOOR = { mirage: [42, 12], dust2: [50, 19], inferno: [30, 7], nuke: [26, 5], anubis: [48, 4], ancient: [34, 11], overpass: [21, 9] }, perMap = {};
   // (b12 PHYSICS nades: the floors reset to the new physics' counts — whole set 210 → 218, flashes 62 → 67 (flight checked: CS2's
   // recorded flash pops lie a median 1.0 HU standing / 2.9 HU jumping off our flight, 5.9 / 6.3 before). Smokes churn at
   // bounces off edges (a 4 HU shorter start tips a few over or under a lip): Dust II 33 → 32, Nuke 15 → 14, Ancient 27 → 25,

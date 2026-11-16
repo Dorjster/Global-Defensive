@@ -1,0 +1,109 @@
+// Global Defensive smoke — the fill and its waterfall (b13; arena-nades.js fillSmoke / flood, arena-smoke-pass.js light):
+//   · on open ground the cloud is the same dome as before: nothing under the canister, the volume budget used;
+//   · from a ledge it spills: over the edge, down the drop, pooling on the floor below (gravity in the fill: a step down
+//     is cheap, VOX_DOWN) — the curtain under the ledge blocks a sightline as the cloud does; far from any edge it doesn't;
+//   · it pours only onto a floor: a drop with no floor within VOX_DROP cells (a seam into the void) is not filled;
+//   · walls stop it, a doorway lets it through (and never round a wall's corner diagonally, nor down a crack);
+//   · deterministic: the same cells on the host and on a client's own copy of the module (LAN), whatever was filled before;
+//   · bounded: never more cells than the budget, a fill costs a few ms; an HE hole in the waterfall clears it and refills;
+//   · the view's light: a cell under the ledge is greyer than one in the open (the map shades the voxels).
+import assert from 'node:assert/strict';
+import { NADES, SMOKE, VOX, VOX_DOWN, VOX_DROP, VOX_POOL, smokeVoxels, setSmokeSolids, smokeBlocks, smokeDensity, smokeHoleCells, nadesTick } from '../dist/arena-nades.js';
+const CLIENT = await import('../dist/arena-nades.js?client');
+const B = (minX, maxX, minZ, maxZ, y0, y1) => ({ minX, maxX, minZ, maxZ, y0, y1 });
+const solids = g => g.testBoxes || null; setSmokeSolids(solids); CLIENT.setSmokeSolids(solids);
+const T0 = 5e9, R = NADES.smoke.radius, ok = [];
+const game = (boxes, nades = [], now = T0 + 6000) => { boxes.movers ??= []; return { levels: {}, testBoxes: boxes, combat: { nades, hp: {}, down: {}, clock: now }, arena: { bots: [], map: 'spill-test' } }; };
+const smoke = (id, x, y, z) => ({ id, kind: 'smoke', phase: 'smoke', x, y, z, firedAt: T0 });
+const cells = v => { const o = []; for (let k = 0, c = 0; k < v.nz; k++) for (let j = 0; j < v.ny; j++) for (let i = 0; i < v.nx; i++, c++) if (v.d[c] !== Infinity) o.push({ c, x: v.x0 + (i + .5) * VOX, y: v.y0 + (j + .5) * VOX, z: v.z0 + (k + .5) * VOX }); return o; };
+const budget = Math.round(4 / 3 * Math.PI * R ** 3 * SMOKE.vert / VOX ** 3 * .85);
+assert(VOX_DOWN > 0 && VOX_DOWN < 1 && VOX_DROP >= 8, 'gravity: a step down costs less than one across; the grid reaches under the canister');
+
+// ── open ground: the dome, as before ──
+const flat = [B(-300, 300, -300, 300, -4, 0)];
+{ const v = smokeVoxels(game(flat), smoke('flat', 0, 0, 0)), C = cells(v);
+  assert(C.length > budget * .95 && C.length <= budget, `the volume budget used and never passed (${C.length} of ${budget})`);
+  assert(C.every(q => q.y > 0), 'nothing filled under the floor');
+  const top = Math.max(...C.map(q => q.y)), wide = Math.max(...C.map(q => Math.hypot(q.x, q.z)));
+  assert(wide > R * .9 && top > R * .45 && top < R * 1.6, `a dome: ${wide.toFixed(1)} wide, ${top.toFixed(1)} high (R ${R.toFixed(1)})`);
+  ok.push(`open ground: a dome ${C.length} cells (budget ${budget}), ${(2 * wide / (2.54 / 16.5)).toFixed(0)} HU across, ${(top / (2.54 / 16.5)).toFixed(0)} HU high`); }
+
+// ── a ledge: a platform 15 units up, its edge at x = 12; the canister 4 units from the edge ──
+const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 300, 0, H)];
+{ const g = game(ledge()), s = smoke('ledge', 8, H, 0), v = smokeVoxels(g, s), C = cells(v);
+  const under = C.filter(q => q.y < H && q.x > 12), floorPool = under.filter(q => q.y < 3), curtain = under.filter(q => q.x < 18 && q.y > 4 && q.y < H - 3);
+  assert(under.length > 150, `it spills over the edge (${under.length} cells under the ledge's top)`);
+  assert(floorPool.length > 40, `and pools on the floor below (${floorPool.length} cells within 3 units of it)`);
+  assert(curtain.length > 10, `a curtain down the drop by the edge (${curtain.length} cells)`);
+  assert(C.every(q => !(q.x < 12 && q.y < H)), 'never inside the platform');
+  // the curtain blocks a sightline along the drop, on the lower floor, once grown
+  const g2 = game(ledge(), [s], T0 + 6000); assert(smokeBlocks(g2, 13.5, 6, -40, 13.5, 6, 40, T0 + 6000), 'the waterfall hides a line along the face of the drop');
+  assert(smokeDensity(g2, 16, 1.5, 0, T0 + 6000) > .5, 'the pool below is dense');
+  const pool = floorPool.length; ok.push(`ledge: ${under.length} cells spilled, ${pool} pooled on the floor ${H} u (${(H / (2.54 / 16.5)).toFixed(0)} HU) below`);
+  // far from the edge: no spill
+  const far = cells(smokeVoxels(game(ledge()), smoke('ledge-far', -80, H, 0))); assert(far.every(q => q.y > H), 'far from any edge: nothing under the ledge');
+  // a client (its own module, nothing cached) fills exactly the same cells
+  const vc = CLIENT.smokeVoxels(game(ledge()), smoke('ledge', 8, H, 0)); assert.deepEqual(Buffer.from(vc.r8), Buffer.from(v.r8), 'host and client: the same bytes');
+  assert(vc.dFill === v.dFill && vc.ny === v.ny && vc.y0 === v.y0, 'host and client: the same grid'); ok.push('the same cells on the host and a client'); }
+
+// ── a drop with no floor in reach (the void under a map, a seam): not filled ──
+{ const C = cells(smokeVoxels(game([B(-300, 12, -300, 300, -4, H)]), smoke('void', 8, H, 0)));
+  assert(!C.some(q => q.y < H - VOX), `it pours only onto a floor (${C.filter(q => q.y < H - VOX).length} cells hanging in the void)`);
+  // a floor deeper than the grid reaches: none either
+  const deep = cells(smokeVoxels(game([B(-300, 300, -300, 300, -(VOX_DROP + 4) * VOX - 4, -(VOX_DROP + 4) * VOX), B(-300, 12, -300, 300, -(VOX_DROP + 4) * VOX, H)]), smoke('deep', 8, H, 0)));
+  assert(!deep.some(q => q.y < H - VOX), 'a fall deeper than VOX_DROP cells is not filled'); ok.push('pours only onto a floor (no void fill)'); }
+
+// ── stairs: steps of 2.5 units going down along +x from a landing: it runs down them ──
+{ const b = [B(-300, 300, -300, 300, -4, 0), B(-300, 6, -300, 300, 0, 20)]; for (let n = 0; n < 8; n++) b.push(B(6 + n * 4, 10 + n * 4, -12, 12, 0, 20 - (n + 1) * 2.5));
+  const C = cells(smokeVoxels(game(b), smoke('stairs', 2, 20, 0))), low = Math.min(...C.filter(q => Math.abs(q.z) < 10).map(q => q.y));
+  assert(low < 10, `it runs down the stairs (lowest cell on them at ${low.toFixed(1)}, landing at 20)`); ok.push(`stairs: down to ${low.toFixed(1)} from a landing at 20`); }
+
+// ── walls and doors ──
+{ const wall = [B(-300, 300, -300, 300, -4, 0), B(20, 22, -300, 300, 0, 80)], C = cells(smokeVoxels(game(wall), smoke('wall', 0, 0, 0)));
+  assert(C.length > budget * .95 && !C.some(q => q.x > 22), 'a wall stops it (it fills its volume on this side)');
+  const door = [B(-300, 300, -300, 300, -4, 0), B(20, 22, -300, -4, 0, 80), B(20, 22, 4, 300, 0, 80), B(20, 22, -4, 4, 13, 80)], D = cells(smokeVoxels(game(door), smoke('door', 0, 0, 0)));
+  const beyond = D.filter(q => q.x > 22); assert(beyond.length > 20, `a doorway lets it through (${beyond.length} cells beyond)`);
+  assert(beyond.every(q => q.y < 14 || q.x > 24), 'through the doorway, not over the wall'); ok.push(`walls stop it; ${beyond.length} cells through an 8-unit doorway`); }
+
+// ── an HE in the waterfall clears it and it refills ──
+{ const s = smoke('he', 8, H, 0), g = game(ledge(), [s], T0 + 6000), f = smokeHoleCells(g, s, { x: 16, y: 2, z: 0, at: T0 + 6000 }); assert(f && f.some(d => d < 5), 'the blast reaches the pool');
+  s.holes = [{ x: 16, y: 2, z: 0, at: T0 + 6000 }]; const d0 = smokeDensity(g, 16, 1.5, 0, T0 + 6000), d1 = smokeDensity(g, 16, 1.5, 0, T0 + 6500), d2 = smokeDensity(g, 16, 1.5, 0, T0 + 9000);
+  assert(d1 < .1 && d2 > .5, `a hole in the pool (${d1.toFixed(2)}) that fills again (${d2.toFixed(2)} 3 s later)`); ok.push('HE hole in the waterfall and refill'); }
+
+// ── the host's grenade state: a smoke that pops on a ledge in a running match spills there too ──
+{ const s = smoke('tick', 8, H, 0), g = game(ledge(), [s], T0 + 6000); const v = smokeVoxels(g, s); assert(typeof s.mv === 'string' && v.box[1] < H - 8, 'the cloud\'s bounds reach under the ledge (the view marches them)'); void nadesTick; }
+
+// ── molotov under the ledge: the spill puts it out (the flames the volume reaches — arena-nades.js smokedAt) ──
+{ const fire = { id: 'f1', kind: 'molotov', phase: 'fire', x: 22, y: 0, z: 0, firedAt: T0 + 1000, at: T0 + 1000 }, sm = smoke('fs', 8, H, 0), g = game(ledge(), [fire, sm], T0 + 1000);
+  for (let i = 0; i < 80 && fire.phase === 'fire'; i++) nadesTick(g, [], .05, T0 + 1000 + 50 * i, {});
+  assert(fire.phase !== 'fire', 'a molotov burning on the floor below the ledge goes out as the waterfall reaches it'); ok.push('the spill puts out a molotov below'); }
+
+// ── the light: under the ledge greyer than in the open ──
+{ const { createSmokePass } = await import('../dist/arena-smoke-pass.js'); void createSmokePass;
+  const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-smoke-pass.js', import.meta.url), 'utf8'); assert(/SHADE_SUN/.test(src) && /hit\(i, j \+ s, k\)/.test(src), 'the voxels\' light meets the map\'s solid cells');
+  ok.push('the voxel light is shaded by the map'); }
+
+// ── cost: a fill on a busy ledge is a few ms ──
+{ const b = ledge(); for (let i = 0; i < 400; i++) b.push(B(-100 + (i % 20) * 10, -98 + (i % 20) * 10, -100 + ((i / 20) | 0) * 10, -98 + ((i / 20) | 0) * 10, H, H + 6));
+  let ms = 0; for (let n = 0; n < 5; n++) { const t = performance.now(); smokeVoxels(game(b), smoke('cost' + n, 8 + n * .3, H, 0)); ms = Math.max(ms, performance.now() - t); }
+  assert(ms < 40, `a fill takes ${ms.toFixed(1)} ms`); ok.push(`a fill ≤ ${ms.toFixed(1)} ms`); }
+
+// ── review: a smoke on a small crate pours off it to the floor; one on a catwalk over a drop deeper than the grid stays on
+// the catwalk (no curtain hanging into the air); the budget is still used in both ──
+{ const ground = B(-300, 300, -300, 300, -4, 0);
+  const crate = cells(smokeVoxels(game([B(-2, 2, -2, 2, 0, 5), ground]), smoke('crate', 0, 5, 0)));
+  assert(crate.length > budget * .95 && crate.length <= budget && crate.some(q => q.y < 4) && crate.some(q => q.y < 5 && Math.hypot(q.x, q.z) > 10), 'off a small crate the cloud reaches the floor round it');
+  const deep = VOX * (VOX_DROP + 4), walk = cells(smokeVoxels(game([B(-300, 300, -3, 3, deep - 4, deep), ground]), smoke('catwalk', 0, deep, 0)));
+  assert(walk.length > budget * .95 && walk.length <= budget && walk.every(q => q.y > deep - VOX), `on a catwalk over a ${deep}-unit drop nothing hangs under it (lowest ${Math.min(...walk.map(q => q.y)).toFixed(1)})`);
+  ok.push('off a crate to the floor; nothing hangs under a catwalk over a deep drop'); }
+
+// ── 1.9.0 prerelease: a deep drop (40 units ≈ 260 HU, Nuke heaven to A site) pours all the way and POOLS dense on the floor
+// below (it was a thin column ending in its soft rim, 3 cells on the floor and no density there) ──
+{ const DH = 40, s = smoke('deep', 6, DH, 0), g = game([B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 300, 0, DH)], [s]), C = cells(smokeVoxels(g, s));
+  const pool = C.filter(q => q.y < 3 && q.x > 12).length, dens = smokeDensity(g, 16.5, 2.5, 0, T0 + 6000);
+  assert(VOX_POOL > 0 && VOX_POOL < 1 && C.length > budget * .95 && C.length <= budget, 'pooling uses the same volume budget');
+  assert(pool > 40 && dens > .5, `a 40-unit fall pools on the floor (${pool} cells there, density ${dens.toFixed(2)} by the foot of the drop)`);
+  assert(smokeBlocks(g, 16, 2, -40, 16, 2, 40, T0 + 6000), 'the pool under a deep drop blocks a sightline along the floor');
+  ok.push(`deep drop (${DH} u): ${pool} cells pooled on the floor, density ${dens.toFixed(2)}`); }
+
+console.log('PASS: smoke spill (b13 waterfall) · ' + ok.join(' · '));

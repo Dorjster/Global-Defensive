@@ -5,11 +5,11 @@ import * as THREE from './three.module.js';
 import { weaponModel, groundRest } from './weapon-models.js';
 import { NADES, stepNade, throwStart, launch, cs2Release, THROW_DELAY, flashBlind, stackFlash, flashWhite, FLASH, decoyShots, decoyShotAt, DECOY, fireCells, smokeShape, holeOpen, smokeDensity, smokeVoxels, smokeFront, holeRadius, smokeHoleCells, HOLE_IN, HOLE_OUT, SMOKE, VOX, FIRE, cellEnd } from './arena-nades.js';
 import { smokeHoleBytes, smokeLocalCut, smokeCutsNow, SMOKE_CUTS, TUNNEL as CUT_RULES, BILLOW, R as NADE_R } from './arena-nades.js';
-import { flyNade, NADE_DT, GRAVITY as NADE_G } from './arena-nades.js';   // (v53: copies fly the host's own 1/64 s steps)
+import { flyNade, NADE_DT, NADE_MAX_STEPS, GRAVITY as NADE_G } from './arena-nades.js';   // (v53: copies fly the host's own 1/64 s steps)
 import { createSmokePass } from './arena-smoke-pass.js';
 import { createFireView } from './gd-fire-view.js';   // (v53 FIRE: every fire, bottle in flight, burst, extinguish and scorch in one draw)
 import { createFlashOverlay, burnAlpha } from './gd-flash-view.js';   // (b10: the flashbang's burn-in and white, CS2's way)
-import { gdPlay, gdFlashRing } from './gd-sounds.js';   // (v53 FIRE: CS2's own grenade sound events — Molotov.Start, Inferno.Loop, Molotov.Extinguish, BaseSmokeEffect.Sound … — when the room has them)
+import { gdPlay, gdFlashRing } from './gd-sounds.js'; import { nadeWater, waterBlast } from './gd-water-fx.js'; import { playClipAt } from './fp-sounds.js';   // (v53 FIRE: CS2's own grenade sound events — Molotov.Start, Inferno.Loop, Molotov.Extinguish, BaseSmokeEffect.Sound … — when the room has them)
 import { flightFrame, frameClock, drawFixed } from './phys-smooth.js';
 // A flight's correction (the host's word on where your copy of it flies) eased out with this time constant (s): ~95 %
 // gone in 150 ms and never faster than the grenade flies (v51's 25 ms pulled a 2-unit correction back at 80 units/s:
@@ -149,7 +149,18 @@ export const liesAfter = phase => phase === 'decoy' || phase === 'smoke';
 export function restNade(model, kind, g) { const r = groundRest(kind), s = model.scale.x || 1, id = parseInt(String(g.id).replace(/\D/g, ''), 10) || 0, floor = g.phase === 'smoke' || g.phase === 'fire' ? g.y : g.y - NADE_R;
   model.rotation.set(r.x, (id * 2.39996) % (2 * Math.PI), r.z, 'YXZ'); model.position.set(g.x, floor + r.lift * s, g.z); return model; }
 
-export function createNadeView({ scene, camera, world, boxes = () => [], bounds = () => null, quality = () => 'Medium', hostNow = () => Date.now(), flashable = () => true }) {   // (b10 flashable: whether a flash at your camera whites you out — alive, or watching a team mate in-eye; not the death cam)
+// (b13 nadesound) A grenade copy's touch, as CS2 sounds it (its BounceSound each touch, held off by block_duration 0.1 s): a
+// velocity change beyond gravity's of more than BOUNCE_DV over k steps (40 u/s, OURS: a rolling grenade's per-tick floor touch
+// changes it by under 20) that is neither within 100 ms nor within 7 host steps (0.1 s at 64/s) of the last touch heard (o:
+// bounced, bn) — the same host step re-flown from an older host word is the same touch. t: now, ms. Stamps o; true: heard.
+export const BOUNCE_DV = 40 * 2.54 / 16.5;
+export function nadeTouch(S, o, vx, vy, vz, k, t) { if (!(k > 0) || S.void || S.bad) return false; const dx = S.vx - vx, dy = S.vy - vy + k * NADE_DT * (S.grav ?? NADE_G), dz = S.vz - vz;
+  if (dx * dx + dy * dy + dz * dz < BOUNCE_DV * BOUNCE_DV) return false; if (t - (o.bounced || 0) < 100) return false; if (S.n > 0 && Number.isFinite(o.bn) && Math.abs(S.n - o.bn) < 7) return false; o.bounced = t; o.bn = S.n; return true; }
+// d s of a flight flown one host step (or less) at a time, onStep(S, vx, vy, vz, k) after each piece that took a step (with the
+// velocity before it): fly(S, piece) → steps taken. Allocation-free with reused callbacks; at most NADE_MAX_STEPS pieces.
+export function flyListening(S, d, fly, onStep) { let k = 0, left = d, i = 0; while (left > 1e-12 && i++ < NADE_MAX_STEPS && !S.void && !S.bad) { const c = left < NADE_DT ? left : NADE_DT; left -= c; const vx = S.vx, vy = S.vy, vz = S.vz, s1 = fly(S, c); if (s1) { k += s1; onStep(S, vx, vy, vz, s1); } } return k; }
+
+export function createNadeView({ scene, camera, world, boxes = () => [], bounds = () => null, quality = () => 'Medium', hostNow = () => Date.now(), flashable = () => true, throwerAt = () => null, me = () => '' }) {   // (b10 flashable: whether a flash at your camera whites you out — alive, or watching a team mate in-eye; not the death cam)
   const group = new THREE.Group(); group.name = 'nades'; group.userData.gd = true; scene.add(group);
   // The effects (fire, flames, sparks, puffs, blast balls) on their own top-level group, flagged fx: while a smoke is up
   // they are drawn after it (arena-smoke-pass.js), so a fire in front of a cloud isn't painted over by it.
@@ -178,14 +189,35 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
   const dropMine = i => { mine[i].model.removeFromParent(); mine.splice(i, 1); };
   if (typeof addEventListener === 'function') { addEventListener('gd-throw-start', onThrow); addEventListener('gd-throw-refused', e => { const i = mine.findIndex(c => c.seq === e?.detail?.seq); if (i >= 0) dropMine(i); }); }
   // (the host's new grenade: yours of this kind thrown here and still waiting — the oldest — or none)
-  const flyStep = (S, d) => flyNade(S, boxes(), bounds(), d, null, S.p);   // (one closure: no allocation per frame; v53: the host's fixed steps — arena-nades.js flyNade)
+  // (b13 nadesound) A bounce heard as CS2 plays it — the projectile's BounceSound at every touch (cstrike15
+  // basecsgrenade_projectile.cpp ResolveFlyCollisionCustom, SDK), held off by the event's block_duration 0.1 s (FILES:
+  // HEGrenade / Flashbang / SmokeGrenade / Molotov / IncGrenade.Bounce) — read from the copy flown here in the host's
+  // own steps: a velocity change beyond gravity's of more than BOUNCE_DV (40 u/s, OURS: a rolling grenade's per-tick
+  // floor touch changes it by under 20) is a touch. Before, a sharp turn between two host words (20 a second) was
+  // looked for: a shallow floor bounce or a roll into a wall was often missed, and a bounce came up to 50 ms late.
+  let flyV = null, flyKind = '';
+  const bounced = (S, kind, o, vx, vy, vz, k) => { if (!nadeTouch(S, o, vx, vy, vz, k, performance.now())) return; const bat = { x: S.x, y: S.y, z: S.z };
+    if (!snd(BOUNCE_EV[kind] || 'nade.he.bounce', bat)) rec('bounce', { at: bat, volume: Math.min(.8, .25 + Math.hypot(vx, vy, vz) * .015), rate: kind === 'molotov' ? .8 : .95 + Math.random() * .15, kind: 'step' }); };
+  // (b13 nadesound review) Flown one host step at a time while listening: across many steps at once (a frame hitch, a host word's
+  // lateness re-flown) the floor's held-up gravity alone (0.77 u/s a step) passed BOUNCE_DV after 8 steps — a rolling grenade "bounced".
+  // And a touch already heard is not heard again when an older host word re-flies through it: the same host step (S.n, within
+  // block_duration 0.1 s = 6.4 steps) is the same touch.
+  let hearKind = '', hearO = null; const flyPiece = (Q, c) => flyNade(Q, boxes(), bounds(), c, null, Q.p), hearPiece = (Q, vx, vy, vz, k) => { if ((Q.wet || 0) > (Q.wetH || 0)) { Q.wetH = Q.wet; nadeWater(Q.x, Q.y, Q.z, Math.hypot(vx, vy, vz) / .1539); } bounced(Q, hearKind, hearO, vx, vy, vz, k); };   // (b13 water: into CS2's water — arena-nades.js g.wet)   // (no closure per frame)
+  const flyHeard = (S, d, kind, o) => { hearKind = kind; hearO = o; return flyListening(S, d, flyPiece, hearPiece); };
+  const flyStep = (S, d) => flyV && S === flyV.sim ? flyHeard(S, d, flyKind, flyV) : flyNade(S, boxes(), bounds(), d, null, S.p);
+  // (b13 nadesound) Someone else's throw, heard where they stand: CS2's throw clip sounds are display_broadcast (Grenade.
+  // PreThrow.Gear / .ThrowUnder.Gear, <Nade>.Throw — FILES, game_sounds_weapons.vsndevts); the pin and draw are not. Played
+  // once, as their grenade first appears here (the host made it THROW_DELAY after the release; the clip skips that far).
+  const heardThrow = g => { const by = nameKey(g.by); if (!by || by === nameKey(me())) return; const age = hostNow() - (+g.at || 0); if (!(age > -200 && age < 700)) return;
+    const p = throwerAt(by), at = p && Number.isFinite(p.x + p.y + p.z) ? { x: p.x, y: p.y, z: p.z } : { x: g.x, y: g.y, z: g.z };
+    try { if (!playClipAt(g.kind, g.strength === 'short' ? 'throwlow' : 'throw', 0, at, () => true, by, Math.max(0, age) + THROW_DELAY * 1000)) snd(`nade.${g.kind}.throw`, at); } catch {} };   // (one closure: no allocation per frame; v53: the host's fixed steps — arena-nades.js flyNade)
   const adopt = g => { const by = nameKey(g.by), i = mine.findIndex(c => c.kind === g.kind && c.by === by); if (i < 0) return null; const c = mine[i]; mine.splice(i, 1); return c; };
   document.body.insertAdjacentHTML('beforeend', '<div id="gd-flash" style="position:fixed;inset:0;z-index:39;background:#fff;opacity:0;pointer-events:none"></div>');
   const white = document.getElementById('gd-flash') || { style: {} };
   // (inside a smoke: the pass's own march from your eye — thick smoke in front of you is opaque, no screen veil)
   function effect(g) {
     const fx = new THREE.Group(); fx.position.set(g.x, g.y, g.z); fxg.add(fx); const at = { x: g.x, y: g.y, z: g.z }, parts = []; let fireLoop = null, loopCulled = false;
-    if (g.phase === 'boom') { globalThis.dispatchEvent?.(new CustomEvent('gd-blast', { detail: { x: g.x, y: g.y, z: g.z, r: NADES.he.radius } }));   // (a CS2 map's pots and cans thrown about: arena-physprops.js)
+    if (g.phase === 'boom') { globalThis.dispatchEvent?.(new CustomEvent('gd-blast', { detail: { x: g.x, y: g.y, z: g.z, r: NADES.he.radius } })); waterBlast(g.x, g.y, g.z);   /* (b13 water: an HE in CS2's water throws up its splash — Water.HEGrenade.Splash) */   // (a CS2 map's pots and cans thrown about: arena-physprops.js)
       const b = new THREE.Sprite(MAT.fire.clone()); b.position.y = 1; fx.add(b); parts.push(b); FXP.fire(g.x, g.y + 1, g.z, 16, { size: 7, grow: 1.7, life: .8, rise: 3.5, spread: 3.5 }); const s = new THREE.Mesh(DISC, MAT.scorch); s.rotation.x = -Math.PI / 2; s.position.y = .05 - g.y + Math.max(0, g.y - .4); s.scale.setScalar(5); fx.add(s); FXP.spark(g.x, g.y + .4, g.z, 46, { speed: 26, up: 10, life: .9 }); FXP.puff(g.x, g.y + 1, g.z, 9, { color: 0x2c2824, size: 4.5, grow: 1.6, life: 3.6, rise: 2.6, spread: 3 }); FXP.puff(g.x, .3, g.z, 6, { color: 0x9a8a70, size: 3, grow: 2.2, life: 1.8, rise: .5, spread: 6, alpha: .55 }); FXP.wave(g.x, Math.max(0, g.y - .4), g.z, 16);
       const core = new THREE.Sprite(MAT.fire.clone()); core.material.color.setHex(0xffffff); core.position.y = 1; fx.add(core); parts.push(core);
       if (snd('nade.he.explode', at)) {} else if (rec('he', { at, kind: 'explosion', volume: 1.5, wet: .9, lowpass: dull(at) })) { rec('low', { at, kind: 'explosion', volume: 1.2 }); burst(at, { len: .6, decay: 3, freq: 400, vol: .4, thump: 1 }); } else burst(at, { len: 1.6, decay: 2.2, freq: 700, vol: 1.3, thump: 1 }); }   /* (v53 HITS: the GD bank's CS2 events first — BaseGrenade.Explode with its .ExplodeDistant layer, placed, walls, CS2's mix and the glue; the old shared-bank sound only while that is still decoding) */
@@ -224,14 +256,14 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
       FXP.update(dt);
       if (pass) { const hn = hostNow(); pass.frame((hn / 1000) % BILLOW.period, SMOKE_CUTS, list.length ? smokeCutsNow(G, hn) : 0); }   // (the clouds pushed below; the billows on the host's clock, the tunnels the rules subtract)
       for (let i = mine.length - 1; i >= 0; i--) { const c = mine[i]; c.age += dt; if (c.age * 1000 > MINE_MS) { dropMine(i); continue; }   // your throws waiting for the host's word
-        if (!c.sim.void && !G.combat?.d?.paused) flyNade(c.sim, boxes(), bounds(), dt, null, c.sim.p); drawFixed(DRAWN, c.sim, c.sim.p, NADE_DT, NADE_G); c.model.position.set(DRAWN.x, DRAWN.y, DRAWN.z); c.model.rotation.x += dt * 9; c.model.rotation.z += dt * 5; }
+        if (!c.sim.void && !G.combat?.d?.paused) flyHeard(c.sim, dt, c.kind, c); drawFixed(DRAWN, c.sim, c.sim.p, NADE_DT, NADE_G); c.model.position.set(DRAWN.x, DRAWN.y, DRAWN.z); c.model.rotation.x += dt * 9; c.model.rotation.z += dt * 5; }
       for (const g of list) {
         seen.add(g.id); let v = live.get(g.id);
         if (!v) { const c = g.phase === 'air' && mine.length ? adopt(g) : null;   // (yours, already flying here: it carries on from where it is drawn)
-          v = c ? { model: c.model, fx: null, sim: c.sim, ox: 0, oy: 0, oz: 0, fresh: true, slow: .45, exact: true } : { model: weaponModel(g.kind, 1), fx: null, ox: 0, oy: 0, oz: 0, fresh: false, slow: 0, exact: true }; if (!c) { v.model.position.set(g.x, g.y, g.z); group.add(v.model); } live.set(g.id, v); }   // (exact: flown in the host's own steps — phys-smooth.js flightFrame; fresh: its copy already flown this frame — the loop above)
+          v = c ? { model: c.model, fx: null, sim: c.sim, ox: 0, oy: 0, oz: 0, fresh: true, slow: .45, exact: true, bounced: c.bounced, bn: c.bn } : { model: weaponModel(g.kind, 1), fx: null, ox: 0, oy: 0, oz: 0, fresh: false, slow: 0, exact: true }; if (!c) { v.model.position.set(g.x, g.y, g.z); group.add(v.model); } live.set(g.id, v); if (!c && g.phase === 'air') heardThrow(g); }   // (exact: flown in the host's own steps — phys-smooth.js flightFrame; fresh: its copy already flown this frame — the loop above)
         if (g.phase === 'air') { const isNew = g.x !== v.hx || g.y !== v.hy || g.z !== v.hz; if (isNew) { // a new host position: a sharp turn in its path is a bounce
           if (v.hx !== undefined) { const vx = g.x - v.hx, vy = g.y - v.hy, vz = g.z - v.hz, m = Math.hypot(vx, vy, vz), pm = Math.hypot(v.vx, v.vy, v.vz);
-            if (m > .05 && pm > .05 && (vx * v.vx + vy * v.vy + vz * v.vz) / (m * pm) < .55 && now - (v.bounced || 0) > 120) { v.bounced = now; const bat = { x: g.x, y: g.y, z: g.z }; if (!snd(BOUNCE_EV[g.kind] || 'nade.he.bounce', bat)) rec('bounce', { at: bat, volume: Math.min(.8, .25 + pm * .15), rate: g.kind === 'molotov' ? .8 : .95 + Math.random() * .15, kind: 'step' }); }   // (v53 FIRE: each grenade's own CS2 bounce — Molotov.Bounce, IncGrenade.Bounce, SmokeGrenade.Bounce …)
+            if (!Number.isFinite(g.vx) && m > .05 && pm > .05 && (vx * v.vx + vy * v.vy + vz * v.vz) / (m * pm) < .55 && now - (v.bounced || 0) > 120) { v.bounced = now; const bat = { x: g.x, y: g.y, z: g.z }; if (!snd(BOUNCE_EV[g.kind] || 'nade.he.bounce', bat)) rec('bounce', { at: bat, volume: Math.min(.8, .25 + pm * .15), rate: g.kind === 'molotov' ? .8 : .95 + Math.random() * .15, kind: 'step' }); }   // (v53 FIRE: each grenade's own CS2 bounce — Molotov.Bounce, IncGrenade.Bounce, SmokeGrenade.Bounce …)
             v.vx = vx; v.vy = vy; v.vz = vz; } else v.vx = v.vy = v.vz = 0;
           v.hx = g.x; v.hy = g.y; v.hz = g.z; }
           // The flight flown here too, as the host flies it (the same physics on the same map: arena-nades.js stepNade),
@@ -242,7 +274,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
           // the grenade all but stood still for a frame, then raced (132 / 117 / 57 units/s on a 102 units/s flight, every
           // 50 ms — the "laggy" flight). The difference left (a bounce met a tick apart, your own throw's head start of half
           // a round trip) is eased out with time constant CORR_TAU, never a jump. (paused: the host holds it where it is)
-          flightFrame(v, g, isNew, isNew ? Math.max(0, (fhn - (G.combat?.clock ?? fhn)) / 1000) : 0, dt, flyStep, !!G.combat?.d?.paused, CORR_TAU, NADE_G, NADE_DT);
+          flyV = v; flyKind = g.kind; flightFrame(v, g, isNew, isNew ? Math.max(0, (fhn - (G.combat?.clock ?? fhn)) / 1000) : 0, dt, flyStep, !!G.combat?.d?.paused, CORR_TAU, NADE_G, NADE_DT); flyV = null;   // (b13: its touches heard — bounced; the host's turn test above only for an older host without velocities)
           if (v.sim) { drawFixed(DRAWN, v.sim, v.sim.p, NADE_DT, NADE_G); v.model.position.set(DRAWN.x + v.ox, DRAWN.y + v.oy, DRAWN.z + v.oz); }   // (v53: between its last two fixed steps)
           else { const k = 1 - Math.exp(-dt * 18); v.model.position.x += (g.x - v.model.position.x) * k; v.model.position.y += (g.y - v.model.position.y) * k; v.model.position.z += (g.z - v.model.position.z) * k; }
           if (!v.sim?.rest) { v.model.rotation.x += dt * 9; v.model.rotation.z += dt * 5; } continue; }   // (lying still, waiting to go off: no longer tumbling)

@@ -13,7 +13,7 @@ import { buildVbspMeshes } from './vbsp-mesh.js';
 import { buildVbspProps } from './vbsp-props-mesh.js';
 import { mapRender, placeRender, FREEZE_U, FREEZE_PARS, freezeTint } from './cs2-render.js'; import { hostNow } from './host-clock.js';
 import { warmSmoke, warmFire } from './arena-nades.js';
-import { boxesNear } from './box-grid.js'; import { createPhysProps } from './arena-physprops.js'; import { CASTER } from './sun-shadows.js';
+import { boxesNear } from './box-grid.js'; import { waterOf, waterDepth } from './gd-water.js'; import { waterFill } from './gd-water-fx.js'; import { createPhysProps } from './arena-physprops.js'; import { CASTER } from './sun-shadows.js';
 const SURF_NEAR = [];
 const warmCam = new THREE.PerspectiveCamera(70, 1.6, .1, 5000);
 let mapTextures = null;   // a Source map's texture cache (all of it is freed when the map goes, used by a mesh or not)
@@ -159,7 +159,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     // A Counter-Strike 2 map with its own look loaded (cs2-render.js): its walls, floors and props, textures uploaded on the
     // loading screen and materials compiled now; its own site markings (no painted circles). Collision: the columns.
     scene.userData.baked = !!(builtLook && map.hammer && builtLook.userData.baked && group.visible); scene.userData.graded = scene.userData.baked && !!builtLook.userData.graded;
-    if (builtLook && map.hammer) { placeRender(builtLook, map.hammer, cx, cz); group.add(builtLook);
+    if (builtLook && map.hammer) { placeRender(builtLook, map.hammer, cx, cz); group.add(builtLook); try { waterFill(builtLook, waterOf(map, cx, cz)); } catch (e) { console.warn('water fill', e); }   /* (b13 water review: where the export left a pool undrawn — gd-water-fx.js waterFill) */
       // Its doors and breakables: each moved onto a pivot at its hinge (game units), so it swings, slides or goes as the
       // file maps' movers do (mapState); on leaving they go back into the look (it is kept for the next time).
       // A pane-shaped window the look has nothing for (Dust II's door windows, Mirage's van, Cache's glass round Long A's
@@ -231,14 +231,17 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     breakableOf: b => b && b.mover !== null && b.mover !== undefined && b.role === 'shut' && movers.some(q => q.id === b.mover && q.m.kind === 'break') ? b.mover : null,
     // The collision view (gd-collision-view.js) on / off (no argument: switched); returns whether it is on.
     debugCollision(on) { COLLISION_VIEW.on = on === undefined ? !COLLISION_VIEW.on : !!on; COLLISION_VIEW.dev = COLLISION_VIEW.on; return COLLISION_VIEW.on; },
-    get map() { return current; }, get boxes() { return boxes; }, get ladders() { return ladders; }, get bounds() { return bounds; }, get shown() { return group.visible; },
+    get map() { return current; }, get boxes() { return boxes; }, get ladders() { return ladders; }, get bounds() { return bounds; }, get water() { return waterOf(ARENA_MAPS[current], ARENA.cx, ARENA.cz); }, get shown() { return group.visible; },
     // Show / hide the arena (and swap the dark indoor background for a sky while inside it).
     show(id) { group.visible = true; build(id); scene.userData.baked = !!(builtLook?.userData.baked && ARENA_MAPS[id]?.hammer); scene.userData.graded = scene.userData.baked && !!builtLook.userData.graded;   /* (GD 1.1: drawn through CS2's own curve — graphics.js keeps three.js's tone mapping linear) */   /* a CS2 look with its baked light: graphics.js shows contact shadows */ if (savedBg === null) { savedBg = scene.background; savedFog = scene.fog; } const map = ARENA_MAPS[id], L = outdoor(id); scene.background = new THREE.Color(L.horizon); scene.fog = new THREE.FogExp2(L.horizon, scene.userData.baked ? 0 : .0011); scene.userData.outdoor = L; sky(L); domeMat.map = WHITE; cs2Sky(); },   // light haze: the far side of the map stays visible   // same fog type as the hall: every compiled shader is reused (no hitch on entering)   // (GD 1.1: none on a CS2 look — density 0, the same programs: its walls draw the map's own fog, cs2-render.js bakedFog; ours, bluish over CS2's grade, was made up — maps audit §2.5)
     hide() { group.visible = false; dbg?.hide(); FREEZE_U.uFreeze.value = 0; delete scene.userData.outdoor; delete scene.userData.baked; delete scene.userData.graded; if (domeMat.map !== WHITE) domeMat.map = WHITE; if (savedBg !== null) { scene.background = savedBg; scene.fog = savedFog; savedBg = null; } },
     inArena: z => z < ARENA.maxZ,
     clear(x, z) { return !!bounds && walkable(boxes, bounds, x, z); },
     // What the feet are on at (x, z) with feet at height y, for footstep sounds: wood, metal, grass (sand) or concrete.
-    surfaceAt(x, z, y = 0) { const own = ARENA_MAPS[current]?.surfaceAt?.(x - ARENA.cx, z - ARENA.cz, y); if (own) return own;   /* maps from files: their own floors (map-light.js) */
+    // (b13 water: feet in CS2's water — its func_water volumes, gd-water.js — step in it: CS2's CT_Water.StepLeft; waist deep
+    // (over the standing body's middle, 36 HU — SDK CheckWater WL_Waist) wade: ct_wade.StepLeft)
+    surfaceAt(x, z, y = 0) { const wd = waterDepth(waterOf(ARENA_MAPS[current], ARENA.cx, ARENA.cz), x, y, z); if (wd > 0) return wd >= 36 * 2.54 / 16.5 ? 'wade' : 'water';
+      const own = ARENA_MAPS[current]?.surfaceAt?.(x - ARENA.cx, z - ARENA.cz, y); if (own) return own;   /* maps from files: their own floors (map-light.js) */
       const b = y > .3 && boxesNear(boxes, x - 1, z - 1, x + 1, z + 1, SURF_NEAR).find(b => Math.abs(b.y1 - y) < .6 && x > b.minX - 1 && x < b.maxX + 1 && z > b.minZ - 1 && z < b.maxZ + 1), m = b ? b.mat : ARENA_MAPS[current]?.floor || 'concrete';
       return /wood|crate/.test(m) ? 'wood' : /metal/.test(m) ? 'metal' : /sand/.test(m) ? 'grass' : 'concrete'; },
     spawnFor(i) { const map = ARENA_MAPS[current]; if (!map) return null; const s = map.spawns[((i % map.spawns.length) + map.spawns.length) % map.spawns.length]; return { x: ARENA.cx + s[0], z: ARENA.cz + s[1], ...(s[2] !== undefined ? { y: s[2] } : {}) }; },

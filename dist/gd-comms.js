@@ -31,7 +31,7 @@ export function createComms({ lan, world, name, notify = () => {} }) {
     div.innerHTML = m.kind === 'radio' ? `${m.prefix ? `<small>${esc(m.prefix)}</small>` : ''}<b>${esc(m.name)}</b>${m.callout ? `<small>${RADIO_AT}${esc(m.callout)}</small>` : ''}: ${esc(m.text)}`   // (CS2's Game_radio_location: [CT] name﹫place: text)
       : `${m.prefix ? `<small>${esc(m.prefix)}</small>` : ''}${m.dead ? '<small>*DEAD* </small>' : ''}${m.toTeam ? '<small>(Team) </small>' : ''}<b>${esc(m.name)}</b>${m.callout ? ` <small>@ ${esc(m.callout)}</small>` : ''}: ${esc(m.text)}`;
     feed.append(div); lines.push({ div, at: performance.now() }); while (feed.children.length > 7) { feed.firstChild.remove(); lines.shift(); }
-    if (m.ping) pings.push({ x: m.ping.x, z: m.ping.z, at: performance.now(), team: m.team });
+    if (m.ping) pings.push({ x: m.ping.x, z: m.ping.z, at: performance.now(), team: m.team, name: m.name });   // (b13 radar: the caller, so the radar puts CS2's speaking mark on him)
   }
   lan.onComms?.(show);
   // A grenade thrown by a team mate (or anyone, for a spectator): CS2's radio line, built on this computer from the host's

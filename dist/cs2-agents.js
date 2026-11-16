@@ -303,7 +303,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     else dgMesh.material = glTint ? gloveMaterial(L.fb, 'tptint:' + team, () => { const m = dgOrig.clone(); m.color.set(L.fb.color); m.onBeforeCompile = dgOrig.onBeforeCompile; m.customProgramCacheKey = dgOrig.customProgramCacheKey; m.userData = { shared: true }; return m; }) : dgOrig;
     return shown ? (L.tex.state === 'ready' ? 'glove' : 'fallback') : glTint ? 'tint' : 'agent';
   }
-  return { g, team, update, setWeapon, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, dispose };   // (ragdoll: its rig — v53 DEATH, the tests)
+  return { g, team, update, setWeapon, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, get clip() { return A?.clip ?? null; }, dispose };   // (clip: b13 plantdefuse tests — the plant / defuse clip others see)   // (ragdoll: its rig — v53 DEATH, the tests)
 }
 // The animated agent (CS2's clips; see CLIPS): legs from the walking / running / crouching clips of the gun's class
 // (rifle, pistol, knife), blended by the speed and the direction moved relative to the facing (CS2's eight
@@ -532,11 +532,12 @@ function animator(body, T) {
     const rate = cr > .5 ? sp / (CROUCH * dc) : (1 - run) * sp / (WALK * dw) + run * sp / (RUN * dr); phase = (phase + dt * rate) % 1;
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
     const act = s.act || null; if (act !== lastAct) { const prevAct = lastAct; lastAct = act; if (prevAct === 'throw' && drawPend) startDraw();
+      if ((prevAct === 'defuse' || prevAct === 'plant') && one && oneName && /^(defuse|c4)\//.test(oneName)) oneT = Math.max(oneT, oneD - .15);   // (b13 plantdefuse review: a plant / defuse that ends or is broken off lets go of its clip in 0.15 s — it played on, up to 2 s)
       if (act === 'reload') play((CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'));
-      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') play(cr > .5 ? 'c4/plant_crouch' : 'c4/plant', true); else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
+      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') play('c4/plant_crouch', true);   /* (b13 plantdefuse: CS2 forces the planter's duck — its planting_crouch clip, from the first frame, while the body's crouch still eases down) */ else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
     if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2)) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }
     if (drawPend && !one) startDraw();   // (b12 review: a held-back draw never waits on a throw clip that did not play — no clip, or stopped: the next weapon is never left hidden)
-    let ow = 0; if (one) { oneT += dt; const D = oneD; ow = Math.min(1, oneT / .08, (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (lastAct === 'defuse' && one.getClip().name.startsWith('defuse/enter')) play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
+    let ow = 0; if (one) { oneT += dt; const D = oneD, defChain = lastAct === 'defuse' && !!oneName?.startsWith('defuse/'); ow = Math.min(1, oneT / .08, defChain ? 1 : (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (defChain) { play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); oneT = .08; }   /* (b13 plantdefuse review: enter → loop → loop with no fade between — each 2 s the defuser popped up to the idle pose for 0.2 s) */   /* (b13 plantdefuse: the loop loops for as long as the defuse runs — it played once and the defuser stood up mid-defuse) */ else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
     if (one) one.setEffectiveWeight(ow); const fw = oneFull ? ow : 0; if (oneFull) oneFull.setEffectiveWeight(fw);
     // Legs: idle ↔ (walk ↔ run) or crouch idle ↔ crouch walk, between the two nearest of the eight directions.
     for (const a of all) a.setEffectiveWeight(0);
@@ -556,7 +557,7 @@ function animator(body, T) {
     // of spine_1, _2, _3 about the agent's right — the arms, hands and gun (it rides the right hand, next) go with it, so the
     // hold itself never changes. (Their clip values are put back before the next mixer pass: upKept.)
     pitch += (Math.max(-1.2, Math.min(1.2, s.pitch || 0)) * (s.dead ? 0 : 1) - pitch) * Math.min(1, dt * 12);
-    if (spine && spine0 && pelvis && Math.abs(pitch) > 1e-3 && fw < .5) { aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
+    if (spine && spine0 && pelvis && Math.abs(pitch) > 1e-3 && (fw < .5 || lastAct === 'defuse')) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
       for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pitch / 3)); aq.multiply(b.quaternion); } }
     // (2d) The hit flinch (gd-flinch.js): over the pose and the aim, under the gun — the pivot below rides the hand, so the gun goes with the chest.
     if (fl && !s.dead && fw < .5) { flinchTurn(pelvis, fl, FP); flinchTurn(spine0, fl, FS0); flinchTurn(spine, fl, FS1); flinchTurn(s2B, fl, FS2, 1, .5); flinchTurn(s3B, fl, FS3, 1, .5); flinchTurn(neckB, fl, FH, neckB ? .4 : 0); flinchTurn(headB, fl, FH, neckB ? .6 : 1); }
@@ -571,5 +572,5 @@ function animator(body, T) {
       wpn.updateWorldMatrix(true, false); ikT.addScaledVector(ikD.copy(fitNow.ikL).applyMatrix3(ikM.setFromMatrix4(wpn.matrixWorld)), ikW); ikB.sub(ikA);
       ik(armL[0], armL[1], armL[2], ikLen, ikT, ikB, 1); setWorldQuat(armL[2], ikQ); }
   }
-  return { mixer, update, setGun, carry, turn };
+  return { mixer, update, setGun, carry, turn, get clip() { return one ? oneName : null; } };   // (clip: the one-shot playing — b13 plantdefuse tests)
 }

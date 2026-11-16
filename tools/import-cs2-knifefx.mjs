@@ -19,6 +19,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, cpSync, copyFileSync, statSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { readPng, writePng } from './cs2-blood/png.mjs';   // (b13 knifedecal: the normal maps' alpha set opaque — a canvas would premultiply it into the RGB)
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.join(here, '..');
 const argv = process.argv.slice(2), opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; }, flag = k => argv.includes(k);
@@ -38,7 +39,7 @@ export function groupMaterials(txt, group = GROUP) {
   return out; }
 // A decompiled .vmat's colour picture (its compiled vtex) and decal numbers.
 export function vmatNumbers(txt) { const str = k => { const m = txt.match(new RegExp('"' + k + '"\\s+"([^"]*)"')); return m ? m[1] : null; }, num = k => { const v = str(k); return v === null ? null : +v; };
-  return { shader: str('shader'), color: str('g_tColor'), colorSrc: str('TextureColor'), w: num('DecalWorldWidth'), h: num('DecalWorldHeight'), wVar: num('DecalSizeVariance'), hVar: num('DecalHeightVariance') }; }
+  return { shader: str('shader'), color: str('g_tColor'), colorSrc: str('TextureColor'), normal: str('g_tNormal'), normalSrc: str('TextureNormal'), w: num('DecalWorldWidth'), h: num('DecalWorldHeight'), wVar: num('DecalSizeVariance'), hVar: num('DecalHeightVariance') }; }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
 function main() {
@@ -58,18 +59,25 @@ function main() {
     console.log('exporting', p.vtex); try { s2v(['-f', p.vtex + '_c', '-o', tmp, '-d'], { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { die('Source 2 Viewer could not export ' + p.vtex + ': ' + (e.stderr || e.message)); }
     const found = []; const walk = d => { for (const n of readdirSync(d)) { const f = path.join(d, n); if (statSync(f).isDirectory()) walk(f); else if (/\.png$/i.test(n)) found.push(f); } }; walk(tmp);
     if (!found.length) die('no picture out of ' + p.vtex); copyFileSync(found[0], out); rmSync(tmp, { recursive: true, force: true }); }
+  // b13 knifedecal: each colour picture's normal map (the vmat's g_tNormal: knife_scuff_<n>_normal — CS2's projected decal
+  // shades the cut with it, F_NORMAL_MAP 1), RGB as exported (tangent space, flat = 126 126 254), alpha made 255.
+  for (const p of pics) { const r = read.find(x => (x.colorSrc || x.color) === p.src); if (!r?.normal) die('no g_tNormal in the material of ' + p.src); p.normalVtex = r.normal; p.normalSrc = r.normalSrc; p.normalPng = path.basename(p.png, '.png') + '_normal.png';
+    const out = path.join(TEX, p.normalPng); if (!FORCE && existsSync(out)) continue; const tmp = path.join(TEX, 'x-' + path.basename(p.normalPng, '.png')); rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true });
+    console.log('exporting', p.normalVtex); try { s2v(['-f', p.normalVtex + '_c', '-o', tmp, '-d'], { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { die('Source 2 Viewer could not export ' + p.normalVtex + ': ' + (e.stderr || e.message)); }
+    const found = []; const walk = d => { for (const n of readdirSync(d)) { const f = path.join(d, n); if (statSync(f).isDirectory()) walk(f); else if (/\.png$/i.test(n)) found.push(f); } }; walk(tmp);
+    if (!found.length) die('no picture out of ' + p.normalVtex); const im = readPng(readFileSync(found[0])); for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; writeFileSync(out, writePng(im)); rmSync(tmp, { recursive: true, force: true }); }
   const stamp = (() => { const d = new Date(), p = v => String(v).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; })();
   const backups = path.join(CS2, 'backup'), bak = path.join(backups, 'knifefx-' + stamp); mkdirSync(bak, { recursive: true });
   cpSync(manP, path.join(bak, 'manifest.json')); if (existsSync(path.join(ASSETS, 'knifefx'))) cpSync(path.join(ASSETS, 'knifefx'), path.join(bak, 'knifefx'), { recursive: true });
   for (const old of readdirSync(backups).filter(n => /^knifefx-\d{8}-\d{4}$/.test(n)).sort().reverse().slice(2)) rmSync(path.join(backups, old), { recursive: true, force: true });
   const NEW = path.join(ASSETS, 'knifefx.new'), DST = path.join(ASSETS, 'knifefx'); rmSync(NEW, { recursive: true, force: true }); mkdirSync(NEW, { recursive: true });
-  for (const p of pics) copyFileSync(path.join(TEX, p.png), path.join(NEW, p.png));
-  writeFileSync(path.join(NEW, 'knifefx.json'), JSON.stringify({ version: 1, made: new Date().toISOString(), s2v: s2vVersion, group: GROUP, from: DECALGROUPS, materials: read, pictures: pics }, null, 1));
+  for (const p of pics) { copyFileSync(path.join(TEX, p.png), path.join(NEW, p.png)); copyFileSync(path.join(TEX, p.normalPng), path.join(NEW, p.normalPng)); }
+  writeFileSync(path.join(NEW, 'knifefx.json'), JSON.stringify({ version: 2, made: new Date().toISOString(), s2v: s2vVersion, group: GROUP, from: DECALGROUPS, materials: read, pictures: pics }, null, 1));
   rmSync(DST, { recursive: true, force: true }); renameSync(NEW, DST);
   // the manifest: read again right before writing (other importers may have written it meanwhile), written through a temp file
-  const man = JSON.parse(readFileSync(manP, 'utf8')); man.models ??= {}; man.models.knifefx = { scuffs: pics.map(p => 'knifefx/' + p.png), json: 'knifefx/knifefx.json', from: 'CS2 (this computer): ' + DECALGROUPS + ' ' + GROUP };
+  const man = JSON.parse(readFileSync(manP, 'utf8')); man.models ??= {}; man.models.knifefx = { scuffs: pics.map(p => 'knifefx/' + p.png), normals: pics.map(p => 'knifefx/' + p.normalPng), json: 'knifefx/knifefx.json', from: 'CS2 (this computer): ' + DECALGROUPS + ' ' + GROUP };
   man.hash = (Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).slice(0, 12);
   const tmp = manP + '.knifefx-tmp'; writeFileSync(tmp, JSON.stringify(man, null, 1)); renameSync(tmp, manP);
-  console.log(`→ ${DST}: ${pics.map(p => p.png).join(', ')}, knifefx.json · manifest models.knifefx · backup ${bak}`);
+  console.log(`→ ${DST}: ${pics.map(p => p.png + ' + ' + p.normalPng).join(', ')}, knifefx.json · manifest models.knifefx · backup ${bak}`);
   for (const r of read) console.log(' ', r.vmat, 'p', r.p, 'w', r.w, 'h', r.h, 'var', r.wVar, r.hVar, r.color);
 }

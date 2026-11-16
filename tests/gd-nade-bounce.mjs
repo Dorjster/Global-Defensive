@@ -45,9 +45,19 @@ const fly = (g, s, dt = NADE_DT, bodies = null) => { for (let i = 0; i < s && !g
 // 2 · one full reflection a tick: into the corner of the wall and the floor at once, the first tick reflects it off one
 //     (0.45 of its speed) and only pushes it out of the other; the next tick reflects that one too (0.45 × 0.45). (v53:
 //     'every touch reflects' took both in one tick, and the old 'a second touch slides' took away its run into the floor.)
+const PADK = 1.5 - Math.SQRT1_2;   // (b13: the floor half leaves at 45° over 310 u/s — the padding, 2b)
 { const g = { x: 100 - R - .02, y: R + .02, z: 0, vx: 200, vy: -200, vz: 0, grav: 1e-9, still: 0 }, v0 = Math.hypot(200, 200); stepNade(g, boxes, bounds, NADE_DT);
   const s1 = Math.hypot(g.vx, g.vy), one = (g.vx < 0) !== (g.vy > 0); stepNade(g, boxes, bounds, NADE_DT); const s2 = Math.hypot(g.vx, g.vy);
-  check('a wall and the floor touched in one tick: one reflection a half tick (b12: CS2\'s 1/128 s substeps) — both in the tick\'s two halves (0.45 × 0.45), nothing more after', g.vx < 0 && g.vy > 0 && near(s1, v0 * BOUNCE * BOUNCE, v0 * BOUNCE * BOUNCE * .03) && near(s2, s1, s1 * .01), f2(s1) + ' then ' + f2(s2) + ' of ' + f2(v0)); }
+  check('a wall and the floor touched in one tick: one reflection a half tick (b12: CS2\'s 1/128 s substeps) — both in the tick\'s two halves (0.45 × 0.45), nothing more after', g.vx < 0 && g.vy > 0 && near(s1, v0 * BOUNCE * BOUNCE * PADK, v0 * BOUNCE * BOUNCE * PADK * .03) && near(s2, s1, s1 * .01), f2(s1) + ' then ' + f2(s2) + ' of ' + f2(v0) + ' (× ' + PADK.toFixed(3) + ': the floor padding, 2b)'); }
+// 2b · b13 (lineups review): CS:GO's floor padding (arena-nades.js bounce) — a floor bounce leaving over 96000 u²/s² (≈ 310 u/s)
+//     within 60° of the normal (along > 0.5) is scaled again by 1.5 − along; a slower one, a shallow one (along ≤ 0.5) and
+//     a wall's are not. (Fixture: 154 → 251 of the 297 public smokes within 32 HU.)
+{ const hit = (vx, vy) => { const g = { x: -300, y: R + .01, z: 0, vx: vx * HU, vy: vy * HU, vz: 0, grav: 1e-9, still: 0 }; for (let i = 0; i < 3 && g.vy <= 0; i++) stepNade(g, boxes, bounds, NADE_DT); return [g.vx / HU, g.vy / HU]; };
+  const st = hit(0, -1000), sl = hit(0, -600), sh = hit(1000, -400), al = 400 / Math.hypot(1000, 400);
+  const w = { x: 100 - R - .02, y: 150, z: 0, vx: 1000 * HU, vy: 0, vz: 0, grav: 1e-9, still: 0 }; stepNade(w, boxes, bounds, NADE_DT); stepNade(w, boxes, bounds, NADE_DT);
+  check('a fast steep floor bounce is padded (CS:GO: speed² > 96000, along > 0.5 → × (1.5 − along)); a slow one, a shallow one and a wall\'s are not',
+    near(st[1], 1000 * BOUNCE * .5, 1) && near(sl[1], 600 * BOUNCE, 1) && al < .5 && near(Math.hypot(sh[0], sh[1]), Math.hypot(1000, 400) * BOUNCE, 2) && near(-w.vx / HU, 1000 * BOUNCE, 1),
+    `straight 1000 → ${st[1].toFixed(1)} (450 × 0.5), 600 → ${sl[1].toFixed(1)}, shallow ${Math.hypot(...sh).toFixed(1)} of ${(Math.hypot(1000, 400) * BOUNCE).toFixed(1)}, wall ${(-w.vx / HU).toFixed(1)}`); }
 // 3 · the roll: sliding along the floor at 300 u/s, gravity brings it back onto the floor each tick and each tick's touch
 //     costs 55 % — 300 → 135 → 61 → 27 u/s: at rest on the 3rd tick, one reflection a tick, a few units on (Source: 3
 //     ticks, ~8 units at the speed before each touch; ours moves at the reflected speed after the touch inside a tick).

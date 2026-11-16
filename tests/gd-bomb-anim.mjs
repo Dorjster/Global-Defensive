@@ -80,8 +80,8 @@ const frames = (P, sec, feed = null) => { for (let left = sec * 1000; left > 1e-
   frames(P, .1, feed); const midHide = P.viewShown; frames(P, .3, feed);
   ok('defusing: the weapon is lowered and then not drawn (CS2 holsters it)', P.bombAct === 'defuse' && P.viewShown === false && midHide !== false, P.viewShown);
   const s0 = P.shots; P.press(true); frames(P, .2, feed); P.press(false); ok('…no shot while defusing (the trigger held)', P.shots === s0 && P.bombAct === 'defuse', P.shots + ' ' + s0);
-  r.defuse = null; frames(P, .05, feed); ok('the defuse ends: the weapon is drawn again (its deploy)', P.viewShown && P.bombAct === null && s.clipNow === 'draw', s.clipNow);
-  frames(P, 1.2, feed); const s1 = P.shots; P.press(true); frames(P, .05, feed); P.press(false); ok('…and shoots again once drawn (the check above is not vacuous)', P.shots > s1, P.shots + ' ' + s1);
+  r.defuse = null; frames(P, .05, feed); ok('the defuse ends: the lowered weapon comes back up — no deploy (b13 plantdefuse: CS2 1.41.1.3 lowers it, it never left the hands)', P.viewShown && P.bombAct === null && s.clipNow !== 'draw' && P.drawing, s.clipNow);
+  frames(P, .15, feed); const s1 = P.shots; P.press(true); frames(P, .05, feed); P.press(false); ok('…and shoots again 150 ms after the defuse, not after a full deploy (the check above is not vacuous)', P.shots > s1, P.shots + ' ' + s1);
   frames(P, .3, feed); r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .4, feed); ok('…no reload while defusing (R with rounds spent: the weapon is holstered)', P.reload() === false && P.bombAct === 'defuse');
   r.defuse = null; frames(P, 1.2, feed); ok('…and R reloads again once the defuse ends (the check above is not vacuous)', P.reload() === true);
   F.setAuthoredForTest('ak', null); B.resetBombAnim(); }

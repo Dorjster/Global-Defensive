@@ -63,7 +63,7 @@ for (const sp of Object.values(spots)) {
   await host.evaluate(s => { __infra.lab.look(s.x, s.z, s.tx, s.ty, s.tz, s.y); }, sp);
   await guest.evaluate(s => { const bx = s.x - s.dx * 30, bz = s.z - s.dz * 30; __infra.lab.look(bx + s.dz * 4, bz - s.dx * 4, s.tx, s.ty, s.tz, s.y); }, sp);   // (the onlooker: 30 units behind, a little aside, looking at the spot)
   await host.waitForTimeout(700); if (await host.evaluate(() => __infra.lab.pistol.current?.kind !== 'knife')) { await host.evaluate(() => __infra.lab.pistol.equip('knife')); await host.waitForTimeout(1300); }
-  await take(host); await take(guest); const g0 = await guest.evaluate(() => __gdKnifeFx.stats.remote), m0 = await host.evaluate(() => __gdKnifeFx.stats.local);
+  await take(host); await take(guest); const g0 = await guest.evaluate(() => __gdKnifeFx.stats.remote), m0 = await host.evaluate(() => __gdKnifeFx.stats.local), hc0 = await host.evaluate(() => { const s = __gdKnifeFx.stats; return { c: s.cuts, k: s.skipped }; }), gc0 = await guest.evaluate(() => { const s = __gdKnifeFx.stats; return { c: s.cuts, k: s.skipped }; });   // (b13 review: this hit's own mark / fit-skip on each computer)
   await host.mouse.move(480, 300); await host.mouse.down(); await host.mouse.up();
   await host.waitForTimeout(130); const f1 = await shot(host, `host-${sp.kind}-130ms.png`);
   await guest.waitForFunction(r0 => __gdKnifeFx.stats.remote > r0, g0, { timeout: 3000 }).catch(() => {}); await guest.waitForTimeout(140); const f2 = await shot(guest, `guest-${sp.kind}.png`);
@@ -71,7 +71,8 @@ for (const sp of Object.values(spots)) {
   const hs = await take(host), gs = await take(guest), hst = await host.evaluate(() => __gdKnifeFx.stats), gst = await guest.evaluate(() => __gdKnifeFx.stats);
   const fam = await host.evaluate(async m => (await import('/gd-sounds.js')).impactFamily(m), sp.mat);
   rows[sp.kind] = { sp, hs, gs, host: hst, guest: gst, fam }; sheet.push(f1, f2, f3);
-  check(`[${sp.kind} · ${sp.mat}] the swinger: HitWall (yours) and ${'impact.' + fam} at the hit, the mark${sp.mover ? ' (a mover: none)' : ''}`, hst.local === m0 + 1 && hs.some(e => e.id === 'knife.hitwall' && e.src === 'me') && hs.some(e => e.id === 'impact.' + fam) && (sp.mover || hst.marks > 0), JSON.stringify({ hs, last: hst.last, marks: hst.marks }));
+  check(`[${sp.kind} · ${sp.mat}] the swinger: HitWall (yours) and ${'impact.' + fam} at the hit, the mark${sp.mover ? ' (a mover: none)' : ''}`, hst.local === m0 + 1 && hs.some(e => e.id === 'knife.hitwall' && e.src === 'me') && hs.some(e => e.id === 'impact.' + fam) && (sp.mover || hst.cuts - hc0.c + hst.skipped - hc0.k === 1), JSON.stringify({ hs, last: hst.last, marks: hst.marks, cut: hst.cuts - hc0.c, skipped: hst.skipped - hc0.k, fit: hst.lastCut }));
+  if (!sp.mover) check(`[${sp.kind}] the onlooker fits the host's mark the same way (b13 knifedecal: a mark on both or, on a see-through face, on neither)`, gst.cuts - gc0.c === hst.cuts - hc0.c && gst.skipped - gc0.k === hst.skipped - hc0.k && (gst.cuts - gc0.c === 0 || JSON.stringify(gst.lastCut?.crop) === JSON.stringify(hst.lastCut?.crop)), JSON.stringify({ host: [hst.cuts - hc0.c, hst.skipped - hc0.k, hst.lastCut?.crop], guest: [gst.cuts - gc0.c, gst.skipped - gc0.k, gst.lastCut?.crop] }));
   check(`[${sp.kind}] the onlooker (≈30 units away) gets the host's record: HitWall at the swinger, the impact at the hit`, gst.remote === g0 + 1 && gs.some(e => e.id === 'knife.hitwall' && e.src === 'host' && e.gain > 0) && gs.some(e => e.id === 'impact.' + fam), JSON.stringify(gs));
 }
 // A stab on the guest (front), then a swing at the air.

@@ -115,7 +115,8 @@ const inPane = (x, y, z) => { for (const i of paneGrid.get(Math.floor(x / 64) + 
 // Ladders: CS2 marks them in the collision ('ladder'): not solid — a climbing volume round each (below).
 const isLadder = m => /ladder/.test(m.name), isSky = m => /physics_sky/.test(m.name);
 // Players: everything but grenade clips and ladders; grenades: everything but player clips, ladders and the sky (a high
-// lob comes back down) — fences and grates stop them too (they only let bullets through).
+// lob comes back down) — fences and grates stop them too (they only let bullets through) — and, b13, but what CS2's
+// collision attributes keep thrown grenades out of (csgo_railing, default_grenade_throw_exclude: nade_mesh.py).
 // (and neither takes the triangles CS2 makes not solid to it: collision attributes, above)
 const players = join([...meshes.filter(m => !/grenadeclip/.test(m.name) && !isLadder(m)).map(m => without(m, NOPLAYER)), ...solidEnts.filter(m => !/grenadeclip/.test(m.name))]);
 const nades = join([...meshes.filter(m => !/playerclip/.test(m.name) && !isLadder(m) && !isSky(m)).map(m => without(m, NOGRENADE)), ...solidEnts.filter(m => !/playerclip/.test(m.name))]);
@@ -126,11 +127,14 @@ const nades = join([...meshes.filter(m => !/playerclip/.test(m.name) && !isLadde
 // unless they let bullets through (grenade clips, fences, grates, glass).
 function nadeMeshSoup() { const f = path.join(dir, 'nade_mesh.bin'); if (!existsSync(f)) return null; const b = readFileSync(f), world = new Float32Array(b.buffer, b.byteOffset, b.length >> 2), ents = solidEnts.filter(m => !/playerclip/.test(m.name));
   const meta = existsSync(f + '.json') ? JSON.parse(readFileSync(f + '.json', 'utf8')) : {}, wt = world.length / 9, nt = wt + ents.reduce((n, m) => n + m.idx.length / 3, 0);
-  const soup = new Float32Array(nt * 9), sight = new Uint8Array(nt); soup.set(world); sight.fill(1, 0, Number.isFinite(meta.sight) ? meta.sight : wt); let o = world.length, t = wt;
+  // (b13: nade_mesh.bin's last 'sightOnly' triangles stop sight but are no surface to a thrown grenade — CS2's collision
+  // attribute excluding csgo_thrown_grenade on an opaque surface, scripts/collision_properties.txt: sight 2, nade-mesh.js)
+  const so = Number.isFinite(meta.sightOnly) ? Math.min(wt, meta.sightOnly) : 0, sightOf = k => k < (Number.isFinite(meta.sight) ? meta.sight : wt) ? 1 : k >= wt - so ? 2 : 0;
+  const soup = new Float32Array(nt * 9), sight = new Uint8Array(nt); soup.set(world); for (let k = 0; k < wt; k++) sight[k] = sightOf(k); let o = world.length, t = wt;
   // (the panes' own triangles out: a grenade flies through a broken window — till then the pane's box stops it, and breaks)
   // (a triangle wholly in a pane's box: the merged mesh's big wall triangles run past it and stay)
   if (glassPanes.length) { let w = 0; const ws = Number.isFinite(meta.sight) ? meta.sight : wt; for (let k = 0; k < wt; k++) { const b = k * 9;
-      if (inPane(world[b], world[b + 1], world[b + 2]) && inPane(world[b + 3], world[b + 4], world[b + 5]) && inPane(world[b + 6], world[b + 7], world[b + 8])) continue; soup.copyWithin(w * 9, b, b + 9); sight[w] = k < ws ? 1 : 0; w++; } console.log(`  grenade mesh: ${wt - w} pane triangles out`); o = w * 9; t = w; }
+      if (inPane(world[b], world[b + 1], world[b + 2]) && inPane(world[b + 3], world[b + 4], world[b + 5]) && inPane(world[b + 6], world[b + 7], world[b + 8])) continue; soup.copyWithin(w * 9, b, b + 9); sight[w] = sightOf(k); w++; } console.log(`  grenade mesh: ${wt - w} pane triangles out`); o = w * 9; t = w; }
   for (const m of ents) { const see = /npcclip|passbullets|grenadeclip|navclip|window_glass|_glass\b|^physics_group_glass/.test(m.name) ? 0 : 1; for (let k = 0; k < m.idx.length; k++) { const v = m.idx[k] * 3; soup[o++] = m.pos[v]; soup[o++] = m.pos[v + 1]; soup[o++] = m.pos[v + 2]; } sight.fill(see, t, t + m.idx.length / 3); t += m.idx.length / 3; }
   return { soup: soup.subarray(0, o), sight: sight.subarray(0, t) }; }
 if (process.env.HEADER_ONLY) { const target = path.join(outDir, id + '.bsp'); if (!existsSync(target)) { console.log('needs ' + target); process.exit(1); }

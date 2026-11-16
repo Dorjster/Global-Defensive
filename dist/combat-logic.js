@@ -19,7 +19,8 @@ import { ARENA } from './facility-layout.js';
 import { smokeBlocks } from './arena-nades.js';
 import { KNIFE_IDS } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)   /* kill-feed mark: shot through smoke (only used at call time: no load-order issue) */
 import { checkKnifeFx, pushKnifeFx } from './gd-knife-fx.js';   // (b12 knife: a knife's hit on the world — the record everyone draws)
-import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js';   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
+import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js';
+import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: a defuser fires nothing — CS2)   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
 
 const key = name => String(name || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 const state = game => game.combat ??= { hp: {}, down: {}, kills: {}, deaths: {}, last: {}, respawns: {}, feed: [] };
@@ -294,6 +295,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   if (a?.type !== 'hit') throw Error('Unknown combat action');
   const wpn = weaponById(a.weapon); if (!wpn || !ownedWeapons(game, name).includes(wpn.id)) throw Error('You do not own that weapon');
   if (isDown(game, name, now)) throw Error('You are knocked out');
+  { const no = bombActRefusal(game.combat?.d?.round, name, now, 'shoot'); if (no) throw Error(no); }   // (b13 plantdefuse: CS2 — no shot, slash or Zeus while defusing)
   const target = players.find(p => p.id === a.target), tk = key(target?.name);
   if (!target || target.id === actor || tk === me) throw Error('No target');
   if (isDown(game, target.name, now)) return 'Already down';

@@ -52,5 +52,7 @@ export function createClipChannel(sound = fire) {
 }
 // Someone else's (another player's, a bot's): the clip's sounds where they stand, each while still() holds (a reload
 // cut short leaves no stage behind). src: who (CS2's per-source limits).
-export function playClipAt(set, clip, ms, at, still = () => true, src = null) { const c = readyClip(set, clip); if (!c) return false; const k = ms > 0 ? ms / 1000 / c.dur : 1, where = at ? { x: at.x, y: at.y, z: at.z } : null;
-  for (const e of c.ev) setTimeout(() => { if (still()) fire(e, where, set, src, clip); }, e[0] * k * 1000); return true; }
+// (b13 nadesound) skip (ms): the clip already this far along when it is heard here — someone's throw seen a round trip
+// late: its sounds still to come keep their moments, those already past play at once.
+export function playClipAt(set, clip, ms, at, still = () => true, src = null, skip = 0) { const c = readyClip(set, clip); if (!c) return false; const k = ms > 0 ? ms / 1000 / c.dur : 1, where = at ? { x: at.x, y: at.y, z: at.z } : null, sk = Math.max(0, +skip || 0);
+  for (const e of c.ev) setTimeout(() => { if (still()) fire(e, where, set, src, clip); }, Math.max(0, e[0] * k * 1000 - sk)); return true; }

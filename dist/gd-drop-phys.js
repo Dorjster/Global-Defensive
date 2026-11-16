@@ -46,7 +46,7 @@ export function dropToss(p, run = true) {
   if (!(L > 1e-6)) { dx = -Math.sin(yaw); dy = 0; dz = -Math.cos(yaw); L = 1; }
   dx /= L; dy /= L; dz /= L;
   const ex = +p.x || 0, ey = Number.isFinite(+p.y) ? +p.y : 9.7, ez = +p.z || 0, sy = ey - DROP.below, cy = ey - DROP.centre;
-  const tx = ex + dx * DROP.ahead, ty = cy + dy * DROP.ahead, tz = ez + dz * DROP.ahead, v = { vx: 0, vy: 0, vz: 0 };
+  const ah = typeof p.ahead === 'number' && Number.isFinite(p.ahead) ? p.ahead : DROP.ahead, tx = ex + dx * ah, ty = cy + dy * ah, tz = ez + dz * ah, v = { vx: 0, vy: 0, vz: 0 };   // (b13: p.ahead 0 — a death drop, CSWeaponDrop(w, false): aimed at the body's middle, no throw of its own)
   checkToss(ex, sy, ez, tx, ty, tz, v);
   if (run) { let rx = fin(p.vx), rz = fin(p.vz), ry = fin(p.vy); if (!Number.isFinite(rx)) rx = 0; if (!Number.isFinite(rz)) rz = 0; if (!Number.isFinite(ry)) ry = 0;
     const h = Math.hypot(rx, rz); if (h > DROP.run) { rx *= DROP.run / h; rz *= DROP.run / h; }

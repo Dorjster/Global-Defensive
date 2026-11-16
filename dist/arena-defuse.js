@@ -14,7 +14,8 @@ import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from '.
 import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
-import { c4Boom } from './gd-c4-blast.js';   // (b9: the bomb's blast record, r.boom)
+import { c4Boom } from './gd-c4-blast.js';
+import { feetOfPose } from './gd-bomb-rules.js';   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
 
 export const JOIN_GRACE_MS = 8000;
 // How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
@@ -335,19 +336,19 @@ export function defuseApply(game, a, name, pose, now, hostPose = null) {
     if (!a.hold) { if (r.plant?.by === k) r.plant = null; return 'Stopped planting'; }
     if (r.phase !== 'live') throw Error('Not now'); if (d.bomb.carrier !== k) throw Error('You don’t have the bomb');
     if (r.plant?.by === k) return 'Planting…';
-    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, (pose.y ?? EYE) - EYE), site, ...anchor(hostPose) }; return 'Planting…';
+    const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : 0), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
     if (!a.hold) { if (r.defuse?.by === k) r.defuse = null; return 'Stopped defusing'; }
     if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
-    if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7 || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || pose.y - EYE - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
+    if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7 || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || feetOfPose(pose) - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
     if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, kit: !!d.kits[k], x: pose.x, z: pose.z, ...anchor(hostPose) }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
   }
   throw Error('Unknown defuse action');
 }
 const anchor = hp => hp && Number.isFinite(hp.x) && Number.isFinite(hp.z) ? { hx: hp.x, hz: hp.z } : {};   // (the host's copy at the start: ACT_TOL)
 export function siteAt(game, pose) { if (!pose) return null; const m = map(game);
-  if (m.nav) { const feet = Number.isFinite(pose.y) ? pose.y - EYE : m.nav.floorAt(pose.x - ARENA.cx, pose.z - ARENA.cz); return m.nav.site(pose.x - ARENA.cx, pose.z - ARENA.cz, feet); }   // classic maps: the real site area, on your floor (pose.y = eye height)
+  if (m.nav) { const feet = Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : m.nav.floorAt(pose.x - ARENA.cx, pose.z - ARENA.cz); return m.nav.site(pose.x - ARENA.cx, pose.z - ARENA.cz, feet); }   // classic maps: the real site area, on your floor (pose.y = eye height)
   for (const [s, [x, z, r]] of Object.entries(m.sites)) if (Math.hypot(pose.x - ARENA.cx - x, pose.z - ARENA.cz - z) < r) return s; return null; }
 
 // Host tick: round clock, plant / defuse timers, the explosion, win checks, round changes. `hurtAll(x, z, y, dmg, radius)`
@@ -364,7 +365,7 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
     if (r.phase !== 'freeze' && r.phase !== 'warmup' && !(r.phase === 'live' && now - r.at < JOIN_GRACE_MS)) (C.down ??= {})[mem.k] = { until: 4e15, by: '', weapon: 'joined mid-round' };   // watch until the next round (the first seconds of a round still spawn you: nobody can have met yet)
     else { const at = freeSpot(game, players, t, mem.k); if (mem.bot) { mem.bot.x = at.x; mem.bot.z = at.z; mem.bot.y = spotY(map(game), at); } else (C.spawnTo ??= {})[mem.k] = { at: now, i: t === 'ct' ? map(game).t.length : 0, x: at.x, z: at.z, ...(at.y !== undefined ? { y: at.y } : {}) }; } }
   // Someone on the Terrorist side always has the bomb during the freeze (e.g. the first players just joined).
-  if (r.phase === 'freeze' && !d.bomb.carrier) { const ts = members(game, players).filter(x => d.teams[x.k] === 't'); if (ts.length) { d.bomb.carrier = ts[Math.floor(Math.random() * ts.length)].k; changed = true; } }
+  if (r.phase === 'freeze' && !d.bomb.carrier && !(game.combat.ground || []).some(it => it.item === 'c4')) { const ts = members(game, players).filter(x => d.teams[x.k] === 't');   /* (b13 GUN DROP: not while a dropped C4 lies on the ground — a bomb dropped in the freeze stays the one bomb) */ if (ts.length) { d.bomb.carrier = ts[Math.floor(Math.random() * ts.length)].k; changed = true; } }
   if (r.phase === 'warmup') { for (const [k, dn] of Object.entries(C.down || {})) if (d.teams[k] !== 'spec' && now - (dn.at || 0) > 3000 && dn.until > now) { const t = d.teams[k], at = freeSpot(game, players, t, k), b = game.arena.bots.find(x => key(x.name) === k); delete C.down[k]; C.hp[k] = MAX_HP; if (b) { b.x = at.x; b.z = at.z; b.y = spotY(map(game), at); } else C.spawnTo[k] = { at: now, x: at.x, z: at.z, ...(at.y !== undefined ? { y: at.y } : {}) }; changed = true; } return changed; }   // warmup: back after 3 s
   if (d.matchOver) return false;   // the next match (same map or the host's next one) starts in arena-logic.js rematch: one full reset for every new match
   // Round 1 on a map just changed to waits for the people still loading it (a CS2 map file takes seconds to fetch and build;

@@ -18,7 +18,7 @@
 // Writes <out>/perf-<label>-<view>.json.
 //   node tests/browser/gd-perf-stress.mjs <repo> <out> [label=run] [server=<dir with lan/server.mjs>] [modes=stress,transitions]
 //        [views=1920x1080@1,1470x956@2] [secs=75] [soakMin=10] [rematches=5] [throttle=1] [map=auto] [preset=High]
-//        [headless=0] [gate=1] [profile=0] [budget=<pixels: simulate a weak GPU's pixel budget>]
+//        [headless=0] [gate=1] [profile=0] [budget=<pixels: simulate a weak GPU's pixel budget>] [fires=1|2: molotovs / incendiaries thrown each round]
 //   Weak Windows laptop emulation (package W; the gates above apply to the plain run only, these print a "laptop" verdict):
 //        [throttle=2.5|3|4]  CDP CPU throttle: an i5-11th-gen's main thread (≈0.5–0.6× an M3 core + ANGLE/D3D11 overhead ≈ 2.5×)
 //        [angle=swiftshader] Chrome's software GL (a far weaker GPU than any laptop: relative numbers only)
@@ -70,7 +70,7 @@ async function runView(view) {
   const loadMs = Date.now() - tLoad; await p.waitForTimeout(1500);
   const act = a => p.evaluate(a => Promise.resolve(__infra.lab.lan.act({ type: 'arena', action: a })).then(r => r?.error ? 'ERR ' + r.error : (r?.message || r?.result || 'ok')).catch(e => 'ERR ' + e), a);
   // $16 000 every round and a 2 s freeze (applies from the next match: the host's rematch starts it — a transition too)
-  console.log('rules', await act({ type: 'settings', rules: { start: 16000 }, freeze: +(O.freeze || 2) }));   // (freeze=<s>: a longer freeze — a real match's 15 s: the dynamic resolution's quiet moment needs 3 s)
+  console.log('rules', await act({ type: 'settings', rules: { start: 16000 }, freeze: O.freeze != null && O.freeze !== '' ? +O.freeze : 2 }))   // (b13 review: freeze=0 is honoured — it used to fall back to 2);   // (freeze=<s>: a longer freeze — a real match's 15 s: the dynamic resolution's quiet moment needs 3 s)
   console.log('restart', await act({ type: 'restart' }));
   await p.waitForFunction(() => { const d = __infra.lab.world.operations.game.combat?.d; return d?.round && d.money?.perf >= 10000; }, null, { timeout: 60000 }).catch(() => console.log('WARN money not raised'));
   await p.evaluate(() => { __infra.lab.campaignUI?.close?.(); __infra.lab.arenaUI?.buy?.(false); });
@@ -106,13 +106,13 @@ async function runView(view) {
 
   // ── the scripted fight ──
   const S = () => p.evaluate(() => { const g = __infra.lab.world.operations.game, d = g.combat?.d, me = 'perf', P = __infra.camera.position; return { menu: document.getElementById('gd-menu')?.hidden === false || document.getElementById('ar-buy')?.hidden === false, ammo: __infra.lab.pistol?.current?.id, phase: d?.round?.phase, n: d?.n, team: d?.teams?.[me], money: d?.money?.[me], alive: !((g.combat?.down?.[me]?.until || 0) > (__infra.lab.lan.hostNow?.() ?? Date.now())) && !!__infra.lab.arenaScene?.inArena(P.z), smokes: (g.combat?.nades || []).filter(n => n.kind === 'smoke' && n.phase === 'smoke').length, fires: (g.combat?.nades || []).filter(n => /molotov|incendiary/.test(n.kind)).length, ground: (g.combat?.ground || g.arena?.ground || []).length }; });
-  const throwAll = () => p.evaluate(async () => { const L = __infra.lab, cam = __infra.camera, d = cam.getWorldDirection(new (cam.position.constructor)()), team = L.world.operations.game.combat?.d?.teams?.perf, out = [];
+  const throwAll = () => p.evaluate(async FIRES => { const L = __infra.lab, cam = __infra.camera, d = cam.getWorldDirection(new (cam.position.constructor)()), team = L.world.operations.game.combat?.d?.teams?.perf, out = [];
     const act = a => Promise.resolve(L.lan.act({ type: 'arena', action: a })).then(r => r?.error || r?.message || 'ok').catch(e => String(e));
     const yaw = Math.atan2(d.x, d.z), fire = team === 'ct' ? 'incendiary' : 'molotov';
-    for (const [kind, off, str] of [['smoke', -.18, 'short'], ['smoke', 0, 'long'], ['smoke', .18, 'short'], [fire, .3, 'short'], ['flash', -.4, 'long'], ['he', .45, 'long']]) {
+    for (const [kind, off, str] of [['smoke', -.18, 'short'], ['smoke', 0, 'long'], ['smoke', .18, 'short'], [fire, .3, 'short'], ...(FIRES > 1 ? [[fire, -.3, 'long']] : []), ['flash', -.4, 'long'], ['he', .45, 'long']]) {   // (fires=2: a second molotov / incendiary burning beside the first — b13 integrate)
       if (kind !== 'smoke' || out.length) out.push(kind + ':' + await act({ type: 'buy-nade', kind })); else out.push(kind + ':' + await act({ type: 'buy-nade', kind }));
       const a = yaw + off; out.push(await act({ type: 'throw', kind, x: cam.position.x, y: cam.position.y, z: cam.position.z, dx: Math.sin(a) * .9, dy: .25, dz: Math.cos(a) * .9, strength: str })); await new Promise(r => setTimeout(r, 160)); }
-    return out.map(s => String(s).slice(0, 40)).join(' | '); });
+    return out.map(s => String(s).slice(0, 40)).join(' | '); }, Math.max(1, +O.fires || 1));
   const buyGun = () => p.evaluate(async () => { const L = __infra.lab, team = L.world.operations.game.combat?.d?.teams?.perf; const r = await Promise.resolve(L.lan.act({ type: 'arena', action: { type: 'buy', primary: team === 'ct' ? 'm4' : 'ak' } })).catch(e => ({ error: String(e) })); await Promise.resolve(L.lan.act({ type: 'arena', action: { type: 'buy-armor', kind: 'helmet' } })).catch(() => {}); return r?.error || 'ok'; });
   let roundN = -1, threw = false, bought = false, liveAt = 0, downAt = 0, strafe = 0, lastRestart = 0, rounds = 0, notes = [];
   async function fight(ms, onSecond) {

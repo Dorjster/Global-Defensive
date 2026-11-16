@@ -27,6 +27,8 @@ export const CS2_GUN = { pistol: 'Glock', usps: 'USP', p250: 'P250', fiveseven: 
 // (suppressed: their own events — the USP-S and M4A1-S fitted, the MP5-SD is suppressed itself — with no distant layer)
 const FIRE_EV = { usps: 'Weapon_USP.SilencedShot', m4s: 'Weapon_M4A1.Silenced' }, NO_FAR = { usps: 1, m4s: 1, smg: 1 };
 export const NADE_CS2 = { he: 'HEGrenade', flash: 'Flashbang', smoke: 'SmokeGrenade', decoy: 'Decoy', molotov: 'Molotov', incendiary: 'IncGrenade' };
+// (b13 nadesound: CS2's child events — the throws that carry Grenade.Throw.Gear, the bounces that carry a second layer; below)
+export const NADE_THROW_GEAR = new Set(['he', 'smoke', 'incendiary']), NADE_BOUNCE_CHILD = { smoke: 'nade.smoke.bounce.can', incendiary: 'nade.incendiary.bounce.m' };
 // Surfaces (arena-scene surfaceAt / map-light SURFACES) → CS2's footstep material; a bullets' box material → CS2's
 // bullet-impact family.
 export const STEP_CS2 = { concrete: 'Concrete', metal: 'SolidMetal', wood: 'Wood', grass: 'Grass', carpet: 'Carpet' };
@@ -110,9 +112,28 @@ E('knife.slash', 'Weapon_Knife.Slash', take('slash'), { clip: 'light', pv: .7, p
 E('knife.hit', 'Weapon_Knife.Hit', take('stab'), { pv: .8 }); E('knife.stab', 'Weapon_Knife.Stab', take('stab'), { pv: 1, prate: .9 }); E('knife.hitwall', 'Weapon_Knife.HitWall', take('wall'), { pv: .5 });
 E('knife.inspect', null, [], { clip: 'inspect' });
 for (const [k, P] of Object.entries(NADE_CS2)) {
-  E(`nade.${k}.draw`, P + '.Draw', [], { clip: 'draw' }); E(`nade.${k}.pin`, k === 'molotov' ? 'Molotov.PreThrow' : P + '.PullPin', take('pin'), { clip: 'prime', pv: .8 });
-  E(`nade.${k}.throw`, P + '.Throw', [], { clip: 'throw', syn: 'whoosh' });
-  E(`nade.${k}.bounce`, k === 'decoy' ? 'Grenade.ImpactHard' : P + '.Bounce', take('bounce'), { mix: 'impact', pr: 1, pv: .6, prate: k === 'molotov' ? .8 : 1 }); }
+  E(`nade.${k}.draw`, P + '.Draw', [], { clip: 'draw' }); E(`nade.${k}.pin`, k === 'molotov' ? 'Molotov.PreThrow' : P + '.PullPin', take('pin'), { clip: 'prime', pv: .8, ...(k !== 'molotov' ? { with: 'nade.gear.pullpin' } : {}) });   // (b13 nadesound review: every <Nade>.PullPin's child Grenade.PullPin.Gear — FILES, enable_child_events; Molotov.PreThrow has none)
+  E(`nade.${k}.throw`, P + '.Throw', [], { clip: 'throw', syn: 'whoosh', ...(NADE_THROW_GEAR.has(k) ? { with: 'nade.gear.throw' } : {}) });
+  E(`nade.${k}.bounce`, k === 'decoy' ? 'Flashbang.Bounce' : P + '.Bounce', take('bounce'), { mix: 'impact', pr: 1, pv: .6, prate: k === 'molotov' ? .8 : 1, ...(NADE_BOUNCE_CHILD[k] ? { with: NADE_BOUNCE_CHILD[k] } : {}) }); }
+// (b13 nadesound) The grenade's own throw, not a gun's: each first-person clip sound of a grenade set goes through ITS CS2
+// event (gdClip → nadeClipEvent) — the pin its .PullPin, the throw its .Throw (HEGrenade.Throw's delay 0.1 and its child
+// Grenade.Throw.Gear), the arm's foley Grenade.PreThrow.Gear (overhand, 0.5, position_offset 60) / Grenade.ThrowUnder.Gear
+// (underhand, 0.3), the draw's Draw.Gear (0.03, not broadcast) — FILES: the clips' CNmSoundEvents (animation/anims/
+// viewmodel/grenade/*/throw_overhand_*.vnmclip: Grenade.PreThrow.Gear at 0, <Nade>.Throw at 0.087 of 0.767 s; underhand:
+// Grenade.ThrowUnder.Gear) and game_sounds_weapons.vsndevts (HEGrenade / SmokeGrenade / IncGrenade.Throw: enable_child_events,
+// soundevent_01 Grenade.Throw.Gear 0.2; Flashbang / Decoy / Molotov.Throw: none). Bounces: SmokeGrenade.Bounce's child
+// SmokeGrenade.Bounce_Can (can_01/02, 1.0) and IncGrenade.Bounce's IncGrenade.Bounce_M (inc_grenade_bounce_m, 1.0) with
+// them (FILES); the decoy has no bounce event of its own in CS2's files — its projectile's BounceSound is Flashbang.Bounce
+// (SDK: cstrike15 decoy_projectile.cpp, as remembered — the decoy and the flash tink alike), no longer the dropped-weapon
+// physics impact Grenade.ImpactHard (a grenade ITEM's surfaceprop sound, game_sounds_physics: the "gun drop" clatter).
+E('nade.gear.prethrow', 'Grenade.PreThrow.Gear', [], { mix: 'foley', pr: 1 }); E('nade.gear.throwunder', 'Grenade.ThrowUnder.Gear', [], { mix: 'foley', pr: 1 });
+E('nade.gear.throw', 'Grenade.Throw.Gear', [], { mix: 'foley', pr: 0 }); E('nade.gear.draw', 'Draw.Gear', [], { mix: 'foley', pr: 0 }); E('nade.gear.pullpin', 'Grenade.PullPin.Gear', [], { mix: 'foley', pr: 0 });   // (review: the pin's foley, 0.05 pitch 1.1, not broadcast — FILES; the default grenade's (decoy's) pullpin clip also names it at 6/30 s)
+E('nade.smoke.bounce.can', 'SmokeGrenade.Bounce_Can', [], { mix: 'impact', pr: 1 }); E('nade.incendiary.bounce.m', 'IncGrenade.Bounce_M', [], { mix: 'impact', pr: 1 });
+// A grenade set's clip sound (name: its file; clip: 'draw' / 'prime' / 'throw' / 'throwlow') → its own event id, or null.
+const NADE_GEAR_EV = ['nade.gear.prethrow', 'nade.gear.throwunder', 'nade.gear.draw', 'nade.gear.pullpin'];
+export function nadeClipEvent(set, name, clip) { if (!NADE_CS2[set] || typeof name !== 'string') return null; const gear = name.startsWith('fp-gear_') || NADE_GEAR_EV.some(id => RES[id]?.cs2 && RES[id].files.includes(name));   // (the clip's foley takes: CS2's gear_* files)
+  if (clip === 'throw' || clip === 'throwlow') return gear ? (clip === 'throw' ? 'nade.gear.prethrow' : 'nade.gear.throwunder') : `nade.${set}.throw`;
+  if (clip === 'draw') return gear ? 'nade.gear.draw' : `nade.${set}.draw`; if (clip === 'prime') return gear && set !== 'molotov' ? 'nade.gear.pullpin' : `nade.${set}.pin`; return null; }
 E('nade.he.explode', 'BaseGrenade.Explode', take('he'), { mix: 'boom', pr: 3, pv: 1.5, far: 'nade.he.far', with: 'nade.he.effect', wet: 1, syn: 'blast' }); E('nade.he.effect', 'BaseExplosionEffect.Sound', [], { mix: 'boom', pr: 2, layer: 1 }); E('nade.he.far', 'BaseGrenade.ExplodeDistant', take('low'), { mix: 'boom', pr: 2, pv: 1.2, layer: 1 });   // (v53 HITS final: BaseGrenade.Explode's two child events — soundevent_01 = .ExplodeDistant and BaseExplosionEffect.Sound, explo_gas_can_01, game_sounds_weapons.vsndevts 23193 / 23333; that one has no mixgroup: Explosions, ours)
 E('nade.flash.explode', 'Flashbang.Explode', take('flash'), { mix: 'boom', pr: 3, pv: 1.1, prate: 1.35, far: 'nade.flash.far', wet: .6, syn: 'pop' }); E('nade.flash.far', 'Flashbang.ExplodeDistant', [], { mix: 'boom', pr: 2, layer: 1 });
 E('nade.flash.ring', 'Flashbang.Ring.Long', [], { cat: 'own', mix: 'ui', pr: 3, syn: 'ring' });
@@ -139,7 +160,16 @@ E('nade.fire.fade', 'Inferno.FadeOut', [], { mix: 'foley' }); E('nade.fire.out',
 // (steps and landings: CS2's Base.Footstep / Base.Land — reverb_wet 1.0, distance_effect_mix 1.0 / 0.6, the sound 20 HU over the
 // feet: position_offset [0, 0, 20] — STEP_UP)
 for (const [s, M] of Object.entries(STEP_CS2)) { E(`step.${s}`, `CT_${M}.StepLeft`, steps(s), { mix: 'step', pr: 2, pv: .55, wet: 1, dm: 1 }); E(`land.${s}`, `Land_${M}.StepLeft`, take('land'), { mix: 'step', pr: 2, pv: .45, wet: 1, dm: .6 }); }
-E('step.ladder', 'CT_Ladder.StepLeft', steps('metal'), { mix: 'step', pr: 2, pv: .5 }); E('step.ladder.wood', 'CT_Wood_Ladder.StepLeft', steps('wood'), { mix: 'step', pr: 2, pv: .5 });
+E('step.ladder', 'CT_Ladder.StepLeft', steps('metal'), { mix: 'step', pr: 2, pv: .5 });
+// (b13 water: CS2's water — feet in it step as CT_Water.StepLeft (puddle_01…09, distance_effect_mix 0.6), waist deep as
+// ct_wade.StepLeft, land as Land_WaterVol.StepLeft (water_splash_01…03, volume 0.4); going in / out: Water.PlayerEnter /
+// Water.PlayerExit; bullets into it: Water.BulletImpact; a dropped gun, grenade or bomb: Physics.WaterSplash; an HE
+// going off in it: Water.HEGrenade.Splash (delay 0.1) — game_sounds_footsteps / game_sounds_physics.vsndevts)
+E('step.water', 'CT_Water.StepLeft', steps('grass'), { mix: 'step', pr: 2, pv: .5, wet: 1, dm: .6 }); E('step.wade', 'ct_wade.StepLeft', steps('grass'), { mix: 'step', pr: 2, pv: .55, wet: 1, dm: .6 });
+E('land.water', 'Land_WaterVol.StepLeft', take('land'), { mix: 'step', pr: 2, pv: .45, wet: 1, dm: .6 }); E('land.wade', 'Land_WaterVol.StepLeft', take('land'), { mix: 'step', pr: 2, pv: .45, wet: 1, dm: .6 });
+E('water.enter', 'Water.PlayerEnter', take('land'), { mix: 'step', pr: 1, pv: .3 }); E('water.exit', 'Water.PlayerExit', take('land'), { mix: 'step', pr: 1, pv: .25 });
+E('impact.water', 'Water.BulletImpact', take('wall'), { mix: 'impact', pr: 0, pv: .3 }); E('water.splash', 'Physics.WaterSplash', take('bounce'), { mix: 'impact', pv: .45, prate: .6 });
+E('nade.he.water', 'Water.HEGrenade.Splash', [], { mix: 'boom', pr: 2 }); E('nade.water', 'BaseEntity.EnterWater', take('bounce'), { mix: 'impact', pv: .3, prate: .6 });   // (a grenade into water: SDK CBaseEntity::PhysicsCheckWaterTransition) E('step.ladder.wood', 'CT_Wood_Ladder.StepLeft', steps('wood'), { mix: 'step', pr: 2, pv: .5 });
 E('step.gear.ct', 'Gear.CT', [], { mix: 'step', pr: 1, layer: 1 }); E('step.gear.t', 'Gear.T', [], { mix: 'step', pr: 1, layer: 1 }); E('player.jump', 'Default.WalkJump', [], { mix: 'step', pr: 1 });
 for (const [m, cs] of Object.entries({ concrete: 'Concrete', wood: 'Wood', metal: 'SolidMetal', glass: 'Glass', sand: 'Sand', dirt: 'Dirt', plaster: 'drywall', tile: 'Tile', flesh: 'Flesh' }))
   E(`impact.${m}`, cs + '.BulletImpact', take(m === 'flesh' ? 'flesh' : m === 'glass' ? 'glass' : 'wall'), { mix: 'impact', pr: m === 'flesh' ? 1 : 0, pv: m === 'flesh' ? .55 : .35 });
@@ -329,8 +359,8 @@ export function mixGroupOf(e) { const id = e.id;
   if (/^hurt\./.test(id) || id === 'impact.flesh') return e.cat === 'own' ? 'PlayerVictim' : 'PlayerDamage';
   if (/^ui\.(hit|kill)/.test(id)) return 'PlayerAttackerFeedback';
   if (/^bullet\.nearmiss/.test(id)) return 'PlayerDamage';   // (v53 batch 4b: BulletBy.Supersonic.* — CS2's own mixgroup)
-  if (/^(gun\.casing|item\.drop|c4\.drop|world\.(glass\.)?break|nade\.decoy\.bounce|nade\.smoke\.clear)/.test(id)) return 'Physics';
-  if (/^nade\.\w+\.bounce$/.test(id)) return 'Foley';
+  if (/^(gun\.casing|item\.drop|c4\.drop|world\.(glass\.)?break|nade\.smoke\.clear)/.test(id)) return 'Physics';   // (b13: the decoy's bounce is Flashbang.Bounce now — Foley, below)
+  if (/^nade\.\w+\.bounce(\.\w+)?$/.test(id)) return 'Foley';   // (b13: the bounces' child layers too — Bounce_Can / Bounce_M are Foley)
   if (id === 'c4.key') return 'Foley';   // (b12 bombsound: c4.keypressquiet's own mixgroup — vsndevts 23878 — not the bomb's Weapons)
   if (/^world\.door/.test(id)) return 'World';
   if (/^nade\.flash\.ring/.test(id)) return 'Explosions';
@@ -704,6 +734,11 @@ export function gdClip(set, name, vol, rate, at, src = null, clip = null, t = 0)
   at = clipPlace(at, src); CLO.at = at; CLO.name = name; CLO.gain = vol; CLO.rate = rate; CLO.src = src ?? (at ? null : 'me'); CLO.curve = null; CLO.occl = undefined; CLO.fall = 1; CLO.cull = CULL;
   const re = clip === 'reloadempty', ev = clip === 'reload' || re ? reloadTake(name, set, t) : null, L = ev ? reloadLevel(ev, !at, inReloadSilent(set, t, re)) : null;   // (v53 GUNS final: CS2's reload_empty clip takes the reload's levels and curves too)
   if (L) { if (L[0] <= 0) return true; CLO.gain = L[0]; CLO.curve = L[1]; CLO.fall = L[2]; CLO.occl = ev[2]; CLO.cull = L[2] < 1 ? CULL * ev[6] : CULL; }   // (not broadcast: silent to others on purpose — never the caller's fallback)
+  // (b13 nadesound) A grenade's clip sound through its own CS2 event (nadeClipEvent: its curve, delay and child layers) at the
+  // clip's level: gain × the event's level = the clip event's volume (non-abs, so a child layer — Grenade.Throw.Gear — keeps
+  // its own 0.2). Someone else's draw / pin is silent (display_broadcast false: HEGrenade.PullPin, .Draw, Draw.Gear).
+  const ne = L ? null : nadeClipEvent(set, name, clip), nr = ne && RES[ne];
+  if (nr) { if (at && (clip === 'draw' || clip === 'prime') && set !== 'molotov') return true; CLO.abs = false; CLO.gain = vol / (nr.vol || 1); const ok = gdPlay(ne, CLO); CLO.abs = true; return ok; }
   return gdPlay(CLIP_EV(set), CLO); }
 
 // ── On / off (lab.js, every frame: cheap), and decoding ahead (GD-AUD-13): on entering a match the events of grenades,
@@ -717,7 +752,7 @@ let on = false; export const gdOn = () => on;
 // Web Audio's 'inverse' floor heard everywhere.
 export const GD_RANGE = { step: ['linear', 116.6 * HU, 1, 1100 * HU], handling: ['linear', 50.3 * HU, 1, 1100 * HU], gun: ['linear', 175.7 * HU, 1, 2500 * HU], effect: ['linear', 28.3 * HU, 1, 1700 * HU], explosion: ['linear', 231.4 * HU, 1, 2700 * HU], beep: ['linear', 10, 1, 320], plant: ['linear', 8, 1, 330], defuse: ['linear', 5, 1, 140] };
 export function gdAudio(v) { v = !!v; if (v === on) return; on = v; setSoundRoute(on ? ROUTE : null); setRanges(on ? GD_RANGE : null); try { gdFinalStage(on, on ? (ctx ??= audioCtx()) : ctx); } catch {}   /* (v53 HITS: CS2's FinalMixGlue as the last stage while a match is on — spatial-audio.js) */ if (on) { loadGdOverrides().then(() => { if (on) gdPrewarm(); }); } else { gdStopMusic(.3); roundSounds.reset(); } }   // (leaving the match: its music stops, its round memory goes)
-const PREWARM = /^(nade|c4|step|land|impact|item|ui|hurt|player|world|knife|radio|bullet|gun\.(dry|scope|casing|zeus\.(charging|hit|ready|notready)))/;   // (bullet / gun.zeus.*: v53 batch 4b — the crack and the Zeus's hit, meter and charge sounds, anyone's at any moment)   // (radio: only what this computer imported — a couple of voices)
+const PREWARM = /^(nade|c4|step|land|impact|item|water|ui|hurt|player|world|knife|radio|bullet|gun\.(dry|scope|casing|zeus\.(charging|hit|ready|notready)))/;   // (bullet / gun.zeus.*: v53 batch 4b — the crack and the Zeus's hit, meter and charge sounds, anyone's at any moment)   // (radio: only what this computer imported — a couple of voices)
 // (music: only YOUR kit's, and only the tracks the round's end and the next freeze need (wantKit) — a kit decoded is about
 // 60 MB of samples (StartRound 36 s, two StartActions 25 s, BombPlanted 39 s …) and every kit of an import (--kits all,
 // ~100) would be gigabytes; the round's other tracks are asked for at the freeze, long before they play: createRoundSounds.)

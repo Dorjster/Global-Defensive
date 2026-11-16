@@ -361,6 +361,57 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // GD 1.1 Phase 2: a baked material's CS2_NM maps from the loader's material `s` — its normal map (CS2's roughness in its
 // alpha) when it reads the albedo's UVs (vMapUv: the shader samples it there), else the flat stand-in; the map's scale
 // as GLTFLoader set it for a derivative frame (y negated), the roughness factor. (glTF's roughnessMap stays unused.)
+// b13 water — CS2's water shading, cheaply (the owner: "make all maps' water exact as CS2 … but don't make it resource
+// eater"). CS2 draws its water with csgo_water (Anubis's canal and coast) and csgo_water_fancy (Ancient's pools, Nuke's
+// nuke_water): a surface whose ripples come from scrolling normal maps, a Fresnel blend of the reflected sky over the water's
+// own colour seen through it (refraction tinted by its fog colour over its depth), and the sun's sharp highlight. Here, in
+// one pass with no extra target: the ripples as a few travelling waves (and on Medium and up two octaves of noise), the
+// reflection as the map's sky colours, the water's body as CS2's fog / decay colours seen through at a fixed opacity that
+// rises to opaque with the Fresnel term (what lies under shallow water stays visible — a dropped gun on the bed). No screen
+// reflection, refraction distortion, caustics or edge foam (CS2's need depth or extra passes).
+// FILES (materials/*.vmat, the owner's install): anubis_water_canal / _coast: g_vWaterFogColor (0.196 0.369 0.400) /
+// (0.212 0.298 0.357), g_flReflectionAmount 0.9, g_flRefractionAmount 0.8, g_flNormalUvScale 800, g_flBumpStrength 4;
+// hr_aztec_water_shallow: g_vWaterFogColor (0.592 0.490 0.349), g_vWaterDecayColor (0.380 0.502 0.231),
+// g_flFresnelExponent 5, g_flReflectance 0.025, g_flSpecularPower 300, g_vWaveScale (20 15), g_flWavesSpeed 0.8;
+// nuke_water: g_vWaterFogColor (0.427 0.737 0.894), g_vWaterDecayColor (0.439 0.878 0.957).
+// OURS: the opacities, the wave set, the body's brightness (fitted to the maps' baked light by the look sheet).
+const WATER_LOOK = {
+  anubis_water_canal: { fog: [.196, .369, .4], decay: [.25, .42, .43], r0: .02, spec: 300, alpha: .72, wave: 1, refl: .9 },
+  anubis_water_coast: { fog: [.212, .298, .357], decay: [.25, .36, .4], r0: .02, spec: 300, alpha: .8, wave: 1.4, refl: .9 },
+  hr_aztec_water_shallow: { fog: [.592, .49, .349], decay: [.38, .502, .231], r0: .025, spec: 300, alpha: .8, wave: .8, refl: .45 },   // (rough: g_flWaterRoughnessMin 0.8 — a dim, blurred reflection)
+  nuke_water: { fog: [.427, .737, .894], decay: [.439, .878, .957], r0: .02, spec: 300, alpha: .55, wave: .8, refl: .6 },
+};
+export const waterLook = name => WATER_LOOK[String(name || '').replace(/__nolm$/, '').replace(/\.\d+$/, '')] || WATER_LOOK.anubis_water_canal;
+const WATER_U = { uTime: { value: 0 }, uDetail: { value: 1 }, uSkyH: { value: new THREE.Color(.62, .7, .78) }, uSkyZ: { value: new THREE.Color(.36, .5, .7) } };
+const WATER_T0 = performance.now();
+function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER_T0) / 1000; const b = gdPresetNow?.()?.base; WATER_U.uDetail.value = b === 'Low' || b === 'Very Low' ? 0 : 1;
+  const L = scene?.userData?.outdoor; if (L?.horizon !== undefined) { WATER_U.uSkyH.value.set(L.horizon); WATER_U.uSkyZ.value.set(L.zenith ?? L.horizon).multiply(ZEN); } }
+const ZEN = new THREE.Color(.8, .88, 1);
+export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
+  const m = new THREE.ShaderMaterial({ name, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
+    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl } },
+    vertexShader: 'varying vec3 vW;\nvoid main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; varying vec3 vW;\n'
+      + 'float h2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\n'
+      + 'vec2 ng( vec2 p ) { vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f ), du = 6.0 * f * ( 1.0 - f ); float a = h2( i ), b = h2( i + vec2( 1.0, 0.0 ) ), c = h2( i + vec2( 0.0, 1.0 ) ), d = h2( i + vec2( 1.0, 1.0 ) );\n'
+      + '  return du * vec2( ( b - a ) + ( a - b - c + d ) * u.y, ( c - a ) + ( a - b - c + d ) * u.x ); }\n'
+      + 'void main() { vec2 p = vW.xz; float t = uTime * uWave;\n'
+      // (four travelling waves, 6–20 game units long — ~40–130 HU, CS2's normal tiles; their slopes the ripple normal)
+      + '  vec2 g = vec2( 0.0 ); vec2 k; float s;\n'
+      + '  k = vec2( 0.31, 0.12 ); s = cos( dot( k, p ) + t * 1.3 ); g += k * s * 0.10;\n'
+      + '  k = vec2( -0.17, 0.39 ); s = cos( dot( k, p ) + t * 1.7 ); g += k * s * 0.08;\n'
+      + '  k = vec2( 0.52, -0.33 ); s = cos( dot( k, p ) - t * 2.1 ); g += k * s * 0.05;\n'
+      + '  k = vec2( -0.71, -0.58 ); s = cos( dot( k, p ) + t * 2.6 ); g += k * s * 0.03;\n'
+      + '  if ( uDetail > 0.5 ) { g += ng( p * 0.9 + vec2( t * 0.35, t * 0.21 ) ) * 0.09 + ng( p * 2.3 - vec2( t * 0.5, -t * 0.3 ) ) * 0.04; }\n'
+      + '  vec3 N = normalize( vec3( -g.x, 1.0, -g.y ) ); vec3 V = normalize( cameraPosition - vW ); if ( V.y < 0.0 ) N.y = -N.y;\n'
+      + '  float c = clamp( abs( dot( N, V ) ), 0.0, 1.0 ), F = uR0 + ( 1.0 - uR0 ) * pow( 1.0 - c, 5.0 );\n'
+      + '  vec3 R = reflect( -V, N ), sky = mix( uSkyH, uSkyZ, clamp( R.y * 1.5, 0.0, 1.0 ) );\n'
+      // (the water's own colour: the decay tint looking down into it, its fog colour along a long path at a grazing look)
+      + '  vec3 body = mix( uDecay, uFog, clamp( 1.0 - c, 0.0, 1.0 ) ) * ( 0.55 + 0.45 * clamp( uSunDir.y, 0.0, 1.0 ) );\n'
+      + '  float sp = pow( max( dot( R, normalize( uSunDir ) ), 0.0 ), uSpec ) * 4.0;\n'
+      + '  vec3 col = mix( body, sky * 0.85, F * uRefl ) + uSun * sp * 0.25 * uRefl; float a = clamp( mix( uAlpha, 1.0, F * uRefl ) + sp * 0.2, 0.0, 1.0 );\n'
+      + '  gl_FragColor = vec4( gdFreeze( col ), a );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+  return m; }
 export function cs2NmOf(s, map) { const n = s?.normalMap?.isTexture && map && s.normalMap.channel === map.channel ? s.normalMap : null;
   return { n, ns: s?.normalScale?.isVector2 ? s.normalScale.clone() : new THREE.Vector2(1, -1), rough: Number.isFinite(s?.roughness) ? Math.max(0, Math.min(1, s.roughness)) : 1 }; }
 const nmKey = M => M.cs2Nm ? [M.cs2Nm.n?.uuid || 'f', M.cs2Nm.ns.x, M.cs2Nm.ns.y, M.cs2Nm.rough].join('/') : '';   // (merging: one material's maps per merged mesh)
@@ -467,7 +518,7 @@ function prepare(id, gltf, light, key = '') {
     const nm = nmOn && kind && !(ov?.[0] === 3 && map) && !(!map && /water/i.test(s.name)) ? cs2NmOf(s, map) : null; if (nm?.n) { nm.n.anisotropy = an; textures.add(nm.n); }
     const l2 = kind && !ov ? cs2L2Of(s, map, g) : null; if (l2) { l2.map.anisotropy = an; textures.add(l2.map); }   // (GD 1.1 b5: CS2_L2 — kept, not freed with the spare maps)   // (CS2_NM, the baked materials: their normal maps uploaded with the look's — the rest freed below)
     // CS2's water (Anubis's canal, coast) has its own shader and no texture: a clear teal surface the sun glints on.
-    if (!map && /water/i.test(s.name)) { m = new THREE.MeshLambertMaterial({ color: 0x1f5b63, transparent: true, opacity: .84, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, name: s.name }); /* (v53 LOOK: was a MeshStandardMaterial at roughness 0.1 — on High it mirrored graphics.js's global room environment (scene.environment: its ceiling light) as a white square on Ancient's water, which the bloom spread; a material's envMapIntensity does not reach scene.environment. CS2 reflects the map's own cube maps there (look.json probes: not converted yet) — until then no reflection, as on Medium) */ const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(o.matrixWorld); mesh.renderOrder = 1; mesh.userData.noShadow = true; mesh.userData.cs2 = true; g.userData.shared = true; meshes.push(mesh); s.dispose(); root.add(mesh); return; }
+    if (!map && /water/i.test(s.name)) { m = cs2WaterMaterial(s.name); /* (b13 water: CS2's water shading — cs2WaterMaterial above; was a flat teal Lambert at 0.84) */ /* (v53 LOOK: was a MeshStandardMaterial at roughness 0.1 — on High it mirrored graphics.js's global room environment (scene.environment: its ceiling light) as a white square on Ancient's water, which the bloom spread; a material's envMapIntensity does not reach scene.environment. CS2 reflects the map's own cube maps there (look.json probes: not converted yet) — until then no reflection, as on Medium) */ const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(o.matrixWorld); mesh.renderOrder = 1; mesh.userData.noShadow = true; mesh.userData.cs2 = true; mesh.userData.water = true; mesh.onBeforeRender = waterFrame; g.userData.shared = true; meshes.push(mesh); s.dispose(); root.add(mesh); return; }
     if (ov?.[0] === 3 && map) { m = new THREE.MeshBasicMaterial({ map, color: s.color, opacity: ov[1], side: s.side, name: s.name, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor }); m.onBeforeCompile = mod2x; m.customProgramCacheKey = () => 'cs2-mod2x'; }
     else if (kind === 'map') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, lightMap: light.tex }); m.onBeforeCompile = bakedLM; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-lm-n-l2u' : () => 'cs2-baked-lm-n-l2') : () => 'cs2-baked-lm-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-lm-l2u' : () => 'cs2-baked-lm-l2') : () => 'cs2-baked-lm'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }
     else if (kind === 'vertex') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, vertexColors: true }); m.onBeforeCompile = bakedVL; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-vl-n-l2u' : () => 'cs2-baked-vl-n-l2') : () => 'cs2-baked-vl-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-vl-l2u' : () => 'cs2-baked-vl-l2') : () => 'cs2-baked-vl'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }
