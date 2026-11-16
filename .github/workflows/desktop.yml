@@ -1,6 +1,8 @@
 # Global Defensive desktop builds: tests first, then a macOS DMG for Apple Silicon built on a macOS runner (no Intel Mac build)
-# and a Windows Setup.exe built on a Windows runner. Artifacts are uploaded for every run; a GitHub release is
-# published only for v* tags.
+# and a Windows Setup.exe built on a Windows runner. For v* tags the release is created first and each platform
+# uploads its installer straight onto it (release assets do not count against the Actions artifact quota); other
+# runs keep their installers as artifacts for 3 days only. Actions → desktop → Run workflow with a tag rebuilds that
+# tag's code and fills its release (e.g. when a tag build failed to upload).
 # Signing: set APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID (+ a Developer ID certificate in the
 # keychain) for macOS notarization and WINDOWS_CERTIFICATE_FILE / WINDOWS_CERTIFICATE_PASSWORD for
 # Windows. Without them the builds are unsigned (macOS Gatekeeper and Windows SmartScreen will warn).
@@ -10,6 +12,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Rebuild an existing release tag (e.g. v1.9.0) and upload its installers to that release; leave empty for a test build'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -17,11 +24,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag || github.ref }}' }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm test
-  build:
+  # Creates (or updates) the GitHub release for a v* tag with that version's UPDATE notes, before the builds,
+  # so each platform uploads its own installer to it as soon as it is built.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag || github.ref }}', sparse-checkout: 'UPDATE-*.md', sparse-checkout-cone-mode: false }
+      - name: Pick release notes
+        env: { REL: '${{ inputs.tag || github.ref_name }}' }
+        run: |
+          f="UPDATE-${REL#v}.md"; [ -f "$f" ] || f=UPDATE-1.0.0.md
+          echo "NOTES=$f" >> "$GITHUB_ENV"; echo "notes: $f"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Global Defensive ${{ inputs.tag || github.ref_name }}
+          body_path: ${{ env.NOTES }}
+          generate_release_notes: false
+  build:
+    needs: [test, release]
+    if: always() && needs.test.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +61,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.tag || github.ref }}' }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: desktop/package-lock.json }
       - name: Install desktop toolchain
@@ -95,8 +125,26 @@ jobs:
           name: desktop-smoke-${{ matrix.label }}
           path: desktop-smoke-${{ matrix.label }}.json
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+          retention-days: 3
+        continue-on-error: true
+      - name: Name installers by platform
+        shell: bash
+        run: |
+          mkdir -p release
+          find desktop/out/make -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*Setup.exe' \) | while read f; do base=$(basename "$f"); cp "$f" "release/${{ matrix.label }}-${base// /-}"; done
+          ls -la release
+          [ -n "$(ls release)" ] || { echo "no installer was built"; exit 1; }
+      - name: Upload installers to the release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: release/*
+      - uses: actions/upload-artifact@v4
+        if: "!(startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))"
+        continue-on-error: true
+        with:
+          retention-days: 3
           name: global-defensive-${{ matrix.label }}
           path: |
             desktop/out/make/**/*.dmg
@@ -105,24 +153,3 @@ jobs:
             desktop/out/make/**/*.nupkg
             desktop/out/make/**/RELEASES
           if-no-files-found: error
-  # Publishes whatever built: one slow or failed platform never blocks the others' downloads.
-  release:
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.test.result == 'success'
-    needs: [test, build]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: artifacts }
-      - name: Name files by platform
-        run: |
-          mkdir release
-          for d in artifacts/*; do label=$(basename "$d" | sed 's/^global-defensive-//'); find "$d" -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*Setup.exe' \) | while read f; do base=$(basename "$f"); cp "$f" "release/${label}-${base// /-}"; done; done
-          ls -la release
-      - uses: actions/checkout@v4
-        with: { path: src, sparse-checkout: UPDATE-1.0.0.md, sparse-checkout-cone-mode: false }
-      - uses: softprops/action-gh-release@v2
-        with:
-          name: Global Defensive ${{ github.ref_name }}
-          body_path: src/UPDATE-1.0.0.md
-          files: release/*
-          generate_release_notes: false
