@@ -50,7 +50,12 @@ export const STAMINA = { max: 80, jump: .08, land: .05, recover: 60, ref: 70 };
 // no CS2 cvar for it ships in the game's files): each fresh press makes the next one slower by 2 (never under 1.5), coming
 // back at 3 a second. The hull is crouched (54 HU) once fully down; in the air the duck is at once (Source) and tucks
 // the feet up MOVE.lift.
-export const DUCK = { speed: 8, spam: 2, min: 1.5, recover: 3 };
+// (b14 defuse — CS:GO's code read, SDK Kisak-Strike cs_gamemovement.cpp CheckParameters / DuckingEnabled / Duck: the penalty
+// 2 is taken on every press AND every release of the duck key (floor 0); under 1.5 ducking is off — the key counts as
+// let go, so a spammed crouch stands you up until it recovers (3 a second, 9 once 64 HU from where it was last full); a
+// defuser ducks and stands at 0.4× (defuse below). GD keeps its own base timing — the speed at the key's change, so a
+// fresh crouch is down in 1/8 s — where CS:GO also takes ×0.8 going down and the press's own penalty at once (OURS).)
+export const DUCK = { speed: 8, spam: 2, min: 1.5, recover: 3, recoverFar: 6, farHU: 64, defuse: .4 };
 // Fall damage (approximation: CS:GO's PLAYER_MAX_SAFE_FALL_SPEED 580 HU/s and PLAYER_FATAL_FALL_SPEED 1024, not checked
 // against CS2): a landing faster than 580 HU/s (a drop of ~210 HU) hurts, rising evenly to 100 HP at 1024 (~655 HU).
 export const FALL = { safe: 580, fatal: 1024 };
@@ -302,9 +307,10 @@ export function moveStep(s, input, world, dt) {
   // Crouching: down (and up) at the duck speed, slower when spammed; in the air at once, tucking the feet up (the
   // crouch-jump's reach). Standing up needs room (the map, anyone in the way; in the air the tucked feet go back down
   // first); a duck held under a low ceiling stays down.
-  const wantDuck = !!input.duck, sp = s.duckSpeed ?? DUCK.speed;
-  if (wantDuck && !s.duckHeld) { s.duckRate = sp; s.duckSpeed = Math.max(DUCK.min, sp - DUCK.spam); } else s.duckSpeed = Math.min(DUCK.speed, sp + DUCK.recover * dt);
-  s.duckHeld = wantDuck; const rate = s.duckRate ?? DUCK.speed;
+  const rawDuck = !!input.duck; let sp = s.duckSpeed ?? DUCK.speed;
+  if (rawDuck !== !!s.duckHeld) { s.duckRate = Math.max(DUCK.min, sp); sp = Math.max(0, sp - DUCK.spam); }   // (b14: a press or a release — SDK)
+  else { sp = Math.min(DUCK.speed, sp + DUCK.recover * dt); if (sp >= DUCK.speed) { s.fullX = s.x; s.fullZ = s.z; } else if (((s.duck || 0) <= 0 || (s.duck || 0) >= 1) && Number.isFinite(s.fullX) && Math.hypot(s.x - s.fullX, s.z - s.fullZ) > DUCK.farHU * HU) sp = Math.min(DUCK.speed, sp + DUCK.recoverFar * dt); }
+  s.duckSpeed = sp; s.duckHeld = rawDuck; const wantDuck = rawDuck && sp >= DUCK.min, rate = (s.duckRate ?? DUCK.speed) * (input.defusing ? DUCK.defuse : 1);   // (b14: DuckingEnabled; the defuser's 0.4× — SDK)
   if (wantDuck) { if (!s.ducked && !s.onGround && !s.onLadder) { s.ducked = true; s.duck = 1; s.lift = MOVE.lift; s.y += MOVE.lift; s.dy += MOVE.lift; } else if (!s.ducked) { s.duck = Math.min(1, (s.duck || 0) + rate * dt); if (s.duck >= 1) s.ducked = true; } }
   else if (s.ducked) { const low = s.y - (s.lift || 0);
     if (!s.onGround && s.lift && groundBy(boxes, nh, s.x, s.z, low) <= low + EPS && roomToStand(boxes, nh, s.x, s.z, low, MOVE.duckHeight + s.lift)) { s.y = low; s.dy -= s.lift; s.lift = 0; s.ducked = false; }

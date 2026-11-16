@@ -15,7 +15,7 @@ import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's 
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
 import { c4Boom } from './gd-c4-blast.js';
-import { feetOfPose } from './gd-bomb-rules.js';   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
+import { feetOfPose, defuseView, DEFUSE_VIEW } from './gd-bomb-rules.js';   // (b14 defuse: CS2's look test — the start / keep cone, 62 HU, the line of sight)   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
 
 export const JOIN_GRACE_MS = 8000;
 // How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
@@ -25,7 +25,7 @@ export const JOIN_GRACE_MS = 8000;
 // graceMs either anchor (the client's pose or the host's copy at the start) within `accept` keeps it, while the copy
 // catches up (poses at 30/s; the client freezes at once: lab.js); after that a real step of more than `move` cancels, as
 // before. Bots set r.plant / r.defuse with no host anchor: only their own position counts.
-export const ACT_TOL = { accept: 8, move: 5, graceMs: 500 };
+export const ACT_TOL = { accept: 8, move: 5, graceMs: 500, lookMs: 150 };   // (lookMs — b14 defuse: the host's copy of the look is up to a few pose packets old at the press, which the client sent from a look that passed; the keep test waits this long — OURS, LAN latency headroom)
 export function actMoved(rec, p, now) { const dc = Math.hypot(p.x - rec.x, p.z - rec.z); if (now - rec.start >= ACT_TOL.graceMs) return dc > ACT_TOL.move;
   const dh = Number.isFinite(rec.hx) && Number.isFinite(rec.hz) ? Math.hypot(p.x - rec.hx, p.z - rec.hz) : Infinity; return Math.min(dc, dh) > ACT_TOL.accept; }
 // The height check of a human defuse (bots: arena-logic.js, feet within 6 of the bomb's floor): eyes below the bomb's floor
@@ -328,7 +328,11 @@ export function pay(game, name, item) { const d = game.combat.d, k = key(name), 
 // hostPose: the host's own copy of the pose (arena-logic.js), kept on the record as its second anchor (ACT_TOL). A press
 // again while yours is running changes nothing (the client re-sends it while held: arena-ui.js holdSync), so the timer
 // never restarts.
-export function defuseApply(game, a, name, pose, now, hostPose = null) {
+// (b14 defuse) The start needs CS2's look test (gd-bomb-rules.js defuseView 'start': within 62 HU of the bomb in 2D, the
+// bomb within 45.57° of the crosshair, a clear line past 36 HU) from the client's eye and look (a.yaw / a.pitch, else the
+// host's copy: pose.yaw, pose.shot.pitch); a pose with no look (old saves, scripted tests) skips it. opts.los: the map's
+// line test (arena-logic.js). A let-go with a.why 'cone' is the client's own look test failing first (lab.js): the spark.
+export function defuseApply(game, a, name, pose, now, hostPose = null, opts = null) {
   const d = game.combat.d, r = d.round, k = key(name), t = d.teams[k]; if (!r) throw Error('No round'); if (d.paused && !['buy', 'loadout', 'buy-nade', 'buy-armor'].includes(a.type)) throw Error('The match is paused');
   if ((game.combat.down || {})[k]) throw Error('You are dead');
   if (a.type === 'buy-kit') { const e = buyError(game, name, pose, now); if (e) throw Error(e); if (t !== 'ct') throw Error('Only CTs use a defuse kit'); if (d.kits[k]) throw Error('You have a kit'); pay(game, name, 'kit'); d.kits[k] = true; ((d.bought ??= {})[k] ??= []).push({ kind: 'kit', item: 'kit', price: PRICE.kit }); return 'Bought a defuse kit'; }
@@ -339,21 +343,32 @@ export function defuseApply(game, a, name, pose, now, hostPose = null) {
     const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : 0), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
-    if (!a.hold) { if (r.defuse?.by === k) r.defuse = null; return 'Stopped defusing'; }
+    if (!a.hold) { if (r.defuse?.by === k) { r.defuse = null; if (a.why === 'cone') spark(r, k, now); } return 'Stopped defusing'; }
     if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
-    if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > 7 || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || feetOfPose(pose) - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
-    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, kit: !!d.kits[k], x: pose.x, z: pose.z, ...anchor(hostPose) }; return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
+    if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > DEFUSE_REACH || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || feetOfPose(pose) - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
+    { const L = lookOf(a, hostPose); if (L && Number.isFinite(pose.y)) { const v = defuseView(pose.x, pose.y, pose.z, L.yaw, L.pitch, b, 'start', opts?.los || null); if (!v.ok) throw Error(v.why === 'far' ? 'Get closer to the bomb' : 'Look at the bomb'); } }   // (b14 defuse: CS2's start cone — SDK UseByPlayerNow(Start))
+    if (r.defuse && r.defuse.by !== k) throw Error('Someone is already defusing'); r.defuse = { by: k, start: now, ms: d.kits[k] ? DEFUSE.kitMs : DEFUSE.defuseMs, kit: !!d.kits[k], x: pose.x, z: pose.z, ...anchor(hostPose), hum: 1 };   /* (hum: a player's defuse — the tick's look test; bots set r.defuse with none: SDK bots skip it) */ return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
   }
   throw Error('Unknown defuse action');
 }
 const anchor = hp => hp && Number.isFinite(hp.x) && Number.isFinite(hp.z) ? { hx: hp.x, hz: hp.z } : {};   // (the host's copy at the start: ACT_TOL)
+// (b14 defuse) How far from the bomb a defuse may start: CS2's 62 HU in 2D (SDK m_flMaxUseDistance, k_EDistanceCheckType_2D)
+// — 7 units (45 HU) before. arena-ui.js nearBomb uses the same.
+export const DEFUSE_REACH = DEFUSE_VIEW.maxHU * 2.54 / 16.5;
+// The look a defuse is judged by: the client's own (sent with the press), else the host's copy of its pose (room.mjs
+// keeps the live pitch in pose.shot.pitch); null when neither has one (old saves, scripted tests: no look test).
+const lookOf = (a, p) => Number.isFinite(+a?.yaw) && Number.isFinite(+a?.pitch) && a.yaw !== null && a.pitch !== null ? { yaw: +a.yaw, pitch: +a.pitch } : poseLook(p);
+export const poseLook = p => p && Number.isFinite(p.yaw) && Number.isFinite(p.shot?.pitch) ? { yaw: p.yaw, pitch: p.shot.pitch } : null;
+// (b14 defuse) A defuse cut short by turning away: the round's spark record (n counts, at: host ms, by), which every page
+// plays once at the bomb (arena-ui.js — CS2's DoSpark: NOTES 2023-11-08). Only for that cause, never for a let-go.
+export function spark(r, k, now) { r.spark = { n: (r.spark?.n || 0) + 1, at: now, by: k }; }
 export function siteAt(game, pose) { if (!pose) return null; const m = map(game);
   if (m.nav) { const feet = Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : m.nav.floorAt(pose.x - ARENA.cx, pose.z - ARENA.cz); return m.nav.site(pose.x - ARENA.cx, pose.z - ARENA.cz, feet); }   // classic maps: the real site area, on your floor (pose.y = eye height)
   for (const [s, [x, z, r]] of Object.entries(m.sites)) if (Math.hypot(pose.x - ARENA.cx - x, pose.z - ARENA.cz - z) < r) return s; return null; }
 
 // Host tick: round clock, plant / defuse timers, the explosion, win checks, round changes. `hurtAll(x, z, y, dmg, radius)`
 // applies the explosion; `posOf(k)` gives where someone is (player pose or bot). Returns true when anything changed.
-export function defuseTick(game, players, now, { hurtAll, posOf }) {
+export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {   // (los: the map's line test — b14 defuse, arena-logic.js)
   const C = game.combat, d = C.d; if (!d?.round) return false; const r = d.round; let changed = false;
   if (d.paused) return false;   // paused by the host: every clock stands still
   if (d.ctl && ctlTick(game, players, now)) changed = true;   // (bot takeover: the controller left, changed side, or the bot went)
@@ -379,7 +394,9 @@ export function defuseTick(game, players, now, { hurtAll, posOf }) {
   // Planting stops only for a real move away (actMoved: past ACT_TOL's grace, 5 units — more than a stop's slide plus position lag), death or losing the bomb.
   if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
     else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { const pc = creditKey(d, r.plant.by); if (recording(game)) statOf(game, pc).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(pc !== r.plant.by ? { cr: pc } : {}), ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, pc, 300); r.plant = null; r.defuse = null; changed = true; } }
-  if (r.defuse) { const p = posOf(r.defuse.by); if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }
+  if (r.defuse) { const p = posOf(r.defuse.by), L = r.defuse.hum && r.planted ? poseLook(p) : null, v = L && Number.isFinite(p.y) ? defuseView(p.x, p.y, p.z, L.yaw, L.pitch, r.planted, 'keep', los || null) : null;   /* (b14 defuse: CS2's keep cone each tick on the defuser's newest pose — SDK C4Think UseByPlayerNow(Progress); bots: none) */
+    if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }   // (b14 review: death / a move first — a dead defuser's pose keeps a free death-cam look, which must never spark)
+    else if (v && !v.ok && now - r.defuse.start >= ACT_TOL.lookMs) { const k = r.defuse.by; r.defuse = null; spark(r, k, now); changed = true; }
     else if (now - r.defuse.start >= (r.defuse.ms > 0 ? r.defuse.ms : DEFUSE.defuseMs)) { const dc = creditKey(d, r.defuse.by); if (dc !== r.defuse.by) r.defuse.cr = dc; if (recording(game)) statOf(game, dc).defuses++; gain(d, dc, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
   if (r.phase === 'live' || r.phase === 'planted') {
     if (r.phase === 'planted' && now >= r.planted.explodeAt) { r.boom = c4Boom(game, r.planted, r.planted.explodeAt); end(game, 't', 'bomb', now); return true; }   // (b9: CS2's blast — each body hurt as the wave reaches it, after the round is won: gd-c4-blast-host.js, arena-logic.js c4BlastTick; hurtAll is no longer called)

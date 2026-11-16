@@ -4,8 +4,10 @@
 // pointerup — lab.js passes those changes to the grenade too. Checks, in a solo deathmatch with a smoke in hand:
 //   · left alone = full ('long'), right alone = underhand ('short');
 //   · left held, right pressed: the strength the preview shows changes to medium while holding (CS2: the other button);
-//   · both, let go in either order = medium (CS2 m_flThrowStrength 0.5), one throw each;
-//   · the throw carries the release event's own moment (e.timeStamp, s) — the sub-tick release — not the handler's;
+//   · (b14 defuse — CS:GO's code, SDK weapon_basecsgrenade.cpp) the throw leaves when BOTH buttons are up, at the strength
+//     reached: it moves towards 0.5 + 0.5·left − 0.5·right at 1.3 a second while one is held — both held then let go
+//     a few ms apart ≈ 0.5 (the one let go last pulls it a hair), one throw each;
+//   · the throw carries the last release event's own moment (e.timeStamp, s) — the sub-tick release — not the handler's;
 //   · no page errors.   node tests/browser/gd-nade-chord.mjs <repo> <out>   (run through scratchpad bt2.sh: muted Chrome)
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
@@ -31,18 +33,20 @@ async function throwWith(name, steps, want) {
   const k0 = await p.evaluate(() => (__ev.length = 0, __thr.length));
   const seen = {}; for (const s of steps) { if (typeof s === 'number') await p.waitForTimeout(s); else if (s === 'strength') seen.strength = await p.evaluate(() => __infra.lab.pistol.nade?.strength); else await p.mouse[s[0]](s[1]); }
   await p.waitForTimeout(500); const r = await p.evaluate(k => ({ thr: __thr.slice(k), ev: __ev.slice() }), k0);
-  check(`${name}: one throw, ${want}`, r.thr.length === 1 && r.thr[0].s === want, JSON.stringify(r.thr) + ' events ' + r.ev.map(e => e.ty[7] + e.b + ':' + e.bs).join(' '));
-  // the release: the first event that let a button go while a grenade was held (a pointerup, or a chord's pointermove)
-  const rel = r.ev.find(e => e.ty === 'pointerup' || (e.ty === 'pointermove' && !(e.bs & (e.b === 0 ? 1 : 2))));
+  const got = r.thr[0]?.s, hit = Array.isArray(want) ? typeof got === 'number' && got >= want[0] && got <= want[1] || (got === 'medium' && want[0] <= .5 && want[1] >= .5) : got === want;
+  check(`${name}: one throw, ${Array.isArray(want) ? want.join('…') : want}`, r.thr.length === 1 && hit, JSON.stringify(r.thr) + ' events ' + r.ev.map(e => e.ty[7] + e.b + ':' + e.bs).join(' '));
+  // the release: the event that let the LAST button go while a grenade was held (a pointerup, or a chord's pointermove) — b14: CS2 throws once both are up
+  const rel = r.ev.filter(e => (e.ty === 'pointerup' || e.ty === 'pointermove') && e.bs === 0 && (e.ty === 'pointerup' || e.b >= 0)).at(-1) || r.ev.find(e => e.ty === 'pointerup');
   check(`${name}: thrown at the release event's own moment (e.timeStamp)`, rel && r.thr[0] && Number.isFinite(r.thr[0].t) && Math.abs(r.thr[0].t * 1000 - rel.ts) < 1e-6, JSON.stringify([rel?.ts, r.thr[0]?.t * 1000]));
   await p.waitForTimeout(700); return seen;
 }
 await throwWith('left alone', [['down', L], 700, ['up', L]], 'long');
 await throwWith('right alone', [['down', R], 700, ['up', R]], 'short');
-const s = await throwWith('left held, right pressed, let go left then right', [['down', L], 500, ['down', R], 200, 'strength', ['up', L], 30, ['up', R]], 'medium');
+const s = await throwWith('left held, right pressed 200 ms, let go left then right', [['down', L], 500, ['down', R], 200, 'strength', ['up', L], 30, ['up', R]], [.6, .8]);   // (1 → 0.74 in 0.2 s towards 0.5, then 30 ms towards 0: ≈ 0.70)
 check('…while holding, pressing the other button changes the strength to medium (the preview\'s)', s.strength === 'medium', s.strength);
-await throwWith('both, let go right then left', [['down', L], 60, ['down', R], 600, ['up', R], 20, ['up', L]], 'medium');
-await throwWith('right first, then left; let go together', [['down', R], 60, ['down', L], 600, ['up', L], ['up', R]], 'medium');
+await throwWith('both, let go right then left', [['down', L], 60, ['down', R], 600, ['up', R], 20, ['up', L]], [.5, .6]);   // (0.5, then 20 ms towards 1: ≈ 0.53)
+await throwWith('right first, then left; let go together', [['down', R], 60, ['down', L], 600, ['up', L], ['up', R]], [.45, .5]);   // (≈ 0.5, a few ms towards 0)
+await throwWith('right, then left, let go of right, then left (the defuse trick): full', [['down', R], 450, ['down', L], 450, ['up', R], 500, ['up', L]], 'long');
 check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 writeFileSync(path.join(out, 'chord.txt'), lines.join('\n') + '\n' + ok + '/' + n + '\n');
 console.log(ok + '/' + n); await b.close(); server.kill(); process.exit(ok === n ? 0 : 1);

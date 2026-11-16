@@ -50,7 +50,7 @@ export const VOICES = 40;
 // (lab / app) — tests read voiceCap.
 export let voiceCap = VOICES; export const setVoiceCap = n => { voiceCap = Math.max(1, Math.min(VOICES, +n || VOICES)); };
 // (v53 S3) Our own synthesized hit / headshot stand-ins (synthSamples below): the event's `syn` when no file is there.
-export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor', 'c4.beep', 'c4.beep10', 'c4.key', 'c4.trip', 'c4.warn2', 'zeus.charge', 'zeus.hit', 'zeus.ready', 'zeus.notready', 'nearmiss'];   // (zeus.* / nearmiss: v53 batch 4b)   // (hit.armor: v53 HITS — the kevlar tick; c4.*: the bomb's, when CS2's files aren't imported)
+export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor', 'c4.beep', 'c4.beep10', 'c4.key', 'c4.trip', 'c4.warn2', 'zeus.charge', 'zeus.hit', 'zeus.ready', 'zeus.notready', 'nearmiss', 'c4.spark'];   // (zeus.* / nearmiss: v53 batch 4b)   // (c4.spark: b14 defuse — the defuse cut short)   // (hit.armor: v53 HITS — the kevlar tick; c4.*: the bomb's, when CS2's files aren't imported)
 // The events. cs: CS2's event (game_sounds_*.vsndevts); f: shipped placeholders; cat; mix; pr: priority (0 … 3; 4: the bomb's one-shots);
 // pv / prate: the placeholder's own level and rate (never applied to a CS2 file); clip: CS2's first-person clip that
 // carries it (fp-sounds.js: models.fpSounds — CS2's clip events at their moments); far: the distant layer played with it;
@@ -204,7 +204,12 @@ E('c4.trip', 'C4.ExplodeTriggerTrip', [], { mix: 'bomb', pr: 4, syn: 'c4.trip', 
 // the PAS at the planter — vol .4, Weapons, silent past 299 HU: game_sounds_weapons.vsndevts 23945). Its own event (no
 // file before: nothing marked the plant's landing).
 E('c4.plantquiet', 'c4.plantquiet', [], { mix: 'bomb', oeq: 1, pr: 3, syn: 'c4.key', pv: .4 });
-E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', oeq: 1, pr: 4 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', oeq: 1, pr: 4 });   // (oeq: CS2's walls as a filter, no level cut — occShelfDb)
+E('c4.disarm.start', 'c4.disarmstart', [], { mix: 'bomb', oeq: 1, pr: 4 });
+// (b14 defuse) A defuse cut short by turning away: CS2's DoSpark (game_sounds_weapons.vsndevts 35223 — vol .5 ±.1, Weapons,
+// 1.0 at 6 HU to 0 at 1000 HU, weapon_c4zap_impact_01…03; NOTES 2023-11-08 "Brought back spark sound feedback when bomb
+// defuse is cut short due to player spinning" — the link of this event to the cut is OURS: the only c4zap user). Without
+// the import: our synthesized zap (syn), at its own level .5.
+E('c4.spark', 'DoSpark', [], { mix: 'bomb', pr: 4, syn: 'c4.spark', pv: .5 }); E('c4.disarm.finish', 'c4.disarmfinish', [], { mix: 'bomb', oeq: 1, pr: 4 });   // (oeq: CS2's walls as a filter, no level cut — occShelfDb)
 E('c4.explode', 'c4.explode', take('bomb'), { mix: 'boom', pr: 3, pv: 2, with: 'c4.explode.close', wet: 1.2, syn: 'blast' }); E('c4.explode.close', 'c4.explode.close', take('bomblow'), { mix: 'boom', pr: 3, pv: 2, layer: 1 });
 // (b9) CS2's C4 shockwave (game_sounds_weapons.vsndevts, the new explosion): c4.shockwave.boom (c4_thump_01, heard from 557
 // to 1435 HU; its child c4.explode.close near the bomb) and c4.shockwave.hit (c4_shockwave_hit_02 / _03, heard from 579 to
@@ -559,7 +564,7 @@ export function synthWhoosh(at = null) { try { const c = ctx ??= audioCtx(), t =
 //   c4.warn2        the warning (the 10 s call, the last second): two falling 0.2 s tones, 1.5 then 1 kHz (450 ms).
 // Ours, not CS2's recordings (CS2's come only from the user's install: tools/import-cs2-sounds.mjs).
 export function synthSamples(kind, sr = 48000) {
-  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12, 'c4.beep': .12, 'c4.beep10': .12, 'c4.key': .04, 'c4.trip': .06, 'c4.warn2': .45, 'zeus.charge': .6, 'zeus.hit': .35, 'zeus.ready': .3, 'zeus.notready': .16, nearmiss: .14 }[kind]; if (!len) return null;
+  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12, 'c4.beep': .12, 'c4.beep10': .12, 'c4.key': .04, 'c4.trip': .06, 'c4.warn2': .45, 'zeus.charge': .6, 'zeus.hit': .35, 'zeus.ready': .3, 'zeus.notready': .16, nearmiss: .14, 'c4.spark': .3 }[kind]; if (!len) return null;
   const n = Math.ceil(sr * len), d = new Float32Array(n); let seed = 0x2545f491; const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648 - 1);
   const TAU = 2 * Math.PI, part = (f, a, tau, t0 = 0) => { for (let i = Math.floor(t0 * sr); i < n; i++) { const t = i / sr - t0; d[i] += a * Math.sin(TAU * f * t) * Math.exp(-t / tau); } };
   const sweep = (f0, f1, a, tau, att = .003) => { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = f1 + (f0 - f1) * Math.exp(-t / .05); ph += TAU * f / sr; d[i] += a * Math.sin(ph) * Math.min(1, t / att) * Math.exp(-t / tau); } };
@@ -576,6 +581,7 @@ export function synthSamples(kind, sr = 48000) {
   else if (kind === 'hs.helmet') ping(1);
   else if (kind === 'c4.beep' || kind === 'c4.beep10') chirp(kind === 'c4.beep' ? 3000 : 3600);
   else if (kind === 'c4.key') { click(2, .6); part(1900, .8, .008); }
+  else if (kind === 'c4.spark') { for (let k = 0; k < 6; k++) { const t0 = k * .045 + (k % 2) * .008, i0 = Math.floor(t0 * sr), i1 = Math.min(n, i0 + Math.floor(sr * .02)); for (let i = i0; i < i1; i++) d[i] += noise() * (1 - (i - i0) / (i1 - i0)) * (1 - t0 / len); } band(5200, .6, .1); click(2.5, .8); }   // (b14 defuse: a short electric crackle — our stand-in for CS2's c4zap)
   else if (kind === 'c4.trip') { click(3, .9); part(1200, .5, .01); dull(600, .4, .015); }
   else if (kind === 'c4.warn2') { tone(1500, .8, 0, .2); tone(1000, .8, .22, .2); }
   else if (kind === 'zeus.charge') { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = 220 + 1700 * t / len, e = Math.min(1, t / .04, (len - t) / .1); ph += TAU * f / sr; d[i] += e * .5 * (Math.sin(ph) > 0 ? 1 : -1) * (.6 + .4 * Math.sin(TAU * 60 * t)); } band(3000, .25, len); }   // (a capacitor whine rising 220 → 1.9 kHz, buzzing at 60 Hz)

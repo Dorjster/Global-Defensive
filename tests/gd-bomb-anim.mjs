@@ -77,13 +77,14 @@ const frames = (P, sec, feed = null) => { for (let left = sec * 1000; left > 1e-
   ok('a set without the plant clip: the arms stay on idle and the procedural plant moves the view', s.clipNow === 'idle'); planting = false; frames(P, .5); F.setAuthoredForTest('c4', null); }
 { const s = mk(['idle', 'draw', 'fire']), P = rig('ak', s); B.resetBombAnim(); let shots = 0; const f0 = P.fire;
   const r = { phase: 'planted', planted: { x: 0, z: 0 }, defuse: { by: 'me', start: 1e5, ms: 5000 } }, base = T; const feed = () => B.bombAnimFeed(r, 'me', 1e5 + (T - base));
-  frames(P, .1, feed); const midHide = P.viewShown; frames(P, .3, feed);
-  ok('defusing: the weapon is lowered and then not drawn (CS2 holsters it)', P.bombAct === 'defuse' && P.viewShown === false && midHide !== false, P.viewShown);
-  const s0 = P.shots; P.press(true); frames(P, .2, feed); P.press(false); ok('…no shot while defusing (the trigger held)', P.shots === s0 && P.bombAct === 'defuse', P.shots + ' ' + s0);
-  r.defuse = null; frames(P, .05, feed); ok('the defuse ends: the lowered weapon comes back up — no deploy (b13 plantdefuse: CS2 1.41.1.3 lowers it, it never left the hands)', P.viewShown && P.bombAct === null && s.clipNow !== 'draw' && P.drawing, s.clipNow);
-  frames(P, .15, feed); const s1 = P.shots; P.press(true); frames(P, .05, feed); P.press(false); ok('…and shoots again 150 ms after the defuse, not after a full deploy (the check above is not vacuous)', P.shots > s1, P.shots + ' ' + s1);
-  frames(P, .3, feed); r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .4, feed); ok('…no reload while defusing (R with rounds spent: the weapon is holstered)', P.reload() === false && P.bombAct === 'defuse');
-  r.defuse = null; frames(P, 1.2, feed); ok('…and R reloads again once the defuse ends (the check above is not vacuous)', P.reload() === true);
+  frames(P, .4, feed);
+  ok('defusing: the weapon stays up and drawn (b14 defuse — the owner\'s list, CS:GO / CS2 before 2025-10-15)', P.bombAct === 'defuse' && P.viewShown === true, P.viewShown);
+  const s0 = P.shots; P.press(true); frames(P, .2, feed); P.press(false); frames(P, .05, feed); ok('…no shot while defusing (a click, let go before the defuse ends)', P.shots === s0 && P.bombAct === 'defuse', P.shots + ' ' + s0);
+  r.defuse = null; frames(P, .1, feed); ok('…and a click let go during the defuse fires nothing after it (SDK: only a trigger still held)', P.shots === s0 && P.bombAct === null, P.shots + ' ' + s0);
+  r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .3, feed); const s1 = P.shots; P.press(true); frames(P, .3, feed); const held = P.shots;
+  r.defuse = null; frames(P, 1 / 60, feed); ok('…a trigger held through the defuse fires on the first frame after it ends (DEFUSE_FIRE_DELAY_MS 0 — b14)', held === s1 && P.shots === s1 + 1 && s.clipNow !== 'draw', held + ' → ' + P.shots); P.press(false);
+  frames(P, .3, feed); r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .4, feed); ok('…R reloads while defusing (b14: SDK — the reload has no defuse check)', P.reload() === true && P.bombAct === 'defuse');
+  r.defuse = null; frames(P, 3, feed);
   F.setAuthoredForTest('ak', null); B.resetBombAnim(); }
 
 // ── 4. avatar.js: the built-in soldier ──

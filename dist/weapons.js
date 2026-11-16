@@ -25,8 +25,8 @@ import { seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y,
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
-import { bombSelf, plantPose, holster, PLANT_DONE_MS } from './gd-bomb-anim.js';
-import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b13 plantdefuse: CS2 fires again 150 ms after a defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
+import { bombSelf, plantPose, PLANT_DONE_MS } from './gd-bomb-anim.js';
+import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b14 defuse: 0 — a held trigger fires the first frame after the defuse; CS2 live: 150)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
 import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
 import { live } from './live-settings.js';
@@ -105,7 +105,7 @@ export const sounds = { draw: (at, id) => { const w = weaponById(id); if (w?.kin
 const PIVOT = new THREE.Vector3(), pivR = new THREE.Quaternion(), pivE = new THREE.Euler(), pivA = new THREE.Vector3(), pivB = new THREE.Vector3();
 // Viewmodel lag: k (radians of lag per radian a second of turn), max (radians), K / D (the spring: stiffness, damping — critical).
 const SWAY = { k: .012, max: .035, K: 90, D: 2 * Math.sqrt(90) };
-export function createWeapons({ scene, camera, effects, arsenal, targets, report, canFire, onShot = () => {}, skinOf = () => null, blind = () => 0, aim = () => ({ pitch: 0, yaw: 0 }), boxes = () => [], move = () => ({ speed: 0, max: 1, onGround: true, landedAgo: 9 }), throwNade = () => {}, moveSpeed = () => 0, host = () => null, autoRescope = () => true, planting = () => false, practiceAmmo = () => false, practiceMag = () => false /* (v53 S2: GD practice, sv_infinite_ammo 1 — the magazine never empties) */, zeusCharge = () => 1 /* (v53 ZEUS: your Zeus's recharge 0…1 from the host's loadout.zeusReady and clock — lab.js; 1 full) */, reserveMode = () => undefined /* (v53 RESERVE: GD's host reserve model, 'bullets' | 'mags'; else the default) */, team = () => null, knifeSkin = () => null, skinRev = () => 0, glovesOf = () => null }) {
+export function createWeapons({ scene, camera, effects, arsenal, targets, report, canFire, onShot = () => {}, skinOf = () => null, blind = () => 0, aim = () => ({ pitch: 0, yaw: 0 }), boxes = () => [], move = () => ({ speed: 0, max: 1, onGround: true, landedAgo: 9 }), throwNade = () => {}, moveSpeed = () => 0, host = () => null, autoRescope = () => true, planting = () => false, practiceAmmo = () => false, practiceMag = () => false /* (v53 S2: GD practice, sv_infinite_ammo 1 — the magazine never empties) */, zeusCharge = () => 1 /* (v53 ZEUS: your Zeus's recharge 0…1 from the host's loadout.zeusReady and clock — lab.js; 1 full) */, reserveMode = () => undefined /* (v53 RESERVE: GD's host reserve model, 'bullets' | 'mags'; else the default) */, team = () => null, knifeSkin = () => null, skinRev = () => 0, glovesOf = () => null, tied = () => false /* (b14 defuse: your E held at the bomb before the host's defuse is yours — lab.js handsTied) */ }) {
   let current = null, view = null, lastShot = 0, kick = 0, heldLeft = false, reloadUntil = 0, reloadId = null, lastDry = 0;
   // Shot and reload numbers start somewhere random each session, so a host that saw an older session re-syncs.
   let shots = 1e6 + Math.floor(Math.random() * 4e8), reloads = 1000 + Math.floor(Math.random() * 1e6);
@@ -113,7 +113,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (b5 anim) The plant: its start on the page clock (host-clock aligned), whether the set's own clip plays it, the last t
   // of the procedural one (eased out after a let-go); the defuse: yours running (the host's r.defuse), its start, how far
   // the weapon is lowered (0 … 1: gone). PP: plantPose's reused output.
-  let plantT0 = 0, plantClip = false, plantLastT = 0, defusing = false, defuseT0 = 0, defHide = 0, defRaiseAt = 0, defRaiseFrom = 1;   /* (b13 review: a short defuse raises from how far the weapon got) */ const PP = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 };
+  let plantT0 = 0, plantClip = false, plantLastT = 0, defusing = false, defuseT0 = 0;   /* (b14 defuse: the weapon stays up while defusing — no lowered pose to raise) */ const PP = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 };
   const ammo = new Map(), origin = new THREE.Vector3(), muzzle = new THREE.Vector3(), base = new THREE.Vector3(), tmpD = new THREE.Vector3();
   // CS2 aim (weapons-data createAim: penalty, spray, punch, trigger times) for the gun in hand; wantShot: a semi-automatic
   // click waiting for the gun to be ready (fired then if the button is still held); MV: this frame's movement (reused).
@@ -142,6 +142,10 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (A.t), never in the future, never older than 100 ms (else now).
   const clickAt = at => { const n = now(); return Number.isFinite(at) && at <= n && n - at < 100 ? Math.max(A.t, at) : n; };
   function resetAim() { A.pen = 0; A.ri = 0; A.aimP = A.aimY = 0; A.nextAt = 0; A.lastShot = -1e9; A.t = now(); wantShot = false; hammer = 0; fanHeld = false; altMode = false; }   // (v53 GUNS8: the R8's hammer let go, and its fan — a right button held over a weapon switch fires nothing when the R8 comes back)
+  const busy = () => defusing || !!tied();
+  function syncDefuse() { const bs = bombSelf(), df = !!bs && bs.defuse >= 0;
+    if (df && !defusing) { defusing = true; defuseT0 = now() - bs.defuse; if (inspecting || pendingInspect) { inspecting = null; pendingInspect = false; fp?.cancelPending?.(); loopSnd.stop(); } }
+    else if (!df && defusing) { defusing = false; if (DEFUSE_FIRE_DELAY_MS > 0) { drawAt = now(); drawMs = DEFUSE_FIRE_DELAY_MS; } } }   // (b14 defuse: defusing — the host's, or your E held at the bomb: no primary attack)
   const now = () => performance.now(), w = () => current, fire_ = () => current && isFirearm(current);
   const left = id => (ammo.get(id) || fullAmmo(id, reserveMode()) || [0, 0]);
   const reloading = () => now() < reloadUntil;
@@ -228,7 +232,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (v53 INSPECT: R with a full magazine, no reserve, a knife or anything that cannot reload does nothing — the inspect
   // playing goes on with its sounds; it used to be cut before these checks. A reload that starts ends it.)
   function reload(e) {   // (e: the key's event — lab.js; game code's own calls pass none and never inspect)
-    if (!fire_() || defusing || reloading()) return false; const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return !!(e && R_INSPECTS_WHEN_FULL && !e.repeat && R_INSPECT_KINDS.has(current.kind)) && inspectPress('R');   // (b6 R2: as F)
+    if (!fire_() || reloading()) return false; const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return !!(e && R_INSPECTS_WHEN_FULL && !e.repeat && R_INSPECT_KINDS.has(current.kind)) && inspectPress('R');   // (b6 R2: as F)
     inspecting = null; pendingInspect = false; fp?.cancelPending?.();   // (R1: a reload cuts the inspect — fp-view 0.2 s Linear — and any latch or pending press)
     const t0 = now(), cs2Shells = current.shellMs && current.shellIntroMs != null, n = Math.min(current.mag - mag, res);
     reloadMs = !current.shellMs ? current.reloadMs : cs2Shells ? current.shellIntroMs + n * current.shellMs + current.shellOutroMs : current.reloadStartMs + n * current.shellMs;
@@ -244,7 +248,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // restart — ms long; -1 the loop latch, nothing to start: the inspect, its sounds and its end go on; 0 refused, or held
   // as pending — its sounds start when it fires, update). A set without CS2 clips: the procedural look, as before.
   function inspectPress(src = 'F') {
-    if (!current || defusing || (current.kind === 'bomb' && planting()) || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
+    if (!current || busy() || (current.kind === 'bomb' && planting()) || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
     fp?.inspectHold?.(inspectKey); const r = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.(src) || 0 : 0;
     if (r < 0) return true;   // (F2: latched)
     if (!r && fp?.authored) { if (fp.inspectPending) { pendingInspect = true; return true; } return false; }
@@ -263,7 +267,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   let knifeN = 0, lastKnife = { kind: 'light', res: 0 };   // (b12 knife: the swings, for the pose)
   const LIGHT_CLIP = ['light', 'lighthit', 'backstab'], LIGHT2_CLIP = ['light2', 'lighthit2', 'backstab2'], HEAVY_CLIP = ['heavy', 'heavyhit', 'heavystab']; let lightAlt = false;
   function attack(kind) {
-    const K = KNIFE[kind]; if (defusing || (knife && now() < knife.until)) return false; if (now() - drawAt < drawMs) return false;
+    const K = KNIFE[kind]; if (busy() || (knife && now() < knife.until)) return false; if (now() - drawAt < drawMs) return false;
     const chain = kind === 'light' && !!knife && now() < knife.until + KNIFE.chainMs;
     inspecting = null; pendingInspect = false; knife = { kind, chain, start: now(), hitAt: now() + K.hitMs, until: now() + K.rateMs, done: false }; lastShot = now();
     // (v53 KNIVES final) The hit is known at the click (hitMs 0), so the arms play CS2's clip for it, as its knife graph
@@ -306,13 +310,31 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // draw) → held (armed) → released → thrown. A click throws as soon as the pin is out; holding waits for the
   // release. The buttons held at the moment you let go pick the throw: both = medium, left = long, right = short.
   // Switching weapons, a menu or leaving the window cancels (cancelUtility).
+  // (b14 defuse) CS2's throw strength is a number (SDK weapon_basecsgrenade.cpp, GRENADE_UNDERHAND_FEATURE): 1 when Mouse1
+  // pulls the pin, 0 when Mouse2 does; while the pin is out and a button is held it approaches 0.5 + 0.5·M1 − 0.5·M2 at
+  // GRENADE_SECONDARY_TRANSITION 1.3 a second (both held: medium; Mouse2, then Mouse1, then Mouse2 let go: full, 0.38 s
+  // from medium), and only letting go of BOTH throws, at the strength reached (b13's "first release with both held = a
+  // medium throw at once" made the owner's mid-defuse trick a medium throw). Defusing (busy): Mouse1 can't pull a pin
+  // (the primary attack returns while defusing — SDK weapon_csbase.cpp:980) and, held, keeps Mouse2 from it too
+  // (ItemPostFrame's else-if chain); Mouse2 can; a pin already out throws as usual — the throw never ends the defuse. A
+  // Mouse1 still held when the defuse ends pulls the pin then (update).
+  const NADE_TRANSITION = 1.3;
+  const nadeIdeal = () => .5 + (nade.buttons.has(0) ? .5 : 0) - (nade.buttons.has(2) ? .5 : 0);
+  function nadeStep(t) { const last = Number.isFinite(nade.sT) ? nade.sT : t; nade.sT = Math.max(last, t); if (nade.state !== 'priming' && nade.state !== 'held') return; const dt = Math.max(0, t - last) / 1000; if (!nade.buttons.size || dt <= 0) return;
+    const id = nadeIdeal(), st = dt * NADE_TRANSITION, s0 = Number.isFinite(nade.s) ? nade.s : 1; nade.s = s0 < id ? Math.min(id, s0 + st) : Math.max(id, s0 - st); }
+  const sName = s => !Number.isFinite(s) || s >= 1 - 1e-9 ? 'long' : Math.abs(s - .5) < 1e-9 ? 'medium' : s <= 1e-9 ? 'short' : Math.round(s * 1e4) / 1e4;   // (a name for 1 / 0.5 / 0 — the lineups' and the host's — else the number)
+  const isUnder = s => s === 'short' || typeof s === 'number' && s < .5;   // (the underhand clip — OURS below 0.5, arena-nades.js underhand)
+  function pullPin(btn, t) { nade.state = 'priming'; nade.s = btn === 2 ? 0 : 1; nade.sT = t; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; inspecting = null; pendingInspect = false; loopSnd.stop();   /* (b11 inspect: the pin cuts an inspect at once — CS2's GLOBAL -> Attack 0.00 s, its sounds with it) */ if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); }
   function nadeButton(btn, on, at) {
-    if (on) { if (nade.state === 'thrown' || nade.state === 'release' || defusing) return; nade.buttons.add(btn); if (nade.state === 'idle') { nade.state = 'priming'; nade.primedAt = Math.max(now(), drawAt + drawMs) + THROW.primeMs; nade.queued = null; inspecting = null; pendingInspect = false; loopSnd.stop();   /* (b11 inspect: the pin cuts an inspect at once — CS2's GLOBAL -> Attack 0.00 s, its sounds with it) */ if (!clipStart('prime')) sounds.pin(null, current.id); if (fp?.prime) fp.prime(); else fp?.fire(); } return; }
-    if (!nade.buttons.has(btn)) return; const held = new Set(nade.buttons); nade.buttons.delete(btn);
-    const pick = held.size > 1 ? 'medium' : held.has(0) ? 'long' : 'short';
-    if (nade.state === 'priming') { if (!nade.buttons.size || held.size > 1) nade.queued = pick; return; }   // let go early: thrown the moment the pin is out (CS2)
+    const t = evAt(at);
+    if (on) { if (nade.state === 'thrown' || nade.state === 'release') return;
+      if (nade.state === 'idle') { const m1 = nade.buttons.has(0); nade.buttons.add(btn); if (busy() && (btn === 0 || m1)) return; if (btn === 2 && m1) return; pullPin(btn, t); return; }   // (b14 defuse: no Mouse1 pin while defusing; a held Mouse1 keeps Mouse2 out — SDK)
+      nadeStep(t); nade.buttons.add(btn); return; }
+    if (!nade.buttons.has(btn)) return; nadeStep(t); nade.buttons.delete(btn);
+    if (nade.state === 'idle' || nade.buttons.size) return;   // (a held button that pulled no pin; CS2 throws once both are up)
+    if (nade.state === 'priming') { nade.queued = true; return; }   // let go early: thrown the moment the pin is out (CS2)
     if (nade.state !== 'held') return;
-    nade.strength = pick; nade.state = 'release'; releaseAt(evAt(at));   // (v53: the button event's own moment — lab.js passes e.timeStamp)
+    nade.strength = sName(nade.s); nade.state = 'release'; releaseAt(t);   // (v53: the button event's own moment — lab.js passes e.timeStamp)
   }
   // v53 (sub-tick release): the moment of letting go (ms, performance.now — the button's event) and the raw look angles
   // at that moment (aim(): the view's own pitch / yaw, no punch or smoothing) go with the throw; the movement then gives
@@ -328,14 +350,14 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // moment its pin is out).
   function jumpThrow(t) {
     if (current?.kind !== 'nade' || !nade.buttons.size || (nade.state !== 'held' && nade.state !== 'priming')) return false;
-    const pick = nade.buttons.size > 1 ? 'medium' : nade.buttons.has(0) ? 'long' : 'short'; nade.buttons.clear();
-    if (nade.state === 'priming') { nade.queued = pick; return true; }
-    nade.strength = pick; nade.state = 'release'; releaseAt(t * 1000); return true; }   // (t: s, on performance.now()'s clock — lab.js's pressJump moment; releaseAt keeps ms)
+    nadeStep(t * 1000); nade.buttons.clear();   // (b14 defuse: the strength reached at the jump's moment — SDK, as a release)
+    if (nade.state === 'priming') { nade.queued = true; return true; }
+    nade.strength = sName(nade.s); nade.state = 'release'; releaseAt(t * 1000); return true; }   // (t: s, on performance.now()'s clock — lab.js's pressJump moment; releaseAt keeps ms)
   function cancelNade() { if (nade.state === 'thrown') return; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; }
   // A shot at moment t (ms; the trigger's own time — update() passes when a held trigger's next shot was due, so the
   // cadence and the aim state don't depend on the frame rate).
   function fire(t = now()) {
-    if (!current || !canFire() || t < drawAt + drawMs || defusing) return false;   // (b5 anim: no shot while defusing — CS2's weapon is holstered)
+    if (!current || !canFire() || t < drawAt + drawMs || busy()) return false;   // (no shot while defusing — SDK ProcessPrimaryAttack; a held trigger fires the first frame after: update, wantShot — b14 defuse)
     if (current.kind === 'knife') return !reloading() && attack('light');
     if (current.kind === 'bomb' || current.kind === 'nade') return false;   // planting: lab → arena-ui.plant · grenades: nadeButton
     if (t < A.nextAt) return false;
@@ -407,7 +429,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     flinch(dmg, armored = false) { const p = flinchPunch(dmg, armored); if (p > 0) { A.flP = Math.min(A.flP + p, 2 * p + 1); shake.pitch += p * RECOIL.view * D2R; } return p; },
     // Let go of the trigger (focus or the mouse lost, a menu, a chorded release): an automatic gun stops at once.
     release() { heldLeft = false; wantShot = false; fanHeld = false; letHammerGo(); },
-    get nade() { return current?.kind === 'nade' ? { state: nade.state, strength: nade.buttons.size > 1 || nade.both ? 'medium' : nade.buttons.has(2) ? 'short' : 'long' } : null; },
+    get nade() { return current?.kind === 'nade' ? { state: nade.state, strength: nade.buttons.size > 1 ? 'medium' : nade.buttons.has(2) ? 'short' : 'long', s: Number.isFinite(nade.s) ? nade.s : 1, buttons: [...nade.buttons] } : null; },   /* (strength: what the buttons held aim at — the preview; s: CS2's strength now, 0…1 — b14 defuse) */
     // Inspect (F): look the weapon over; any action cancels it.
     // (v53 INSPECT) CS2's: F re-pressed starts it over with a new roll of its variants; a press CS2 ignores (a
     // WPN_BLOCK_INSPECT window, a clip that may not be cut) leaves the inspect playing as it was — before, it laid the
@@ -428,7 +450,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       // Left: a press fires now if the gun is ready; else a semi-automatic gun's press waits and fires the moment it is,
       // as long as the button is still held (CS2); an automatic one fires on while held (update).
       if (btn === 0) { heldLeft = on; wantShot = false; if (!on) { letHammerGo(); return; } readMove(); const ct = clickAt(at); advance(ct); if (!fire(ct) && isFirearm(current) && left(current.id)[0] > 0) wantShot = true; return; }   // (an empty gun clicks once per press, as before: nothing to wait for)
-      if (btn === 2 && on && defusing) return;   // (b13 plantdefuse: CS2 — no scope, heavy slash or R8 fan while defusing)
+      if (btn === 2 && on && busy() && (current.revolver || current.kind === 'knife')) return;   // (b14 defuse: scoping works while defusing — the owner's list, SDK; the R8's fan stays refused — SDK ProcessSecondaryAttack's revolver branch; the knife's stab too — OURS, the host refuses a defuser's hits)
       if (btn === 2 && !on) fanHeld = false;   // (v53 GUNS8: any right release ends the R8's fan, whatever is in hand)
       if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); const ct = clickAt(at); advance(ct); fire(ct); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
       if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading()) {
@@ -453,6 +475,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // (b6) viewDt: lab.js — this frame's real dt for the view model (≤ 0.25 s), where gameplay's is clamped to 0.05 s.
     viewDt(v) { vdtNext = Number.isFinite(v) && v >= 0 ? v : null; },
     update(dt, vdt = vdtNext ?? dt) { vdtNext = null; aNow += vdt * 1000; if (now() - promAt > 500) { promAt = now(); promoteFP(carriedSets()); }   // (3b)
+      if (current) syncDefuse();   // (b14 defuse: before the trigger — a trigger held through the defuse fires on the frame it ends)
       if (current?.id === 'knife') { const k = knifeSkin(); if (k !== knifeSeen) { knifeSeen = k; setView('knife', true); } }   // (b6: a new knife chosen while held — CS2 deploys the new item: its draw)
       { const k = Math.exp(-dt * RECOIL.kickBack); shake.pitch *= k; shake.yaw *= k; }
       clipSnd.step(aNow); loopSnd.step(aNow); if (chanKind.startsWith('inspect') && !inspecting) { clipSnd.stop(); chanKind = ''; } if (!inspecting) loopSnd.stop();   // (v53 INSPECT: inspect2 / inspect3 / inspectdraw's sounds end with it too — only 'inspect' did)
@@ -475,8 +498,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (pendingInspect && !fp?.inspectPending) { pendingInspect = false; if (fp?.inspectActive) { inspecting = { start: now(), ms: 1e9, clip: true, tail: 0 }; loopSnd.stop(); loopsSeen = 0; inspectSounds(fp.inspectMs); } }   // (b6 F5: the held press fired — its sounds now)
       punch.pitch = (A.aimP + A.flP) * D2R; punch.yaw = (A.aimY + A.flY) * D2R;   // (the camera follows RECOIL.view of it: lab.js)
       if (knife && !knife.done && now() >= knife.hitAt) { knife.done = true; if (canFire()) knifeHit(); }
-      if (nade.state === 'priming' && now() >= nade.primedAt) { if (nade.queued) { nade.strength = nade.queued; nade.state = 'release'; releaseAt(nade.primedAt); } else nade.state = 'held'; }   // (let go early: released the moment the pin is out)
-      if (nade.state === 'release') { nade.state = 'thrown'; nade.thrownAt = now(); fp?.throw?.(nade.strength); if (!clipStart(nade.strength === 'short' ? 'throwlow' : 'throw')) sounds.toss(null, current.id);   /* (one throw sound: CS2's clip, else its event / a whoosh — arena-ui no longer adds its own: GD-AUD-07) */ if (canFire()) throwNade(current.id, nade.strength, { t: (nade.relAt ?? now()) / 1000, pitch: nade.relP, yaw: nade.relY }); else cancelNade(); }   /* (v53: the release's moment, s, and its angles) */
+      if (current.kind === 'nade') { nadeStep(now()); if (nade.state === 'idle' && nade.buttons.has(0) && !busy()) pullPin(0, now()); }   // (b14 defuse: CS2's strength as the buttons are held; a Mouse1 held through the defuse pulls the pin as it ends)
+      if (nade.state === 'priming' && now() >= nade.primedAt) { if (nade.queued) { nade.strength = sName(nade.s); nade.state = 'release'; releaseAt(nade.primedAt); } else nade.state = 'held'; }   // (let go early: released the moment the pin is out)
+      if (nade.state === 'release') { nade.state = 'thrown'; nade.thrownAt = now(); fp?.throw?.(isUnder(nade.strength) ? 'short' : nade.strength); if (!clipStart(isUnder(nade.strength) ? 'throwlow' : 'throw')) sounds.toss(null, current.id);   /* (one throw sound: CS2's clip, else its event / a whoosh — arena-ui no longer adds its own: GD-AUD-07) */ if (canFire()) throwNade(current.id, nade.strength, { t: (nade.relAt ?? now()) / 1000, pitch: nade.relP, yaw: nade.relY }); else cancelNade(); }   /* (v53: the release's moment, s, and its angles) */
       // After the throw (the arm follows through): another of the same grenade comes up, else back to your last weapon.
       if (nade.state === 'thrown' && now() - nade.thrownAt > 450) { const own = arsenal(); if (own.includes(current.id)) { nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; drawAt = now(); drawMs = DRAW_MS[current.id] || 500; setView(current.id, true); } else return this.equip(this.fallback()); }
       if (rescope && now() >= rescope.at) { if (current?.id === rescope.id && !reloading() && (rescope.manual || autoRescope())) { scope = rescope.level; scopeAt = now(); sounds.scope(); } rescope = null; }
@@ -517,14 +541,11 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
         else if (!pl && wasPlanting) { if (plantClip && now() - plantT0 < PLANT_DONE_MS) fp?.stopPlant?.(); plantClip = false; }
         wasPlanting = pl; if (pl) plantLastT = (now() - plantT0) / 1000;
         if (current.kind !== 'bomb') plantE = 0; plantE += ((pl && !plantClip ? 1 : 0) - plantE) * Math.min(1, dt * 12);   /* (the bomb gone from your hands: the next weapon never inherits the lowered pose) */ if (plantE > .001) { plantPose(plantLastT, PP); kx += PP.kx * plantE; ky += PP.ky * plantE; kz += PP.kz * plantE; rx += PP.rx * plantE; rz += PP.rz * plantE; } }
-      // (b5 anim) CS2's defuse: no view model — the weapon goes down out of view as yours starts (the host's r.defuse), and
-      // comes back with its deploy when it is broken off or done. No shot, swing, throw or inspect meanwhile (fire, attack,
-      // nadeButton, inspect); a reload running is cut as a switch cuts it (catchUp first).
-      { const bs = bombSelf(), df = !!bs && bs.defuse >= 0;
-        if (df && !defusing) { defusing = true; defuseT0 = now() - bs.defuse; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); scope = 0; wantShot = false; if (reloadId) { catchUp(now()); stopReload(); } cancelNade(); }
-        else if (!df && defusing) { defusing = false; defRaiseFrom = defHide; defRaiseAt = now(); setView(current.id); drawAt = now(); drawMs = DEFUSE_FIRE_DELAY_MS; }   /* (b13 plantdefuse: CS2 1.41.1.3 — the lowered weapon comes back up and fires 150 ms after the defuse ends; no deploy: it never left your hands) */
-        if (defusing) { defHide = holster((now() - defuseT0) / 1000); ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; }
-        else if (defRaiseAt) { const u = (now() - defRaiseAt) / 1000; defHide = defRaiseFrom * (1 - holster(u)); if (defHide <= 0) { defHide = 0; defRaiseAt = 0; } else { ky -= defHide * .9; rx -= defHide * .7; kz += defHide * .2; } } }
+      // (b14 defuse) Defusing keeps the weapon up (the owner's list: scope in with the AWP and hold an angle — CS:GO / CS2
+      // before 2025-10-15; b13 lowered it out of view, CS2 live since 2025-10-15). Only an inspect is cut; a scope, a
+      // reload and a grenade's pin carry on (SDK: none of them checks the defuse). No shot meanwhile (fire); a held trigger
+      // fires the first frame after it ends (DEFUSE_FIRE_DELAY_MS 0 — nothing to wait for).
+      syncDefuse();
       // Viewmodel lag (CS2): turning, the weapon trails the view a touch and springs back — a critically damped spring
       // on the look's turn rate, never more than about 2° (a hint of weight; a snap of the mouse doesn't throw it about).
       { const a = aim(); if (swayYaw === null) { swayYaw = a.yaw; swayPitch = a.pitch; } let dy = a.yaw - swayYaw, dp = a.pitch - swayPitch; swayYaw = a.yaw; swayPitch = a.pitch;
@@ -537,7 +558,6 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       view.rotation.set(kick * .35 * k - rl * .6 - dr * .9 + rx + nr, .04 + ry, rl * .4 + dr * .35 + spin + rz);
       // Swings, inspect and planting turn round the hand (not the eye), so the weapon twists in place on screen.
       if (fp && (rx || ry || rz)) { fp.handIn(view, PIVOT); pivR.setFromEuler(pivE.set(rx, ry, rz)); view.position.add(pivA.copy(PIVOT).sub(pivB.copy(PIVOT).applyQuaternion(pivR))); }
-      if (defusing && defHide >= 1 && view) view.visible = false;   // (b5 anim: holstered while defusing — nothing drawn)
       if (scope && view && current?.hideZoomed) view.visible = false;   // (v53 GUNS: CS2's m_bHideViewModelWhenZoomed — only the AWP and SSG 08; the AUG and SG 553 keep their view model drawn when scoped)
     }
   };

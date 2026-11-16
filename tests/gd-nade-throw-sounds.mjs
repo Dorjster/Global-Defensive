@@ -98,7 +98,7 @@ setGdTap(null); setGdOverrides({});
 { const ui = readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8'), lab = readFileSync(new URL('../dist/lab.js', import.meta.url), 'utf8'), nv = readFileSync(new URL('../dist/arena-nades-view.js', import.meta.url), 'utf8');
   ok(/if \(rel \|\| handBusy\(\) \|\| current\(\) !== id\) return; const own = arenaArsenalOf\(g\(\), name\(\)\); equip\(/.test(ui), "arena-ui throwNade: no equip while the hand's follow-through owns the next weapon");
   ok(/handBusy:\(\)=>pistol\.nade\?\.state==='thrown'/.test(lab) && /throwerAt:k=>/.test(lab), 'lab.js hands arena-ui the follow-through state and the view the thrower');
-  ok(/if \(!c && g\.phase === 'air'\) heardThrow\(g\);/.test(nv) && /playClipAt\(g\.kind, g\.strength === 'short' \? 'throwlow' : 'throw'/.test(nv), "arena-nades-view: someone's new grenade plays their throw clip where they stand");
+  ok(/if \(!c && g\.phase === 'air'\) heardThrow\(g\);/.test(nv) && /playClipAt\(g\.kind, \(g\.strength === 'short' \|\| typeof g\.strength === 'number' && g\.strength < \.5\) \? 'throwlow' : 'throw'/.test(nv), "arena-nades-view: someone's new grenade plays their throw clip where they stand");
   ok(/flyV = v; flyKind = g\.kind; flightFrame\(/.test(nv) && /!Number\.isFinite\(g\.vx\) && m > \.05/.test(nv), 'bounces heard from the flown copy (the old turn test only without velocities)'); }
 // ── 7. (review) Bounces heard per host step: a slow frame or a re-flown host word is no bounce, a touch is heard once ──
 { const V = await import('../dist/arena-nades-view.js'), N = await import('../dist/arena-nades.js'); const floor = [{ min: { x: -500, y: -10, z: -500 }, max: { x: 500, y: 0, z: 500 } }];

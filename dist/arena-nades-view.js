@@ -210,7 +210,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
   // once, as their grenade first appears here (the host made it THROW_DELAY after the release; the clip skips that far).
   const heardThrow = g => { const by = nameKey(g.by); if (!by || by === nameKey(me())) return; const age = hostNow() - (+g.at || 0); if (!(age > -200 && age < 700)) return;
     const p = throwerAt(by), at = p && Number.isFinite(p.x + p.y + p.z) ? { x: p.x, y: p.y, z: p.z } : { x: g.x, y: g.y, z: g.z };
-    try { if (!playClipAt(g.kind, g.strength === 'short' ? 'throwlow' : 'throw', 0, at, () => true, by, Math.max(0, age) + THROW_DELAY * 1000)) snd(`nade.${g.kind}.throw`, at); } catch {} };   // (one closure: no allocation per frame; v53: the host's fixed steps — arena-nades.js flyNade)
+    try { if (!playClipAt(g.kind, (g.strength === 'short' || typeof g.strength === 'number' && g.strength < .5) ? 'throwlow' : 'throw', 0, at, () => true, by, Math.max(0, age) + THROW_DELAY * 1000)) snd(`nade.${g.kind}.throw`, at); } catch {} };   // (one closure: no allocation per frame; v53: the host's fixed steps — arena-nades.js flyNade)
   const adopt = g => { const by = nameKey(g.by), i = mine.findIndex(c => c.kind === g.kind && c.by === by); if (i < 0) return null; const c = mine[i]; mine.splice(i, 1); return c; };
   document.body.insertAdjacentHTML('beforeend', '<div id="gd-flash" style="position:fixed;inset:0;z-index:39;background:#fff;opacity:0;pointer-events:none"></div>');
   const white = document.getElementById('gd-flash') || { style: {} };

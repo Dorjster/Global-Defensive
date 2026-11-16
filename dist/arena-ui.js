@@ -31,7 +31,7 @@ import { skinManifest, skinIconURL, finishFiles } from './skin-textures.js';
 import { gloveManifest, loadGloveManifest, gloveTypeList, gloveFinishes, gloveFinish, gloveIconURL, RARITY_COLOR, onGloves } from './glove-assets.js';
 import { gloveKit } from './skins.js';
 import { explosion, beep, defuseClick } from './arena-nades-view.js';
-import { PRICE, DEFUSE, DEFAULT_RULES, matchStats, beepEvent, bombState, bombStep, BOMB_EV, siteAt, ctlBy as ctlKeyOf } from './arena-defuse.js';
+import { PRICE, DEFUSE, DEFAULT_RULES, matchStats, beepEvent, bombState, bombStep, BOMB_EV, siteAt, ctlBy as ctlKeyOf, DEFUSE_REACH } from './arena-defuse.js';
 import { bombAnimFeed, keysBy } from './gd-bomb-anim.js';   // (b5 ANIM: the host's plant / defuse and clock for the first-person animation)   // (beepEvent, bombStep …: v53 DETAILS, the planted bomb's beeps; siteAt: canPlantHere)
 import { createRoundPanel, boardHTML as gdBoardHTML, ROUND_PANEL_CSS } from './gd-round-panel.js';   // (CS2's round-end win panel and Tab board: gd-round-panel.js)
 import { createKillEmblems, createDeathPanel, reduceFlashesNow } from './gd-kill-emblem.js';   // (v53 S3: the round's kill emblems, the death panel)
@@ -894,7 +894,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
   const BEEP_OPTS = { at: BEEP_AT, src: 'c4' };
   // Someone planting or defusing (CS2): everyone near hears it where it happens — the case armed and its keypad beeps
   // round the site while it's planted, a defuse's snips and clicks close to the bomb.
-  let plantSeen = 0, plantBeepAt = 0, plantKeyN = 0, defuseSeen = 0, defuseClickAt = 0, defuseSndAt = -1e9, quietSeen = 0; const PLANT_AT = { x: 0, y: 0, z: 0 }, DEFUSE_AT = { x: 0, y: 0, z: 0 };   // (reused: nothing made per frame)
+  let plantSeen = 0, plantBeepAt = 0, plantKeyN = 0, defuseSeen = 0, defuseClickAt = 0, defuseSndAt = -1e9, quietSeen = 0, sparkSeen = null; const PLANT_AT = { x: 0, y: 0, z: 0 }, DEFUSE_AT = { x: 0, y: 0, z: 0 }, SPARK_AT = { x: 0, y: 0, z: 0 }, sparkLog = [];   // (sparkLog: b14 defuse — the sparks this page played, for the tests)   // (reused: nothing made per frame)
   const QUIET_AT = { x: 0, y: 0, z: 0 };
   function bombActs(r) {
     // (the host's clock — plant / defuse starts are its times: GD-AUD-09.) Planting: CS2's c4.initiate, then its keypad
@@ -925,6 +925,10 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     if (df && r.phase === 'planted' && r.planted) { const at = DEFUSE_AT; at.x = r.planted.x; at.y = (r.planted.y ?? 0) + SND_UP; at.z = r.planted.z;
       if (df.start !== defuseSeen) { defuseSeen = df.start; if (df.start - defuseSndAt >= 500 && now - df.start < 1500) { defuseSndAt = df.start; defuseClickAt = gdPlay('c4.disarm.start', { at, src: df.by, key: 'c4ds:' + df.start }) && gdEvent('c4.disarm.start')?.cs2 ? Infinity : now; } else defuseClickAt = gdEvent('c4.disarm.start')?.cs2 ? Infinity : now; }
       if (now >= defuseClickAt) { defuseClickAt = now + 220 + Math.random() * 140; defuseClick(at); } }
+    // (b14 defuse) A defuse cut short by turning away (the host's r.spark): CS2's spark at the bomb, for everyone — DoSpark
+    // (vol .5 ±.1, Weapons, 1.0 at 6 HU → 0 at 1000 HU: game_sounds_weapons.vsndevts; NOTES 2023-11-08 "spark sound
+    // feedback when bomb defuse is cut short due to player spinning"; at the bomb: OURS). Once per record, a fresh one only.
+    const sparkN = r ? r.spark?.n || 0 : null; if (sparkN !== null && sparkSeen === null) sparkSeen = sparkN; else if (sparkN !== null && sparkN !== sparkSeen) { sparkSeen = sparkN; const b = r.planted; if (r.spark && b && now - r.spark.at < 1500) { const at = SPARK_AT; at.x = b.x; at.y = (b.y ?? 0) + SND_UP; at.z = b.z; sparkLog.push({ n: r.spark.n, at: now, by: r.spark.by, played: !!gdPlay('c4.spark', { at, src: 'c4', key: 'c4sp:' + r.spark.n, gain: 1 + (Math.random() * 2 - 1) * .2 }) }); if (sparkLog.length > 8) sparkLog.shift(); } }
   }
   // (bomb fix) The plant / defuse bar, every frame on the host's clock; the DOM written only when its text, its 0.5 % step
   // or its colour changes. Red when the defuse can't finish before the bomb goes off (CS2's bar does the same).
@@ -946,8 +950,9 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
   function holdSync() { const r = D()?.round; if (!r || D().paused || performance.now() - heldAt < 250) return; const m = me(); let a = null;
     if (held.plant ? r.phase === 'live' && r.plant?.by !== m && canPlantHere() : r.plant?.by === m) a = 'plant';
     else if (held.defuse ? r.phase === 'planted' && !r.defuse && nearBomb() : r.defuse?.by === m) a = 'defuse';
-    if (!a) return; heldAt = performance.now(); const at = whereFeet(); send({ type: a, hold: held[a], x: at?.x, y: at?.y, z: at?.z, fy: at?.fy }).catch?.(() => {}); }
-  function nearBomb() { const p = D()?.round?.phase === 'planted' && D().round.planted, at = where(); return !!(p && at && myTeam() === 'ct' && Math.hypot(at.x - p.x, at.z - p.z) < 7); }
+    if (!a) return; heldAt = performance.now(); const at = whereFeet(), L = a === 'defuse' && held.defuse ? aim() : null; send({ type: a, hold: held[a], x: at?.x, y: at?.y, z: at?.z, fy: at?.fy, ...(L ? { yaw: L.yaw, pitch: L.pitch } : {}) }).catch?.(() => {}); }   // (b14 defuse: the look goes with a defuse's press — the host's start cone)
+  // (b14 defuse: CS2's reach, 62 HU in 2D — DEFUSE_REACH; lab.js adds the look test, gd-bomb-rules.js defuseView)
+  function nearBomb() { const p = D()?.round?.phase === 'planted' && D().round.planted, at = where(); return !!(p && at && myTeam() === 'ct' && Math.hypot(at.x - p.x, at.z - p.z) <= DEFUSE_REACH); }
   let hudAt = 0, hudPhase = '', teamAt = 0;
   // Lost the host mid-match (GDUI-14): a banner that stays until the link is back (the LAN panel that said so is hidden in
   // Global Defensive, and the toast went after 2.4 s while remote players stood frozen and actions were refused). Only
@@ -967,10 +972,10 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     nearbyGround: () => nearby().map(({ it }) => weaponById(it.item)?.name || NADES[it.item]?.name || it.item), pickNearest: (name = null) => { const n = nearby().find(({ it }) => !name || (weaponById(it.item)?.name || NADES[it.item]?.name || it.item) === name); return n ? pickUp(n.it) : Promise.resolve(false); },
     // Hold to plant (bomb in hand, on a site) / hold E to defuse (CT at the planted bomb); let go to stop.
     plant(hold) { const at = whereFeet(); heldAt = performance.now(); held.plant = !!hold; return send({ type: 'plant', hold, x: at?.x, y: at?.y, z: at?.z, fy: at?.fy }).then(r => { if (hold && r?.error) notify(r.error); return r; }); },
-    defuseHold(hold) { const at = whereFeet(); heldAt = performance.now(); held.defuse = !!hold; return send({ type: 'defuse', hold, x: at?.x, y: at?.y, z: at?.z, fy: at?.fy }).then(r => { if (hold && r?.error) notify(r.error); return r; }); },
+    defuseHold(hold, look = null, why = null) { const at = whereFeet(), L = hold ? look || aim() : null; heldAt = performance.now(); held.defuse = !!hold; return send({ type: 'defuse', hold, x: at?.x, y: at?.y, z: at?.z, fy: at?.fy, ...(L ? { yaw: L.yaw, pitch: L.pitch } : {}), ...(why ? { why } : {}) }).then(r => { if (hold && r?.error) notify(r.error); return r; }); },
     // CS2's bot takeover: the bot you may take now (dead, watching it — takeoverBot) and asking the host for it (E: lab.js).
     takeoverBot: () => takeoverBot(), takeover() { const b = takeoverBot(); if (!b) return Promise.resolve(null); return send({ type: 'takeover', bot: b.name }).then(r => { if (r?.error) notify(r.error); return r; }); },
-    nearBomb, canPlantHere,   // (canPlantHere: lab.js freezes a planter the moment the button goes down on a site, not a round trip later)
+    nearBomb, canPlantHere, get sparks() { return sparkLog; },   // (sparks: b14 defuse — tests)   // (canPlantHere: lab.js freezes a planter the moment the button goes down on a site, not a round trip later)
     setHeld(plant, defuse) { held.plant = !!plant; held.defuse = !!defuse; },   // (lab.js, every frame: the button / E held — holdSync)
     // Throw the grenade in hand (left click); then the next one of that kind, or back to your best gun.
     // (A: the eye and aim at the release, kept — the camera moves on during the round trip; gd-throw-start: the grenade

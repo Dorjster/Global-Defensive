@@ -141,6 +141,10 @@ const standable = (g, x, z, nearY = Infinity) => g.map.nav ? Number.isFinite(g.m
 // from SMOKE.near out of the eye) — a head over a cloud's edge is seen by bots as by players; else the one eye line.
 const sees = (game, g, ax, ay, az, bx, by, bz, fy = null, cr = false) => g.map.nav ? g.map.nav.sight(ax - ARENA.cx, ay, az - ARENA.cz, bx - ARENA.cx, by, bz - ARENA.cz) && (Number.isFinite(fy) ? !smokeHides(game, ax, ay, az, bx, fy, bz, cr) : !smokeBlocks(game, ax, ay, az, bx, by, bz)) : clearView(game, g.boxes, ax, az, bx, bz);
 // b12 radar: the host's spotting (gd-radar-spot.js) asks the same sight test the bots use, through the room.
+// (b14 defuse) The defuse's line of sight, eye → the bomb (CS2's trace, SDK m_flLosCheckDistance): the bullets' boxes, as a
+// shot sees (gd-bomb-rules.js defuseView). One function per map object (no allocation per tick).
+let losGame = null; const LOS_FN = (ax, ay, az, bx, by, bz) => segmentClear(G(losGame).boxes, ax, ay, az, bx, by, bz);
+export function losOf(game) { if (!game?.arena?.map || !ARENA_MAPS[game.arena.map]) return null; losGame = game; return LOS_FN; }
 export const radarSees = (game, ax, ay, az, bx, by, bz, fy = null, cr = false) => sees(game, G(game), ax, ay, az, bx, by, bz, fy, cr);
 // One bot step towards heading h (steering round obstacles); true when it moved.
 function botStep(g, bot, h, step) { for (const turn of [0, .5, -.5, 1, -1, 1.5, -1.5]) { const hh = h + turn, nx = bot.x + Math.sin(hh) * step, nz = bot.z + Math.cos(hh) * step; if (tryMove(g, bot, nx, nz)) return true; } return false; }
@@ -488,7 +492,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // CS2 stop still slides), as long as that agrees with the host's copy within a few units (8: arena-defuse.js ACT_TOL.accept).
   // The host's copy goes along as the record's second anchor, so the tick never cancels what this just accepted (ACT_TOL).
   if (isDefuse(game) && ['buy-kit', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z, ...(a.fy !== undefined && a.fy !== null && Number.isFinite(+a.fy) ? { fy: +a.fy } : {}), crouched: a.cr === true } : null;   /* (b13 plantdefuse: fy / cr — the client's feet and crouch: CS2's planter is crouched, arena-defuse feetOfPose) */
-    return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now, hp); }
+    return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now, hp, { los: losOf(game) }); }   // (b14 defuse: a.yaw / a.pitch — the client's look at the press — and the map's line test: CS2's start cone)
   if (['loadout', 'buy-nade', 'buy-armor'].includes(a.type) && isDown(game, name, now)) throw Error('You are dead');
   // Undo a purchase (CS2): during buy time, in your spawn, an item bought this round and not used yet goes back for
   // its full price; a gun brings back the one it replaced if that is still lying where it was dropped.
@@ -887,7 +891,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   { const over = C.d?.matchOver || A.over; if (over) warmNext(game, over, now); }   // (the next map, built while the scoreboard shows)
   if (C.d?.matchOver && now - C.d.matchOver.at > DEFUSE.matchOverMs) { rematch(game, players, now); return true; }
   if (C.d?.round?.boom && c4BlastTick(game, players, now, { bodies: () => alive(game, players, '') })) changed = true;   // (b9: the C4's wave hurts each body as it arrives — after the round is won; gd-c4-blast-host.js)
-  if (C.d) { if (defuseTick(game, players, now, { hurtAll: (x, z, y, dmg, R) => { for (const t of alive(game, players, '')) { const dd = Math.hypot(t.x - x, t.z - z); if (dd < R) hurt(game, 'C4', t.name, { id: 'c4', name: 'C4' }, Math.round(dmg * Math.pow(1 - dd / R, 1.4)), 'chest', now); } }, posOf: k => { const b = A.bots.find(b => key(b.name) === k); if (b) return b; const p = players.find(x => key(x.name) === k)?.pose; return p || null; } })) changed = true; return changed; }
+  if (C.d) { if (defuseTick(game, players, now, { hurtAll: (x, z, y, dmg, R) => { for (const t of alive(game, players, '')) { const dd = Math.hypot(t.x - x, t.z - z); if (dd < R) hurt(game, 'C4', t.name, { id: 'c4', name: 'C4' }, Math.round(dmg * Math.pow(1 - dd / R, 1.4)), 'chest', now); } }, posOf: k => { const b = A.bots.find(b => key(b.name) === k); if (b) return b; const p = players.find(x => key(x.name) === k)?.pose; return p || null; }, los: losOf(game) })) changed = true; return changed; }   // (los: b14 defuse — the keep cone's line of sight)
   if (!A.over && now > A.endsAt) { const kills = C.kills || {}, top = Object.entries(kills).sort((a, b) => b[1] - a[1])[0]; A.over = { at: now, winner: top ? top[0] : null }; changed = true; }
   if (A.over && now - A.over.at > 12000) { rematch(game, players, now); changed = true; }   // (the host's settings stay: bots, difficulty, the next map)
   return changed;

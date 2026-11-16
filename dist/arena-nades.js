@@ -60,7 +60,7 @@ import { lineOfSight, segmentClear, ARENA_MAPS, floorAt } from './arena-maps.js'
 import { ARENA } from './facility-layout.js';
 import { boxesNear, boxesAlong } from './box-grid.js';
 import { waterTop, bedAt } from './gd-water.js';
-import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: no throw while defusing — CS2)   // (b13 water: a grenade into CS2's water)
+// (b14 defuse: a defuser may throw — CS2 / SDK, the owner's list; b13's refusal here is gone)   // (b13 water: a grenade into CS2's water)
 const SO = [], FA = [], FB = [], GU = [];   // nearby boxes per query (box-grid.js)
 
 const HU = 2.54 / 16.5;
@@ -125,6 +125,11 @@ export const throwEye = duck => NADE_EYE.stand + (NADE_EYE.duck - NADE_EYE.stand
 export const STRENGTH = { long: 1, medium: .5, short: .25 };   // (kept for old saves / validation)
 // CS2's throw strength per mode (m_flThrowStrength): long = 1, medium (both buttons) = 0.5, short (right) = 0.
 export const POWER = { long: 1, medium: .5, short: 0 };
+// (b14 defuse) CS2's strength is a number, 0…1 (SDK weapon_basecsgrenade.cpp: m_flThrowStrength approaches 0.5 + 0.5·M1 −
+// 0.5·M2 at 1.3 a second while the pin is out — weapons.js): a throw carries a name (exactly 1 / 0.5 / 0) or that number.
+export const powerOf = s => typeof s === 'number' ? (Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : 1) : POWER[s] ?? 1;
+export const strengthOf = s => typeof s === 'number' ? (Number.isFinite(s) ? Math.round(Math.max(0, Math.min(1, s)) * 1e4) / 1e4 : 'long') : POWER[s] !== undefined ? s : 'long';
+export const underhand = s => s === 'short' || typeof s === 'number' && s < .5;   // (the underhand clip: OURS below 0.5 — CS2's IsThrownUnderhand threshold is not in the files)
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 export const nadesOf = l => Array.isArray(l?.nades) ? l.nades : [];
 // Room for one more of this kind? (four in all, two flashbangs, one of each other kind — one fire grenade, a molotov or
@@ -139,7 +144,7 @@ const num = v => { const n = +v; return Number.isFinite(n) ? n : 0; };   // (a t
 // ThrowGrenade adds GetAbsVelocity() × 1.25 with no clamp (the old ±60 units/s = ±390 HU/s clamp was ours and cut only
 // throws made while falling fast); the flight's own cap is sv_maxvelocity (stepNade's MAX_V, 3500 HU/s).
 export function launch(a, o = null) {   // (o: v53 S2 — into this object instead of a new one: the practice preview, allocation-free)
-  const n = Math.hypot(num(a.dx), num(a.dy), num(a.dz)) || 1, dx = num(a.dx) / n, dy = num(a.dy) / n, dz = num(a.dz) / n, P = POWER[a.strength] ?? 1;
+  const n = Math.hypot(num(a.dx), num(a.dy), num(a.dz)) || 1, dx = num(a.dx) / n, dy = num(a.dy) / n, dz = num(a.dz) / n, P = powerOf(a.strength);
   const down = -Math.asin(Math.max(-1, Math.min(1, dy))) * 180 / Math.PI, pitch = down >= 0 ? -10 + down * 100 / 90 : -10 + down * 80 / 90, up = -pitch * Math.PI / 180;
   const h = Math.hypot(dx, dz) || 1, cu = Math.cos(up), speed = THROW * (P * .7 + .3);
   const vx = dx / h * cu * speed + num(a.vx) * 1.25, vy = Math.sin(up) * speed + num(a.vy) * 1.25, vz = dz / h * cu * speed + num(a.vz) * 1.25;
@@ -157,7 +162,7 @@ export function launch(a, o = null) {   // (o: v53 S2 — into this object inste
 // jumping (22 u: 5.5 / 5.4 HU, always ~4.4 HU short along the throw); smokes within 32 HU of CS2's rest 147 → 153 of 297.
 export function throwStart(a, boxes = null, bounds = null, o = null) {   // (o: v53 S2 — into this object, allocation-free)
   TSA.dx = a.dx; TSA.dy = a.dy; TSA.dz = a.dz; const v = launch(TSA, TSV), n = Math.hypot(v.vx, v.vy, v.vz) || 1, dx = v.vx / n, dy = v.vy / n, dz = v.vz / n;
-  const x = num(a.x), ey = num(a.y) || EYE, y = ey + ((POWER[a.strength] ?? 1) * 12 - 12) * HU, z = num(a.z);
+  const x = num(a.x), ey = num(a.y) || EYE, y = ey + (powerOf(a.strength) * 12 - 12) * HU, z = num(a.z);
   let t = 22 * HU; const M = boxes?.nadeMesh;
   // (The doors, crates and panes too, while shut / whole: their boxes grown by R — where the ball first touches one, as
   // in flight; a pane of no thickness counts — a pane included, the flight then breaks it. A sweep of the triangles
@@ -184,11 +189,10 @@ export function throwNade(game, name, kind, a, now = Date.now()) {
   const P = game.arena?.practice, again = !!(P && a.rethrow);   // (v53 S2, practice only: sv_rethrow_last_grenade throws your last one again without one in hand; sv_infinite_ammo 1 keeps a thrown one)
   if (i < 0 && !again) throw Error('You have no ' + NADES[kind].name);
   const r = game.combat?.d?.round; if (r && (['freeze', 'warmup'].includes(r.phase) || r.phase === 'over' && game.combat.d.matchOver) || game.arena?.lobby && !game.arena.lobby.started || game.combat?.d?.paused) throw Error('You can’t throw now');
-  { const no = bombActRefusal(r, name, now, 'throw'); if (no) throw Error(no); }   // (b13 plantdefuse: CS2 — a defuser's attack does nothing; the client never sends it, this refuses a stale or forged one)
   for (const f of ['x', 'y', 'z', 'dx', 'dy', 'dz', 'vx', 'vy', 'vz', 'pitch', 'yaw', 'frac', 'jl']) if (a[f] !== undefined && a[f] !== null && !Number.isFinite(+a[f])) throw Error('Bad throw');   // (pitch / yaw / frac: v53's sub-tick release, throwPacket)
   const bx = solidsOf?.(game) || null, boxes = bx?.length ? bx : null, bounds = boundsOf(game);
   if (i >= 0 && !again && !P?.nades) list.splice(i, 1); const C = game.combat; C.nades ??= []; C.nadeSeq = (C.nadeSeq || 0) + 1; const ar = cs2Release(a, THROW_DELAY, boxes, bounds), v = launch(ar), s0 = throwStart(ar, boxes, bounds), id = 'n' + C.nadeSeq;   // (v53 S2: CS2's throw delay — cs2Release, with the map's collision)
-  const g = { id, kind, by: String(name).slice(0, 40), ...(game.combat?.d?.ctl?.[key(name)] ? { cb: game.combat.d.ctl[key(name)].n } : {}), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
+  const g = { id, kind, by: String(name).slice(0, 40), ...(game.combat?.d?.ctl?.[key(name)] ? { cb: game.combat.d.ctl[key(name)].n } : {}), ...s0, ...v, at: now, n: 0, acc: 0, phase: 'air', still: 0, strength: typeof a.strength === 'number' ? strengthOf(a.strength) : STRENGTH[a.strength] ? a.strength : 'long', ...(a.jt ? { jt: true } : {}) };   // (n / acc: its own 64 Hz clock — flyNade; jt: a jump-throw, for the practice tools)
   if (kind === 'decoy') { const team = game.combat?.d?.teams?.[key(name)] || null; g.gun = l.primary || l.secondary || defaultPistol(team); g.team = team; g.seed = (C.nadeSeq * 7919 + (now % 100003)) % 2147483646 + 1; }   // (the thrower's primary, else pistol; the side whose enemies hear it)
   { const vo = nadeVoCue(game, name, kind, now); if (vo >= 0) g.vo = vo; }   // (CS2's throw voice line: the host decides whether the side's voice speaks — its 1 s block — and the take; gd-nade-vo.js)
   C.nades.push(g); traceStart(game, g);
@@ -539,7 +543,7 @@ function pointFirst(boxes, bounds, ax, ay, az, bx, by, bz) {
 export function throwPacket(s, out = null) {   // (out: v53 S2 — into this object: the practice preview, allocation-free)
   const d = lookDir(num(s.pitch), num(s.yaw), out ? TPD : undefined), P = out || {};
   P.x = num(s.x); P.y = num(s.y) + throwEye(s.duck); P.z = num(s.z); P.dx = d.dx; P.dy = d.dy; P.dz = d.dz; P.vx = num(s.vx); P.vy = num(s.vy); P.vz = num(s.vz);
-  P.strength = POWER[s.strength] !== undefined ? s.strength : 'long'; P.pitch = num(s.pitch); P.yaw = num(s.yaw); P.frac = Math.max(0, Math.min(1, num(s.frac)));
+  P.strength = strengthOf(s.strength); P.pitch = num(s.pitch); P.yaw = num(s.yaw); P.frac = Math.max(0, Math.min(1, num(s.frac)));
   if (s.jt) P.jt = 1; else if (out) P.jt = 0; if (s.jt && num(s.duck) >= .5) P.jd = 1; else if (out) P.jd = 0; if (s.jt && num(s.jl) >= 0 && num(s.jl) < JT_LATCH && s.jl !== undefined && s.jl !== null) P.jl = num(s.jl); else if (out) P.jl = undefined; return P; }   // (jd: b12 — a crouched jump-throw: cs2Release)
 const TPD = { dx: 0, dy: 0, dz: 0 };
 // The living, for grenades (bodies to bounce off, blasts, flashes, fire): players at their pose — feet = the eye less

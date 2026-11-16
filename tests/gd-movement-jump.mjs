@@ -85,16 +85,19 @@ check('Stamina cvars: sv_staminamax 80, jump cost .08, land cost .05, recovery 6
   const k = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'stamina', 'duck', 'ducked'], same = k.every(f => a1[f] === a2[f] && b1[f] === b2[f]);
   check('Two bodies moved tick by tick in turn end exactly where each ends alone (host bots = a client\'s own prediction)', same, k.map(f => `${f} ${+a1[f] === +a2[f] && +b1[f] === +b2[f] ? '=' : '≠'}`).join(' ')); }
 
-// Duck timing (CS:GO's ideal duck speed 8 and its spam penalty — the values DUCK pins; CS2's own aren't published): a
-// fresh crouch is fully down in 1/8 s (16 ticks) and back up in 1/8 s; each fresh press costs the next one 2 of the
-// speed (never under 1.5), which comes back at 3 a second meanwhile — pressed again at once: 20, then 23 ticks; spammed:
-// ~1.5 (2/3 s a crouch); rested 3 s: 1/8 s again.
-{ const ticksDown = (s, cap = 200) => { let k = 0; while (!s.ducked && k < cap) { moveStep(s, { ...idle, duck: true }, open, T); k++; } return k; };
-  const ticksUp = (s, cap = 200) => { let k = 0; do { moveStep(s, idle, open, T); k++; } while (s.duck > 0 && k < cap); return k; };
+// Duck timing (b14 defuse — CS:GO's code, SDK cs_gamemovement.cpp: ideal duck speed 8; every press AND release of the key
+// costs 2 (floor 0); under 1.5 ducking is off (the key counts as let go); it comes back at 3 a second; GD moves at the
+// speed the key changed at, so a fresh crouch is down in 1/8 s — 16 ticks): down 16, up 21 (6.375 after the press), down
+// again 27, up 38; the third press is under 1.5 — no duck until it recovers (~0.37 s), then slow; spammed: off; rested 3 s:
+// 1/8 s again. Defusing: 0.4× (40 ticks for a fresh crouch).
+{ const ticksDown = (s, cap = 200, inp = { ...idle, duck: true }) => { let k = 0; while (!s.ducked && k < cap) { moveStep(s, inp, open, T); k++; } return k; };
+  const ticksUp = (s, cap = 200, inp = idle) => { let k = 0; do { moveStep(s, inp, open, T); k++; } while (s.duck > 0 && k < cap); return k; };
   const s = at(), d1 = ticksDown(s), u1 = ticksUp(s), d2 = ticksDown(s), u2 = ticksUp(s), d3 = ticksDown(s), u3 = ticksUp(s);
-  for (let i = 0; i < 8; i++) { ticksDown(s, 4); ticksUp(s, 1); } const sp = s.duckSpeed; for (let i = 0; i < 128 * 3; i++) moveStep(s, idle, open, T); const rested = ticksDown(s);
-  check('Crouch timing: down in 1/8 s, up in 1/8 s; pressed again at once 20 then 23 ticks, spammed down to the 1.5/s floor; 3 s of rest restores 1/8 s',
-    d1 === 16 && u1 === 16 && d2 === 20 && u2 === 20 && d3 === 23 && u3 === 23 && sp >= 1.5 && sp < 1.7 && rested === 16,
-    `ticks down/up: ${d1}/${u1}, ${d2}/${u2}, ${d3}/${u3} · after 8 more presses the duck speed is ${sp.toFixed(2)} · rested 3 s: ${rested} ticks`); }
+  for (let i = 0; i < 8; i++) { ticksDown(s, 4); ticksUp(s, 1); } const sp = s.duckSpeed; moveStep(s, { ...idle, duck: true }, open, T); const off = s.duck === 0; ticksUp(s, 1);
+  for (let i = 0; i < 128 * 3; i++) moveStep(s, idle, open, T); const rested = ticksDown(s); ticksUp(s); for (let i = 0; i < 128 * 3; i++) moveStep(s, idle, open, T);
+  const dd = ticksDown(s, 200, { ...idle, duck: true, defusing: true });
+  check('Crouch timing (SDK spam rule): down 16 / up 21, again 27 / 38, the third press waits under 1.5 then slow; spammed: ducking off; 3 s of rest restores 1/8 s; defusing 0.4× (40 ticks)',
+    d1 === 16 && u1 === 21 && d2 === 27 && u2 === 38 && d3 > 90 && d3 < 120 && u3 > 30 && sp < 1.5 && off && rested === 16 && dd === 40,
+    `ticks down/up: ${d1}/${u1}, ${d2}/${u2}, ${d3}/${u3} · after 8 more presses the duck speed is ${sp.toFixed(2)} (a held duck ${off ? 'does nothing' : 'still ducks'}) · rested 3 s: ${rested} ticks · defusing: ${dd} ticks`); }
 
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: CS2 jump and crouch · ${ok}/${n}`); if (ok !== n) process.exitCode = 1;
