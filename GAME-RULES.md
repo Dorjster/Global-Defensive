@@ -663,6 +663,12 @@ Bots use a much simpler mover on the host (3.16).
   It is a sanity gate, not anti-cheat. [GD] (arena-move.js · POSE_GATE, poseGate)
 - The host clamps poses to the arena's bounds and height to 1–260 u. (lan/room.mjs · /api/pose)
 - The dead never walk on the host: a body lies where it fell until the next spawn. (lan/room.mjs · deadBody)
+- Movement-sound state [GD, 1.9.2]: each pose carries the mover's state bits (moving, walking, ducked, on the ground, landed, on a ladder;
+  see 10.2). The host checks them against the path it sees over 250 ms: a walk, crouch or ladder bit held over 0.4 s while moving faster
+  than 190 HU/s is dropped (the steps are heard); over 150 HU/s always counts as moving; a crouch bit needs the crouch others see;
+  "in the air" for over 1.5 s whose feet fell less than 250 HU over the last 0.5 s counts as on the ground (a real fall that long drops at least ~350 HU in 0.5 s; running down stairs or a ramp under ~190 HU). [GD] A teleport restarts the check.
+  Landings are counted by the host (lc), so none is lost between two position updates. A dead body makes no movement sound.
+  (190, not 135: a walk pushed into a wall at 45° slides along it at up to 130 × √2 ≈ 184 HU/s in GD's movement.) (gd-step-state.js · hostMoveBits, MV_HOST; lan/room.mjs · /api/pose)
 
 ### 3.14 Practice movement
 
@@ -1898,6 +1904,7 @@ Damage at distance (no armor / kevlar):
 - The host decides: match start and end, every action (buy, drop, pickup, throw, plant, defuse, door, team, takeover…), HP and damage
   (every hit re-traced), respawns, rounds, money, the bomb, grenades, drops, bots, radar spotting, and voice / chat / radio delivery. (arena-logic.js; lan/room.mjs)
 - Your client decides your own movement and pose (sent ≈ 30 times a second), within the host's gates (3.13). Fall damage is judged by the host from your reported landing.
+  Your movement-sound state (walking, ducked, landed…) is sent with the pose and checked by the host (3.13); everyone's footsteps follow it (10.2).
 - Host-only actions ("Only the host …"): End warmup now, pause, restart round, move to spectator, next map, move bot, settings, change map, restart.
   Everything else is open to every player under its own rules. (arena-logic.js · arenaApply)
 
@@ -1983,17 +1990,29 @@ Damage at distance (no armor / kevlar):
 - Enemy decoys show as an enemy dot on the other side's radar while firing. (gd-radar.js; arena-nades.js · decoyBlip)
 - Radio calls pulse at the caller's spot for 3 s; pings ring at their mark, for the side that gets them. (gd-radar.js)
 - Your own noise ring (you only) shows how far your sound reaches: steps (running over 135 HU/s) and landings 1100 HU;
-  a jump's push-off 494 HU; a shot your gun's distance (AK-47 2500 HU; USP-S / M4A1-S 1400 HU) [CS2 curves]; walking, crouching, standing: none. (gd-radar.js · PlayerSound)
+  a jump's push-off 494 HU; a shot your gun's distance (AK-47 2500 HU; USP-S / M4A1-S 1400 HU) [CS2 curves]; walking, crouching, standing: none.
+  The step ring follows the same movement state as your steps (10.2), so slowing from a run with Shift held shows none. (gd-radar.js · PlayerSound; gd-step-state.js · stepAudible)
 
 ### 10.2 Sounds that give information
 
-- Footsteps [CS2 rule]: only on the ground, not crouched, faster than 135 HU/s.
-  So Shift-walking (knife 130 HU/s) and crouch-walking (85 HU/s) are silent to everyone.
-  Your own steps play every 0.32 s; others' every 0.3 s, the first the moment running starts. (lab.js; gd-sounds.js · STEP_RUN)
-- Others' speed is judged over 250 ms of their snapshots; a start over 160 HU/s in the last 125 ms counts at once (a peek is heard as it starts).
-  The drawn body must also move over 60 HU/s. Steps are heard from 20 HU above the feet. (gd-sounds.js · stepDue)
+- Footsteps come from the mover's own movement state, never from guessing at snapshots. [GD 1.9.2; CS2's server plays every footstep, mp_footsteps_serverside 1 — WEB]
+  Each pose carries state bits: moving (over 135 HU/s on the ground, over 40 HU/s on a ladder), walking (Shift held), ducked (crouched hull),
+  on the ground (not on a ladder), landed (a landing from the air since the last pose), on a ladder. The host checks them (3.13). (gd-step-state.js · MV, moveBits)
+- A step is heard only when moving on the ground and not walking, not ducked, not on a ladder. [CS2 135 HU/s rule; walking and ducked silent]
+  So a Shift-walk is silent to everyone, the slow-down from a run after Shift is pressed included, and so is a walk sliding along a wall
+  (up to ≈ 184 HU/s). Crouch-walking (85 HU/s) is silent. Up or down stairs, ramps and through shallow water the same. (gd-step-state.js · stepAudible)
+- Your own walk is silent to you as well: CS2 has no quiet local walk step (its game_sounds_footsteps.vsndevts has only the run step, landings,
+  ladder and wade events). [CS2] (lab.js)
+- Your own steps play every 0.32 s; others' every 0.3 s, the first the moment the step becomes audible (a peek is heard as it starts),
+  0.1 s later after a landing. The state used is the one at the moment the body is drawn. Steps are heard from 20 HU above the feet. (lab.js; gd-step-state.js · stepDueBits)
+- Host bots carry no state bits: their steps are judged from their speed over 250 ms of snapshots (over 135 HU/s, a start over 160 HU/s
+  in the last 125 ms at once, the drawn body over 60 HU/s); bots never make landing or ladder sounds. (gd-sounds.js · stepDue; multiplayer.js)
 - Footstep range: full volume within 116.6 HU, fading to silence at 1100 HU. [CS2 curve] (gd-sounds.js · GD_RANGE.step)
-- Others' landings play if they fell faster than ≈ 78 HU/s. Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s. Water has its own step, wade and splash sounds. (multiplayer.js; lab.js)
+- Landings: every landing from the air plays, for you and for others (the host's landing count). A step down stairs (≤ 18 HU, the feet
+  snapped down, never in the air) is never a landing. [GD 1.9.2] (arena-move.js · moveStep; multiplayer.js)
+  Others hear a landing when the host's count moves on by 1–8; a count that starts again (a rejoin) is none. [GD] (gd-step-state.js · landedSince)
+- Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s, not while walking (Shift). [GD] (lab.js; gd-step-state.js · ladderAudible)
+- Water has its own step, wade and splash sounds. Going into or out of water splashes, except while walking or ducked. [GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove)
 - Walls muffle sounds: up to −24 dB and a low-pass down to 500 Hz, by the thickness crossed (one 26 HU concrete wall ≈ −9.6 dB). (gd-sounds.js)
 - Suppressed guns (USP-S, M4A1-S, MP5-SD) have no distant sound layer. (gd-sounds.js)
 - Bullet crack: an enemy bullet whose path (eye to where it stopped) passes within 72 HU of a short upright segment from your eye down 24 HU,
@@ -2068,6 +2087,10 @@ Damage at distance (no armor / kevlar):
 - The loss streak going back to 1 at halftime and at each overtime half is GD's reading of mp_starting_losses; the cfg does not say when the streak resets.
 - Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
 - Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
+- Movement sounds (1.9.2): the host's state check (190 HU/s, 0.4 s, 1.5 s) is GD's own; a client can still hide its sounds by staying under it
+  (a walk bit at up to 190 HU/s). Ladder silence while walking and quiet water entries while walking are GD's choice.
+  A walk pushed diagonally into a wall slides along it at up to ≈ 184 HU/s (130 × √2) in GD's movement; CS2's speed there is unmeasured.
+  Bots make no landing sounds.
 - Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),
   the flash fall-off exponent 1.4, the 4.87 s maximum and the decoy pop (5 HP / 64 HU) are GD's own.
 - Human flash blindness is cosmetic (a white screen; you can still shoot) and computed from your camera; only bots are prevented from shooting.
