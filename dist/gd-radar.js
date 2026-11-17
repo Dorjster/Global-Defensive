@@ -37,6 +37,7 @@ import { loadRadarPrefs, saveRadarPrefs, cleanRadarPrefs } from './gd-radar-pref
 import { hostNow } from './host-clock.js';   // (who is dead, when a decoy fires: the host's clock)
 import { loadHudPrefs, PLAYER_LETTERS } from './gd-hud-prefs.js';   // (v53 stage 4: CS2's colour-blind letters over the player colours)
 import { gdPresetNow } from './gd-preset.js';   // (v53 stage 6: the radar redrawn 15× a second on Low / Very Low — radarHz)
+import { stepAudible } from './gd-step-state.js';   // (1.9.2 silent walk: your step ring from your movement's own state)
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 // v53 stage 6 — the radar's text (A / B over the sites, team mates' numbers or letters) drawn from small pictures made once
@@ -293,7 +294,7 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
   const shotReach = w => { if (w === sndW) return sndWR; sndW = w; const n = GUN?.[w]; sndWR = !n ? 0 : isQuiet(w) ? reachOf(1400, 'Weapon_' + n + '.SilencedShot', 'Weapon_' + n + '.Silenced') : reachOf(2500, 'Weapon_' + n + '.Single', 'Weapon_' + n + '.SingleDistant'); return sndWR; };
   const soundEv = (gu, now, src, sudden) => { if (SOUND.a <= 0 || now > SOUND.hold || gu >= SOUND.r) { SOUND.r = gu; SOUND.src = src; } SOUND.at = now; SOUND.a = 1; if (sudden) { SOUND.max = now; SOUND.hold = now + 350; } };
   const soundRing = (p, now, shotN, weapon) => { const nz = noise(), dt = Math.min(.1, Math.max(0, (now - sndAt) / 1000)); sndAt = now; if (!nz) { SOUND.a = 0; SOUND.max = 0; sndShot = shotN; return; }
-    const ground = nz.onGround !== false; if (ground && (speed() || 0) > STEP_MIN) soundEv(STEP_GU, now, 'step', false);
+    const ground = nz.onGround !== false; if (Number.isInteger(nz.mv) ? stepAudible(nz.mv) : ground && (speed() || 0) > STEP_MIN) soundEv(STEP_GU, now, 'step', false);   // (1.9.2: the movement's own state when it says — a Shift-walk's slow-down from a run makes no ring: gd-step-state.js)
     if (nz.landAt && nz.landAt !== SOUND.land) { if (SOUND.land) soundEv(STEP_GU, now, 'land', true); SOUND.land = nz.landAt; }
     if (!ground && !nz.ladder && !sndAir && (nz.vy || 0) > 0) soundEv(JUMP_GU, now, 'jump', true); sndAir = !ground && !nz.ladder;
     if (shotN !== undefined && sndShot !== undefined && shotN !== sndShot) { const gr = shotReach(weapon); if (gr) soundEv(gr * HUG, now, 'shot', true); } sndShot = shotN;

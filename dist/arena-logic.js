@@ -98,7 +98,9 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // their own 'skins' message (srev), every gun takes one, guns carry their owner (loadout own, ground item own).
 // gd1-1: Global Defensive 1.0.0, its own game (the counter starts again; same messages as gd-52): /api/room says
 // protocol 'gd-lan-v1', app 'global-defensive', so an Infra Simulator room and page never take each other for theirs.
-export const NET_PROTOCOL = 'gd1-1';
+// gd1-2: Global Defensive 1.9.2 — the pose carries the mover's state bits (mv) and the host's landing count (lc): others'
+// footsteps, landings and ladder rungs come from them (gd-step-state.js), a 1.9.1 page would guess them from snapshots.
+export const NET_PROTOCOL = 'gd1-2';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 // Built before play, not inside the host's 50 ms tick: the map's boxes for the host's checks, and on Defuse maps the bots'
