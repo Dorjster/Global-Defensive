@@ -39,8 +39,9 @@ const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'e
 export const PRIMARIES = WEAPONS.filter(w => w.kind !== 'pistol').map(w => w.id), SECONDARIES = WEAPONS.filter(w => w.kind === 'pistol').map(w => w.id);
 export const DM_MS = 10 * 60000, MAX_BOTS = 11, GROUND_MAX = 24, GROUND_MS = 60000, PICK_R = 5;
 // keepdrops — Defuse follows CS2 competitive: weapon_auto_cleanup_time 0 and weapon_max_before_cleanup 0 [WEB-depot convars.txt +
-// gamemode_competitive.cfg], so a dropped item lies until the round restart (arena-defuse.js newRound clears them all, as
-// CS's CleanUpMap removes every weapon with no owner). GROUND_MS / GROUND_MAX stay for Deathmatch and Practice (no round
+// gamemode_competitive.cfg], so a dropped item has no lifetime. b15 ITEM 4 (the owner's parity document): it also lies on
+// into the next rounds; only the C4 and kits go at a round start, and the ground is wiped where everyone's gear resets
+// (arena-defuse.js newRound · keptGround, wipeGround). GROUND_MS / GROUND_MAX stay for Deathmatch and Practice (no round
 // restart there). GROUND_MAX_DEFUSE is OURS: a ceiling only a buy-and-drop spree reaches (a 5v5 round's deaths leave ≈ 25),
 // so a low-end page never draws or parses more than this many items.
 export const GROUND_MAX_DEFUSE = 48;

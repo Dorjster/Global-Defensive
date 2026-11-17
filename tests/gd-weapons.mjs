@@ -125,10 +125,11 @@ td += DEFUSE.freezeMs + 100; arenaTick(d, DP, .05, td); poseAmmo(d, 'Tess', { n:
 applyHit(d, 'Tess', 'Cal', weaponById('ak'), 'head', 20, 1, td); ok('Cal is down', isDown(d, 'Cal', td)); arenaTick(d, DP, .05, td += 50);
 ok('Cal dropped his M4A1-S with its rounds', d.combat.ground.some(it => it.item === 'm4s' && it.ammo?.[0] === 20));
 ok('dead at once: nothing old left (no rifle, grenades, armor; starting pistol only)', !loadoutOf(d, 'Cal').primary && loadoutOf(d, 'Cal').secondary === 'usps' && !loadoutOf(d, 'Cal').nades.length && !armorOf(d, 'Cal').kevlar, JSON.stringify(loadoutOf(d, 'Cal')));
+DP[1].pose = at(M.ct[2]);   // (b15 ITEM 4: his M4A1-S lies on into the next round — standing on it there would pick it up, as in CS2)
 for (let i = 0; i < (DEFUSE.overMs + 500) / 50; i++) arenaTick(d, DP, .05, td += 50);
 ok('new round', d.combat.d.n === 2 && d.combat.d.round.phase === 'freeze');
 ok('winner keeps the AK, refilled to 30 / 90', loadoutOf(d, 'Tess').primary === 'ak' && JSON.stringify(ammoOf(d, 'Tess', 'ak')) === '[30,90]', JSON.stringify(ammoOf(d, 'Tess', 'ak')));
-ok('the dead start again: USP-S full, no rifle, no armor', !loadoutOf(d, 'Cal').primary && loadoutOf(d, 'Cal').secondary === 'usps' && JSON.stringify(ammoOf(d, 'Cal', 'usps')) === '[12,24]' && armorOf(d, 'Cal').kevlar === 0);
+ok('the dead start again: USP-S full, no rifle, no armor; his M4A1-S still lies where it fell (b15 ITEM 4)', d.combat.ground.some(it => it.item === 'm4s' && it.ammo?.[0] === 20) && !loadoutOf(d, 'Cal').primary && loadoutOf(d, 'Cal').secondary === 'usps' && JSON.stringify(ammoOf(d, 'Cal', 'usps')) === '[12,24]' && armorOf(d, 'Cal').kevlar === 0);
 ok('nobody is down at the new round', !isDown(d, 'Cal', td) && hpOf(d, 'Cal') === MAX_HP);
 // Team-mate head shot: friendly fire, not an instant kill.
 { const f = { levels: {} }; startArena(f, { map: 'dust2', kind: 'defuse', bots: 0 }, 9e9); const FP = [{ name: 'T1', pose: at(M.t[0]) }, { name: 'C1', pose: at(M.ct[0]) }, { name: 'T2', pose: at(M.t[1]) }]; arenaTick(f, FP, .05, 9e9 + 50);

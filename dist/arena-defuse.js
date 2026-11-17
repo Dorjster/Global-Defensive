@@ -11,7 +11,7 @@
 //  · Win: eliminate the other team, the bomb explodes (T), it's defused or the clock runs out unplanted (CT).
 import { ARENA } from './facility-layout.js';
 import { ARENA_MAPS, spawnSlots, inBuyZone } from './arena-maps.js';
-import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from './weapons-data.js';
+import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm, fullAmmo, reserveModeOf } from './weapons-data.js';
 import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
@@ -266,6 +266,10 @@ export function seatBot(game, players, b, side) { const d = game.combat.d, k = k
 export function assignTeam(game, name, players = []) { const d = game.combat.d, k = key(name); if (d.teams[k]) return d.teams[k]; const c = teamCounts(game, players); d.teams[k] = c.t <= c.ct ? 't' : 'ct'; d.money[k] ??= (d.rules || DEFAULT_RULES).start; return d.teams[k]; }
 
 // A new round: everyone alive at their team's spawn; the dead lost their gear; the bomb to a random Terrorist.
+// b15 ITEM 4: what lies on into the next Defuse round — every item but the C4 and kits, as it lies (same id, pose and rounds;
+// the toss that put it there long over, so no page replays it). A reserve-ammo model changed for this round refills the guns
+// in it, as the guns carried are (no gun mixes the two models). Pure, for tests.
+export const keptGround = (ground, model = null) => (ground || []).filter(it => it.item !== 'c4' && it.item !== 'kit').map(it => model && it.ammo && isFirearm(weaponById(it.item)) ? { ...it, ammo: fullAmmo(it.item, model) } : it);
 export function newRound(game, players, now) {
   const C = game.combat, d = C.d, A = game.arena, m = map(game);
   releaseAll(game, players, now);   // (bot takeover: control ends with the round — before the halftime swap, the dead's reset and the spawns)
@@ -281,11 +285,15 @@ export function newRound(game, players, now) {
   for (const bk of d.botMoves || []) if (d.teams[bk]) d.teams[bk] = d.teams[bk] === 't' ? 'ct' : 't'; d.botMoves = []; d.gave = {};
   for (const [bk, s] of Object.entries(d.botNext || {})) { const b = A.bots.find(x => key(x.name) === bk); if (b && d.teams[bk]) { d.teams[bk] = s; b.weapon = null; } } d.botNext = {};   // (the host's Manual bot moves made during the last round)
   if (A.freezeNext !== undefined) { A.freezeMs = A.freezeNext; delete A.freezeNext; }   // a freeze-time change made during the match: from this round on
-  applyReserveNext(game);   // (v53 RESERVE: the host's reserve-ammo model chosen during the match — from this round on; every gun is refilled below in it)
-  if (!warmup(game) && !A.restarting) d.n++; A.restarting = false; const firstOfHalf = d.n <= 1 || d.n === half + 1;
+  const reModel = applyReserveNext(game);   // (v53 RESERVE: the host's reserve-ammo model chosen during the match — from this round on; every gun is refilled below in it)
+  const restarted = !!A.restarting; if (!warmup(game) && !restarted) d.n++; A.restarting = false; const firstOfHalf = d.n <= 1 || d.n === half + 1;
+  // b15 ITEM 4 (owner's parity document): dropped weapons stay on the ground from one Defuse round to the next; only the C4 and
+  // defuse kits go (the bomb is handed to a T again, kits are bought or not). The ground is wiped where everyone's gear resets:
+  // warmup, a restart, the first round of the match and of each half, and each overtime block and overtime half. [GD]
+  const wipeGround = warmup(game) || restarted || firstOfHalf || (ot >= 0 && ot % 3 === 0);
   // The dead lose everything (gun, grenades, armor, kit) and start again with their team's pistol.
   for (const k of Object.keys(C.down || {})) { delete (C.armor ??= {})[k]; if (!A.bots.some(b => key(b.name) === k)) { A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] };   /* (v53 GUNS8: the CT's loadout slot s0) */ delete d.kits[k]; } else { const b = A.bots.find(b => key(b.name) === k); b.weapon = null; } }
-  C.down = {}; C.hp = {}; C.nades = []; C.ground = []; C.spawnTo ??= {}; d.bought = {}; C.dmg = {};   // (dmg: who hurt whom this round — an assist is earned within one round, CS2; HP is new, so is the tally)
+  C.down = {}; C.hp = {}; C.nades = []; C.ground = wipeGround ? [] : keptGround(C.ground, reModel ? reserveModeOf(game) : null); C.spawnTo ??= {}; d.bought = {}; C.dmg = {};   // (dmg: who hurt whom this round — an assist is earned within one round, CS2; HP is new, so is the tally)
   for (const [k, t] of Object.entries(d.teams)) if (t === 'spec') C.down[k] = { until: 4e15, by: '', weapon: 'spectating' };   // spectators watch
   for (const mem of members(game, players)) { if (!d.teams[mem.k]) { if (mem.bot || !A.teamSelect) assignTeam(game, mem.name, players); else unassigned(game, mem.k); } if (firstOfHalf) d.money[mem.k] ??= RU.start; }
   balanceBots(game, players);

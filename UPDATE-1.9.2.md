@@ -33,9 +33,9 @@ The game still reports version 1.9.1 until the release. Everyone in a LAN room n
 ### Dropped items and leavers
 
 - A player who leaves or crashes mid-round now dies where they stood and drops their gun, grenade, Zeus and defuse kit, as in CS2.
-- Dropped weapons in Defuse no longer vanish after 60 seconds; they stay until the round ends, as in CS2.
-- Up to 48 items can lie on the ground in Defuse (was 24), so busy rounds no longer delete fresh death drops.
-- As in CS2, everything on the ground is still cleared at the start of each round.
+- Dropped weapons in Defuse no longer vanish after 60 seconds.
+- Dropped guns, grenades and Zeus now stay on the ground into the next round, where they fell. Only the C4 and defuse kits are removed. The ground is cleared at halftime, at each overtime half and when a new match starts.
+- Up to 48 items can lie on the ground in Defuse (was 24), counting the ones left from earlier rounds. When there are more, the oldest go first; the C4 and kits are never removed this way.
 
 ### Movement feel
 
