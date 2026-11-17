@@ -656,7 +656,7 @@ Bots use a much simpler mover on the host (3.16).
   [CS2 sensitivity 1.25, m_yaw / m_pitch 0.022 [WEB]] (gd-display.js · lookStep, SENS_DEFAULT; lab.js · lock)
 - Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
 - Others are drawn from their poses on the sender's clock. Each pose is stamped with its frame's own moment (requestAnimationFrame time, 0.1 ms; the room keeps 0.1 ms),
-  and the moment drawn never runs more than 2 % faster than real time (slower: up to 30 %, while the delay grows).
+  and the moment drawn never runs more than 2 % faster than real time (slower: up to 35 %, while the delay grows).
   A running player is drawn at his own speed (within 3 % over 100 ms). Before 1.9.2 others could be drawn up to 14 % fast over 100 ms. [GD] (multiplayer.js · playOffset, pose ct; lan/room.mjs · /api/pose)
 
 ### 3.16 Bots' movement (host-side)

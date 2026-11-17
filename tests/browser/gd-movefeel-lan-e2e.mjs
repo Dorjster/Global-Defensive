@@ -16,7 +16,7 @@
 // Needs the CS2 maps imported into the app folder (GD_MAPS_DIR / GD_ASSETS_DIR: the app's own); skipped without them.
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-movefeel-lan'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
-const opt = Object.fromEntries(rest.map(a => a.split('='))), MAP = opt.map || 'mirage';
+const opt = Object.fromEntries(rest.map(a => a.includes('=') ? a.split('=') : ['map', a])), MAP = opt.map || 'mirage';
 const APP = path.join(os.homedir(), 'Library/Application Support/Global Defensive');
 const MAPS = process.env.GD_MAPS_DIR || path.join(APP, 'maps'), ASSETS = process.env.GD_ASSETS_DIR || path.join(APP, 'assets');
 if (!existsSync(path.join(MAPS, MAP + '.bsp')) && !existsSync(path.join(MAPS, MAP + '.vpk'))) { console.log('SKIP: no imported ' + MAP + ' map in ' + MAPS); process.exit(0); }
@@ -55,7 +55,7 @@ try {
     const sim = (w, x, z, y, dir) => { const s = createMoveState(y); s.x = x; s.z = z; s.y = y; let lo = y, hi = y; for (let t = 0; t < 224; t++) { moveStep(s, { wish: dir, weapon, look: dir }, w, TICK); lo = Math.min(lo, s.y); hi = Math.max(hi, s.y); } return { d: (s.x - x) * dir[0] + (s.z - z) * dir[1], dy: hi - lo }; };
     const free = sim({ boxes: [], bounds: null }, 0, 0, 0, [1, 0]).d; let best = null, tried = 0;
     // (from the spawn, then from points round it on the same floor: a spawn is often hemmed in by boxes and ramps)
-    for (const rad of [0, 10, 20, 30, 45, 60]) for (let q = 0; q < (rad ? 12 : 1) && !best; q++) { const x = a.x + rad * Math.cos(q * Math.PI / 6), z = a.z + rad * Math.sin(q * Math.PI / 6), y = mv.groundAt(boxes, x, z, a.y + 3);
+    for (const rad of [0, 10, 20, 30, 45, 60, 80, 100, 130]) for (let q = 0; q < (rad ? 12 : 1) && !best; q++) { const x = a.x + rad * Math.cos(q * Math.PI / 6), z = a.z + rad * Math.sin(q * Math.PI / 6), y = mv.groundAt(boxes, x, z, a.y + 3);
       if (!(Math.abs(y - a.y) < 3) || mv.blocked(boxes, null, x, z, y + .05, mv.MOVE.height, boxes.bodyRadius || mv.MOVE.radius)) continue;
       for (let k = 0; k < 24; k++) { tried++; const th = k * Math.PI / 12, dir = [Math.cos(th), Math.sin(th)], r = sim(world, x, z, y, dir); if (r.d >= .97 * free && r.dy < .05 && (!best || r.dy < best.dy)) best = { x, z, y, dir, dy: r.dy }; } }
     return best ? { x: best.x, z: best.z, y: best.y, dir: best.dir, weapon, max: maxSpeed(weapon) / HU, free: free / HU, tried } : { none: true, tried }; });
@@ -65,8 +65,8 @@ try {
   await B.evaluate(sp => { const eye = sp.y + 64.0626 * 2.54 / 16.5; __infra.lab.look(sp.x, sp.z, sp.x + sp.dir[0] * 50, eye, sp.z + sp.dir[1] * 50, eye); }, spot);
   await B.waitForTimeout(1200);   // (the room learns where Bob stands; Darja's buffer of him fills)
   const sampleD = D.evaluate(() => new Promise(res => { const L = __infra.lab, smp = [], t0 = performance.now(); let host = [];
-    const f = () => { let m = null; for (const x of L.lan.models.values()) if (/bob/i.test(x.pname || x.name || '')) m = x; const hp = (L.lan.players || []).find(x => /bob/i.test(x.name || ''));
-      if (m) smp.push([performance.now() - t0, m.g.position.x, m.g.position.z]); if (Number.isFinite(hp?.pose?.ct) && (!host.length || hp.pose.ct !== host[host.length - 1][0])) host.push([hp.pose.ct, hp.pose.x, hp.pose.z]);   // (the room's pose of Bob, on its capture moment: Bob's clock)
+    const f = ts => { let m = null; for (const x of L.lan.models.values()) if (/bob/i.test(x.pname || x.name || '')) m = x; const hp = (L.lan.players || []).find(x => /bob/i.test(x.name || ''));
+      if (m && ts) smp.push([ts - t0, m.g.position.x, m.g.position.z]);   /* (on the frame's own moment, as the game draws it: performance.now() here would add the callback's own jitter) */ if (Number.isFinite(hp?.pose?.ct) && (!host.length || hp.pose.ct !== host[host.length - 1][0])) host.push([hp.pose.ct, hp.pose.x, hp.pose.z]);   // (the room's pose of Bob, on its capture moment: Bob's clock)
       if (performance.now() - t0 < 3600) requestAnimationFrame(f); else res({ smp, host, fov: __infra.camera.fov, aspect: __infra.camera.aspect, win: innerWidth / innerHeight, buf: __infra.renderer.domElement.width / __infra.renderer.domElement.height, dpr: devicePixelRatio }); }; requestAnimationFrame(f); }));
   await B.waitForTimeout(500);
   const r = await B.evaluate(async () => { const L = __infra.lab, smp = [], t0 = performance.now(), cam = __infra.camera; let tKey = 0, tUp = 0;

@@ -28,10 +28,10 @@ export function gdNetStats(){NET.snapshotAgeMs=netFrameAt?Math.round(performance
 // Kept in a fixed ring (no allocation per sample).
 const CLOCK_N=256;
 // b15 movefeel: the offset from our clock to the moment a remote body is drawn (m.po), eased toward want (its clock offset − its delay) by
-// el ms of time passing: up (the drawn moment running faster than real time) at most PLAY_UP of el, down (slow motion) up to 30 %; far
+// el ms of time passing: up (the drawn moment running faster than real time) at most PLAY_UP of el, down (slow motion) up to 35 % (the old delay's 30 % plus the offset's 5 %: a growing delay is never slower to cover a stall than before, so the buffer never runs drier); far
 // off (> 250 ms: a new clock) at once. Without the cap, the delay easing down and the offset easing up drew others up to ~10 % fast.
 export const PLAY_UP=.02;
-export function playOffset(m,want,el){if(m.po===undefined||!(Math.abs(want-m.po)<=250))m.po=want;else{const up=el*PLAY_UP,dn=el*.3,d=want-m.po;m.po+=d>up?up:d<-dn?-dn:d;}return m.po;}
+export function playOffset(m,want,el){if(m.po===undefined||!(Math.abs(want-m.po)<=250))m.po=want;else{const up=el*PLAY_UP,dn=el*.35,d=want-m.po;m.po+=d>up?up:d<-dn?-dn:d;}return m.po;}
 export function remoteClock(m,t,still=false){const now=performance.now(),off=t-now;let R=m.offs;if(!R)R=m.offs={at:new Float64Array(CLOCK_N),o:new Float64Array(CLOCK_N),h:0,length:0};
  if(R.length&&Math.abs(off-m.offMax)>2000){R.h=0;R.length=0;m.ivl=undefined;m.lt=undefined;}/* a new clock (a reconnect, a restarted page): a new window, not 2 s of 'jitter' */
  if(R.length===CLOCK_N){R.h=(R.h+1)%CLOCK_N;R.length--;}const k=(R.h+R.length)%CLOCK_N;R.at[k]=now;R.o[k]=off;R.length++;while(R.length>1&&now-R.at[R.h]>=3000){R.h=(R.h+1)%CLOCK_N;R.length--;}
