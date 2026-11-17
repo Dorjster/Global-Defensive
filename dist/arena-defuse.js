@@ -388,7 +388,7 @@ export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {
   // (gd-c4-blast-host.js c4BlastTick: damage, kevlar, pushes on items and props) — the kills are the world's (no credit,
   // no money), the round's result and payout stay; its victims are dead going into the next round (newRound: their gear
   // lost, their death drops made). The next round waits for the wave to finish (nextRoundAt). Paused: not here (above).
-  { const lb = r.phase === 'over' ? liveBomb(r) : null; if (lb && now >= lb.explodeAt && lb.explodeAt < (d.matchOver ? d.matchOver.at + DEFUSE.matchOverMs : nextRoundAt(r))) { r.boom = c4Boom(game, lb, lb.explodeAt); if (!d.matchOver) r.nextAt = nextRoundAt(r); return true; } }   // (b15 review: nothing more this tick — a host that stalled past the wave's end (a GC, a map built on this thread) still has c4BlastTick land the blast next tick, before newRound or rematch can clear it)
+  { const lb = r.phase === 'over' ? liveBomb(r) : null; if (lb && now >= lb.explodeAt && lb.explodeAt < (d.matchOver ? matchOverEnd(d) : nextRoundAt(r))) { r.boom = c4Boom(game, lb, lb.explodeAt); if (!d.matchOver) r.nextAt = nextRoundAt(r); return true; } }   // (b15 review: nothing more this tick — a host that stalled past the wave's end (a GC, a map built on this thread) still has c4BlastTick land the blast next tick, before newRound or rematch can clear it)
   if (d.matchOver) return changed;   // the next match (same map or the host's next one) starts in arena-logic.js rematch: one full reset for every new match
   // Round 1 on a map just changed to waits for the people still loading it (a CS2 map file takes seconds to fetch and build;
   // lan/room.mjs marks them): the freeze keeps LOAD_TAIL_MS left while anyone loads — LOAD_WAIT_MS from the match's start
@@ -420,6 +420,11 @@ export function halftimeNext(d) { const RU = d.rules || DEFAULT_RULES, half = RU
 // When the next round starts: CS2's round-end gap (mp_round_restart_delay), plus mp_halftime_duration before a side swap.
 // From overAt (shifted by a pause: arena-logic.js), so r.nextAt — what every computer's HUD counts down to — is only a copy.
 // (b15 bombtick: a blast still on its way holds the next round until its wave has passed — at most ≈ 1.1 s, dust2's range; GD)
+// (b15 bombtick review: when the next match starts — the scoreboard's 12 s after the deciding round, plus the time paused
+// on it (d.matchOver.hold, arena-logic.js 'pause'): a pause holds the scoreboard as it holds the round-end gap, so a bomb
+// still ticking after the deciding round, held by the pause, can still go off before the next match. matchOver.at itself
+// stays (gd-report.js keys the match report on it). GD)
+export const matchOverEnd = d => d.matchOver.at + DEFUSE.matchOverMs + (d.matchOver.hold || 0);
 export const nextRoundAt = r => Math.max(r.overAt + DEFUSE.overMs + (r.half ? DEFUSE.halftimeMs : 0), r.boom ? blastDoneAt(r.boom) : 0);
 function end(game, winner, reason, now) {
   const C = game.combat, d = C.d, r = d.round; r.mvp = roundMvp(game, winner, reason);

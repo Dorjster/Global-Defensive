@@ -210,7 +210,9 @@ The code rates it "high confidence", except halftime (medium) and match-over del
 ### 1.8 Pause, restart and clock jumps
 
 - Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, bomb, plant, defuse, lobby, grenades).
-  This includes a bomb still ticking after the round has ended.
+  This includes a bomb still ticking after the round has ended, and the 12 s match-over scoreboard: a pause there holds
+  the next match by the paused time (d.matchOver.hold), so a bomb held by the pause can still go off before it. [GD]
+  (arena-defuse.js · matchOverEnd)
   On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
 - While paused: hits, throws, plant and defuse are refused, bots stop, grenades in flight are held,
   and your movement is frozen. Buying and loadout changes still work. (arena-defuse.js · defuseApply; lab.js · frozen)
@@ -1996,9 +1998,6 @@ Damage at distance (no armor / kevlar):
 - A defuse that completes in the same tick as the timer wins (up to ~50 ms of grace for CTs).
 - A bomb still ticking after the round's end that explodes just before the next round holds that round for up to ≈ 1.1 s,
   until its blast wave has passed. What CS2 does with a blast at the restart moment is not known. [GD]
-- A pause during the match-over scoreboard does not hold the scoreboard's 12 s: the next match starts on time, and a bomb
-  still ticking after the deciding round (held by the pause) is cleared without going off. The finished match's result
-  does not change either way. [GD] (arena-logic.js · arenaTick rematch)
 - Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
 - Dropped items do not stay on the ground between Defuse rounds (CS2 keeps them). A leaver drops only the C4 (after 3 s), not their guns.
 - Spectators are paid the loss bonus each round (side effect of the payout loop).

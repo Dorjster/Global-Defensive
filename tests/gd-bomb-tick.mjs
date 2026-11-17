@@ -130,4 +130,16 @@ function killCTs(S, ...cts) { for (const nm of cts) hurt(S.G, 'Ann', nm, weaponB
   ok('a blast 30 ms before the next match: it waits for the wave', !!r2.boom && d2.round === r2 && d2.matchOver?.at === mo, JSON.stringify({ boom: !!r2.boom, same: d2.round === r2 }));
   S2.tick(1300); ok('…then the next match', S2.G.combat.d?.round !== r2 && !S2.G.combat.d?.matchOver, JSON.stringify({ mo: S2.G.combat.d?.matchOver })); }
 
+// (review) A pause on the deciding round's scoreboard holds the scoreboard too (as it holds the round-end gap): the bomb,
+// held by the pause, still goes off after the resume, and the next match comes the paused time later.
+{ const S = round({ rules: { win: 2, roundS: 115, start: 800, max: 16000, ff: true, ot: 'sudden' } }), C = S.C, d = C.d;
+  d.score.t = 1; const b = plant(S, 8000); S.at('Ann', 100, b); killCTs(S, 'Bob'); const r = d.round, mo = d.matchOver.at, ex0 = b.explodeAt;
+  S.tick(2000); arenaApply(S.G, { type: 'pause', on: true }, 'Ann', S.P, S.t()); S.tick(20000);
+  ok('paused on the scoreboard for 20 s (past its 12 s and the fuse): no blast, no next match', !r.boom && d.round === r && S.G.combat.d === d && !!d.matchOver, JSON.stringify({ boom: !!r.boom, same: S.G.combat.d === d }));
+  arenaApply(S.G, { type: 'pause', on: false }, 'Ann', S.P, S.t());
+  ok('…resume: the fuse and the scoreboard moved on by the pause; matchOver.at itself kept (the match report\'s key)', b.explodeAt - ex0 >= 20000 && d.matchOver.hold === b.explodeAt - ex0 && d.matchOver.at === mo, JSON.stringify({ ex: b.explodeAt - ex0, hold: d.matchOver.hold }));
+  S.tick(6300); ok('…the bomb goes off on its shifted time, still on the scoreboard, and kills Ann', !!r.boom && r.boom.at === b.explodeAt && C.down?.ann?.wid === 'c4' && S.G.combat.d === d, JSON.stringify({ boom: !!r.boom, down: C.down?.ann }));
+  S.tick(mo + DEFUSE.matchOverMs + d.matchOver.hold - S.t() - 200); ok('…the next match not before 12 s + the pause', S.G.combat.d === d && !!d.matchOver);
+  S.tick(400); ok('…then the next match', !S.G.combat.d?.matchOver && S.G.combat.d?.round !== r, JSON.stringify({ mo: S.G.combat.d?.matchOver })); }
+
 console.log(`\n${fail ? 'FAIL' : 'PASS'}: gd-bomb-tick · ${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);
