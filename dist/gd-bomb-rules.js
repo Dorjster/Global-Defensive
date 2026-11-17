@@ -91,3 +91,10 @@ export const SPARK_EVENT = 'c4.spark';
 // defuser's own crouch (CS2 has standing and crouched defuse clips).
 export function agentCrouch(round, name, crouch) { return plantingNow(round, name) || !!crouch; }
 export function agentAct(round, name) { const k = keyOf(name); return round?.plant?.by === k ? 'plant' : round?.defuse?.by === k ? 'defuse' : null; }
+
+// b15 bombtick — the planted C4 that is still ticking (CS2): after the plant, AND after a round that ended some other way
+// while it was planted (all CTs dead: a T elimination win) — CS2's planted C4 keeps its own timer, beeps and HUD through the
+// round-end phase and goes off if it reaches 0 before the next round starts. Not after a defuse, not once it has gone off
+// (r.boom). Host (arena-defuse.js defuseTick) and every computer's view (HUD timer, beeps, radar, the damage preview) read
+// this one test. → the round's planted record, or null.
+export function liveBomb(r) { const p = r?.planted; if (!p || r.boom) return null; return r.phase === 'planted' || (r.phase === 'over' && r.reason !== 'defuse') ? p : null; }

@@ -31,7 +31,7 @@ import { skinManifest, skinIconURL, finishFiles } from './skin-textures.js';
 import { gloveManifest, loadGloveManifest, gloveTypeList, gloveFinishes, gloveFinish, gloveIconURL, RARITY_COLOR, onGloves } from './glove-assets.js';
 import { gloveKit } from './skins.js';
 import { explosion, beep, defuseClick } from './arena-nades-view.js';
-import { PRICE, DEFUSE, DEFAULT_RULES, matchStats, beepEvent, bombState, bombStep, BOMB_EV, siteAt, ctlBy as ctlKeyOf, DEFUSE_REACH } from './arena-defuse.js';
+import { PRICE, DEFUSE, DEFAULT_RULES, matchStats, beepEvent, bombState, bombStep, BOMB_EV, siteAt, ctlBy as ctlKeyOf, DEFUSE_REACH, liveBomb } from './arena-defuse.js';
 import { bombAnimFeed, keysBy } from './gd-bomb-anim.js';   // (b5 ANIM: the host's plant / defuse and clock for the first-person animation)   // (beepEvent, bombStep …: v53 DETAILS, the planted bomb's beeps; siteAt: canPlantHere)
 import { createRoundPanel, boardHTML as gdBoardHTML, ROUND_PANEL_CSS } from './gd-round-panel.js';   // (CS2's round-end win panel and Tab board: gd-round-panel.js)
 import { createKillEmblems, createDeathPanel, reduceFlashesNow } from './gd-kill-emblem.js';   // (v53 S3: the round's kill emblems, the death panel)
@@ -828,7 +828,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     if (text !== lookKey) { lookKey = text; if (text) $('ar-look').innerHTML = text; $('ar-look').hidden = !text; } }
 
   // Defuse HUD: T score · clock · CT score, alive tiles (dead dimmed), money, banners, plant / defuse progress.
-  let banner = '', bannerUntil = 0, lastPhase = '', lastN = 0, roundPanel = null;
+  let banner = '', bannerUntil = 0, lastPhase = '', lastN = 0, roundPanel = null, boomSeen = null;
   // The match stats: the host's own (a local match) or the copy the LAN host sent (frame.ms, multiplayer.js mergeGdFrame).
   const msNow = () => g().combat?.ms || matchStats(g());
   const show = (html, cls, ms) => { const b = $('ar-banner'); if (b.className !== cls) b.className = cls; if (b.__v !== html || b.hidden) { b.__v = html; b.innerHTML = html; } if (b.hidden) b.hidden = false; bannerUntil = hostNow() + ms; };   // (the match-over banner is re-shown 5× a second: written once)
@@ -839,7 +839,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     // (round flow) between rounds: the next round's countdown (r.nextAt, arena-defuse.js — the host's round-end gap, plus
     // mp_halftime_duration before a side swap) and HALFTIME (r.half); a host without nextAt: the old dash.
     const nx = r.phase === 'over' && Number.isFinite(r.nextAt) && !d.matchOver ? Math.max(0, Math.ceil((r.nextAt - now) / 1000)) : null;
-    const mid = r.phase === 'planted' ? '<span style="color:#ff6060">💣</span>' : r.phase === 'over' ? (nx === null ? '<span>—</span>' : `<span>${r.half ? '<small>HALFTIME</small> ' : '<small>NEXT</small> '}${Math.floor(nx / 60)}:${String(nx % 60).padStart(2, '0')}</span>`) : r.phase === 'warmup' ? `<span><small>WARMUP</small>${wl !== null ? ' ' + Math.floor(wl / 60) + ':' + String(wl % 60).padStart(2, '0') : ''}</span>` : `<span>${r.phase === 'freeze' ? '<small>BUY</small> ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
+    const mid = liveBomb(r) ? '<span style="color:#ff6060">💣</span>' : r.phase === 'over' ? (nx === null ? '<span>—</span>' : `<span>${r.half ? '<small>HALFTIME</small> ' : '<small>NEXT</small> '}${Math.floor(nx / 60)}:${String(nx % 60).padStart(2, '0')}</span>`) : r.phase === 'warmup' ? `<span><small>WARMUP</small>${wl !== null ? ' ' + Math.floor(wl / 60) + ':' + String(wl % 60).padStart(2, '0') : ''}</span>` : `<span>${r.phase === 'freeze' ? '<small>BUY</small> ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
     shown($('ar-top'), `<span class="t"><small>T</small> ${d.score.t}</span>${mid}<span class="ct">${d.score.ct} <small>CT</small></span>`);
     const tiles = team => names().filter(n => d.teams[key(n)] === team).map(n => `<i class="${isDownNow(n) ? 'dead' : ''}" title="${esc(n)}"></i>`).join('');
     shown($('ar-alive'), `<div class="t">${tiles('t')}</div><div class="ct">${tiles('ct')}</div>`);
@@ -848,9 +848,10 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     if (d.n !== lastN) { lastN = d.n; if (r.phase === 'freeze') show(`ROUND ${d.n}<small>${myTeam() === 'ct' ? 'Counter-Terrorist · defend A and B' : 'Terrorist · plant the bomb on A or B'}${d.bomb?.carrier === me() ? ' · you have the bomb (5)' : ''}</small>`, myTeam() || '', 3500); }
     if (r.phase !== lastPhase) { if (r.phase === 'planted') show('Bomb has been planted', 'bomb', 3500);   // (CS2: just that — no site, no red box)
       if (r.phase === 'over') $('ar-banner').hidden = true;   // (the round's end: the win panel below, CS2's — not a banner)
-      if (r.phase === 'over' && r.reason === 'bomb' && r.planted) c4Wave.start(r.boom || { ...r.planted, at: r.planted.explodeAt });   // (b9: CS2's C4 explosion and its wave — gd-c4-wave-view.js; the fireball is explosion()'s)
+      if (r.phase === 'over' && r.reason === 'bomb' && r.planted && !r.boom) c4Wave.start({ ...r.planted, at: r.planted.explodeAt });   // (an older host: no r.boom)   // (b9: CS2's C4 explosion and its wave — gd-c4-wave-view.js; the fireball is explosion()'s)
       if (r.phase === 'over' && r.reason === 'defuse' && r.planted) gdPlay('c4.disarm.finish', { at: { x: r.planted.x, y: (r.planted.y ?? 0) + 1, z: r.planted.z }, key: 'c4df:' + d.n });   // (CS2's c4.disarmfinish where the bomb lies)
       if ((r.phase === 'freeze' || r.phase === 'warmup') && lastPhase) scene.physReset?.(); lastPhase = r.phase; }   // (a new round: the map's pots and cans back in place)
+    if (r.boom && r.boom.at !== boomSeen) { boomSeen = r.boom.at; c4Wave.start(r.boom); }   // (b15 bombtick: the blast when it comes — at the round's end (reason bomb) or later, a bomb still ticking after a T elimination win)
     (roundPanel ??= createRoundPanel($('ar-rp'))).update(d, C, msNow(), me());   // (CS2's win panel: shown at the round's end, gone at the next freeze; written only when it changes)
     gdRoundSounds(d, myTeam(), now);   // (CS2's round start radio for your team and the round-end music — win / loss / the MVP's anthem — once per round, on the host's round state and clock: gd-sounds.js)
     if (d.matchOver) show(`MATCH OVER · ${!d.matchOver.winner ? 'DRAW' : d.matchOver.winner === 't' ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN'}<small>${d.score.t} – ${d.score.ct} · new match soon</small>`, 'over ' + (d.matchOver.winner || ''), 2000);   // (v53 HUD: 'over' — the one banner CS2's alert bar (gd-hud-alerts.js) leaves on screen)
@@ -1000,7 +1001,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
       const s = g().combat?.spawnTo?.[me()]; if (s && s.at !== spawnAt) { spawnAt = s.at; goSpawn(s); const own = arenaArsenalOf(g(), name()); equip(own[0]); notify(s.bot ? 'You control ' + s.bot : 'Respawned'); }   // back with your primary in hand (CS2)
       drawGround(); flyGround(dt); if (performance.now() - pickAt > 160) { pickAt = performance.now(); autoPick(); lookPrompt(); if (buyOpen) groundStrip(false); }   // (b6 UI: only the Dropped Weapons strip, only when it changed — not the whole menu)
       markPulse();
-      bombView(D()?.round?.phase === 'planted' ? D().round.planted : null); bombActs(D()?.round); bombAnimFeed(D()?.round, me(), hostNow()); bombLights.update(hostNow());   // (v53 DETAILS: the planted flash / dropped blink, CS2's splines)
+      bombView(liveBomb(D()?.round)); bombActs(D()?.round); bombAnimFeed(D()?.round, me(), hostNow()); bombLights.update(hostNow());   // (v53 DETAILS: the planted flash / dropped blink, CS2's splines)
       if (D()) { progBar(); holdSync(); }   // (bomb fix: the bar every frame; a held plant / defuse kept with the host's)
       nadeVo.update(g(), hostNow());   // (a grenade just thrown: its voice line and radio line, once — a few compares otherwise)
       radioVo.update(hostNow()); radioIcons.update(lan.models, hostNow(), me()); { const cm = comms(); if (cm && cm.calloutFn !== myCallout) cm.calloutFn = myCallout; }   // (a radio line still decoding: tried again while fresh · the radio icons over the speakers)

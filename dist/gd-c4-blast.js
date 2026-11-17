@@ -58,3 +58,6 @@ export const RED = Object.freeze({ a: .784, in: .1, life: 6.6, out: .5, rgb: [25
 export function redAlpha(tSec) { if (!(tSec >= 0) || tSec >= RED.life) return 0; const a = RED.a * RED.scale; if (tSec < RED.in) return a * tSec / RED.in; if (tSec > RED.life - RED.out) return a * (RED.life - tSec) / RED.out; return a; }
 // The wave sprite's alpha over its life (FadeOut over the whole life, bias .667: a bias curve on the linear fade).
 export function spriteAlpha(tSec) { if (!(tSec >= 0) || tSec >= WAVE.spriteLife) return 0; const u = 1 - tSec / WAVE.spriteLife, b = WAVE.fadeBias; return u / ((1 / b - 2) * (1 - u) + 1); }   // (Schlick's bias)
+// b15 bombtick: when the blast's work is done — the front past the range (every body in it hurt, every item pushed) and the
+// map's props kicked (C4_PROPS_DELAY_MS 300 in gd-c4-blast-host.js). The next round waits for it (arena-defuse.js nextRoundAt).
+export const blastDoneAt = b => Math.max(arriveAt(b.at, C4_RANGE_K * (b.D ?? C4_DEFAULT_DMG)), b.at + 300) + 50;

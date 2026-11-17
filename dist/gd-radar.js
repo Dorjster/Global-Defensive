@@ -34,7 +34,7 @@ import { isQuiet } from './sound-bank.js';
 import { REF } from './gd-sounds-ref.js';   // (b13 radar: CS2's sound events' distance curves — how far each of your sounds is heard)
 import { radarImage, locationOf, cs2Picture, cs2RadarIndex } from './gd-radar-art.js';
 import { loadRadarPrefs, saveRadarPrefs, cleanRadarPrefs } from './gd-radar-prefs.js';
-import { hostNow } from './host-clock.js';   // (who is dead, when a decoy fires: the host's clock)
+import { hostNow } from './host-clock.js'; import { liveBomb } from './gd-bomb-rules.js';   // (b15 bombtick: the planted bomb stays on the radar while it ticks after the round's end)   // (who is dead, when a decoy fires: the host's clock)
 import { loadHudPrefs, PLAYER_LETTERS } from './gd-hud-prefs.js';   // (v53 stage 4: CS2's colour-blind letters over the player colours)
 import { gdPresetNow } from './gd-preset.js';   // (v53 stage 6: the radar redrawn 15× a second on Low / Very Low — radarHz)
 
@@ -388,7 +388,7 @@ export function createRadar({ world, lan, name, yaw, where, active, speed = () =
       if (sites.length) { for (let i = 0; i < sites.length; i++) { const s = sites[i]; if (s.low !== null && s.low !== (imgLayer === 'lower')) continue; const zs = sprite(s.L === 'B' ? 'radar_zone_b' : 'radar_zone_a', '#ffcc00'); if (zs && (s.L === 'A' || s.L === 'B')) { const f = .06 * (img?.naturalHeight || img?.height || 1024) / 38; x.save(); x.translate(mapX(cx + s.x), mapZ(cz + s.z)); x.rotate(-ang); x.globalAlpha = .7; x.drawImage(zs, -zs.w * f / 2, -zs.h * f / 2, zs.w * f, zs.h * f); x.restore(); continue; }   /* (b13: CS2's .BombZone letters — 6 % of the map's height, so they zoom with it) */
         x.save(); x.translate(mapX(cx + s.x), mapZ(cz + s.z)); x.scale(q / k, q / k); x.rotate(-ang); const gl = s.gl === undefined ? (s.gl = glyph(s.L, 15, 900, '#f4f4f4', 'rgba(0,0,0,.85)', 3.5)) : s.gl; if (gl) x.drawImage(gl, -gl.w / 2, -gl.h / 2, gl.w, gl.h); x.restore(); } }
       // The bomb: planted (a flashing C4), on the ground (Terrorists see it), carried by a team mate (beside his dot).
-      const r = d?.round; bombShownNow = !!(r?.phase === 'planted' && r.planted && (!ctBombSpotted || myTeam !== 'ct' || bombSpot === r.planted.at));
+      const r = d?.round; bombShownNow = !!(liveBomb(r) && (!ctBombSpotted || myTeam !== 'ct' || bombSpot === r.planted.at));
       BOMB.planted = bombShownNow; BOMB.lit = 0; BOMB.dropped = false; BOMB.carrier = d?.bomb?.carrier && myTeam === 't' ? d.bomb.carrier : null;
       if (bombShownNow) { const ph = (now % 750) / 750; BOMB.lit = pulseAt((now % 650) / 650); bombRing(r.planted.x, r.planted.z, 70, '#d10000', ph); BOMB.glow = glowAt((now % 650) / 650); bombIcon(r.planted.x, r.planted.z, c4PlantImg, 24, 24, '#ff3030', BOMB.lit, 0, 0, true, BOMB.glow); }
       if (d && (myTeam === 't' || myTeam === 'spec' || BOMB.ctSees)) { const gl = G.combat?.ground; if (gl) for (let i = 0; i < gl.length; i++) if (gl[i].item === 'c4') { const b = gl[i], ph = (now % 750) / 750; BOMB.dropped = true; BOMB.dx = b.x; BOMB.dz = b.z; BOMB.ring = ph; bombRing(b.x, b.z, 110, '#880000', ph); bombIcon(b.x, b.z, c4Img, 16, 12, '#f0a030', 1); break; } }
