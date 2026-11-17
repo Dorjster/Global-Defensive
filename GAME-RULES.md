@@ -1212,10 +1212,33 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 
 ### 5.9 Switching, deploy and inspect
 
-- No shot, slash or throw until the deploy time ends (5.3). (weapons.js · DRAW_MS)
+- No shot, slash or throw until the deploy time ends (5.3). Deploy = CS2's m_flDeployDuration [CS2] (weapons-data.js · deployMs; weapons.js · DRAW_MS)
+- No zoom (right click) while the weapon is being drawn: the deploy holds the secondary attack too. [GD] (weapons.js · button)
+- A switch never shortens a cycle. Each weapon keeps its own next-attack time while it is holstered, and the draw comes on top:
+  next shot = the later of (last shot + cycle) and (draw start + deploy). So an AWP quick-switched straight after a shot
+  (out and back in 60 ms) fires at 1455 ms (its cycle), not at 1327 ms (60 ms + its 1267 ms deploy); an SSG 08 at 1250 ms, not 1060 ms.
+  Switched back later, the deploy is the wait. Death, a respawn and a new round forget the kept times.
+  [GD]: the conservative reading of "Q must not bypass the cycle"; CS2 itself not measured (no CS2 client on this machine). (weapons.js · equip cyc, readyAt)
+- The host refuses a numbered hit that comes sooner than 80 % of the cycle (less 25 ms) after the last numbered hit of the same weapon,
+  on the shooter's clock. A switch between the two shots changes nothing there. (combat-logic.js · combatApply 'Too fast')
+- A bolt-action re-scope: a scoped AWP / SSG 08 shot unzooms (m_bUnzoomsAfterShot [CS2]) and zooms back after 90 % of the bolt if auto re-scope is on.
+  Right click during the bolt (this weapon's own cycle) cancels that, or asks for one when it is off. Switching away cancels it: the weapon comes back unscoped. (weapons.js · fire, button, equip)
+- Weapon keys [CS2 commands: slot1–slot11, lastinv, invprev, invnext; labels from csgo_english]:
+  1 primary · 2 pistol · 3 knife (again: the Zeus) · 4 grenades (cycle) · 5 bomb · 6–0 each grenade · Zeus x27 (CS2 slot11, unbound) ·
+  Q last weapon used · wheel up previous weapon · next weapon (unbound). All are rebindable in Settings → Keyboard & Mouse.
+  CS2 puts invnext on wheel down; GD keeps wheel down on Jump, so the next weapon starts unbound and the wheel only moves the other way. [GD] (input.js · ACTIONS)
+- Q (lastinv) switches to the weapon you held before the one in hand. That memory moves on every switch:
+  keys, the wheel, Q, a pickup or buy that draws the item, a grenade's auto-return and the bomb. [CS2] (weapons.js · equip lastInv; lab.js)
+- If that weapon is gone (dropped, thrown, sold, died with it), Q goes to the primary, else the pistol, else the knife,
+  skipping the one already in hand. A grenade remembered and gone: another grenade if you still have one (the next kind in slot order). (weapons-data.js · lastInvPick, bestPick)
+- The previous / next weapon (invprev / invnext) steps through what you carry in slot order, wrapping:
+  primary, pistol, knife, Zeus, each grenade kind (two flashbangs one stop), bomb. One step per wheel notch;
+  within a scroll burst one step per 100 px. A held key switches once. (weapons-data.js · invStep; lab.js)
 - Switching resets the aim state (penalty, spray index, aim punch, R8 hammer / fan), unscopes,
   and cancels inspect, a knife swing, a re-scope, a half-pulled grenade (pin back, nothing thrown) and a reload (a seated magazine is kept). (weapons.js · equip, resetAim)
-- After a grenade throw (450 ms), another of the same kind is drawn if you have one, else your previous weapon, else your best. (weapons.js · fallback)
+- After a grenade throw (450 ms), another of the same kind is drawn if you have one, else the last weapon you held that was not a grenade or the bomb,
+  else the primary, then the pistol, then the knife. The same goes when the bomb is planted or a weapon in hand is dropped by the host.
+  That return is a switch, so Q afterwards goes back to grenades only if you still have one. (weapons.js · fallback, equip)
 - Inspect (F) has no gameplay effect. Any action cuts it. (weapons.js · inspectPress)
 
 ### 5.10 Knife
@@ -2064,7 +2087,7 @@ Damage at distance (no armor / kevlar):
 
 - No Casual, Wingman, Arms Race or Retakes mode; no map rotation beyond the host's single "next match map".
 - No burst fire (Glock-18, FAMAS) and no silencer on/off (USP-S and M4A1-S are always silenced).
-- No "last weapon" (Q) key and no mouse-wheel weapon switch.
+- No radial weapon menu (CS2 cl_quickinventory_lastinv: a tap selects the last weapon); Q and the wheel do that job.
 - No healing of any kind, no drowning, no environmental damage besides falls, fire and the bomb.
 - No flash assists; no CS2 scoreboard score column.
 - No collateral penetration through players: a bullet stops at the first body.
@@ -2092,6 +2115,8 @@ Damage at distance (no armor / kevlar):
   landing and the time back to 99 %, then model the 2026 landing or keep this line.
 - UNVERIFIED, waiting for the owner: ladder climb is 200 HU/s (the parity document's target); the build's sv_ladder_scale_speed 0.78 ("scale top speed on ladders")
   [WEB convars.txt] is not applied. If it scaled the 200 HU/s climb, CS2 would climb at 156 HU/s. To close it: getpos twice over a timed climb in offline CS2.
+- UNVERIFIED, waiting for the owner: the quick switch keeps each weapon's cycle (5.9: an AWP shot, Q out and back, fires at 1455 ms, not at 60 ms + its 1267 ms deploy). That is the safe reading of the parity document's "Q must not bypass the cycle beyond what CS2 allows"; whether CS2 lets the deploy replace the remaining bolt has not been measured (this computer cannot run CS2). To close it: offline CS2, host_timescale 0.1, AWP shot then Q-Q at once; time the next shot (or read m_flNextPrimaryAttack / the next-attack tick) against 1.455 s and 1.267 s. The same applies to the no-zoom-while-drawing rule. [GD] (weapons.js · equip cyc)
+- Mouse wheel: CS2's defaults are wheel up invprev and wheel down invnext; GD keeps wheel down on Jump (its own default since 1.x), so the next weapon starts unbound. [GD] (input.js · ACTIONS)
 - The acceleration's weapon scale (3.3) is GD's reading of sv_accelerate_use_weapon_speed; it matches its documented effect.
 - Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). The hull everywhere was measured (1.9.2, 8 maps): the cost fits (≤ 1.9 µs a tick), but the 8 HU sampling then blocks a Nuke vent-mouth jump, a Nuke ladder, Inferno's wooden door and adds 2 Dust II edge snags, so it stays in the zones (3.5). The map file's triangles have no player clips, so no exact hull trace. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
 - Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.

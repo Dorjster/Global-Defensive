@@ -42,9 +42,15 @@ for (const [code, slot] of [['Digit6', 'slot6'], ['Digit7', 'slot7'], ['Digit8',
 assert.deepEqual(['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'].map(id => I.labelOf('arena', id)), ['6', '7', '8', '9', '0']);
 assert.deepEqual(I.actionsIn('arena').filter(a => /^slot(6|7|8|9|10)$/.test(a.legacy)).map(a => a.id), ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 'the controls screen lists them, in slot order');
 { const used = new Map(); for (const a of I.actionsIn('arena')) for (const c of a.def) { assert(!used.has(c), c + ' is the default of both ' + used.get(c) + ' and ' + a.id); used.set(c, a.id); } }   // no default key clash in the arena
-// Mouse wheel: Global Defensive's jump only (CS2 jump on the wheel); kept across a reload; never for another action.
-assert.equal(I.legacyKey('arena', 'WheelDown'), 'jump'); assert.deepEqual(I.rebind('arena', 'a-jump', 'WheelUp'), { ok: true }); assert.equal(I.labelOf('arena', 'a-jump'), 'Wheel up');
-assert.match(I.rebind('arena', 'a-he', 'WheelDown').error, /Jump/);
+// Mouse wheel: Global Defensive's jump (CS2 jump on the wheel) and the previous / next weapon (b15 ITEM 8: CS2's invprev /
+// invnext — wheel up is the previous weapon by default); kept across a reload; never for another action.
+assert.equal(I.legacyKey('arena', 'WheelDown'), 'jump'); assert.equal(I.legacyKey('arena', 'WheelUp'), 'invprev', 'wheel up: the previous weapon (CS2 invprev)');
+assert.equal(I.rebind('arena', 'a-jump', 'WheelUp').conflict?.id, 'a-invprev', 'jump on wheel up asks first: it is the previous weapon'); I.unbind('arena', 'a-invprev'); assert.deepEqual(I.rebind('arena', 'a-jump', 'WheelUp'), { ok: true }); assert.equal(I.labelOf('arena', 'a-jump'), 'Wheel up');
+assert.match(I.rebind('arena', 'a-he', 'WheelDown').error, /Jump or the previous \/ next weapon/);
+I.resetAll(); assert.deepEqual(I.rebind('arena', 'a-invnext', 'WheelDown', { swap: true }), { ok: true }); assert.equal(I.legacyKey('arena', 'WheelDown'), 'invnext', 'the next weapon may take wheel down'); assert.deepEqual(I.bindingOf('arena', 'a-jump'), ['Space'], 'and jump keeps Space');
+I.resetAll(); assert.deepEqual(I.rebind('arena', 'a-lastinv', 'Mouse3'), { ok: true }); assert.equal(I.legacyKey('arena', 'Mouse3'), 'lastinv', 'Q\'s action on a side button'); assert.equal(I.legacyKey('arena', 'KeyQ'), null);
+I.resetAll(); assert.equal(I.legacyKey('arena', 'KeyQ'), 'lastinv', 'Q: the last weapon used (CS2 lastinv)'); assert.equal(I.labelOf('arena', 'a-lastinv'), 'Q'); assert.deepEqual(I.bindingOf('arena', 'a-invnext'), [], 'next weapon: unbound (wheel down is Jump)'); assert.deepEqual(I.bindingOf('arena', 'a-zeus'), [], 'Zeus (slot 11): unbound as in CS2');
+assert.match(I.rebind('arena', 'a-lastinv', 'WheelUp').error, /Jump or the previous/, 'Q\'s action never on the wheel');
 I.resetAll(); assert.deepEqual(I.rebind('arena', 'a-crouch', 'Space', { swap: true }), { ok: true }); assert.deepEqual(I.bindingOf('arena', 'a-jump'), ['WheelDown', 'ControlLeft'], 'swap: jump keeps the wheel');
 { const W = await import('../dist/input.js?reload-wheel'); assert.deepEqual(W.bindingOf('arena', 'a-jump'), ['WheelDown', 'ControlLeft'], 'the wheel survives a reload'); assert.equal(W.legacyKey('arena', 'WheelDown'), 'jump'); }
 I.resetAll(); I.rebind('arena', 'a-jump', 'Digit6', { swap: true }); assert.deepEqual(I.bindingOf('arena', 'a-he'), ['Space'], 'a swap never hands the wheel to the HE key'); I.resetAll();
@@ -56,16 +62,20 @@ store['infra-bindings-v1'] = JSON.stringify({ arena: { 'a-radio': ['Digit6'], 'a
   assert.deepEqual(M.bindingOf('arena', 'a-molotov'), []); assert.equal(M.legacyKey('arena', 'Digit0'), 'voice', '0 stays push-to-talk');
   assert.equal(M.legacyKey('arena', 'Digit7'), 'slot7'); assert.equal(M.legacyKey('arena', 'Digit8'), 'slot8'); assert.equal(M.legacyKey('arena', 'Digit9'), 'slot9', 'free keys: the new defaults');
   assert.equal(M.legacyKey('arena', 'KeyK'), 'buy', 'other controls kept'); assert.equal(M.legacyKey('arena', 'KeyB'), null); assert.equal(M.legacyKey('arena', 'KeyZ'), null, 'the radio moved to 6 stays moved');
-  assert.equal(JSON.parse(store['infra-bindings-v1']).v, 3, 'migrated once (saved as v3)'); assert.equal(M.legacyKey('arena', 'KeyX'), 'chatwheel', 'v3: the chat wheel on X (free)');
+  assert.equal(JSON.parse(store['infra-bindings-v1']).v, 4, 'migrated once (saved as v4)'); assert.equal(M.legacyKey('arena', 'KeyQ'), 'lastinv', 'v4: Q the last weapon (free)'); assert.equal(M.legacyKey('arena', 'WheelUp'), 'invprev', 'v4: wheel up the previous weapon (free)'); assert.equal(M.legacyKey('arena', 'KeyX'), 'chatwheel', 'v3: the chat wheel on X (free)');
   M.rebind('arena', 'a-he', 'KeyH'); assert.equal(M.legacyKey('arena', 'KeyH'), 'slot6', 'and it can be bound afterwards'); }
 { const M2 = await import('../dist/input.js?v2-save'); assert.equal(M2.legacyKey('arena', 'KeyH'), 'slot6'); assert.equal(M2.legacyKey('arena', 'Digit6'), 'radio'); assert.deepEqual(M2.bindingOf('arena', 'a-molotov'), [], 'a v2 save is read as it is'); }
 // A v2 save with X given to another action: the chat wheel starts unbound there (v3), the player's key kept.
 store['infra-bindings-v1'] = JSON.stringify({ v: 2, arena: { 'a-buy': ['KeyX'] } });
 { const M3 = await import('../dist/input.js?v2-x'); assert.equal(M3.legacyKey('arena', 'KeyX'), 'buy'); assert.deepEqual(M3.bindingOf('arena', 'a-chatwheel'), [], 'chat wheel unbound: X was the buy menu'); }
+// A v3 save with Q and wheel up given to other actions: the new v4 actions start unbound there, the player's keys kept.
+store['infra-bindings-v1'] = JSON.stringify({ v: 3, arena: { 'a-radio': ['KeyQ'], 'a-jump': ['WheelUp', 'Space'] } });
+{ const M4 = await import('../dist/input.js?v3-q'); assert.equal(M4.legacyKey('arena', 'KeyQ'), 'radio', 'Q stays the radio'); assert.deepEqual(M4.bindingOf('arena', 'a-lastinv'), [], 'last weapon unbound: Q was taken');
+  assert.equal(M4.legacyKey('arena', 'WheelUp'), 'jump', 'wheel up stays Jump'); assert.deepEqual(M4.bindingOf('arena', 'a-invprev'), [], 'previous weapon unbound: wheel up was Jump'); }
 // Untouched players: the new defaults.
 delete store['infra-bindings-v1']; { const F = await import('../dist/input.js?fresh'); assert.equal(F.legacyKey('arena', 'Digit6'), 'slot6'); assert.equal(F.legacyKey('arena', 'Digit0'), 'slot10'); assert.equal(store['infra-bindings-v1'], undefined, 'nothing written for a player with no saved controls'); }
 // An old exported controls file (version 1) imports the same way; a v2 file as it is.
 I.importBindings(JSON.stringify({ app: 'infra-simulator', kind: 'bindings', version: 1, bindings: { arena: { 'a-reload': ['Digit9'] } } }));
 assert.deepEqual(I.bindingOf('arena', 'a-decoy'), [], 'decoy unbound: 9 reloads'); assert.equal(I.legacyKey('arena', 'Digit9'), 'reload', 'and R reloads no longer'); assert.equal(I.legacyKey('arena', 'Digit6'), 'slot6');
-I.rebind('arena', 'a-decoy', 'KeyJ'); const ex2 = I.exportBindings(); assert.equal(JSON.parse(ex2).version, 3); I.resetAll(); I.importBindings(ex2); assert.equal(I.legacyKey('arena', 'KeyJ'), 'slot9'); assert.equal(I.legacyKey('arena', 'Digit9'), 'reload'); I.resetAll();
-console.log('PASS: controls · Global Defensive\'s context only, rebind + conflict swap, reserved Esc, mouse buttons, export (app global-defensive) / import with validation (Infra Simulator\'s file too: its arena keys), reset, unbind, grenade slots 6–0 (+ 4 cycles), wheel jump kept, v1 → v2 → v3 migration keeps custom keys, the chat wheel on X');
+I.rebind('arena', 'a-decoy', 'KeyJ'); const ex2 = I.exportBindings(); assert.equal(JSON.parse(ex2).version, 4); I.resetAll(); I.importBindings(ex2); assert.equal(I.legacyKey('arena', 'KeyJ'), 'slot9'); assert.equal(I.legacyKey('arena', 'Digit9'), 'reload'); I.resetAll();
+console.log('PASS: controls · Global Defensive\'s context only, rebind + conflict swap, reserved Esc, mouse buttons, export (app global-defensive) / import with validation (Infra Simulator\'s file too: its arena keys), reset, unbind, grenade slots 6–0 (+ 4 cycles), wheel jump kept, v1 → v2 → v3 migration keeps custom keys, the chat wheel on X, v4: Q last weapon, wheel up previous weapon, next weapon / Zeus slot bindable (b15 ITEM 8)');

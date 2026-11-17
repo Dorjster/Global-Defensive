@@ -21,7 +21,7 @@
 import * as THREE from './three.module.js';
 import { audioCtx, outAt } from './spatial-audio.js';
 import { vmVfov, REVOLVER } from './weapons-data.js';   // (v53 GUNS G1; v53 GUNS8: the R8's hammer)
-import { seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
+import { bestPick, seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
@@ -226,8 +226,14 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // Everything a reload had seated by moment t (ms): the magazine at its mag-in, the shells due — before a switch or a
   // reset breaks it off, so the moment counts, never the frame that noticed it.
   function catchUp(t) { if (!reloadId) return; if (shell) seatShells(t); else if (!magIn && t >= magInAt) seatMag(); }
-  let prevWeapon = null;
-  function equip(id) { if (reloadId && weaponById(id)?.id !== reloadId) catchUp(now()); const was = current?.id; { const k = weaponById(id)?.kind, wk = weaponById(was)?.kind; if ((k === 'nade' || k === 'bomb') && wk && wk !== 'nade' && wk !== 'bomb') prevWeapon = was; } current = id ? weaponById(id) : null; if (current?.id !== was) { setView(current?.id, true); inspecting = null; fp?.twirl?.(0); scope = 0; resetAim(); rescope = null; stopReload(); knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; } heldLeft = false; wantShot = false; fanHeld = false; return current; }   // (v53 GUNS8: fanHeld — no fan carried over a switch)
+  // b15 ITEM 8 (CS2's lastinv): lastInv — the weapon held before the one in hand, updated on every switch (keys, wheel,
+  // Q, pickup, buy, a grenade's auto-return, the bomb; CS2's m_hLastWeapon); holstered — what was in hand when the hands
+  // went empty (spectating, a menu), so the next draw still remembers it. prevWeapon — the last weapon that was not a
+  // grenade or the bomb: where a thrown grenade / planted bomb / dropped gun returns you (fallback).
+  // cyc — each weapon's own next-attack time (ms, page clock), kept while holstered as CS2 keeps it on the weapon: a
+  // switch never shortens an AWP's / SSG's bolt (or any cycle); the draw (deploy) gates on top of it.
+  let prevWeapon = null, lastInv = null, holstered = null; const cyc = new Map();
+  function equip(id) { if (reloadId && weaponById(id)?.id !== reloadId) catchUp(now()); const was = current?.id; { const wk = weaponById(was)?.kind; if (id && was && id !== was) { lastInv = was; if (wk !== 'nade' && wk !== 'bomb') prevWeapon = was; } else if (id && !was && holstered && holstered !== id) lastInv = holstered; if (!id && was) holstered = was; } if (was && id !== was) cyc.set(was, A.nextAt); current = id ? weaponById(id) : null; if (current?.id !== was) { setView(current?.id, true); inspecting = null; fp?.twirl?.(0); scope = 0; resetAim(); if (current) A.nextAt = cyc.get(current.id) ?? 0; rescope = null; stopReload(); knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; } heldLeft = false; wantShot = false; fanHeld = false; return current; }   // (v53 GUNS8: fanHeld — no fan carried over a switch)
   function cycle() { const own = arsenal(); if (!own.length) return null; const i = current ? own.indexOf(current.id) : -1; return equip(i + 1 < own.length ? own[i + 1] : null); }
   // R: reload (time per gun). Rounds move from the reserve at the end; never more than the reserve has.
   // (v53 INSPECT: R with a full magazine, no reserve, a knife or anything that cannot reload does nothing — the inspect
@@ -441,7 +447,9 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     get bombAct() { return defusing ? 'defuse' : wasPlanting ? 'plant' : null; }, get viewShown() { return !!view && view.visible !== false; },   /* (b5 anim: your plant / defuse as your own third-person body shows it — lab.js thirdPerson state act; tests) */ get inspecting() { return !!inspecting; },
     get viewInfo() { return { authored: !!fp?.authored, skinMats: fp?.weaponMats || [], set: fpSet }; },   // (tests: CS2's own set in view? its skinnable materials)
     // What to hold when the current item is gone (a thrown grenade, a planted bomb): the last weapon, else the best one.
-    fallback() { const own = arsenal().filter(Boolean); return own.includes(prevWeapon) ? prevWeapon : own.find(i => !['nade', 'bomb'].includes(weaponById(i)?.kind)) || null; },
+    fallback() { const own = arsenal().filter(Boolean); return own.includes(prevWeapon) && prevWeapon !== current?.id ? prevWeapon : bestPick(own, current?.id) || own.find(i => i !== current?.id && !['nade', 'bomb'].includes(weaponById(i)?.kind)) || null; },   // (b15 ITEM 8: gone — the primary, else the pistol, else the knife)
+    get lastInv() { return lastInv; }, get prevWeapon() { return prevWeapon; },   // (b15 ITEM 8: Q's target — lab.js lastInvPick)
+    get readyAt() { return current ? Math.max(A.nextAt, drawAt + drawMs) : 0; },   // (tests: the earliest primary attack — the cycle kept over a switch, the draw)
     get knife() { return knife; }, get drawing() { return now() - drawAt < drawMs; },
     equip, cycle, fire, reload, setView, jumpThrow,
     // Mouse buttons (0 left, 2 right) while playing.
@@ -454,16 +462,16 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (btn === 2 && on && busy() && (current.revolver || current.kind === 'knife')) return;   // (b14 defuse: scoping works while defusing — the owner's list, SDK; the R8's fan stays refused — SDK ProcessSecondaryAttack's revolver branch; the knife's stab too — OURS, the host refuses a defuser's hits)
       if (btn === 2 && !on) fanHeld = false;   // (v53 GUNS8: any right release ends the R8's fan, whatever is in hand)
       if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); const ct = clickAt(at); advance(ct); fire(ct); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
-      if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading()) {
-        // During the bolt: right click cancels an automatic re-scope, or asks for one (manual) when it is off.
-        if (current.mode === 'bolt' && now() - lastShot < current.rateMs) { if (rescope) rescope = null; else rescope = { id: current.id, level: 1, at: lastShot + current.rateMs * .9, manual: true }; return; }
+      if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading() && now() - drawAt >= drawMs) {   // (b15 ITEM 8: no zoom while the weapon is drawn — the deploy holds the secondary attack too)
+        // During the bolt: right click cancels an automatic re-scope, or asks for one (manual) when it is off. (b15 ITEM 8: this weapon's own cycle — A.nextAt, kept over a switch — not the last shot of any gun)
+        if (current.mode === 'bolt' && now() < A.nextAt) { if (rescope) rescope = null; else rescope = { id: current.id, level: 1, at: A.nextAt - current.rateMs * .1, manual: true }; return; }
         scope = (scope + 1) % (current.zoom.length + 1); scopeAt = now(); sounds.scope(current.id, scope === 0); if (scope) { if (inspecting?.clip) fp?.cancelInspect?.(); else fp?.cancelPending?.(); inspecting = null; pendingInspect = false; } } }   // (b6: scoping in cuts an inspect at once — CS2's ironsight / zoom transition, 0 s)
     },
     press(on, at) { this.button(0, on, at); },   // (at: the event's moment, ms — GD grenades)
     // Death, respawn, new round: no scope, no spray, no half-done throws or reloads. Leaving the window, losing the
     // mouse or opening a menu (lab.js blur / pointerlockchange / panelOpen call this too) also lets go of the trigger.
     cancelUtility() { cancelNade(); heldLeft = false; wantShot = false; }, get rescope() { return rescope; },
-    reset() { rescope = null; scope = 0; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
+    reset() { cyc.clear(); rescope = null; scope = 0; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
     unscope() { scope = 0; },
     hideView(hidden) { if (view) view.visible = !hidden;
       // Spectating borrowed this CS2 set (spectate-view.js: the sets are shared objects) — shown again: held again for your weapon, skin and side.
