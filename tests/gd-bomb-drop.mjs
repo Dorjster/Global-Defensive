@@ -72,7 +72,9 @@ const c4s = g => (g.combat.ground || []).filter(x => x.item === 'c4');
   ok('the carrier leaves: still hers for a moment (a blip that comes back keeps it)', d.bomb.carrier === 'ann');
   tick(700); const b4 = c4s(g)[0];
   ok('…gone 3 s: the bomb lies where she last stood with it', d.bomb.carrier === null && !!b4 && Math.hypot(b4.x - left.pose.x, b4.z - left.pose.z) < 1.5, JSON.stringify({ carrier: d.bomb.carrier, b4: b4 && [b4.x - left.pose.x, b4.z - left.pose.z, b4.y, left.pose.y] }));
-  P.unshift(left);
+  P.unshift(left); tick(100);
+  ok('…and back in the same round she stays dead (CS2 mp_disconnect_kills_players: leaving killed her)', isDown(g, 'Ann', t) && g.combat.down.ann?.weapon === 'disconnected');
+  delete g.combat.down.ann; g.combat.hp.ann = 100;   // (the checks below need her alive)
   // out of every floor's reach (fallen out of the map): back to where a T last held it
   g.combat.ground = g.combat.ground.filter(x => x.item !== 'c4'); d.bomb.carrier = 'ann'; P[0].pose = at(M.t[0]); tick(200); const held = { ...P[0].pose };
   d.bomb.carrier = null; g.combat.ground.push({ id: 'gout', item: 'c4', x: cx + M.size[0] / 2 + 40, z: cz, y: 0, yaw: 0, at: t, by: 'ann' }); P[0].pose = away(held); tick(150);

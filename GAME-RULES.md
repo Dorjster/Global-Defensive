@@ -171,6 +171,8 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 
 - Every new round: doors close, glass is restored, HP resets to 100 for everyone (survivors too),
   and grenades in flight, smokes, fires, dropped items, the damage tally and the buy log are cleared. (arena-defuse.js · newRound)
+  Every item lying on the ground goes: guns, grenades, the Zeus, kits and the C4. CS2 does the same: its round restart (CleanUpMap)
+  removes every weapon that has no owner [CS:GO SDK cs_gamerules CleanUpMap; WEB for CS2: no cvar keeps them, and both cleanup cvars are off].
 - Anyone who died last round loses everything (gun, grenades, armor, kit)
   and restarts with the side's default pistol. (arena-defuse.js · newRound)
 - Survivors keep their gear, with every gun refilled to a full magazine and reserve. (combat-logic.js · refillAll)
@@ -1426,7 +1428,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - A carrier who changes side drops it where they stand, quietly. A queued side change that reaches the carrier at the next round clears the carrier. (arena-logic.js · applyTeam; arena-defuse.js · newRound)
 - A bot removed mid-round while carrying drops it where it stood (live phase). (arena-logic.js · removeBot)
 - A carrier missing from the room for 3 s [GD grace] loses it: in a live round it goes to the last spot a T held it on a floor (else the T spawn);
-  in the freeze it goes to another T. (arena-logic.js · bombKeep BOMB_GONE)
+  in the freeze it goes to another T. In a running round the carrier also dies (8.4). (arena-logic.js · bombKeep BOMB_GONE, leavers)
 - Taking over a bot that carries the bomb moves it to you; giving the bot back returns it. (arena-defuse.js · takeover)
 - Others see the C4 on the carrier's back unless it is in his hands. (gd-c4-back.js)
 
@@ -1582,7 +1584,7 @@ Damage at distance (no armor / kevlar):
 - It cannot be dropped with G; it leaves only when its owner dies. (arena-logic.js · drop)
 - On death it falls from the body: from 36 HU up, 200 HU/s along the facing and up to ±50 HU/s sideways (seeded). Bots' kits drop too. [CS:GO SDK] (arena-logic.js · dropKit)
 - A living CT without a kit takes a dropped one by walking over it or by E. Ts cannot.
-  It lies until the round ends (no 60 s timeout, never removed by the 24-item cap). CTs see dropped kits on the radar. (arena-logic.js)
+  It lies until the round ends (never removed by the item cap). CTs see dropped kits on the radar. (arena-logic.js)
 - The dead lose their kit at the next round; everyone loses it at halftime and each overtime block. (arena-defuse.js · newRound)
 - A CT bot without a kit takes one within 4 u on its floor. (arena-logic.js · defuseBot)
 
@@ -1673,13 +1675,22 @@ Damage at distance (no armor / kevlar):
 - Death drops leave the hands with only the body's motion [CS:GO SDK]; several items spread 40 HU/s to alternating sides [GD]. The C4 is tossed like a G drop.
 - A dead bot drops its gun and its kit.
 - Deathmatch and Practice: nothing drops on death.
-- A player who leaves drops only the C4 (after 3 s), not their guns.
+- A player who leaves mid-round dies and drops like any death. [WEB mp_disconnect_kills_players 1: "When a player disconnects, kill them first
+  (triggering item drops, stats, etc.)", convars.txt]. GD waits 3 s after the room drops them [GD grace], so a quick reconnect keeps everything.
+  The room drops a closed page after 10 s (lan/room.mjs), so this happens about 13 s after a crash, or 3 s after Leave.
+  They die where they last stood, with no killer, no money for anyone and one death on the scoreboard.
+  The C4 goes as in 7.1. Not in the warmup, a paused match [GD: a pause waits for a reconnect] or after the match.
+  Back in the same round they stay dead; next round they spawn with the side's pistol. (arena-logic.js · leavers, LEAVE_MS, goneBody)
 
 ### 8.5 Ground limits
 
-- At most 24 items on the ground; beyond that the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX)
-- An item vanishes 60 s after it was dropped or last knocked, except the C4 and kits. (arena-logic.js · GROUND_MS)
-- In Defuse every dropped item, the C4 and kits included, is cleared at each new round. (arena-defuse.js · newRound)
+- Defuse: a dropped item lies until it is picked up or the round restarts. CS2 has no lifetime and no count cap.
+  [WEB weapon_auto_cleanup_time 0, weapon_max_before_cleanup 0: compiled defaults, not set by gamemode_competitive.cfg]
+  GD keeps a ceiling of 48 items for low-end computers [GD]. A round's deaths leave about 25, so only a buy-and-drop spree reaches it.
+  Beyond 48, the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX_DEFUSE)
+- Deathmatch and Practice: at most 24 items, and each vanishes 60 s after it was dropped or last knocked (the C4 and kits excepted) [GD].
+  (arena-logic.js · GROUND_MAX, GROUND_MS)
+- In Defuse every dropped item, the C4 and kits included, is cleared at each new round, as in CS2 (1.5). (arena-defuse.js · newRound)
 - A refunded gun brings back the gun it replaced only if that gun is still on the ground. (arena-logic.js · refund)
 
 ### 8.6 Physics props
@@ -2016,7 +2027,7 @@ Damage at distance (no armor / kevlar):
 - A bomb still ticking after the round's end that explodes just before the next round holds that round for up to ≈ 1.1 s,
   until its blast wave has passed. What CS2 does with a blast at the restart moment is not known. [GD]
 - Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
-- Dropped items do not stay on the ground between Defuse rounds (CS2 keeps them). A leaver drops only the C4 (after 3 s), not their guns.
+- Defuse keeps at most 48 items on the ground (CS2 has no cap). A leaver dies 3 s after the room drops them, not at once.
 - Spectators are paid the loss bonus each round (side effect of the payout loop).
 - Start-screen matches use sudden death at 12–12, not MR3 overtime. MR3 can set wallets to $10,000 above a lower cap.
 - The round-end gap, halftime and match-end timers are CS2's build defaults, read from SteamDatabase's mirror of Valve's files [WEB], not from a local cfg (the install has none).

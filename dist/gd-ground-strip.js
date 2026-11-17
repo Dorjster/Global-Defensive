@@ -6,7 +6,7 @@
 //   (arena-maps inBuyZone, the host's own test) or within reach of you (PICK_R + 3, so Deathmatch and off-side drops
 //   still show). The C4 is listed for the Terrorists only (gear lane, "C4 Explosive"). Knives are never ground items.
 //   Groups: the same item with the same look (owner's skin: lookKey) merges; nearest first in each lane, ties by id.
-//   Cost: at most GROUND_MAX (24) items, O(n) plus a sort of ≤ 24 — about a microsecond on a low-end laptop.
+//   Cost: at most GROUND_MAX_DEFUSE (48) items in Defuse, O(n) plus a sort of ≤ 48 — about a microsecond on a low-end laptop.
 import { weaponById } from './weapons-data.js';
 
 export const GONE_MS = 1500;   // (a group picked up / despawned while shown stays as a near-black ghost this long — CS2 .gone)
