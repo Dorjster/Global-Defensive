@@ -32,6 +32,7 @@ import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, 
 import { hurt, poseFeet } from './combat-logic.js';
 import { c4BlastTick } from './gd-c4-blast-host.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
 import { bombTouch, bombReady, bombReachable, inBombReset, noteHeld, lastHeld } from './gd-bomb-pickup.js';   // (b13 BOMB: CS2's touch box for the dropped C4; a bomb nobody can reach goes back to where a T last held it)
+import { defuseEndedAgo, DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b15 review: a bot that just defused waits CS2's 150 ms too)
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
 import { KNIFE_IDS, STAR_KNIVES, knifeTitle } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)
 
@@ -849,7 +850,8 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     const team = C.d ? C.d.teams[key(bot.name)] : null;
     if (A.practice?.bots === 'stand') continue;   // practice: targets that stand still
     // Defuse: the bomb carrier on a site plants straight away (even under fire) and keeps at it.
-    if (C.d && C.d.round?.defuse?.by === key(bot.name)) continue;   // (b13 plantdefuse: a defusing bot holds still, weapon down — CS2: no shot while defusing; defuseBot below would cancel it on a move)
+    if (C.d && C.d.round?.defuse?.by === key(bot.name)) continue;
+    if (C.d) { const e = defuseEndedAgo(C.d.round, bot.name, now); if (e >= 0 && e < DEFUSE_FIRE_DELAY_MS) continue; }   // (b15 review: CS2's 150 ms after a defuse ends — no shot, as the players' own (gd-bomb-rules.js))   // (b13 plantdefuse: a defusing bot holds still, weapon down — CS2: no shot while defusing; defuseBot below would cancel it on a move)
     if (C.d && team === 't' && C.d.bomb.carrier === key(bot.name) && C.d.round.phase === 'live') { if (C.d.round.plant?.by === key(bot.name)) continue; if (!C.d.round.plant) { const site = siteAt(game, { x: bot.x, z: bot.z, y: feetOf(g, bot) + EYE }); if (site) { C.d.round.plant = { by: key(bot.name), start: now, x: bot.x, z: bot.z, y: feetOf(g, bot), site }; changed = true; continue; } } }
     const wpn = weaponById(bot.weapon), foes = alive(game, players, bot.name).filter(f => !team || C.d.teams[key(f.name)] !== team), DF = DIFFICULTY[A.difficulty] || DIFFICULTY.normal;
     // Grenades: run from a live HE close by; never stand in fire.

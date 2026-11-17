@@ -112,4 +112,11 @@ function match(rules, { teamSelect = true } = {}) {
   const late = hit(end + DEFUSE_FIRE_DELAY_MS); ok('a hit 150 ms after the end is not refused for the defuse', !/defusing/.test(late), late);
   ok('the planter never was refused for it', !/defusing/.test((() => { try { combatApply(g, { type: 'hit', target: C.id, weapon: 'knife', zone: 'chest' }, T.name, P, T.id, end + 10); return 'ok'; } catch (e) { return e.message; } })())); }
 
+// ── 6. (b15 review) The host's rules panel shows MR3 when no rules are set yet; a bot that just defused waits 150 ms too ──
+{ const fs = await import('node:fs'), ui = fs.readFileSync(new URL('../dist/arena-ui.js', import.meta.url), 'utf8'), al = fs.readFileSync(new URL('../dist/arena-logic.js', import.meta.url), 'utf8');
+  ok('host rules panel: no rules yet → DEFAULT_RULES (MR3 selected), never a "sudden" fallback', /A\.rulesNext \|\| d\?\.rules \|\| A\.rules \|\| DEFAULT_RULES/.test(ui) && /\(ru\.ot \|\| DEFAULT_RULES\.ot\) === v/.test(ui) && !/\(ru\.ot \|\| 'sudden'\)/.test(ui));
+  const { noteDefuse, defuseEndedAgo } = await import('../dist/gd-bomb-rules.js'); const r = { defuse: { by: 'bot cy' } }; noteDefuse(r, 1000); r.defuse = null;
+  ok('a bot\'s defuse end is remembered under its key (BOT Cy → bot cy)', defuseEndedAgo(r, 'BOT Cy', 1060) === 60 && defuseEndedAgo(r, 'Ann', 1060) === -1);
+  ok('the bot loop holds a bot for DEFUSE_FIRE_DELAY_MS after its defuse ends', /defuseEndedAgo\(C\.d\.round, bot\.name, now\); if \(e >= 0 && e < DEFUSE_FIRE_DELAY_MS\) continue;/.test(al)); }
+
 console.log(`PASS: gd-economy · ${n} checks (CS2 competitive cfg: first loss $1,900, streak capped at 4, plant bonus $600, overtime $10,000 capped, start screen MR3, spectators unpaid, the host's 150 ms after-defuse fire delay)`);
