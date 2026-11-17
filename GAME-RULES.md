@@ -656,7 +656,9 @@ Bots use a much simpler mover on the host (3.16).
   [CS2 sensitivity 1.25, m_yaw / m_pitch 0.022 [WEB]] (gd-display.js · lookStep, SENS_DEFAULT; lab.js · lock)
 - Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
 - Others are drawn from their poses on the sender's clock. Each pose is stamped with its frame's own moment (requestAnimationFrame time, 0.1 ms; the room keeps 0.1 ms),
-  and the moment drawn never runs more than 2 % faster than real time (slower: up to 35 %, while the delay grows).
+  and the moment drawn never runs more than 2 % faster than real time while it is within 100 ms of where it should be (slower: up to 35 %, while the delay grows).
+  Only when it has fallen further behind (after a stall: the delay easing down while the clock offset eases up) does it catch up faster, rising to 10 % at 250 ms behind (1.9.1's own rate), and it never jumps;
+  only a new clock (an offset over 250 ms off) or more than 1 s off is taken at once.
   A running player is drawn at his own speed (within 3 % over 100 ms). Before 1.9.2 others could be drawn up to 14 % fast over 100 ms. [GD] (multiplayer.js · playOffset, pose ct; lan/room.mjs · /api/pose)
 
 ### 3.16 Bots' movement (host-side)
@@ -1878,7 +1880,7 @@ Damage at distance (no armor / kevlar):
 
 - Every match time is the host's clock; each page learns the offset, so computers whose clocks differ still agree. (host-clock.js)
 - Remote players are drawn in the past by clamp(50 ms + network lateness + their send interval, 100, 400) ms; motion is extrapolated at most 100 ms.
-  The delay and the clock offset ease together; the moment drawn runs at most 2 % fast (3.15). (multiplayer.js · playOffset)
+  The delay and the clock offset ease together; the moment drawn runs at most 2 % fast, up to 10 % only while catching up after a stall (3.15). (multiplayer.js · playOffset)
   A jump over 80 u/s (≈ 520 HU/s) or a sample over 600 ms old snaps at once. (multiplayer.js · DELAY)
 
 ### 9.10 Communication

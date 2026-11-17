@@ -147,10 +147,15 @@ ok('Every weapon\'s run and scoped speed is CS2\'s (weapons.vdata m_flMaxSpeed)'
   Object.entries(CS2_SPEED).filter(([id, [r]]) => hu(id) !== r).map(([id]) => id).join(',') || 'all match');
 // Others on your screen (multiplayer.js): the drawn moment never runs ahead of real time by more than 2 % (playOffset), and
 // each pose is stamped with its frame's own moment (the position it carries follows that clock), kept to 0.1 ms by the room.
-{ const MP = await import('../dist/multiplayer.js'), m = {}; let want = -300, po = MP.playOffset(m, want, 16), fast = 0, slow = 0;
+{ const MP = await import('../dist/multiplayer.js'), m = {}; let want = -100, po = MP.playOffset(m, want, 16), fast = 0, slow = 0;
   for (let i = 0; i < 600; i++) { const prev = po; want = -100 + (i > 300 ? -180 : 0) + 30 * Math.sin(i / 7); po = MP.playOffset(m, want, 16); const rate = 1 + (po - prev) / 16; fast = Math.max(fast, rate); slow = Math.min(slow || 1, rate); }
-  ok(`Remote playback: the drawn moment runs at most ${((fast - 1) * 100).toFixed(1)} % faster than real time while the delay eases down (cap 2 %), slows down to ${(slow * 100).toFixed(0)} % while it grows`, fast <= 1 + MP.PLAY_UP + 1e-9 && slow >= .65 - 1e-9);
-  const q = {}; MP.playOffset(q, 0, 16); ok('Remote playback: a new clock (over 250 ms off) is taken at once', MP.playOffset(q, 5000, 16) === 5000);
+  ok(`Remote playback: the drawn moment runs at most ${((fast - 1) * 100).toFixed(1)} % faster than real time near its target (cap 2 %), slows down to ${(slow * 100).toFixed(0)} % while it grows`, fast <= 1 + MP.PLAY_UP + 1e-9 && slow >= .65 - 1e-9);
+  const q = {}; MP.playOffset(q, 0, 16); ok('Remote playback: a new clock (serverNow reset the offset, or over 1 s off) is taken at once', MP.playOffset(q, 5000, 16) === 5000 && MP.playOffset(q, 5300, 16, true) === 5300);
+  // (review: after a stall the delay eases 400 → 100 ms while the clock offset eases up to 240 ms — serverNow's own rates, 5 % each. Before the
+  // review fix the drawn moment fell 250 ms behind and then snapped: a running body teleported ≈ 60 HU forward.)
+  { const s = {}; let clk = 0, dly = 400, p = MP.playOffset(s, clk - dly, 16), step = 0, lag = 0, back = null;
+    for (let i = 0; i < 2500; i++) { const e = (a, b) => { const d = b - a, k = 16 * .05; return a + (d > k ? k : d < -k ? -k : d); }; clk = e(clk, 240); dly = e(dly, 100); const prev = p; p = MP.playOffset(s, clk - dly, 16); step = Math.max(step, (p - prev) / 16); lag = Math.max(lag, clk - dly - p); if (back === null && i > 10 && Math.abs(clk - dly - p) < 1) back = i * 16; }
+    ok(`Remote playback after a stall: no snap (fastest ${(step * 100).toFixed(1)} % of real time ≤ 1.9.1's 10 %), at most ${lag.toFixed(0)} ms behind, back on target in ${(back / 1000).toFixed(1)} s`, step <= 1 + MP.PLAY_CATCH + 1e-9 && lag < 250 && back !== null && back < 20000); }
   ok('Pose stamps: the frame\'s requestAnimationFrame moment (app.js → lab.update → lan.update extras.at) to 0.1 ms, kept to 0.1 ms by the room',
     /lab\.update\(dt,now\)/.test(src('app.js')) && /function update\(dt,frameAt\)/.test(src('lab.js')) && /lan\.update\(dt,active,gm\?am\.ducked:crouched,\{at:frameAt/.test(src('lab.js')) && /ct:Math\.round\(\(Number\.isFinite\(extras\.at\)\?extras\.at:performance\.now\(\)\)\*10\)\/10/.test(src('multiplayer.js')) && /ct:Number\.isFinite\(v\.ct\)\?Math\.round\(v\.ct\*10\)\/10/.test(readFileSync(new URL('../lan/room.mjs', import.meta.url), 'utf8'))); }
 console.log(`PASS: movement measured against CS2 · ${n} checks`);
