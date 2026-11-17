@@ -78,7 +78,7 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
 // ── 2. the StatTrak™ module and the name plate ──
 { const SKIN = ['ak', 'aug', 'bizon', 'cz75', 'deagle', 'elite', 'famas', 'fiveseven', 'g3sg1', 'galil', 'lmg', 'm4', 'm4s', 'mac10', 'mag7', 'mp7', 'mp9', 'negev', 'p2000', 'p250', 'p90', 'pistol', 'revolver', 'sawedoff', 'scar20', 'sg553', 'shotgun', 'smg', 'sniper', 'ssg08', 'tec9', 'ump45', 'usps', 'xm1014', 'zeus',
     'knife', 'knife-t', 'bayonet', 'butterfly', 'flip', 'karambit', 'm9', 'nomad', 'skeleton', 'stiletto', 'talon'];
-  ok('CS2\'s stattrak attachment for every gun and knife set (46), a name tag one for all but the AUG; no grenade or C4 entry', SKIN.every(id => M.ATTACH[id]?.st?.length === 8) && SKIN.filter(id => M.ATTACH[id].nt).length === 45 && !M.ATTACH.he && !M.ATTACH.c4);
+  ok('CS2\'s stattrak attachment for every gun and knife set (46), a name tag one for every one too (the AUG\'s read through kv3_compat.py); no grenade or C4 entry', SKIN.every(id => M.ATTACH[id]?.st?.length === 8) && SKIN.every(id => M.ATTACH[id].nt?.length === 8) && !M.ATTACH.he && !M.ATTACH.c4);
   ok('every attachment rotation is a unit quaternion and every offset within 12 in of its bone', Object.values(M.ATTACH).every(a => [a.st, a.nt].filter(Boolean).every(q => Math.abs(Math.hypot(q[4], q[5], q[6], q[7]) - 1) < 1e-3 && Math.hypot(q[1], q[2], q[3]) < 12)));
   ok('the display: six digits with leading zeros, capped at 999999; ERROR! in another player\'s hands', M.stattrakText(42) === '000042' && M.stattrakText(0) === '000000' && M.stattrakText(1234567) === '999999' && M.stattrakText(42, false) === 'ERROR!');
   ok('Graphics preset → paint size: Low 96 × 24 (unlit), Medium 192 × 48 (Lambert), High 384 × 96 (standard)', M.tierOf('Low') === 'low' && M.tierOf('Medium') === 'medium' && M.tierOf('High') === 'high' && M.tierOf('Ultra') === 'high' && M.TIERS.low.st[0] === 96 && M.TIERS.low.lit === 'basic' && M.TIERS.medium.lit === 'lambert');
@@ -101,6 +101,10 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
   ok('your StatTrak™, name-tagged Deagle: the module (000003) and the plate on its bone through the whole spin inspect (8 s), the skin\'s materials applied', m && gone === 0 && m.stFace.userData.text === '000003' && m.ntFace.userData.text === 'Pocket Rocket' && P.viewInfo.skinMats.length > 0, gone);
   env.skin = { ...env.skin, kills: 4 }; frames(P, 1.1); ok('a kill mid-round: repainted within a second (000004)', m.stFace.userData.text === '000004');
   env.mine = false; frames(P, 1.1); ok('a team mate\'s gun in your hands: ERROR!', m.stFace.userData.text === 'ERROR!');
+  env.mine = true; env.skin.kills = 5; frames(P, 1.1); ok('a kill counted on the same record (the host mutates it in place): repainted within a second (000005)', m.stFace.userData.text === '000005');
+  { const L = (await import('../dist/live-settings.js')).live, was = L.vmTier; L.vmTier = 'high'; frames(P, 1.1); const m2 = P.vmModules;
+    ok('the Graphics preset changed mid-hold: the modules rebuilt at the new tier within a second, the old ones gone, the new drawn with the arms (onTop), still showing the count', m2 && m2 !== m && m2.tier === 'high' && !m.st.parent && m2.st.parent && m2.st.visible && m2.stFace.userData.text === '000005' && typeof m2.stFace.onBeforeRender === 'function' && m2.stFace.frustumCulled === false);
+    L.vmTier = was; frames(P, 1.1); }
   F.setAuthoredForTest('deagle', null); reset(); }
 
 // ── 3. wiring ──
@@ -109,8 +113,9 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
   ok('lab.js: F inspects with no freeze-time, movement or crouch check (only the key\'s own repeat)', lab.includes("if(k==='inspect'&&!e.repeat){e.preventDefault();pistol.inspectHeld?.(true);pistol.inspect?.('F');return;}"));
   ok('lab.js passes skinMine; weapons.js builds the modules before onTop (drawn with the arms)', lab.includes('skinMine:id=>skinMine(') && wpn.indexOf('vmMods = modulesFor(f, live.vmTier)') < wpn.indexOf('onTop(view); sideView(view); if (!camera.parent) scene.add(camera); return; }'));
   const sv = readFileSync(ROOT + 'dist/spectate-view.js', 'utf8');
-  ok('spectate-view.js: a borrowed set shows the watched player\'s StatTrak / name tag (refreshed with their skin), drawn on top', (sv.match(/refreshModules\(modulesFor\(/g) || []).length === 2 && sv.includes('refreshModules(modulesFor(f, live.vmTier), skinSeen, true); f.root.traverse(onTopMesh);'));
+  ok('spectate-view.js: a borrowed set shows the watched player\'s StatTrak / name tag (refreshed with their skin), drawn on top', sv.includes('refreshModules(vmSeen = modulesFor(f, live.vmTier), skinSeen, t.mine !== false); f.root.traverse(onTopMesh);') && sv.includes('vm.st?.traverse(onTopMesh); vm.nt?.traverse(onTopMesh); } refreshModules(vm, skinSeen, t.mine !== false);'));
   const arena = { loadout: { ann: { own: { primary: { w: 'ak', k: 'bo' } } } }, skins: {} };
+  { const as = readFileSync(ROOT + 'dist/arena-spectate.js', 'utf8'); ok('arena-spectate.js: the watched player\'s gun is theirs or not (skins.js skinMine, a bot\'s hint too) — a picked-up StatTrak™ shows ERROR! to spectators as well', as.includes("VR.mine = !t.weapon || skinMine(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined);")); }
   ok('skins.js skinMine: your own gun and any knife are yours; a team mate\'s AK in your hands is not', sk.skinMine(arena, 'Ann', 'm4') && sk.skinMine(arena, 'Ann', 'knife') && !sk.skinMine(arena, 'Ann', 'ak')); }
 
 // ── 4. on the real CS2 sets (GD_ASSETS_DIR): each module sits on its weapon ──

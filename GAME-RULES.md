@@ -2128,8 +2128,9 @@ Damage at distance (no armor / kevlar):
 - Inspect: E (use) ending an inspect follows the owner's CS2 list; CS2's game code is not in the extract to confirm it. A re-press latching the loop (not a fresh
   restart, the graph-only reading) and R with a full magazine inspecting rest on the owner's CS2 observation (medium confidence). [GD]
 - StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
-  holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only your own first-person weapon shows them,
-  not other players' guns, the spectator view or the ground. [GD]
+  holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
+  player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
+  mirrored view mirrors their text too. [GD]
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
