@@ -36,7 +36,7 @@ function round({ names = ['Ann', 'Bob', 'Cid'], rules = null } = {}) {
   const sp = M.t[0], fy = M.nav ? M.nav.floorAt(sp[0], sp[1]) || 0 : 0, P = names.map((nm, i) => ({ id: nm, name: nm, pose: { x: ARENA.cx + sp[0] + i * .1, y: fy + 9.7, z: ARENA.cz + sp[1], yaw: 0, fy } }));
   const tick = ms => { for (let i = 0; i < ms / 50; i++) { t += 50; arenaTick(G, P, .05, t); for (const p of P) { const s = G.combat.spawnTo?.[key(p.name)]; if (s && s.at !== p.seen) { p.seen = s.at; p.pose.x = s.x; p.pose.z = s.z; p.pose.y = (s.y ?? fy) + 9.7; p.pose.fy = p.pose.y - 9.7; } } } };
   const C = G.combat; tick(500);
-  return { G, C, P, t: () => t, tick, fy, at: (nm, dHU, b) => { const p = P.find(x => x.name === nm).pose; p.x = b.x + dHU * HU; p.z = b.z; p.y = b.y + 9.7; p.fy = b.y; } };
+  return { G, C, P, t: () => t, tick, jump: ms => { t += ms; arenaTick(G, P, .05, t); }, fy, at: (nm, dHU, b) => { const p = P.find(x => x.name === nm).pose; p.x = b.x + dHU * HU; p.z = b.z; p.y = b.y + 9.7; p.fy = b.y; } };
 }
 // Plant at Ann's feet (the host's own planted record, as defuseTick makes it), leaving `left` ms on the fuse.
 function plant(S, left) { const C = S.C, d = C.d, r = d.round, a = S.P[0].pose; r.phase = 'planted'; r.planted = { x: a.x, y: a.fy, z: a.z, site: 'A', at: S.t() - (DEFUSE.bombMs - left), explodeAt: S.t() + left, by: 'ann' }; d.bomb.carrier = null; return r.planted; }
@@ -91,6 +91,12 @@ function killCTs(S, ...cts) { for (const nm of cts) hurt(S.G, 'Ann', nm, weaponB
   delete C.down.dan; killCTs(S, 'Dan'); delete C.down.dan; C.hp.dan = 90; ok('round over (T elim) with a CT up and saving near the bomb', r.phase === 'over' && r.reason === 'elim' && !C.down.dan);
   S.tick(3300); ok('the bomb goes off: the saving CT (150 HU) dies to it', C.down?.dan?.wid === 'c4', JSON.stringify(C.down?.dan || C.hp));
   S.tick(700); ok('…and the T at 2000 HU takes a little (the front reaches her ≈ 845 ms after the blast)', (C.hp.ann ?? 100) < 100 && !C.down?.ann, C.hp.ann); }
+
+// (review) The host stalls (a GC, a map built on the room's thread) across the bomb's 0 AND past the wave's end and the next
+// round's start: one late tick. The blast still lands (next tick) before the next round clears it.
+{ const S = round(), C = S.C, d = C.d; const b = plant(S, 3000); S.at('Ann', 100, b); killCTs(S, 'Bob'); const r = d.round, endAt = r.overAt;
+  S.jump(endAt + DEFUSE.overMs - S.t() + 3000); ok('stall past the fuse, the wave and the 7 s gap: the bomb goes off, the round is not replaced in that tick', !!r.boom && r.boom.at === b.explodeAt && d.round === r, JSON.stringify({ boom: !!r.boom, same: d.round === r }));
+  S.tick(50); ok('…next tick: the blast kills Ann (100 HU), then the next round starts', d.round !== r && d.n === 2 && !S.G.arena.loadout.ann?.primary && S.C.feed.some(f => f.wid === 'c4' && key(f.target) === 'ann'), JSON.stringify({ n: d.n, feed: S.C.feed.map(f => f.wid + ':' + f.target) })); }
 
 // A pause in the round-end phase holds the bomb's timer (and the gap); resume shifts both.
 { const S = round(), C = S.C, d = C.d; const b = plant(S, 4000); S.at('Ann', 100, b); killCTs(S, 'Bob'); const r = d.round, ex0 = b.explodeAt, n0 = nextRoundAt(r);
