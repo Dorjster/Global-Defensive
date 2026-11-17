@@ -21,9 +21,10 @@ export const STEP_SPEED = 135 * HU, LADDER_SPEED = 40 * HU;   // units/s: CS2's 
 // walk: friction 5.2/s takes ~0.12 s; plus the measuring window). 190, not 135: a walk pushed into a wall at 45° slides
 // along it at up to 130·√2 ≈ 184 HU/s in GD's movement (arena-move.js accelerate; measured 177 HU/s walking down Nuke's
 // ramp against its side wall) — a run is 250. Faster than `loud` sets the moving bit whatever it said. A claimed flight
-// longer than `air` ms with the feet within `still` HU of where they were 0.5 s before is a floor (no step hidden
-// by "in the air"). [GD]
-export const MV_HOST = Object.freeze({ quiet: 190, loud: 150, grace: 400, win: 250, air: 1500, still: 3 });
+// longer than `air` ms whose feet fell less than `fall` HU over the last 0.5 s is a floor (no step hidden by "in the
+// air"): a real flight that long falls at least ~350 HU in those 0.5 s (gravity 800 HU/s², even from a jump's 302 HU/s
+// up), while running down the steepest stairs or ramp (≤ 45°) at 250 HU/s drops under ~190 HU. [GD]
+export const MV_HOST = Object.freeze({ quiet: 190, loud: 150, grace: 400, win: 250, air: 1500, fall: 250 });
 
 // The mover's bits from its movement state (arena-move.js createMoveState: vx, vz, vy, onGround, onLadder, ducked) and
 // whether walk is held. `landed`: a landing happened since the last pose.
@@ -48,7 +49,7 @@ export function hostMoveBits(st, mv, x, z, fy, ct, now, crouched) {
   const quiet = b & (MV.walking | MV.ducked | MV.ladder);
   if (quiet) { if (st.qt === undefined) st.qt = t; } else st.qt = undefined;
   if (quiet && v > MV_HOST.quiet && t - st.qt > MV_HOST.grace) { b &= ~(MV.walking | MV.ducked | MV.ladder); b |= MV.ground; }
-  if (b & (MV.ground | MV.ladder)) st.at = undefined; else { if (st.at === undefined) st.at = t; if (t - st.at > MV_HOST.air && Number.isFinite(fy) && Math.abs(fy - fy0) < MV_HOST.still * HU) b |= MV.ground; }
+  if (b & (MV.ground | MV.ladder)) st.at = undefined; else { if (st.at === undefined) st.at = t; if (t - st.at > MV_HOST.air && Number.isFinite(fy) && fy0 - fy < MV_HOST.fall * HU) b |= MV.ground; }
   if (b & MV.landed) st.lc = ((st.lc || 0) + 1) % 1e6;
   return b & ~MV.landed;
 }

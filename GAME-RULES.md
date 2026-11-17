@@ -629,7 +629,7 @@ Bots use a much simpler mover on the host (3.15).
 - Movement-sound state [GD, 1.9.2]: each pose carries the mover's state bits (moving, walking, ducked, on the ground, landed, on a ladder;
   see 10.2). The host checks them against the path it sees over 250 ms: a walk, crouch or ladder bit held over 0.4 s while moving faster
   than 190 HU/s is dropped (the steps are heard); over 150 HU/s always counts as moving; a crouch bit needs the crouch others see;
-  "in the air" for over 1.5 s with the feet within 3 HU of where they were 0.5 s before counts as on the ground. A teleport restarts the check.
+  "in the air" for over 1.5 s whose feet fell less than 250 HU over the last 0.5 s counts as on the ground (a real fall that long drops at least ~350 HU in 0.5 s; running down stairs or a ramp under ~190 HU). [GD] A teleport restarts the check.
   Landings are counted by the host (lc), so none is lost between two position updates. A dead body makes no movement sound.
   (190, not 135: a walk pushed into a wall at 45° slides along it at up to 130 × √2 ≈ 184 HU/s in GD's movement.) (gd-step-state.js · hostMoveBits, MV_HOST; lan/room.mjs · /api/pose)
 
