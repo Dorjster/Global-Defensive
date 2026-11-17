@@ -1,0 +1,1999 @@
+# Global Defensive 1.9.1 — Game Rules
+
+This file lists every mechanical rule of Global Defensive (GD) 1.9.1.
+Each rule describes what the 1.9.1 code does today (`release/1.9.1`, commit `5c00c3f`).
+That is not always what CS2 does.
+Graphics and audio mixing are left out, unless they change play
+(for example flash blindness, smoke blocking sight, or who can hear footsteps).
+
+**Units**
+- HU = Hammer units, the CS2 distance unit.
+- GD's own world unit ("u") is 16.5 cm: 1 u = 6.5 HU, 1 HU ≈ 0.154 u.
+- Times are in s or ms. Money is in $. Health and armor are in HP and points.
+- All match clocks are the LAN host's clock. The host ticks every 50 ms.
+  Host-side times therefore have up to ~50 ms resolution.
+
+**Where a number comes from**
+- [CS2] means CS2's own data: the install files (weapons.vdata, items_game, map entities, sounds),
+  CS2 cvar defaults, or measurements of CS2 itself.
+- [CS:GO] means the value comes from CS:GO or the Source SDK and is assumed to be unchanged in CS2.
+  Many of these are marked "unverified for CS2" in the code.
+- [WEB] means public reverse-engineering or community data about CS2.
+- [GD] means GD's own value, choice or approximation.
+- No tag means the code comment gives no source.
+
+**Code references**
+Each rule ends with a short reference in brackets: (file · function or constant).
+Files are in `dist/` unless the path says `lan/` or `desktop/`.
+
+**Who decides**
+- The host (the LAN room, which also runs solo games) decides everything:
+  damage, money, rounds, the bomb, grenades, drops and bots.
+- The one exception is your own movement and pose. Your own computer simulates them,
+  and the host only checks them loosely (see Movement, "LAN host checks").
+
+---
+
+## Contents
+
+1. [Match and rounds](#1-match-and-rounds)
+2. [Economy](#2-economy)
+3. [Movement](#3-movement)
+4. [Health, armor and damage](#4-health-armor-and-damage)
+5. [Weapons](#5-weapons)
+6. [Grenades](#6-grenades)
+7. [Bomb, plant and defuse](#7-bomb-plant-and-defuse)
+8. [Dropping and picking up](#8-dropping-and-picking-up)
+9. [Game modes, LAN and bots](#9-game-modes-lan-and-bots)
+10. [Radar and sound information](#10-radar-and-sound-information)
+11. [Not in GD / differs from CS2](#11-not-in-gd--differs-from-cs2)
+
+---
+
+## 1. Match and rounds
+
+This section covers Defuse matches (T vs CT with the bomb).
+Deathmatch and Practice are in section 9.
+
+### 1.1 Match rules and presets
+
+- The match rules are: round length, rounds to win, start money, money cap, friendly fire, and overtime type.
+  Each is clamped. (arena-defuse.js · RULE_LIMITS, cleanRules)
+
+| Rule | Allowed | Default |
+|---|---|---|
+| Round length | 60–300 s | 115 s (1:55) |
+| Rounds to win | 2–16 | 13 |
+| Start money | $0–$16,000 (never above the cap) | $800 |
+| Money cap | $1,000–$16,000 | $16,000 |
+| Friendly fire | on / off | on |
+| At (win−1)–(win−1) | sudden / draw / mr3 | sudden |
+
+- Presets: (arena-defuse.js · MATCH_PRESETS)
+
+| Preset | Round | First to | Start $ | Cap $ | Friendly fire | Tie rule |
+|---|---|---|---|---|---|---|
+| default (start screen) | 115 s | 13 | 800 | 16,000 | on | sudden death |
+| competitive | 115 s | 13 | 800 | 16,000 | on | MR3 overtime |
+| short | 115 s | 9 | 800 | 16,000 | on | sudden death |
+| casual | 135 s | 8 | 1,000 | 10,000 | off | draw |
+
+- A match started from the start screen passes no rules, so it uses the defaults:
+  first to 13 with sudden death, not MR3 overtime. (gd-world.js · startArena; arena-defuse.js · DEFAULT_RULES)
+- Only the host can change the rules.
+  A change made in the lobby or warmup applies at once.
+  A change made during a match waits for the next match. A running match never changes its rules. (arena-logic.js · arenaApply 'settings', A.rulesNext)
+- A rematch carries forward any queued rules. (arena-logic.js · rematch)
+
+### 1.2 Timers
+
+The timer table is CS2's competitive config, quoted from memory.
+The code rates it "high confidence", except halftime (medium) and match-over delay (low). (arena-defuse.js · DEFUSE)
+
+| Timer | Value | Note |
+|---|---|---|
+| Freeze time | 15 s | host may set 0–15 s; never longer than 15 s [CS2 mp_freezetime] |
+| Buy time | 20 s after the freeze ends | buying is allowed during the whole freeze too [CS2 mp_buytime] |
+| Round time | 115 s (rules: 60–300 s), counted from the end of the freeze | [CS2 mp_roundtime_defuse 1.92] |
+| Round-end delay | 7 s | [CS2 mp_round_restart_delay] |
+| Halftime pause | +15 s (so 22 s before the swap round) | medium confidence |
+| Match-over delay | 12 s | low confidence |
+| Bomb timer | 40 s | [CS2 mp_c4timer] |
+| Plant time | 3.2 s | |
+| Defuse time | 10 s, 5 s with a kit | |
+| Buy zone radius | 45 u (292.5 HU) | [GD] |
+
+- A freeze-time change made during a match applies from the next round. (arena-logic.js · TIMER_LIMITS.freeze, A.freezeNext)
+- Round end time = round start + freeze + round length. (arena-defuse.js · newRound)
+- Buy time ends at round start + freeze + 20 s. (arena-defuse.js · DEFUSE.buyMs, buyError)
+- Round 1 waits for players still loading the map:
+  while anyone is loading, the freeze holds at 3 s left, and buy time and round end move later by the same amount.
+  The hold stops 30 s after the match started. [GD] (arena-defuse.js · LOAD_WAIT_MS 30000, LOAD_TAIL_MS 3000)
+
+### 1.3 Lobby (warmup)
+
+- A hosted LAN match opens with a lobby. Solo games and Practice have none. (gd-menu.js · go `lobby: !!host && !practice`)
+- Lobby length is the host's warmup setting: 0–600 s, default 120 s.
+  The host can change it only while the lobby runs. It counts from the arena's start. (arena-logic.js · LOBBY_MS, TIMER_LIMITS.warmup)
+- In a Defuse lobby the round phase is "warmup":
+  - no clocks (freeze, buy and end times are effectively infinite);
+  - buying works with no time limit, where the buy-zone rule allows;
+  - the dead come back after 3 s at a free spot on their side (spectators do not);
+  - nothing counts toward stats or the round tally. (arena-defuse.js · newRound, defuseTick warmup branch)
+- In any lobby, gun and knife hits are refused ("Warmup · the match has not started") and bots do not fight.
+  Grenades and falls still hurt. (combat-logic.js · combatApply; arena-logic.js · arenaTick)
+- Planting is refused in warmup ("Not now"). (arena-defuse.js · defuseApply)
+- The Ready flag is shown in the lobby list only. It never starts the match. (arena-logic.js · arenaApply 'ready')
+- The lobby ends at its timeout, or when the host presses End warmup now (host only).
+  Both need at least 2 participants (people + bots), and in Defuse at least one on T and one on CT.
+  People still loading do not count. (arena-logic.js · lobbyShort)
+- If the timer runs out and the match still cannot start, the lobby gets 30 s more and shows why.
+  This repeats. (arena-logic.js · LOBBY_MORE_MS)
+- The lobby's end is a clean new match: money back to the start amount; loadouts, ammo, armor, kits,
+  scores, drops and kills cleared; a new match id.
+  Sides are kept, including picks queued for the next round. Warmup money never carries over. (arena-logic.js · beginMatch, freshMatch)
+
+### 1.4 Round flow
+
+- Phases: freeze → live → (planted) → over. With a freeze of 0 the round starts live. (arena-defuse.js · newRound)
+- During the freeze and a pause you cannot move or jump, but you are not stopped dead:
+  you slide to a stop by friction. Crouching still works. (lab.js · frozen)
+- No shots, slashes or throws during the freeze, after the match is over, or while paused. (weapons.js · fire; arena-nades.js · throwNade)
+- The round ends on the first of these checks, in this order: (arena-defuse.js · defuseTick, end)
+  1. Defuse completed → CT win ("defuse").
+  2. Bomb timer reached → T win ("bomb"), even if every T is dead.
+  3. No CT alive (and someone is on CT) → T win ("elim"). This also applies after the plant.
+  4. No T alive while still live, before the plant (and someone is on T) → CT win ("elim").
+     After the plant, killing every T does not end the round: the CTs must defuse.
+  5. Round clock reaches 0 while still live (not planted) → CT win ("time").
+- A defuse that completes in the same host tick as the bomb timer wins for the CTs,
+  because the defuse is checked first. (arena-defuse.js · defuseTick order)
+- If all CTs die after the plant, the round ends at once as a T elimination win and the bomb never explodes. (arena-defuse.js · defuseTick)
+- A plant still in progress when the round clock reaches 0 loses the round on time. (arena-defuse.js · defuseTick)
+- A side with nobody on it never loses by elimination. A bot controlled by a player counts once. (arena-defuse.js · alive)
+- After the round ends, play goes on until the next round: shots still count and bots keep fighting.
+  Bots stop only in the freeze, after the match ends, or while paused. (combat-logic.js · combatApply; arena-logic.js · arenaTick)
+- The next round starts 7 s after the round ends, or 22 s before a side swap. (arena-defuse.js · nextRoundAt)
+
+### 1.5 Round start
+
+- Every new round: doors close, glass is restored, HP resets to 100 for everyone (survivors too),
+  and grenades in flight, smokes, fires, dropped items, the damage tally and the buy log are cleared. (arena-defuse.js · newRound)
+- Anyone who died last round loses everything (gun, grenades, armor, kit)
+  and restarts with the side's default pistol. (arena-defuse.js · newRound)
+- Survivors keep their gear, with every gun refilled to a full magazine and reserve. (combat-logic.js · refillAll)
+- Default pistol: Glock-18 for T. For CT, the loadout's starting pistol slot: USP-S by default, or P2000. (weapons-data.js · defaultPistol)
+- The bomb goes to a random T. (arena-defuse.js · newRound)
+- Everyone on a side gets their own spawn spot, in order, wrapping round if there are more players than spots. (arena-defuse.js · newRound spawnSlots)
+- A player controlling a bot is released at the round start. (arena-defuse.js · releaseAll)
+- There is no special pistol-round code. The first round of each half is a pistol round
+  only because money resets and everyone has the side pistol. (arena-defuse.js · newRound)
+
+### 1.6 Joining a round in progress
+
+- Someone new to this round gets a side if they have none, and the start money if they have none. (arena-defuse.js · defuseTick)
+- They spawn if the round is in freeze or warmup, or within the first 8 s of the round.
+  The 8 s count from the freeze's start, so they matter only with a freeze under 8 s.
+  Later joiners are down ("joined mid-round") until the next round. (arena-defuse.js · JOIN_GRACE_MS 8000)
+- Someone already down this round stays down.
+- Rejoining under the same name keeps your side, money and, in the same round, your state.
+  The host neither respawns nor kills you again. This also holds across a map change. (arena-defuse.js · defuseTick r.here)
+
+### 1.7 Halftime, overtime and match end
+
+- Regulation is 2 × (win − 1) rounds: 24 by default. Halftime comes after round win − 1 (12). (arena-defuse.js · halftimeNext)
+- At halftime: (arena-defuse.js · newRound)
+  - T and CT swap; spectators stay spectators;
+  - every wallet goes back to the start money;
+  - all loadouts (survivors' guns and grenades too), armor and kits are cleared;
+  - scores swap with the sides, so each team keeps its score;
+  - both loss streaks reset to 0;
+  - bots lose their weapons.
+- A side wins the match the moment its score reaches "rounds to win". (arena-defuse.js · end)
+- At (win−1)–(win−1): (arena-defuse.js · end, newRound, OT_MONEY)
+  - sudden (default): nothing special. The next round decides the match. No money reset.
+  - draw (casual): after exactly 2 × (win − 1) rounds with a tie, the match ends as a draw.
+  - mr3 (competitive): overtime blocks of 6 rounds.
+    - At each block start (after round 24, 30, 36…) every wallet is set to $10,000,
+      loadouts, armor and kits are cleared, and both loss streaks reset. Sides do not swap here.
+    - Sides swap after the 3rd round of each block (after round 27, 33…),
+      again with $10,000, cleared gear and reset streaks. Scores swap with the sides.
+    - A side wins block b on reaching win − 1 + 3(b − 1) + 4: 16 for block 1, 19 for block 2, and so on.
+- After the deciding round, the next match starts 12 s later on the host's chosen next map (or the same map),
+  as a full new match with start money. Sides are kept, including pending moves. Bots are rebalanced. (arena-logic.js · arenaTick, rematch)
+- The last 40 rounds are kept with winner, reason and score. (arena-defuse.js · end d.history)
+
+### 1.8 Pause, restart and clock jumps
+
+- Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, bomb, plant, defuse, lobby, grenades).
+  On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
+- While paused: hits, throws, plant and defuse are refused, bots stop, grenades in flight are held,
+  and your movement is frozen. Buying and loadout changes still work. (arena-defuse.js · defuseApply; lab.js · frozen)
+- Restart round (host only, not after the match is over): a new round without adding to the round count.
+  Money, score and loss streaks stay. The gear of anyone who is down is cleared as at any round start. (arena-logic.js · 'restart-round', A.restarting)
+- If the host's clock jumps ahead with nothing running (sleep, a stall over 3 s),
+  every match timer moves forward by the gap, as if paused. No round ends or bomb blasts on waking. (arena-logic.js · shiftClock)
+- A request tied to a round or match that has already ended (buy, loadout, refund, plant, defuse, takeover, throw,
+  drop, pickup, use, break, hit…) is refused: "That round has ended" / "That match has ended". (arena-logic.js · EPOCH_BOUND, epochError)
+
+### 1.9 MVP, kill feed and stats
+
+- Round MVP: the defuser for a defuse; the planter for an explosion.
+  Both are credited to the bot if done in a controlled bot.
+  Otherwise the winning side's player with the most enemy kills this round, ties to the most damage.
+  No kills and no damage on the winning side means no MVP. [CS:GO CalculateEndOfRoundMVP] (arena-defuse.js · roundMvp)
+- The MVP card says Ace Round (5 kills), 4k, 3k, planting or defusing. (gd-round-panel.js · mvpReason)
+- On death a kill-feed line is added; the feed keeps the newest 6.
+  Marks: wallbang and through-smoke are found by the host;
+  no-scope (zoom guns only), in the air and blind (flash over 0.5) are reported by the shooter;
+  distance in metres = u × 0.165. (combat-logic.js · hurt, combatApply `how`)
+- Match stats per player: kills, assists, deaths, MVPs, headshot kills, damage to enemies.
+  Warmup rounds do not count. A headshot kill must be a firearm kill on the head.
+  Damage counts only up to the victim's remaining HP (the ADR rule). (arena-defuse.js · defuseHurt, matchStats)
+- Scoreboard order: kills (high first), then deaths (low first). There is no CS2 score column. (arena-ui.js · sortK)
+- The post-match report's MVP is GD's own formula:
+  kills × 2 + assists + ADR / 25 + plants + defuses × 2 + flashed × 0.3. [GD] (gd-report.js · buildReport)
+- StatTrak counts kills only in its owner's hands. (combat-logic.js · hurt)
+
+---
+
+## 2. Economy
+
+Only Defuse has money, buying, rounds and score.
+In Deathmatch and Practice everything is free (see section 9).
+A refund in Deathmatch says "Nothing to refund in deathmatch". (arena-logic.js · arenaApply)
+
+### 2.1 Wallet
+
+- Start money is the rule value (default $800). It is given when a player first appears in a match
+  (on a side or as a spectator), and at the first round of a half if they have none. (arena-defuse.js · startDefuse, newRound, assignTeam)
+- Every gain and spend is clamped to $0 – cap (default $16,000; casual $10,000). (arena-defuse.js · gain)
+- MR3 overtime sets wallets to $10,000 directly, without the clamp.
+  With a cap below $10,000 a wallet can sit above the cap until the next gain or spend. (arena-defuse.js · newRound OT_MONEY)
+- Bots' wallets follow the same rules. (arena-defuse.js · botBuy, gain)
+- A side change keeps your money. (arena-logic.js · applyTeam)
+- While you control a bot, everything you earn (kills, plant, defuse) goes to the bot's wallet,
+  and you cannot buy, refund or sell ("No buying while you control a bot"). (arena-defuse.js · creditKey; arena-logic.js · arenaApply)
+
+### 2.2 Round income
+
+| Round result | Each winner gets |
+|---|---|
+| Elimination (either side) | $3,250 |
+| Time ran out, not planted (CT) | $3,250 |
+| Bomb exploded (T) | $3,500 |
+| Bomb defused (CT) | $3,500 |
+
+(arena-defuse.js · WIN, end)
+
+- Loss bonus ladder: $1,400 → $1,900 → $2,400 → $2,900 → $3,400.
+  Each loser is paid the step for the losing side's streak before this loss is added.
+  So a side's first loss pays $1,400, and the 5th and later losses in a row pay $3,400. (arena-defuse.js · LOSS, end)
+- Streak counter: the loser's streak goes up 1; the winner's goes down 1 (never below 0).
+  A win moves the ladder one step back; it does not reset it.
+  Streaks start at 0 each match and reset at halftime and each overtime block. (arena-defuse.js · end)
+- Plant bonus: when T loses a round in which the bomb was planted (that is, a defuse),
+  every T gets +$800 on top of the loss bonus, alive or dead. (arena-defuse.js · end)
+- No income for Ts who survive a time-out: if T loses on time without a plant, Ts still alive get $0.
+  Only dead Ts get the loss bonus. The loss still counts for the streak.
+  [CS:GO rule; HUD string CS2 "Team_Cash_Award_no_income"] (arena-defuse.js · noIncome)
+- Spectators and unassigned players are paid the losing side's loss bonus every round,
+  because the payout loops over every player. They keep it if they join a side.
+  This is a side effect, not a designed rule. (arena-defuse.js · end)
+- Personal awards, paid at once: planter +$300 when the plant completes; defuser +$300 when the defuse completes.
+  Both are CS:GO values, unverified for CS2. (arena-defuse.js · defuseTick, DEFUSE_AWARD)
+- The buy menu's "Next Round Minimum" = your money + your side's current loss step, capped.
+  It is display only and ignores the time-out and plant-bonus rules. (gd-buymenu-view.js · nextRoundMin)
+
+### 2.3 Kill rewards
+
+- The killer of an enemy gets the weapon's kill award [CS2 weapons.vdata].
+  HE, Molotov, Incendiary and Decoy kills are fixed at $300. The C4 pays $0 (it is "the world": no credit at all).
+  A weapon with no entry pays $300. Rewards are the same in every preset. (arena-defuse.js · defuseKill)
+
+| Weapon class | Kill reward |
+|---|---|
+| Knife (any skin) | $1,500 |
+| Zeus x27 | $100 |
+| All pistols | $300 |
+| MAC-10, MP9, MP7, MP5-SD, UMP-45, PP-Bizon | $600 |
+| P90 | $300 |
+| Nova, MAG-7, Sawed-Off | $900 |
+| XM1014 | $600 |
+| Rifles (Galil AR, FAMAS, AK-47, M4A4, M4A1-S, SG 553, AUG) | $300 |
+| SSG 08, SCAR-20, G3SG1 | $300 |
+| AWP | $100 |
+| M249, Negev | $300 |
+| HE, Molotov, Incendiary, Decoy | $300 (fixed) |
+| Flashbang, Smoke (impact kill) | $300 |
+| C4 | $0 |
+
+- Team kill: −$300 (never below $0), only with friendly fire on.
+  With friendly fire off, teammates take no damage, so there are no team kills.
+  A team kill adds no kill to the count. (arena-defuse.js · defuseKill; combat-logic.js · hurt)
+- Suicide (your own grenade, a fall): no money change, no kill credit. (arena-defuse.js · defuseKill)
+- Assists earn no money. (combat-logic.js · hurt)
+- A kill made while controlling a bot is credited to the bot. (arena-defuse.js · creditKey)
+
+### 2.4 Who can buy, where and when
+
+- A purchase is refused with: (arena-defuse.js · buyError)
+  - "Join a team first" — no side;
+  - "Buy time is over" — no round, past buy time and not in freeze, or the round is over;
+  - "You are dead";
+  - "Buy only in your spawn" — outside your side's buy zone.
+- Buy zone: (arena-maps.js · inBuyZone)
+  - map-file (classic) maps: within 40.5 u (0.9 × 45 u, ≈ 263 HU) of any of your side's spawn points;
+  - other maps: within 45 u (292.5 HU) of the centre of your side's spawn points;
+  - a map with no spawns for that side counts as buy zone everywhere.
+- B opens the buy menu only in buy time and in your spawn; it closes when buy time ends.
+  The host checks again regardless. (arena-ui.js · buyBlock)
+
+### 2.5 Prices and limits
+
+| Item | Price | Limit / rule |
+|---|---|---|
+| Kevlar Vest | $650 | refused if your vest is at 100 ("Your vest is full"); otherwise sets the vest to 100 |
+| Kevlar + Helmet | $1,000 | $350 as an upgrade when the vest is at 100 and you have no helmet; a damaged vest with a helmet pays the full $1,000; refused with vest 100 + helmet ("You have full armor") |
+| Zeus x27 | $200 | one; either side |
+| Defuse Kit | $400 | CT only; one |
+| HE Grenade | $300 | 1 |
+| Flashbang | $200 | 2 |
+| Smoke Grenade | $300 | 1 |
+| Decoy Grenade | $50 | 1 |
+| Molotov | $400 | T only; one fire grenade in total |
+| Incendiary Grenade | $500 | CT only; one fire grenade in total |
+| Grenades in total | — | 4 |
+
+(weapons-data.js · ARMOR, ZEUS, NADE_MAX, FLASH_MAX, nadeRefusal; arena-defuse.js · PRICE)
+
+Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
+
+| Gun | Side | Price | | Gun | Side | Price |
+|---|---|---|---|---|---|---|
+| Glock-18 | T | $200 | | MP5-SD | both | $1,400 |
+| USP-S | CT | $200 | | P90 | both | $2,350 |
+| P2000 | CT | $200 | | Nova | both | $1,050 |
+| P250 | both | $300 | | XM1014 | both | $2,000 |
+| Dual Berettas | both | $300 | | MAG-7 | CT | $1,300 |
+| Five-SeveN | CT | $500 | | Sawed-Off | T | $1,100 |
+| Tec-9 | T | $500 | | Galil AR | T | $1,800 |
+| CZ75-Auto | both | $500 | | FAMAS | CT | $1,950 |
+| R8 Revolver | both | $600 | | AK-47 | T | $2,700 |
+| Desert Eagle | both | $700 | | M4A4 | CT | $2,900 |
+| MAC-10 | T | $1,050 | | M4A1-S | CT | $2,900 |
+| MP9 | CT | $1,250 | | SG 553 | T | $3,000 |
+| UMP-45 | both | $1,200 | | AUG | CT | $3,300 |
+| PP-Bizon | both | $1,300 | | SSG 08 | both | $1,700 |
+| MP7 | both | $1,400 | | AWP | both | $4,750 |
+| M249 | both | $5,200 | | SCAR-20 | CT | $5,000 |
+| Negev | both | $1,700 | | G3SG1 | T | $5,000 |
+
+- You carry one primary and one pistol. A gun of the other side is refused ("… is a Terrorist / Counter-Terrorist weapon"). (weapons-data.js · slotRefusal)
+- A gun purchase is all or nothing: the total is checked before anything is charged ("Not enough money ($N)"). (arena-logic.js · arenaApply 'loadout')
+- A bought gun replaces the gun in that slot. The old one is tossed from your hands like a G drop,
+  keeping its ammo and owner. A new gun comes with full ammo and is owned by the buyer. (arena-logic.js · dropFrom, setOwner)
+- Armor cannot be topped up: there is no repair price and no money back for armor you own.
+- Only your side's fire grenade can be bought (T Molotov, CT Incendiary). (weapons-data.js · nadeSideRefusal)
+
+### 2.6 Loadout
+
+- CS2-style loadout per side: a starting pistol slot (s0), 4 pistol slots (s1–s4),
+  5 mid-tier slots (m0–m4: SMGs, shotguns, machine guns) and 5 rifle slots (r0–r4: rifles and snipers).
+  Each gun at most once per side; equipping a gun held by another slot swaps them. [CS2] (weapons-data.js · LOADOUT_GROUPS, withSlot)
+- The CT s0 slot is USP-S or P2000; the T s0 is always the Glock-18. (weapons-data.js · slotChoices)
+- In Defuse you can buy only the 15 guns in your saved loadout ("X is not in your loadout").
+  A player who never sent a loadout (bots, scripts) may buy any gun of their side. Deathmatch sells everything. (weapons-data.js · slotRefusal)
+- Default loadouts: (weapons-data.js · LOADOUT_DEFAULT)
+  - CT: USP-S [GD; CS2's file default is P2000], Dual Berettas, P250, Five-SeveN, Desert Eagle,
+    Nova, XM1014, MP5-SD, P90, MP9, FAMAS, M4A1-S, SSG 08, AUG, AWP.
+  - T: Glock-18, Dual Berettas, P250, Tec-9, Desert Eagle,
+    Nova, XM1014, MP5-SD, P90, MAC-10, Galil AR, AK-47, SSG 08, SG 553, AWP.
+  - So M249, Negev, MAG-7, Sawed-Off, UMP-45, PP-Bizon, MP7, CZ75-Auto, R8, P2000, SCAR-20, G3SG1 and M4A4
+    need a loadout change before they can be bought.
+
+### 2.7 Refunds ("sell back")
+
+- Allowed only while you may buy: buy time, in your spawn, alive. (arena-logic.js · arenaApply 'refund')
+- Only items bought this round can be refunded, for their full price. Items from earlier rounds can never be sold.
+- With no item named, the last purchase is refunded (Backspace). "Refund All" repeats it.
+- Per item:
+  - Gun: you must still have it, with a full magazine and full reserve ("Already used").
+    If the gun it replaced is still on the ground (or was never dropped), that gun comes back with its ammo and owner.
+  - Grenade: still carried ("Already thrown").
+  - Armor: vest still at 100 ("Already damaged"); your armor goes back to what it was.
+  - Kit: still carried.
+  - Zeus: still held and never fired ("Already used").
+
+### 2.8 Quick buys (client features; each item still goes through the host's checks)
+
+- Re-Buy (R / F4): buys again the list from the last round you bought anything, minus refunds.
+  A fire grenade becomes your current side's. (arena-ui.js · quickBuy, trackBuys)
+- Full/Auto buy (F / F3): Kevlar + Helmet, your loadout's r1 rifle (or whichever of M4A1-S / M4A4 / AK-47 it holds),
+  a kit on CT, a smoke and a flash. (arena-ui.js · fullBuy)
+- Anything you own or cannot afford is skipped. A quick buy stops at the first buy-time or spawn refusal.
+- Skins picked during a live round apply from the next freeze. No economic effect. (arena-logic.js · 'skin')
+
+### 2.9 Bot economy
+
+- A bot buys at the round start only if it holds its side's default pistol (it died, or it is round 1).
+  A bot that survived keeps its gun and buys nothing. (arena-defuse.js · botBuy)
+- It takes the first gun in its template that its side may use and it can afford,
+  keeping $650 back (for a vest) when the gun costs $2,000 or more. [GD reserve] (arena-defuse.js · botBuy)
+- Templates [CS2 botprofile.db]:
+  - Rifle: M4A4, AK-47, FAMAS, Galil AR, MP7
+  - Punch: AUG, SG 553, FAMAS, Galil AR, MP7
+  - Sniper: AWP, SCAR-20, G3SG1, SSG 08, FAMAS, Galil AR, MP7
+  - Power: M249, XM1014, Nova, FAMAS, Galil AR, MP7
+  - Shotgun: XM1014, Nova, FAMAS, Galil AR, MP7
+  - Spray: P90, MP9, MAC-10, MP7
+- Template by bot number, cycling: rifle, rifle, punch, rifle, sniper, rifle, spray, rifle, power, rifle, shotgun. [GD]
+- If nothing fits: AK-47 / M4A4 at $3,100+, Galil AR / FAMAS at $2,050+, MAC-10 / MP9 at $1,250+, else nothing.
+- Bots never buy armor or grenades, and ignore loadout slots (they can buy an M249 or SCAR-20). (arena-defuse.js · botBuy)
+- A CT bot without a kit buys one ($400) in about half its rounds, if it still has $400 after its gun.
+  The choice is seeded per bot and round. [CS:GO buyDefuseKitChance 50%, from memory] (arena-defuse.js · botKit)
+
+---
+
+## 3. Movement
+
+Your movement runs only on your own computer (client-authoritative).
+The host never simulates it; it only gates speed and applies fall damage (3.13).
+Bots use a much simpler mover on the host (3.15).
+
+### 3.1 Clock and input
+
+- Movement runs in fixed ticks of 1/128 s at any frame rate. [GD rate; CS2 servers run 64 Hz with sub-tick] (arena-move.js · MOVE_HZ)
+- At most 8 ticks (62.5 ms) run per frame. A longer stall is dropped, not caught up,
+  so below ~16 fps game time runs slower than real time. (arena-move.js · MAX_TICKS)
+- Sub-tick keys [CS2 behaviour]: each W/A/S/D/walk/duck change carries its own timestamp
+  and counts from the first tick at or after it. Up to 32 changes queue.
+  Sub-tick input is off during the freeze and auto-walk. (arena-move.js · pressKeys, KEYQ)
+- Jump presses are stamped too and count on the first tick at or after the press.
+  You jump only if that tick starts on the ground. A press in the air is used up: jumps are never buffered. Up to 8 presses queue. (arena-move.js · pressJump)
+- Only a fresh press jumps; holding jump never jumps again. [CS2 sv_autobunnyhopping 0] (arena-move.js · moveStep)
+- The mouse wheel is bound to jump by default. (input.js)
+- The wish direction is normalised: diagonal is never faster than straight. (arena-move.js · moveStep)
+- A key waits at most about one tick + 4 ms for its tick. (arena-move.js · moveTicks)
+- Look pitch is limited to ±89°. The host also clamps relayed pitch to ±89°. [CS2, from memory] (arena-move.js · PITCH_GD; lan/room.mjs)
+
+### 3.2 Speed
+
+- Run speed = the weapon in hand's max speed [CS2 m_flMaxSpeed]. Per-weapon values are in the Weapons tables (5.3).
+  Unknown ids use a class table (knife 250, pistol 240, Deagle 230, SMG 235, shotgun 220, AK 215, M4 225, sniper 200, LMG 195), then 250. (arena-move.js · maxSpeed, MAX_SPEED)
+- Knife, C4: 250 HU/s. Any grenade: 245 HU/s. (weapons-data.js · KNIVES, C4, GRENADES)
+- Walk (Shift) = 0.52 × max speed. [CS2] (arena-move.js · MOVE.walk)
+- Crouch = 0.34 × max speed, blended by how far down you are: factor = 1 − 0.66 × duck (0–1).
+  In the air, crouching does not scale speed. [CS2] (arena-move.js · MOVE.duck)
+- Walking while crouched uses the slower factor, min(0.52, crouch factor); they do not stack. (arena-move.js · moveStep)
+- Scoped speed: AUG 150, SG 553 150, AWP 100, SSG 08 230, SCAR-20 120, G3SG1 120 HU/s. [CS2 m_flMaxSpeed second value] (arena-move.js · SCOPED)
+- R8 Revolver: 220 HU/s instead of 180 from a fanned (right-click) shot until a primary shot or a switch,
+  because its "alt mode" counts as scoped. (arena-move.js · maxSpeed; weapons.js · altMode)
+- Negev: × 0.5 (150 → 75 HU/s) while the trigger is held and it is firing
+  (last shot within one cycle + 50 ms). All other guns × 1. [CS2 m_flAttackMovespeedFactor; duration GD] (arena-move.js · moveStep)
+- Typical results with no obstacles (knife unless noted): 0 to 95% of 250 in ≈ 0.45 s;
+  letting go at 250 stops you in ≈ 0.41 s over ≈ 39 HU;
+  an AK counter-strafe from 215 reaches the 34% accuracy line in ≈ 0.07 s and 0 in ≈ 0.11 s. (derived from moveStep)
+
+### 3.3 Ground physics
+
+- Friction: each tick speed drops by max(speed, 80) × 5.2 × dt, never below 0. [CS2 sv_stopspeed 80, sv_friction 5.2] (arena-move.js · MOVE.friction)
+- Acceleration: add = min(5.5 × dt × max(250, wish speed), wish speed − speed along the wish).
+  The 250 floor means a crouch-walk starts as fast as a run. [CS2 sv_accelerate 5.5; scale CS:GO] (arena-move.js · accelerate)
+- A ground speed under 1 HU/s snaps to 0, so a "standing" throw carries none of the walk. [CS:GO] (arena-move.js · STOP_SNAP)
+- Tick order on the ground: friction → landing-stamina slow-down → acceleration → stop snap. (arena-move.js · moveStep)
+- While planting on a site or defusing: velocity set to 0 at once, no moving or jumping. The look stays free. (lab.js · frozen)
+- Planting forces a crouch for the whole plant. [CS2 planting_crouch] (gd-bomb-rules.js · plantDuck)
+
+### 3.4 Jumping, air and gravity
+
+- Gravity 800 HU/s². The vertical motion is an exact parabola, so jump height does not depend on tick rate. [CS2 sv_gravity] (arena-move.js · MOVE.gravity)
+- Jump impulse = 301.993 HU/s × (100 − stamina) / 100. [CS2 sv_jump_impulse] (arena-move.js · MOVE.jump)
+- A plain jump from zero stamina lifts the feet 57.0 HU, lasts ≈ 0.76 s and lands at ≈ 304 HU/s. (arena-move.js)
+- Crouch-jump: ducking in the air is instant and tucks the feet up 9 HU, so the feet clear ≈ 66 HU instead of ≈ 57. [GD approximation] (arena-move.js · MOVE.lift)
+- Air acceleration 12, with the wish speed capped at 30 HU/s toward the gain:
+  add = min(12 × dt × wish speed, min(wish speed, 30) − speed along the wish).
+  Walk applies in the air, crouch does not. Air strafing works. [CS2 sv_airaccelerate 12, sv_air_max_wishspeed 30] (arena-move.js · accelerate)
+- No friction in the air. (arena-move.js · moveStep)
+- No bunny hopping: on take-off, horizontal speed is trimmed to 1.1 × the weapon's max speed
+  (scoped max when scoped; walk and crouch ignored). Knife: 275 HU/s. [CS:GO rule] (arena-move.js · MOVE.bhop)
+- Stamina [CS2 cvars, used as CS:GO used them]: a jump adds 0.08 × take-off speed (≈ 24);
+  a landing adds 0.05 × landing speed (≈ 15 off a flat jump). Cap 80, drains 60 per second. (arena-move.js · STAMINA)
+- Landing slow-down: on the ground, horizontal speed × ((100 − stamina)/100)^(dt × 70) per tick. [CS:GO]
+  A running knife jump lands down to ≈ 137 HU/s and is back to 250 in ≈ 0.5 s. A step down is never a landing. (arena-move.js · STAMINA.ref)
+- A jump right after landing reaches ≈ 41 HU instead of 57, so jump spam misses a box a plain jump reaches. (arena-move.js)
+- Hitting a ceiling (a map box or a player's feet above you) while rising sets vertical speed to 0. (arena-move.js · ceilingIn, headIn)
+- A ceiling already inside your head blocks a jump, so you cannot jump through a low roof onto it. (arena-move.js · ceilingIn)
+- Jump-throw timing is in Grenades (6.5).
+
+### 3.5 Crouching and heights
+
+- Hull: 32 HU wide (half-width 16), 72 HU tall standing, 54 HU crouched. [CS2] (arena-move.js · MOVE.height, duckHeight, hull)
+- Against the map your body radius is 1.3 u (≈ 8.45 HU), not 16 HU, because GD's map collision is in 16 HU columns.
+  A map may override it. Other players use the full 16 HU hull. [GD] (arena-move.js · MOVE.radius)
+- Duck speed: fully down or up in 1/8 s at full duck speed (8 per second).
+  The rate is fixed when the key changes, at max(1.5, duck speed then). A fresh crouch is down in 0.125 s. [CS:GO; base timing GD] (arena-move.js · DUCK)
+- The hull becomes 54 only once fully down. Standing up returns to 72 at once if there is room. (arena-move.js · moveStep)
+- Crouch spam [CS:GO SDK]: every press and every release takes 2 off duck speed (floor 0).
+  Below 1.5 ducking is off and the key counts as released, so spamming stands you up.
+  Duck speed recovers 3 per second up to 8, or 9 per second when fully up/down and more than 64 HU from where it was last full.
+  From full: press 1 at rate 8, release at 6, press 2 at 4, release at 2; press 3 leaves 0 and does not duck; back to 1.5 takes 0.5 s. (arena-move.js · DUCK.spam)
+- While defusing, duck and stand-up rate × 0.4. [CS:GO SDK] (arena-move.js · DUCK.defuse)
+- In the air, un-ducking drops the feet back 9 HU if there is room, else stands in place if there is room. (arena-move.js · moveStep)
+- You stand only with room for a 72 HU hull (map and players). Under a low ceiling you stay down. (arena-move.js · roomToStand)
+- Crouch boost: standing up lifts anyone on your head (up to 4 deep) if the map gives them room; otherwise you stay crouched. [CS2 behaviour] (arena-move.js · liftRoom)
+- Crouch is hold by default (C or Ctrl), or toggle in settings. Holding crouch through a respawn still crouches. (lab.js · crouched)
+- Eye height over the feet: standing 64.0626 HU [CS2, measured with getpos], crouched 46.045 HU [CS:GO VEC_DUCK_VIEW, unverified],
+  linear in between. The host's shot origin uses the same values. (arena-move.js · EYE_GD, eyeAt; weapons-data.js · EYE)
+- The host clamps a pose's eye-over-feet to 3–15 u (≈ 19.5–97.5 HU). (lan/room.mjs)
+
+### 3.6 Steps, ground and edges
+
+- Step height 18 HU. On the ground any top within 18 HU above the feet is walked onto (exactly 18 counts). [CS2] (arena-move.js · MOVE.step)
+- In the air you step only onto a top at or under the feet, or within one step of the highest top under you,
+  so a ledge is reached in the air only once your feet are over it. A step-up in the air also needs head room. [Source rule] (arena-move.js · STEP_TOP, blocked)
+- A floor that drops by ≤ 18 HU snaps you down onto it (walking down stairs). A bigger drop leaves you in the air. (arena-move.js · moveStep)
+- You rest on the highest top your 16 HU half-width hull overlaps, so you never sink into a dip narrower than the hull. [Source rule] (arena-move.js · groundAt)
+- A ceiling exactly 72 HU above the feet is touched, not entered: you can stand under it. (arena-move.js · blocked)
+- The arena's bounds are solid walls. (arena-move.js · blocked)
+
+### 3.7 Walls
+
+- Movement is solved one axis at a time (x, then z). An axis-aligned wall removes the blocked part and you slide. You never slide round a wall's end. (arena-move.js · moveStep)
+- Corner nudge: a small corner shifts you sideways by the least of 0.12, 0.25 or 0.45 u (max ≈ 2.9 HU) instead of stopping you.
+  The shift is paid back from later moves, so hugging a zig-zag wall is never faster. [GD] (arena-move.js · CORNER)
+- 45° staircase walls (16 HU columns in steps) act as a smooth 45° plane; you glide along without bumping. (arena-move.js · stairSide, STAIR)
+- Walls at any angle: the map's real wall triangle is used where there is one; otherwise a plane fitted through ≥ 3 column corners. You slide along it.
+  Accepted planes: 5° (ground) or 10° (air) to 85° off the blocked axis; a mesh wall must agree with the columns within 20°;
+  faces within 3° of the grid count as flat. Door jambs, inner corners, pillars and doorways get no plane, so you stop in corners. (arena-move.js · meshWall, wallPlane, PL)
+- Running into a wall at under ~17.6° from square stops you; at steeper angles you slide. [GD, derived] (arena-move.js · wallPlane)
+- Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)
+- Known limit: sliding is still a little off on walls 10–15° off the map grid. (UPDATE-1.9.0.md)
+
+### 3.8 Players: collision and boosting
+
+- Living players and bots are solid. Bodies touch when their centres are closer than 32 HU on x or on z (a square, not a circle).
+  The dead never block. Teammates block like enemies. [CS2 hull] (arena-move.js · hullsFor, blockedBy)
+- A hull blocks only between your step height and your top: a body under your feet, or one standing on you, does not block. (arena-move.js · solidTo)
+- You can stand on heads. A supporter who stands up lifts you; one who crouches lowers you.
+  A moving supporter does not carry you sideways. (arena-move.js · groundBy)
+- If a head rises under you and there is no room above, you stay where you are. (arena-move.js · moveStep)
+- If you overlap a body (spawned inside, late position), only moves deeper toward its centre are refused.
+  You walk out, never through. Nobody pushes anybody; there is no soft push-apart. (arena-move.js · hullsFor)
+
+### 3.9 Ladders
+
+- A ladder grabs you while your body overlaps its volume grown by 16 HU + 2 × 1 HU. Grabbing is blocked for 0.35 s after jumping off. (arena-move.js · ladderAt, LADDER)
+- On a ladder: no gravity, friction or acceleration; climb speed 200 HU/s. [Source/CS] (arena-move.js · LADDER.climb)
+- Forward/back climbs along the look: pitch above −8.6° climbs up at full speed, below −25.8° climbs down at full speed,
+  blended between (0 at −17.2°). Moving away from the ladder reverses it. Strafing slides along it. No keys: you hang still. [GD thresholds] (arena-move.js · moveStep)
+- You are held 17 HU out from the ladder face. (arena-move.js · moveStep)
+- On the floor at a ladder, not pushing up, you just walk. (arena-move.js · moveStep)
+- Jump (pressed or held) on a ladder, off the floor, pushes you off at 270 HU/s away from the face, vertical speed 0. [Source/CS] (arena-move.js · LADDER.jumpOff)
+- Over the top: with feet within 18 HU of the top, pushing in carries you over the lip (rising at least 120 HU/s to the lip).
+  Not where another ladder piece continues, or a wall stands over the top. (arena-move.js · overTop)
+- For 0.75 s after leaving a ladder, map boxes you are already inside do not block you. Floors a ladder climbs through are not ceilings. (arena-move.js · ladGrace)
+- Climbing is never a landing: no stamina and no fall damage. (arena-move.js · moveStep)
+- Guns use their "ladder" inaccuracy on a ladder, with no air penalty. (weapons-data.js · accFloor)
+- The client allows a plant while on a ladder (see 7.2).
+
+### 3.10 Water
+
+- Water exists only where CS2 maps have func_water: Ancient (95 volumes), Anubis (402), Inferno (13, the fountain), Nuke (24). [CS2] (cs-maps/cs2-water.js)
+- Water level [CS:GO SDK CheckWater]: 1 = feet (surface ≥ 1 HU above the feet);
+  2 = waist (surface ≥ half the hull: 36 HU standing, 27 crouched); 3 = eyes (surface ≥ hull − 8 HU).
+  Feet up to 16 HU below a volume's bottom still count as in it. [GD] (gd-water.js · waterLevel, BED_SLACK)
+- Wading (level 1) changes nothing in movement. (arena-move.js · moveStep)
+- Level ≥ 2, not on a ladder: wish speed × 0.8, also when standing on the bed. [CS:GO SDK] (gd-water.js · SWIM.speed)
+- Swimming (level ≥ 2, off the ground, not on a ladder): friction 1/s, acceleration 10 with no air cap, no gravity;
+  vertical speed eases to +100 HU/s with jump held, else to −60 HU/s (sinking). [CS:GO SDK] (gd-water.js · SWIM)
+- On the bed, normal ground rules apply (with the × 0.8) and you can jump. (arena-move.js · moveStep)
+- Landing with your feet in water costs no fall damage; checked on the client and the host. [CS:GO SDK] (arena-move.js · landWet, fallCheck)
+- Level 3 (eyes under) has no effect: no drowning or breath.
+
+### 3.11 Fall damage
+
+- A landing faster than 580 HU/s does round((v − 580) × 100 / 444) HP, reaching 100 at 1024 HU/s.
+  [CS:GO PLAYER_MAX_SAFE_FALL_SPEED / FATAL_FALL_SPEED, unverified for CS2] (arena-move.js · FALL, fallDamage)
+- Drops: up to ≈ 210 HU is safe; 300 HU → 25; 400 → 50; 500 → 71; 600 → 90; ≈ 655 HU → 100. (derived)
+- Landing speed is the downward speed at contact. Ladders and step-downs never count. (arena-move.js · moveStep)
+- Your client reports hard landings; the host applies the damage.
+  The host caps the landing speed by the drop it saw itself over the last 3–6 s: √(2 × 800 × drop) × 1.15 + 40 HU/s. [GD margin] (arena-move.js · fallCheck; lan/room.mjs)
+- Fall damage is self-damage, zone legs. Armor never reduces it. No kill credit or money, but it counts as a death. (lan/room.mjs; combat-logic.js · hurt)
+- Not applied to someone already down, under deathmatch spawn protection, or in practice god mode. (combat-logic.js · hurt)
+- Bots take no fall damage. (lan/room.mjs)
+
+### 3.12 Tagging (slowed when hit)
+
+- A hit sets a slow factor (velMod): wish speed × velMod, and ground speed is capped at max × velMod.
+  It recovers 0.4 per second (1.25 s after a 0.5 hit). [CS:GO, not in CS2's files] (arena-move.js · TAG)
+- How much depends on the attacker's weapon [CS2 m_flFlinchVelocityModifierLarge / Small; the rule is CS:GO's, unverified for CS2]:
+  the first hit at full speed (velMod ≥ 0.999) sets velMod to Large;
+  a hit while still slowed sets min(velMod, velMod × Small). (combat-logic.js · flinchTag, hitTag)
+- Per-weapon values are in 5.2. Every SMG has 0/0 in the files, so GD uses a 0.5 fallback. [GD] (combat-logic.js · TAG_FALLBACK)
+- Knife 0.3 / 0.3. HE 0.3 / 0.1. The C4 blast uses the HE values. (combat-logic.js · FLINCH_KNIFE, FLINCH_HE, hitMarks)
+- Fall damage uses the default 0.5. (lab.js · onHurt; arena-move.js · TAG.hit)
+- Fire: a Molotov burn does not slow (1); an Incendiary burn slows to 0.8. [CS2] (arena-nades.js · FIRE_FLINCH)
+- Only hits fresher than 1500 ms tag, so a player who just joined never takes an old one. (combat-logic.js · HIT_FRESH)
+- Tagging runs on the victim's own computer; the host does not enforce it. Bots are never tagged.
+
+### 3.13 LAN host checks on movement
+
+- The host takes each client's pose as sent (client-authoritative). (lan/room.mjs)
+- Speed gate: a pose that moved horizontally faster than 500 HU/s since the last accepted one is refused,
+  and the host keeps the last good spot. Slack 0.25 u per pose (1.5 u without a client clock).
+  Height is never checked. Spawns and announced teleports (spawn picks, practice, noclip) pass.
+  It is a sanity gate, not anti-cheat. [GD] (arena-move.js · POSE_GATE, poseGate)
+- The host clamps poses to the arena's bounds and height to 1–260 u. (lan/room.mjs · /api/pose)
+- The dead never walk on the host: a body lies where it fell until the next spawn. (lan/room.mjs · deadBody)
+
+### 3.14 Practice movement
+
+- noclip flies through everything at 1000 HU/s (250 HU/s walking). W/S follow the view including pitch, jump goes up, crouch goes down.
+  Each move is a teleport for the host. [GD; CS2's sv_noclipspeed is not in the install] (arena-practice.js · fly)
+- A practice round's freeze time freezes you like the normal freeze. (arena-practice.js · frozen)
+
+### 3.15 Bots' movement (host-side)
+
+- Bots do not use the player mover. They step at fixed speeds, with no acceleration, friction, jumping, crouch or stamina:
+  - patrol / path 26 u/s (≈ 169 HU/s);
+  - to cover 30 u/s (≈ 195 HU/s);
+  - fleeing a live HE or fire 34 u/s (≈ 221 HU/s);
+  - strafing while fighting 14 u/s (≈ 91 HU/s), changing direction about every 0.7 s. (arena-logic.js · botStep)
+- On map-file maps bots walk the nav columns (up steps and stairs, down ledges). They try heading offsets of 0, ±0.5, ±1, ±1.5 rad
+  (patrol 0, ±0.6, ±1.2) to steer round things, and open shut doors on their path. (arena-logic.js · tryMove, openDoorOnPath)
+- Bots do not use the ladders. A defusing or planting bot holds still. With practice "bots stand", bots do not move. (arena-logic.js)
+
+---
+
+## 4. Health, armor and damage
+
+### 4.1 Health
+
+- Every player and bot has at most 100 HP and starts each life with 100. (weapons-data.js · MAX_HP)
+- HP drops by the whole-number damage of each hit, never below 0. At 0 you are down (dead). (combat-logic.js · hurt)
+- A hit on a body already down, or for 0 or less, does nothing. (combat-logic.js · hurt)
+- No healing exists: no health shot, regeneration or medkit. HP comes back only at a respawn or a new Defuse round. (arena-defuse.js · newRound)
+- HP and armor are host state. Clients never decide damage. (weapons-data.js · hitDamage)
+
+### 4.2 Armor
+
+- Armor = kevlar 0–100 and a helmet yes/no. No record means 0 and no helmet. (combat-logic.js · armorOf)
+- Prices and buy refusals are in 2.5. In Deathmatch and Practice armor is free, anywhere, while alive. (arena-logic.js · buy-armor)
+- Buying the vest sets kevlar to 100 and keeps a helmet you have. (arena-logic.js · buy-armor)
+- When kevlar reaches 0, the helmet is lost too. (combat-logic.js · applyHit)
+- Defuse: survivors keep armor into the next round; the dead lose it.
+  Halftime, each MR3 overtime block start and each overtime side swap wipe everyone's armor. (arena-defuse.js · newRound)
+- Deathmatch: nothing clears or refills armor at death or respawn, so bought armor carries over between lives. (combat-logic.js · combatTick)
+- Bots never buy armor. (arena-defuse.js · botBuy)
+
+### 4.3 Bullet damage
+
+- Raw damage = gun damage × hit-group multiplier × range modifier^(distance HU / 500) × pellets.
+  It stays a fraction through falloff, hit group, walls and armor; only HP and armor lost are rounded at the end. [CS2 model, values CS2] (weapons-data.js · damageRaw)
+- Distance is the 3D distance along the bullet (u × 6.5 HU).
+- Hit groups: [CS2] (weapons-data.js · HIT_GROUPS)
+
+| Group | Multiplier | Covered by |
+|---|---|---|
+| Head | the gun's head multiplier: 4 (Desert Eagle 3.9, M4A1-S 3.475) | helmet, if kevlar > 0 |
+| Chest (and arms and neck) | 1 | kevlar |
+| Stomach (and pelvis) | 1.25 | kevlar |
+| Legs (and ankles) | 0.75 | never |
+
+- Arms and neck count as chest (× 1, armored). That is CS:GO's rule, not verified for CS2. (gd-hitboxes.js · GROUP_ZONE)
+- Covered hit (ap = armor ratio / 2) [CS2 m_flArmorRatio]: (weapons-data.js · hitDamage)
+  - HP damage = raw × ap;
+  - armor lost = (raw − HP damage) × 0.5;
+  - if armor lost > kevlar: armor lost = kevlar and HP damage = raw − 2 × kevlar.
+- Rounding: HP damage = max(1, floor). Armor lost rounds up (4.05 → 5).
+  The armor rounding is GD's reading of CS2 (±1 armor per hit). (weapons-data.js · hitDamage)
+- Uncovered hits (legs, head without helmet, anything at 0 kevlar) take max(1, floor(raw)) and cost no armor.
+- Every hit does at least 1 HP. (weapons-data.js · hitDamage)
+- There is no "a head shot always kills" rule. A head shot kills only if its damage does
+  (Glock-18 to a helmeted head = 56). (weapons-data.js · hitDamage `headKill: false`)
+- For damage tallies, ADR and assists, a hit counts only up to the HP the victim had. [CS2 ADR rule] (combat-logic.js · hurt)
+- Each shotgun pellet is its own hit: its own group, wall factor and armor wear.
+  If the vest breaks mid-shot the helmet goes and later pellets are uncovered.
+  The kill feed shows the group that took the most HP. (weapons-data.js · pelletDamage)
+- A bullet stops at the first body it meets: no collaterals through players. Different pellets can hit different bodies. (weapons.js · fire)
+- A bullet that hits the floor plane before the body is ignored. (combat-logic.js · traceShot)
+- Smoke does not reduce bullet damage; it only adds the "through smoke" kill-feed mark. (combat-logic.js · combatApply)
+- Per-gun damage, falloff and breakpoints are in 5.2.
+
+### 4.4 Wallbangs
+
+- Every bullet (client and host) walks through the map's solids.
+  Each solid has a CS2 surface (built-in map materials are mapped: adobe → stucco, roof → tile, containers → metal, door → Wood_Panel). (arena-maps.js · bulletPath; gd-surface-props.js · MAT_SURFACE)
+- Loss per solid [CS:GO HandleBulletPenetration; CS2's server code is not in the install]:
+  lost = D × 0.16 + (3 / P × 1.25) × (3 / mod) + (1 / mod) × T² / 24,
+  where D = damage on arrival (starting from the gun's base damage), P = the gun's penetration,
+  T = thickness in HU, mod = average of the entry and exit surfaces' distance modifiers. (gd-surface-props.js · penLoss, PEN)
+- Wood to wood and cardboard to cardboard: mod 3. Plastic to plastic: mod 2.
+  Entering glass or a grate: mod 3 and a 5% base loss instead of 16%. (gd-surface-props.js · penMod)
+- The bullet stops when: penetration ≤ 0 (Zeus, grenades); the entry surface's modifier or the average is under 0.1
+  (metal barrels, blockbullets 0.01); a solid is over 90 HU thick; it would cross a 5th solid;
+  the wall starts more than 3000 HU from the eye; or under 1 damage would be left. (gd-surface-props.js · PEN; arena-maps.js · bulletPath)
+- Solids closer than 0.5 HU end to end count as one wall. (arena-maps.js · JOIN)
+- Damage behind walls = full hit damage (with falloff and group) × (1 − HP lost in walls / gun's base damage). (arena-maps.js · BulletPath.factor)
+- The surface damage modifier is read but unused (CS:GO's formula never uses it). (gd-surface-props.js)
+- Penetration per gun [CS2 m_flPenetration]: 1 for pistols, SMGs and shotguns; 2 for rifles, LMGs, Desert Eagle and R8;
+  2.5 for AWP, SSG 08, SCAR-20 and G3SG1; 0 for the Zeus. (weapons-data.js · CS2 `cpen`)
+- Surface distance modifiers [CS2 surfaceproperties]: default 0.5, concrete 0.5, brick 0.47, plaster 0.7, sheetrock 0.85, tile 0.7,
+  Wood 0.9, Wood_Plank 0.85, Wood_Solid 0.8, Wood_Crate 0.9, solidmetal 0.27, metal 0.4, Metal_Box 0.5, metalvent 0.6, metalgrate 0.95,
+  chainlink 0.99, glass 0.99, sand 0.3, dirt 0.6, cardboard 0.95, plastic 0.75, rubber 0.85, computer 0.4, gravel 0.4, rock 0.5. (gd-surface-props.js · CS2_SURFACES)
+- A hit sent without a shot record is checked by sampling head and chest lines; it is refused only if all are blocked ("Blocked by a wall"). (combat-logic.js · lineOfFire)
+- The kill feed marks a wallbang when the host's own trace lost damage in walls. (combat-logic.js · combatApply)
+
+### 4.5 Grenade, fire and bomb damage (summary)
+
+Full rules are in sections 6 and 7.
+
+- HE: round(99 × exp(−d² / (2σ²)) × seen), σ = 350/3 HU, 0 beyond 350 HU. Chest hit with ap 0.6. (arena-nades.js · heDamage)
+
+| Distance to the chest point, HU (fully exposed) | 0 | 50 | 100 | 150 | 200 | 250 | 300 | 350 |
+|---|---|---|---|---|---|---|---|---|
+| No armor | 99 | 90 | 69 | 43 | 23 | 10 | 4 | 1 |
+| Kevlar | 59 | 54 | 41 | 25 | 13 | 6 | 2 | 1 |
+
+- Fire: a hit every 200 ms ramping 1, 2 … 8 HP (40 HP/s); first second 15 HP, second 37, then 40/s.
+  Kevlar applies with ap 0.9 (Molotov) or 0.7375 (Incendiary): an 8 HP tick through kevlar is 7 or 5. Helmet irrelevant. (arena-nades.js · FIRE, FIRE_AP)
+- Decoy end pop: up to 5 HP within 64 HU, walls block, no armor. [GD] (arena-nades.js · DECOY)
+- Flashbangs do no damage.
+- C4: D per map, range 3.5 × D, armor ratio 0.5, walls ignored (7.4).
+
+### 4.6 Friendly fire and self-damage
+
+- Friendly fire is a match rule: on for default, competitive and short; off for casual. (arena-defuse.js · MATCH_PRESETS)
+- With it on, teammates take round(damage × 0.33) from bullets, knife and Zeus,
+  and round(damage × 0.85) from HE, Molotov, Incendiary and the decoy pop. Scaling is after armor. (arena-defuse.js · defuseDamage)
+- With it off, teammates take 0 from everything, grenades and fire included. (arena-defuse.js · defuseDamage)
+- Self-damage is always full: your own HE, fire, decoy pop and falls. (arena-defuse.js · defuseDamage)
+- The C4 is never scaled: teammates take full damage. (arena-defuse.js · defuseDamage)
+- A team kill: no kill credit (the death counts), −$300. Team damage gives no assist, ADR or damage stat. (combat-logic.js · hurt; arena-defuse.js · defuseKill)
+- A teammate's head shot is never an instant kill. (combat-logic.js · hurt)
+- No team-damage kick or other punishment.
+- Deathmatch: no teams; everyone takes full damage from everyone. (arena-defuse.js · defuseDamage)
+- Bots never shoot teammates. (arena-logic.js · bot loop)
+
+### 4.7 Assists
+
+- When someone dies, every other player who did 41 HP or more to them in this life gets an assist.
+  In Defuse they must not be the victim's teammate. (combat-logic.js · hurt)
+- Each hit counts only up to the HP the victim had. The tally clears at death and at each new round.
+- The feed shows one assister. The C4 gives no assists. There are no flash assists.
+
+### 4.8 Aim punch from being hit
+
+- Each hit kicks your view and bullets up by min(4°, damage × 0.06° × (0.15 if you have any kevlar)). [GD approximation] (weapons-data.js · FLINCH, flinchPunch)
+- "Armored" means any kevlar at all, not the part hit. Total flinch is capped at 2 × punch + 1°. The camera shows 45% of it. (weapons.js · flinch)
+- It decays like spray punch (exponential 8/s + linear 18°/s). A burn tick never gives aim punch. (weapons-data.js · RECOIL_DECAY; lab.js · onHurt)
+- It runs on the victim's computer only. The third-person flinch is cosmetic. (gd-flinch.js)
+
+### 4.9 Hit boxes
+
+- With the imported CS2 agents: CS2's 19 capsules per agent [CS2], in a fixed idle pose for the held item,
+  standing or crouched, turned by yaw and bent by pitch (±1.2 rad). Walking, reloading and jumping do not move them. Host and client use the same shapes. (gd-hitboxes.js)
+- Without the import, GD's own body [GD]: torso cylinder radius 1.5 u (9.75 HU) from feet to 9.4 u (61.1 HU);
+  head sphere radius 0.7 u (≈ 4.55 HU) centred at 10.25 u (66.6 HU), top ≈ 71 HU.
+  Torso zones: chest above 6.85 u (44.5 HU), stomach above 4.77 u (31 HU), legs below. Crouched heights × 0.78. (weapons-data.js · rayBody, zoneAt)
+- Bots never crouch. (combat-logic.js · poseFeet)
+- Dead bodies and ragdolls never block bullets, grenades or movement. (lab.js · livingOthers; gd-ragdoll.js)
+
+### 4.10 Host checks on hits
+
+- The host refuses a hit when: not in a GD match; Defuse freeze, match over, lobby not started, or paused;
+  the shooter is down, does not own the weapon, or is defusing (after 120 ms);
+  the target is self, missing, already down, or still loading the map ("Not in the match yet"). (combat-logic.js · combatApply; lan/room.mjs · /api/combat)
+- The host re-traces every shot from its record (eye, raw look, aim punch, inaccuracy, shot number)
+  against the target where the shooter saw it, through the walls. The client's zone and pellet count are only hints.
+  A shot that misses on the host is refused ("Missed"). (combat-logic.js · traceShot)
+- Tolerances [GD]: eye within 4 u of the pose (+0.06 u/ms of lead, up to 200 ms); look yaw within 1.2 rad of the pose
+  (judged once a later pose arrives); body padded 0.35 u for near misses. (combat-logic.js · SHOT_TOL)
+- Aim punch must be within the gun's max spray + 2 × 4° flinch + 2° ("Recoil out of bounds"). (combat-logic.js · punchMax)
+- Inaccuracy is never accepted below min(stand, crouch) × 0.999,
+  plus 30% of the move term when poses show over 85% of max speed, plus 30% of the jump term when vertical speed is over 300 HU/s. (combat-logic.js · minInaccuracy)
+- Lag compensation: poses are kept 1000 ms; a hit is judged where the shooter saw the target, at most 400 ms behind the newest pose.
+  The shooter's speed is the slower of the 150 ms before and after the shot. (lag-comp.js · KEEP_MS, MAX_UNLAG, VEL_MS)
+- Range gate: a hit farther (horizontally) than reach × 1.15 + 4 u is refused ("Out of range").
+  Hits without a shot record use the legacy range: e.g. AK 600 u (3900 HU), Glock 450 u (2925 HU), AWP 1000 u (6500 HU),
+  shotguns 120 u (780 HU), Sawed-Off 100 u. (combat-logic.js · combatApply)
+- Fire-rate gate: n shots apart must be ≥ n × cycle × 0.8 − 25 ms on the shooter's trigger clock
+  (× 0.5 − 25 ms by arrival time without trigger stamps; 0.6 × cycle without shot numbers). (combat-logic.js · combatApply)
+- One shot number counts once per body ("Already counted"); the room keeps the last 96. (combat-logic.js; lan/room.mjs)
+- Ammo is host state: one round per new shot number; a hit from a shot fired with an empty magazine is refused ("Out of ammo");
+  shots arriving during the freeze are not charged. (combat-logic.js · takeShots)
+
+### 4.11 Death and respawn
+
+| Mode | Respawn |
+|---|---|
+| Deathmatch, Practice | 2.5 s, 100 HP, every carried gun refilled |
+| Defuse | not until the next round |
+
+(combat-logic.js · respawnMs; arena-logic.js · startArena respawnMs 2500)
+
+- Deathmatch spawn protection [GD]: no damage of any kind for 2 s after a spawn, or until you fire.
+  Bots' first shot ends theirs too. Defuse has none. (combat-logic.js · SPAWN_SAFE_MS)
+- Practice god mode: that player takes no damage. (combat-logic.js · hurt)
+- What drops on death is in section 8. Deathmatch deaths drop nothing.
+- A death's detail record (death cam, damage given / taken) is kept 10 s. (combat-logic.js · DEATH_DETAIL_MS)
+- Damage does not cancel a defuse (see 7.5).
+
+---
+
+## 5. Weapons
+
+Per-gun numbers below are the merged values the game uses.
+weapons-data.js holds a CS2 table [CS2 weapons.vdata] that overwrites the older rows for:
+price, kill award, damage, armor ratio, range modifier, cycle, reach, head multiplier, penetration, deploy, reload, flinch, accuracy, recoil and zoom.
+Not overwritten (GD literals): run speed, scoped speed, spray pattern, legacy range, pellets, fire mode and side. (weapons-data.js · withCS2)
+
+### 5.1 Roster, sides and slots
+
+- 34 guns + Zeus x27 + knife + 6 grenades + C4. (weapons-data.js · WEAPONS, ZEUS, KNIVES, GRENADES, C4)
+- Sides come from CS2's items_game [CS2]. The host refuses a gun outside your side's loadout in Defuse. (weapons-data.js · slotRefusal)
+- Guns exist only in GD matches; any combat action elsewhere is refused. (combat-logic.js · combatOn)
+- Keys: 1 primary, 2 pistol, 3 knife (3 again with the knife out → Zeus), 4 next grenade (HE → flash → smoke → decoy → fire, wraps),
+  5 bomb, 6 HE, 7 flash, 8 smoke, 9 decoy, 0 Molotov / Incendiary. An empty slot shows a notice. (input.js; lab.js; weapons-data.js · nextNade)
+- There is no "last weapon" (Q) key and no mouse-wheel weapon switch (the wheel is jump by default). (input.js)
+
+### 5.2 Table A — economy, damage and tagging [CS2]
+
+AR = armor ratio; ap = AR / 2 = share that reaches HP on a covered hit.
+RM = range modifier per 500 HU. Reach = max range in HU (beyond it the bullet hits nobody).
+Pen = penetration. Tag L / S = slow factor this weapon gives its victim (first hit / later hits).
+
+| Gun | Side | Price | Kill $ | Dmg | AR | ap | RM | Head × | Reach HU | Pen | Tag L / S |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Glock-18 | T | 200 | 300 | 30 | 0.94 | 0.47 | 0.85 | 4 | 4096 | 1 | .5 / .65 |
+| USP-S | CT | 200 | 300 | 35 | 1.01 | 0.505 | 0.91 | 4 | 4096 | 1 | .5 / .65 |
+| P2000 | CT | 200 | 300 | 35 | 1.01 | 0.505 | 0.91 | 4 | 4096 | 1 | .5 / .65 |
+| Dual Berettas | both | 300 | 300 | 38 | 1.15 | 0.575 | 0.79 | 4 | 4096 | 1 | .5 / .65 |
+| P250 | both | 300 | 300 | 38 | 1.28 | 0.64 | 0.90 | 4 | 4096 | 1 | .5 / .65 |
+| Five-SeveN | CT | 500 | 300 | 32 | 1.823 | 0.9115 | 0.81 | 4 | 4096 | 1 | .5 / .65 |
+| Tec-9 | T | 500 | 300 | 33 | 1.812 | 0.906 | 0.79 | 4 | 4096 | 1 | .5 / .65 |
+| CZ75-Auto | both | 500 | 300 | 31 | 1.553 | 0.7765 | 0.85 | 4 | 4096 | 1 | .5 / .65 |
+| Desert Eagle | both | 700 | 300 | 53 | 1.864 | 0.932 | 0.85 | 3.9 | 4096 | 2 | .4 / .55 |
+| R8 Revolver | both | 600 | 300 | 86 | 1.864 | 0.932 | 0.94 | 4 | 4096 | 2 | .4 / .4 |
+| MAC-10 | T | 1050 | 600 | 29 | 1.15 | 0.575 | 0.80 | 4 | 3600 | 1 | 0 / 0 → 0.5 [GD] |
+| MP9 | CT | 1250 | 600 | 26 | 1.20 | 0.60 | 0.87 | 4 | 3600 | 1 | 0 / 0 → 0.5 |
+| MP7 | both | 1400 | 600 | 30 | 1.25 | 0.625 | 0.87 | 4 | 3600 | 1 | 0 / 0 → 0.5 |
+| MP5-SD | both | 1400 | 600 | 28 | 1.25 | 0.625 | 0.87 | 4 | 3600 | 1 | 0 / 0 → 0.5 |
+| PP-Bizon | both | 1300 | 600 | 27 | 1.26 | 0.63 | 0.80 | 4 | 3600 | 1 | 0 / 0 → 0.5 |
+| UMP-45 | both | 1200 | 600 | 35 | 1.30 | 0.65 | 0.75 | 4 | 3700 | 1 | 0 / 0 → 0.5 |
+| P90 | both | 2350 | 300 | 26 | 1.38 | 0.69 | 0.86 | 4 | 3700 | 1 | 0 / 0 → 0.5 |
+| Nova | both | 1050 | 900 | 26 × 9 pellets | 1.00 | 0.50 | 0.70 | 4 | 3000 | 1 | .4 / .45 |
+| XM1014 | both | 2000 | 600 | 20 × 6 | 1.60 | 0.80 | 0.70 | 4 | 3000 | 1 | .4 / .45 |
+| MAG-7 | CT | 1300 | 900 | 30 × 8 | 1.50 | 0.75 | 0.45 | 4 | 1400 | 1 | .4 / .45 |
+| Sawed-Off | T | 1100 | 900 | 32 × 8 | 1.50 | 0.75 | 0.45 | 4 | 1400 | 1 | .4 / .45 |
+| Galil AR | T | 1800 | 300 | 30 | 1.55 | 0.775 | 0.98 | 4 | 8192 | 2 | .4 / .55 |
+| FAMAS | CT | 1950 | 300 | 30 | 1.40 | 0.70 | 0.96 | 4 | 8192 | 2 | .4 / .55 |
+| AK-47 | T | 2700 | 300 | 36 | 1.55 | 0.775 | 0.98 | 4 | 8192 | 2 | .4 / .55 |
+| M4A4 | CT | 2900 | 300 | 33 | 1.40 | 0.70 | 0.97 | 4 | 8192 | 2 | .4 / .55 |
+| M4A1-S | CT | 2900 | 300 | 38 | 1.40 | 0.70 | 0.94 | 3.475 | 8192 | 2 | .4 / .4 |
+| SG 553 | T | 3000 | 300 | 30 | 2.00 | 1.00 | 0.98 | 4 | 8192 | 2 | .4 / .55 |
+| AUG | CT | 3300 | 300 | 28 | 1.80 | 0.90 | 0.98 | 4 | 8192 | 2 | .4 / .55 |
+| SSG 08 | both | 1700 | 300 | 88 | 1.70 | 0.85 | 0.98 | 4 | 8192 | 2.5 | .35 / .4 |
+| AWP | both | 4750 | 100 | 115 | 1.95 | 0.975 | 0.99 | 4 | 8192 | 2.5 | .35 / .4 |
+| SCAR-20 | CT | 5000 | 300 | 80 | 1.65 | 0.825 | 0.98 | 4 | 8192 | 2.5 | .35 / .4 |
+| G3SG1 | T | 5000 | 300 | 80 | 1.65 | 0.825 | 0.98 | 4 | 8192 | 2.5 | .5 / .65 |
+| M249 | both | 5200 | 300 | 32 | 1.60 | 0.80 | 0.97 | 4 | 8192 | 2 | .4 / .55 |
+| Negev | both | 1700 | 300 | 35 | 1.42 | 0.71 | 0.97 | 4 | 8192 | 2 | .4 / .55 |
+| Zeus x27 | both | 200 | 100 | 500 | 2.00 | 1.00 | 0.99 | 4 | 120 | 0 | .5 / .65 |
+| Knife (any) | both | 0 | 1500 | see 5.10 | 1.70 | 0.85 | 1 | — | 64 / 48 | — | .3 / .3 |
+
+(weapons-data.js · CS2 pr, ka, dmg, ar, rmod, rng, hs, cpen, fl; combat-logic.js · FLINCH_KNIFE, TAG_FALLBACK)
+
+Point-blank damage, one bullet or pellet, in HP (computed with hitDamage):
+
+| Gun | Head | Head + helmet | Chest | Chest + vest | Stomach + vest | Legs |
+|---|---|---|---|---|---|---|
+| Glock-18 | 120 | 56 | 30 | 14 | 17 | 22 |
+| USP-S / P2000 | 140 | 70 | 35 | 17 | 22 | 26 |
+| Dual Berettas | 152 | 87 | 38 | 21 | 27 | 28 |
+| P250 | 152 | 97 | 38 | 24 | 30 | 28 |
+| Five-SeveN | 128 | 116 | 32 | 29 | 36 | 24 |
+| Tec-9 | 132 | 119 | 33 | 29 | 37 | 24 |
+| CZ75-Auto | 124 | 96 | 31 | 24 | 30 | 23 |
+| Desert Eagle | 206 | 192 | 53 | 49 | 61 | 39 |
+| R8 Revolver | 344 | 320 | 86 | 80 | 100 | 64 |
+| MAC-10 | 116 | 66 | 29 | 16 | 20 | 21 |
+| MP9 | 104 | 62 | 26 | 15 | 19 | 19 |
+| MP7 | 120 | 75 | 30 | 18 | 23 | 22 |
+| MP5-SD | 112 | 70 | 28 | 17 | 21 | 21 |
+| PP-Bizon | 108 | 68 | 27 | 17 | 21 | 20 |
+| UMP-45 | 140 | 91 | 35 | 22 | 28 | 26 |
+| P90 | 104 | 71 | 26 | 17 | 22 | 19 |
+| Nova (pellet) | 104 | 52 | 26 | 13 | 16 | 19 |
+| XM1014 (pellet) | 80 | 64 | 20 | 16 | 20 | 15 |
+| MAG-7 (pellet) | 120 | 90 | 30 | 22 | 28 | 22 |
+| Sawed-Off (pellet) | 128 | 96 | 32 | 24 | 30 | 24 |
+| Galil AR | 120 | 93 | 30 | 23 | 29 | 22 |
+| FAMAS | 120 | 84 | 30 | 21 | 26 | 22 |
+| AK-47 | 144 | 111 | 36 | 27 | 34 | 27 |
+| M4A4 | 132 | 92 | 33 | 23 | 28 | 24 |
+| M4A1-S | 132 | 92 | 38 | 26 | 33 | 28 |
+| SG 553 | 120 | 120 | 30 | 30 | 37 | 22 |
+| AUG | 112 | 100 | 28 | 25 | 31 | 21 |
+| SSG 08 | 352 | 299 | 88 | 74 | 93 | 66 |
+| AWP | 460 | 448 | 115 | 112 | 140 | 86 |
+| SCAR-20 / G3SG1 | 320 | 264 | 80 | 66 | 82 | 60 |
+| M249 | 128 | 102 | 32 | 25 | 32 | 24 |
+| Negev | 140 | 99 | 35 | 24 | 31 | 26 |
+| Zeus x27 | 2000 | 2000 | 500 | 500 | 625 | 375 |
+
+- An AK-47 head shot through a helmet costs the victim 17 armor.
+- Falloff (chest, no armor, at 500 / 1000 / 2000 / 3000 HU): AK-47 35/34/33/31; M4A4 32/31/29/27; M4A1-S 35/33/29/26;
+  AWP 113/112/110/108; Glock-18 25/21/15/11; USP-S 31/28/24/19; Desert Eagle 45/38/27/19; MAC-10 23/18/11/7;
+  UMP-45 19 at 1000; Nova per pellet 18/12/6/3. (weapons-data.js · damageFor)
+
+### 5.3 Table B — handling [CS2 unless noted]
+
+Cycle = time between shots. No-fire = time from reload start before you can shoot (the reload length for magazine guns).
+Mag-in = when the new rounds count (from empty in brackets).
+Reserve: Bullets model (default) / Magazines model, in rounds.
+Run / scoped speed in HU/s (GD literals said to be CS2's m_flMaxSpeed). Walk = 0.52 ×, crouch = 0.34 × run.
+Recover = spray index wind-down in bullets per second [GD].
+
+| Gun | Mode | Cycle ms | RPM | Mag | Reserve B / M | No-fire ms | Mag-in ms | Deploy ms | Run | Scoped | Recover |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Glock-18 | semi | 150 | 400 | 20 | 120 / 60 | 2267 | 933 (1267) | 1000 | 240 | — | 5 |
+| USP-S | semi | 170 | 353 | 12 | 24 / 24 | 2200 | 900 (1000) | 1000 | 240 | — | 5 |
+| P2000 | semi | 170 | 353 | 13 | 52 / 52 | 2267 | 933 (1200) | 1000 | 240 | — | 5 |
+| Dual Berettas | semi | 120 | 500 | 30 | 120 / 60 | 3767 | 2933 (2933) | 1000 | 240 | — | 5 |
+| P250 | semi | 150 | 400 | 13 | 26 / 39 | 2267 | 933 (1200) | 1000 | 240 | — | 5 |
+| Five-SeveN | semi | 150 | 400 | 20 | 100 / 40 | 2267 | 967 (1200) | 1000 | 240 | — | 5 |
+| Tec-9 | semi | 120 | 500 | 18 | 90 / 54 | 2567 | 1433 (1433) | 1000 | 240 | — | 5 |
+| CZ75-Auto | auto | 100 | 600 | 12 | 12 / 24 | 2733 | 1567 (1667); later reloads 1233 (1700) | 1833 | 240 | — | 5 |
+| Desert Eagle | semi | 225 | 267 | 7 | 35 / 21 | 2200 | 767 (1033) | 1000 | 230 | — | 3 |
+| R8 Revolver | hammer / fan | 500 / 400 | 120 / 150 | 8 | 8 / 16 | 2267 | 1967 | 1167 | 180 | 220 after a fan | 3 |
+| MAC-10 | auto | 75 | 800 | 30 | 100 / 90 | 2567 | 1200 | 1000 | 240 | — | 15 |
+| MP9 | auto | 70 | 857 | 30 | 120 / 60 | 2133 | 867 | 1200 | 240 | — | 15 |
+| MP7 | auto | 80 | 750 | 30 | 120 / 90 | 3167 | 1433 | 1000 | 220 | — | 15 |
+| MP5-SD | auto | 80 | 750 | 30 | 120 / 90 | 2967 | 2000 | 1000 | 235 | — | 15 |
+| PP-Bizon | auto | 80 | 750 | 64 | 120 / 128 | 2433 | 1133 | 1100 | 240 | — | 15 |
+| UMP-45 | auto | 90 | 667 | 25 | 100 / 75 | 3467 | 1533 | 1000 | 230 | — | 15 |
+| P90 | auto | 70 | 857 | 50 | 100 / 100 | 3367 | 2000 | 1000 | 230 | — | 15 |
+| Nova | pump | 880 | 68 | 8 | 32 shells | 467 (first shell) | intro 367, +1 per 433 (counted 300 in), outro 833 | 1000 | 220 | — | 5 |
+| XM1014 | auto | 350 | 171 | 7 | 32 shells | 600 | intro 700, loop 600, add 333, outro 433 | 1000 | 215 | — | 6 |
+| MAG-7 | pump, magazine | 850 | 71 | 5 | 32 / 15 | 2500 | 1067 | 1000 | 225 | — | 5 |
+| Sawed-Off | pump | 850 | 71 | 7 | 32 shells | 467 | intro 400, loop 533, add 267, outro 800 | 1000 | 210 | — | 5 |
+| Galil AR | auto | 90 | 667 | 35 | 90 / 140 | 3033 | 1167 | 1100 | 215 | — | 12 |
+| FAMAS | auto | 90 | 667 | 25 | 90 / 100 | 3300 | 1667 | 1000 | 220 | — | 12 |
+| AK-47 | auto | 100 | 600 | 30 | 90 / 90 | 2467 | 1100 | 1000 | 215 | — | 12 |
+| M4A4 | auto | 90 | 667 | 30 | 90 / 120 | 3067 | 1367 | 1133 | 225 | — | 12 |
+| M4A1-S | auto | 100 | 600 | 20 | 80 / 60 | 3067 | 1367 | 1133 | 225 | — | 12 |
+| SG 553 | auto, scope | 110 | 545 | 30 | 90 / 90 | 2767 | 1033 | 1000 | 210 | 150 | 12 |
+| AUG | auto, scope | 100 | 600 | 30 | 90 / 90 | 3200 | 1400 | 1167 | 220 | 150 | 12 |
+| SSG 08 | bolt | 1250 | 48 | 10 | 90 / 20 | 3700 | 2000 | 1000 | 230 | 230 | 4 |
+| AWP | bolt | 1455 | 41 | 5 | 30 / 10 | 3667 | 2000 | 1267 | 200 | 100 | 4 |
+| SCAR-20 | auto, scope | 250 | 240 | 20 | 90 / 40 | 3067 | 1533 (1467) | 1000 | 215 | 120 | 4 |
+| G3SG1 | auto, scope | 250 | 240 | 20 | 90 / 40 | 4667 | 2667 | 1000 | 215 | 120 | 4 |
+| M249 | auto | 80 | 750 | 100 | 200 / 200 | 5700 | 3733 | 1100 | 195 | — | 10 |
+| Negev | auto | 75 | 800 | 150 | 300 / 300 | 5700 | 3833 | 1100 | 150 (75 firing) | — | 10 |
+| Zeus x27 | 1 charge | 150 | — | 1 | recharges | — | — | 1000 | 230 | — | — |
+| Knife | light / heavy | 400 / 1000 | — | — | — | — | — | 1000 | 250 | — | — |
+| Grenades | — | — | — | — | — | — | — | 1000 | 245 | — | — |
+| C4 | — | — | — | — | — | — | — | 1233 | 250 | — | — |
+
+(weapons-data.js · CS2 cyc, dep, rl, reloadOf, CLASSIC_RESERVE; gd-reload-ref.js · RELOAD_REF; arena-move.js · SCOPED)
+
+- Bullets-model reserves are CS2's pre-March-2026 counts, unverified against Valve files.
+  Magazines-model reserves are [CS2] (max reserve × magazine). (weapons-data.js · CLASSIC_RESERVE)
+- Unknown ids draw in: pistol 600, SMG 750, rifle 900, sniper 1050, shotgun 850, LMG 1100 ms. (weapons.js · DRAW_BY_KIND)
+
+### 5.4 Firing
+
+- Hitscan: bullets are instant (no travel time). The client's ray stops at the gun's reach and at the first wall it cannot pass.
+  The shot trace is cut at 2000 u (13,000 HU). (weapons.js · fire)
+- The next shot is due exactly one cycle after the previous one's due time, so a held trigger keeps exact cadence at any frame rate.
+  A fresh click after a pause starts from the click. Up to 4 owed shots fire in one long frame. (weapons-data.js · nextFireAt)
+- Semi-automatic: a click while the gun is not ready fires the moment it is ready, if still held. [CS2] Automatic fires while held. (weapons.js · button)
+- A click fires at its own timestamp (sub-tick), no older than 100 ms. (weapons.js · clickAt)
+- No shot while: drawing (deploy time), defusing, freeze / round not started / match over, lobby not started, paused, dead, or empty. (weapons.js · fire)
+- Empty magazine: a dry click at most every 250 ms; with reserve the press starts a reload.
+  A semi, pump or bolt gun that fires its last round auto-reloads one cycle later if still in hand. (weapons.js · fire)
+- You can hit only with a weapon you own. (combat-logic.js · ownedWeapons)
+- Random numbers are seeded by the shot number, so the host recomputes the exact same bullets. (weapons-data.js · shotRand)
+- No burst fire: Glock-18 and FAMAS have no burst mode; right click does nothing on them. (weapons.js · button)
+- No silencer toggle: USP-S and M4A1-S are always silenced and use CS2's silencer-on stats. MP5-SD is built-in suppressed. (weapons-data.js)
+- Dual Berettas: one 30-round magazine, one 120 ms cadence; the "dual" flag does nothing. (weapons-data.js · WEAPONS elite)
+- R8 primary: holding the trigger pulls the hammer; the shot leaves 234 ms after the press [CS:GO code value]. Letting go earlier fires nothing.
+  Cycle 500 ms; a held trigger keeps cocking and firing. (weapons-data.js · REVOLVER.prepMs)
+- R8 fan (right click): no hammer wait, automatic while held, cycle 400 ms, uses the second mode's spread and recoil.
+  Host gate: 400 ms per fanned shot, 634 ms per primary. (weapons-data.js · cycAlt; combat-logic.js · r8Cycle)
+
+### 5.5 Accuracy [CS2 model]
+
+Values are in tangent units (0.01 = 1 unit off per 100 units of distance). Times in s.
+
+- Each shot: one inaccuracy offset for the whole shot (radius = inaccuracy × random 0–1, any direction),
+  plus each bullet's own spread offset (radius = spread × random 0–1). (weapons-data.js · shotOffsets)
+- Shotgun pellets use a fixed pattern (centre, a ring at 0.55 × spread, an outer ring), offset as a whole by the seeded inaccuracy. (weapons-data.js · pelletPattern)
+- Inaccuracy = min(1, penalty + movement term). (weapons-data.js · inaccuracyOf)
+- Penalty floor: crouch value when fully crouched, stand value otherwise, ladder value on a ladder.
+  Above the floor the penalty decays toward it by × 0.1 per recovery time. (weapons-data.js · accFloor, accuracyDecay)
+- Recovery time: crouched or standing, blended from the first to the final value as the spray index goes over the "transition bullets". (weapons-data.js · recoveryTime)
+- Each shot adds the "fire" value after the shot, so the first shot from rest has only the floor (+ movement).
+  First shot standing still = stand + spread: AK-47 0.00641 + 0.0006; AWP scoped 0.002 + 0.0002; AWP unscoped 0.0808. (weapons.js · fire)
+- Movement: from 34% to 95% of the current max speed the "move" value is added linearly; under 34% nothing (counter-strafing).
+  Max is the scoped max when scoped (AWP scoped: accurate under 34 HU/s). (weapons-data.js · movePenalty)
+- In the air (not on a ladder): jump value × k, with k = (√|vertical speed| − ¼√301.99) / (¾√301.99), clamped 0–2
+  (least at the apex, up to 2 × falling fast), plus "jump apex" × (1 − k) — only the Desert Eagle's is non-zero (0.33155) [GD reading]. (weapons-data.js · movePenalty)
+- Take-off sets penalty = max(penalty, stand) + jump-initial. A landing (within 0.2 s) sets max(penalty, stand) + land × landing speed. (weapons.js · update)
+- Scoped accuracy starts only after the zoom time (AUG / SG 553 100 ms; snipers 50 ms per level).
+  When scoping in, the penalty drops by the difference between the unscoped and scoped floors, so a re-scoped AWP is accurate at once [GD reading]. (weapons.js · scopedMode)
+- The movement-spread multiplier in arena-move.js (× 1–6) is unused. (arena-move.js · moveSpread)
+
+Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = recovery time (first → final).
+
+| Gun | Spread | Stand | Crouch | Move | Jump | Jump init | Land | Ladder | Fire | Rec stand | Rec crouch | Trans. bullets |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Glock-18 | .002 | .0056 | .0042 | .01 | .08787 | .09662 | .000185 | .137 | .056 | .2→.33 | .2→.33 | 0–5 |
+| USP-S | .0015 | .0049 | .00368 | .01387 | .09448 | .0966 | .000198 | .1199 | .052 | .3495 | .2913 | 3–10 |
+| P2000 | .002 | .0049 | .00368 | .013 | .09448 | .0966 | .000191 | .13832 | .05 | .3495 | .2913 | 3–10 |
+| Dual Berettas | .002 | .007 | .00525 | .01785 | .15842 | .09586 | .000255 | .102 | .01116 | .525 | .4375 | 3–10 |
+| P250 | .002 | .0091 | .00683 | .02 | .09296 | .09662 | .00019 | .138 | .05245 | .3454 | .2878 | 3–10 |
+| Five-SeveN | .002 | .0091 | .00683 | .04 | .0897 | .09988 | .00019 | .138 | .025 | .2→.5 | .2→.5 | 0–5 |
+| Tec-9 | .002 | .0049 | .00368 | .00381 | .07978 | .07117 | .000211 | .1206 | .045 | .391 | .315 | 3–10 |
+| CZ75-Auto | .003 | .01043 | .0076 | .01341 | .09296 | .09662 | .00019 | .138 | .035 | .2425→.3454 | .2275→.2878 | 3–10 |
+| Desert Eagle | .002 | .0042 | .00218 | .0481 | .04055 | .54882 | .000043 | .152 | .07223 | .8112 | .4499 | 3–10 |
+| R8 primary | .00052 | .002 | .001 | .0065 | .05323 | .01865 | .00013 | .012 | .05 | .9→.8112 | .7→.4499 | 3–10 |
+| R8 fan (Z) | .068 | .012 | .005 | .036 | .05323 | .01865 | .00015 | .035 | .055 | .9→.8112 | .7→.4499 | 3–10 |
+| MAC-10 | .0006 | .0133 | .00998 | .01399 | .0333 | .03499 | .000069 | .03426 | .00476 | .3997 | .2855 | 2–5 |
+| MP9 | .0006 | .009 | .008 | .02904 | .05 | .03728 | .000056 | .1489 | .0037 | .2579 | .1842 | 2–5 |
+| MP7 | .0006 | .01 | .0085 | .01986 | .0596 | .05541 | .000115 | .05756 | .00218 | .4375 | .3125 | 2–5 |
+| MP5-SD | .0006 | .01 | .0085 | .03 | .0596 | .05541 | .000115 | .05756 | .00218 | .4375 | .3125 | 2–5 |
+| PP-Bizon | .001 | .014 | .0105 | .02757 | .03347 | .0459 | .00008 | .16965 | .00288 | .3316 | .2368 | 2–5 |
+| UMP-45 | .001 | .01343 | .01007 | .02876 | .03725 | .04721 | .000085 | .04235 | .00342 | .35 | .25 | 2–5 |
+| P90 | .001 | .01365 | .01024 | .031 | .09008 | .1046 | .000082 | .13217 | .00285 | .3721 | .2658 | 2–5 |
+| Nova | .04 | .007 | .00525 | .03675 | .12631 | .1097 | .000236 | .07875 | .00972 | .4605 | .3289 | 2–5 |
+| XM1014 | .038 | .007 | .00525 | .03603 | .13083 | .10038 | .000232 | .07721 | .00883 | .5066 | .3618 | 2–5 |
+| MAG-7 | .04 | .007 | .00525 | .01599 | .05009 | .05264 | .000103 | .13426 | .01119 | .3997 | .2855 | 2–5 |
+| Sawed-Off | .062 | .007 | .00525 | .0168 | .0577 | .05012 | .000108 | .036 | .00972 | .4605 | .3289 | 2–5 |
+| Galil AR | .0006 | .00877 | .00658 | .12356 | .14978 | .10539 | .000256 | .11358 | .007 | .3→.5 | .15→.47 | 2–5 |
+| FAMAS | .0006 | .00759 | .0055 | .09934 | .11039 | .09477 | .000205 | .1187 | .00605 | .25→.5 | .12→.48 | 2–5 |
+| AK-47 | .0006 | .00641 | .00481 | .17506 | .14076 | .10094 | .000242 | .14 | .0078 | .368→.506 | .3053→.4197 | 2–5 |
+| M4A4 | .0006 | .0049 | .0041 | .13788 | .09727 | .09441 | .000192 | .111 | .007 | .3389→.466 | .2421→.3329 | 2–5 |
+| M4A1-S | .0005 | .0049 | .0041 | .122 | .0997 | .09677 | .000197 | .1137 | .007 | .3389→.466 | .2421→.3329 | 2–5 |
+| SG 553 | .0006 | .00581 | .00381 | .13601 | .109 | .07879 | .000188 | .08366 | .00795 | .4529 | .3792 | 2–5 |
+| SG 553 Z | .0003 | .00381 | .00305 | .13601 | .109 | .07879 | .000188 | .1388 | .0092 | .4529 | .3792 | 2–5 |
+| AUG | .0005 | .0049 | .00368 | .13545 | .10599 | .10156 | .000208 | .11004 | .00729 | .4297 | .3055 | 2–5 |
+| AUG Z | .0003 | .00368 | .00311 | .10545 | .10599 | .10156 | .000208 | .10004 | .00729 | .4297 | .3055 | 2–5 |
+| SSG 08 | .00028 | .0317 | .02378 | .12345 | .00572 | .20872 | .000215 | .09549 | .02292 | .1421 | .0558 | 2–5 |
+| SSG 08 Z | .00023 | .003 | .0028 | .12345 | .00572 | .20872 | .000215 | .09549 | .02292 | .1421 | .0558 | 2–5 |
+| AWP | .0002 | .0808 | .0606 | .17648 | .13383 | .17286 | .000307 | .1365 | .05385 | .3454 | .2467 | 2–5 |
+| AWP Z | .0002 | .002 | .0015 | .17648 | .13383 | .17286 | .0001 | .1365 | .05385 | .3454 | .2467 | 2–5 |
+| SCAR-20 / G3SG1 | .0003 | .0258 | .01935 | .15048 | .15377 | .10769 | .000262 | .11639 | .01861 | .5443 | .3888 | 2–5 |
+| SCAR-20 / G3SG1 Z | .0003 | .002 | .0015 | .15048 | .15377 | .10769 | .000262 | .11639 | .01861 | .5443 | .3888 | 2–5 |
+| M249 | .002 | .0077 | .00534 | .15625 | .27947 | .11827 | .000398 | .13281 | .00356 | .8289 | .5921 | 2–5 |
+| Negev | .002 | .01017 | .00763 | .15914 | .29223 | .11629 | .000409 | .13643 | .03 | .3→.1 | .25→.08 | 9–12 |
+| Zeus x27 | 0 | .06 | .05 | .013 | .01 | 0 | .0001 | .01 | .05 | 0 | 0 | — |
+
+(weapons-data.js · CS2 acc, accZ)
+
+### 5.6 Recoil and spray
+
+- Spray = a fixed per-gun pattern of [pitch°, yaw°] offsets; the first bullet is exactly [0, 0].
+  The patterns are GD's own hand-made shapes [GD], not CS2's seeded patterns.
+  Automatic non-shotgun patterns are scaled × 1.3 in pitch and × 1.9 in yaw to CS2's spray size. (weapons-data.js · pattern, SPRAY_SCALE)
+- Semi-automatic, pump and bolt guns kick k° per quick follow-up (× (1 − 0.03 × shot)), with a small alternating sideways drift.
+  k: Glock-18 0.55, USP-S 0.7, Desert Eagle 2.6, R8 2.6, AWP 4, SSG 08 3.2, Nova / MAG-7 / Sawed-Off 3. (weapons-data.js · kick)
+- Spray size (max pitch° / max |yaw|°): AK-47 9.75/4.94, M4A4 7.93/4.18, M4A1-S 5.85/2.66, Galil AR 7.41/4.18, FAMAS 6.37/2.85,
+  SG 553 8.84/4.37, AUG 7.8/3.99, MAC-10 4.81/6.46, MP9 6.24/3.8, MP7 5.2/2.85, MP5-SD 4.55/2.47, PP-Bizon 5.46/3.04,
+  UMP-45 6.76/2.66, P90 5.07/3.04, M249 8.32/2.47, Negev 7.02/2.28 (settles to a 5.85° beam from bullet 16),
+  SCAR-20 / G3SG1 6.76/1.14 (mirror images), XM1014 4.8/0.4. (weapons-data.js · pattern)
+- Each shot moves the aim punch one pattern step and the spray index by 1 (capped at pattern length + 2; past the end the last step repeats). (weapons-data.js · recoilShot)
+- Bullets land at the full aim punch; the camera follows only 45% of it, so a spray climbs above the crosshair. [CS:GO view_recoil_tracking 0.45] (weapons-data.js · RECOIL.view)
+- Visual view punch (camera only, never bullets): 0.055 × recoil magnitude, capped at 4° [GD], decays at 18/s. (weapons-data.js · viewKick)
+- Recovery: after cycle × 1.1 with no shot (bolt and pump guns: 60 ms), the aim punch decays straight to the crosshair
+  at exponential 8/s + linear 18°/s [CS:GO-era defaults], and the spray index winds down at the Recover rate in 5.3.
+  Bolt and pump guns wind down one step per 0.6 cycle. (weapons-data.js · RECOIL_DECAY, RECOVER)
+
+### 5.7 Scopes
+
+- SG 553 and AUG: one zoom level (FOV 45). SSG 08: 40 → 15. AWP: 40 → 10. SCAR-20 / G3SG1: 40 → 15. [CS2 m_nZoomFOV]
+  Right click cycles unscoped → level 1 → level 2 → unscoped. (weapons-data.js · zoom; weapons.js · button)
+- Scoped camera vertical FOV: 45 → 34.5°, 40 → 30.5°, 15 → 11.3°, 10 → 7.5° (unscoped 73.74°).
+  Scoped mouse sensitivity × zoom / 90. (weapons-data.js · zoomVfov, zoomSens)
+- AWP and SSG 08: firing drops the scope; with Auto re-scope on (default) it comes back to the same level at 0.9 × cycle
+  (AWP 1310 ms, SSG 08 1125 ms). Right click during the bolt cancels an automatic re-scope, or asks for one when the setting is off. (weapons.js · rescope)
+- Reloading or switching unscopes; you cannot scope while reloading. (weapons.js · reload, equip)
+- AWP, SSG 08, SCAR-20 and G3SG1 hide the gun model when scoped; AUG and SG 553 do not. [CS2] (weapons-data.js · hz)
+- A kill with a zoom gun while unscoped is marked "no-scope". (weapons.js · fire)
+
+### 5.8 Reloads and ammo
+
+- R reloads a firearm with a non-full magazine and reserve > 0. Otherwise a fresh R inspects.
+  Zeus, knife, grenades and C4 cannot reload. (weapons.js · reload)
+- Magazine guns: no shot until the No-fire time; rounds count only at the mag-in moment (the empty-reload moment if the magazine was at 0).
+  Switching away after mag-in keeps the full magazine; before it, nothing changes. (weapons.js · seatMag)
+- CZ75-Auto: its first reload (reserve still full) uses the spare-magazine timing; later ones 1233 ms (1700 from empty). (weapons-data.js · magInMs)
+- Shotguns except the MAG-7 load shell by shell: intro, one shell per loop, outro.
+  A click with at least one shell loaded after the first-shell time (Nova / Sawed-Off 467 ms, XM1014 600 ms) fires and ends the reload.
+  The MAG-7 reloads a whole magazine. (weapons-data.js · reloadOf; weapons.js · seatShells)
+- Reserve model (host setting): Bullets (default) — a reload moves only the missing rounds;
+  Magazines (CS2 since March 2026) — a reload takes a full magazine from the reserve and the rounds left in the old one are lost
+  (source: press reports, not Valve files). Shotguns use a shell pool in both. (weapons-data.js · RESERVE_MODES, MAG_DROPS_REST)
+- A reserve-model change applies at once in the lobby, warmup and Practice (refilling every gun), from the next round in Defuse, from the next match in Deathmatch. (combat-logic.js · applyReserveNext)
+- The host accepts a reload's completion only once the earliest mag-in has passed on its clock, less 600 ms slack. (combat-logic.js · takeReload)
+- Spawn, new round and Deathmatch respawn refill every carried gun. (combat-logic.js · refillAll)
+- Practice: infinite magazine and / or infinite reserve (9.3). (combat-logic.js · takeShots)
+
+### 5.9 Switching, deploy and inspect
+
+- No shot, slash or throw until the deploy time ends (5.3). (weapons.js · DRAW_MS)
+- Switching resets the aim state (penalty, spray index, aim punch, R8 hammer / fan), unscopes,
+  and cancels inspect, a knife swing, a re-scope, a half-pulled grenade (pin back, nothing thrown) and a reload (a seated magazine is kept). (weapons.js · equip, resetAim)
+- After a grenade throw (450 ms), another of the same kind is drawn if you have one, else your previous weapon, else your best. (weapons.js · fallback)
+- Inspect (F) has no gameplay effect. Any action cuts it. (weapons.js · inspectPress)
+
+### 5.10 Knife
+
+- Every knife skin is the same weapon; the choice is only a look. [CS2: identical vdata] (gd-knives.js)
+
+| Attack | Front | Chained (within 400 ms of the last attack's end) | Backstab | Cycle | Reach |
+|---|---|---|---|---|---|
+| Light (left) | 40 | 25 | 90 | 400 ms | 64 HU |
+| Heavy (right) | 65 | — | 180 | 1000 ms | 48 HU |
+
+(weapons-data.js · KNIFE)
+
+- Each attack locks both buttons for its cycle. (weapons.js · attack)
+- Fixed damage: no head multiplier, no falloff. Zone is head or chest only. Armor applies with ap 0.85
+  (chest always covered with a vest; head only with a helmet). A 40 slash into a vest = 34; a 180 backstab into a vest = 153. (combat-logic.js · combatApply)
+- Backstab: attacker within 61.6° behind the victim's facing (dot > 0.475). (weapons-data.js · KNIFE.backDot)
+- Client reach: along the aim; if nothing is on the line, the body nearest the crosshair within 16 HU of the line, never round a wall.
+  The hit is decided the moment you click. (weapons.js · knifeHit)
+- Host check: horizontal distance ≤ reach + hull + 3.5 u (light ≈ 103 HU, heavy ≈ 87 HU);
+  target ahead within ~70° (dot > 0.34), anything ahead within 6 u; no wall between the chests;
+  attacks of one kind no faster than 0.6 × cycle ("Too fast"). (combat-logic.js · knifeCheck)
+- Knife: kill reward $1,500, deploy 1000 ms, run speed 250 HU/s, tag 0.3 / 0.3, cannot be dropped.
+- The knife breaks glass and breakables (40 slash, 65 stab). (weapons.js · knifeHit)
+
+### 5.11 Zeus x27
+
+- $200, kill reward $100, one per player ("You already have a Zeus x27"), slot 3 (press 3 with the knife out). (weapons-data.js · ZEUS)
+- 500 damage, armor ratio 2: armor takes nothing and is not worn, so any hit kills. Range 120 HU; nothing past it.
+  Penetration 0: no wallbangs. Host range gate: reach × 1.15 + 4 u. (weapons-data.js · CS2.zeus; combat-logic.js · combatApply)
+- One charge. After firing it stays with you and recharges 30 s later on the host's clock (about 75% sure of 30 s).
+  It recharges only for a living holder. A dry click never restarts the timer. Not charged: a "not ready" sound instead of a shot. (weapons-data.js · rechargeMs; combat-logic.js · combatTick)
+- A Zeus spent up to 2000 ms before its hit arrives still counts for that hit. (combat-logic.js · ZEUS_HIT_MS)
+- It can be dropped with its charge or remaining recharge time. A fired Zeus cannot be refunded. (arena-logic.js · drop, refund)
+- Accuracy: stand 0.06, crouch 0.05, spread 0. Run speed 230 HU/s. Deploy 1000 ms.
+
+### 5.12 Glass and breakables
+
+- A bullet crossing glass, a vent grate or a breakable breaks it (damage = gun damage × pellets). (weapons.js · fire)
+- Breakables take 1–500 per hit and break at their health; glass breaks on any hit. (arena-logic.js · 'break')
+- Doors never break (bullets or HE). (gd-doors.js · DOOR_BREAKS)
+
+### 5.13 Bots' guns (host)
+
+- Bots do not trace bullets. Each shot hits with probability
+  clamp(skill × aim × (1 − distance / (legacy range × 1.3)) × (0.3 for a shotgun beyond 40 u), 5%, 90%). (arena-logic.js · bot fire)
+- Hit zone: head with the difficulty's share (easy 3%, normal 6%, hard 12%), then chest up to 55%, stomach up to 80%, legs the rest.
+  Damage uses hitDamage with horizontal distance. (arena-logic.js · DIFFICULTY)
+- Shotgun hits land 1 + floor(random × pellets × 0.6) pellets in one zone, armor applied once. (arena-logic.js)
+- Bots need a clear line of sight (smoke included), so they never wallbang. Their bullets break glass on the line. (arena-logic.js · sees, shotGlass)
+- Bots fire only within 0.12 rad of the target, after react + (1 − skill) × 300 ms, and no faster than cycle × 1.6 (automatic) or × 1.1 (others).
+  They stop to reload and cannot fire while flash-blinded. (arena-logic.js · bot fire)
+- Bots pick up a better gun they walk over (an AK-47, M4A4 or AWP within 4 u on their floor instead of anything else); the old one drops there. (arena-logic.js · BOT_UPGRADE)
+- With no reserve, a bot falls back to its side's pistol. (arena-logic.js · botReload)
+
+---
+
+## 6. Grenades
+
+The host flies every grenade. Clients fly copies with the same stepper.
+
+### 6.1 Grenade table
+
+| Grenade | Price | Side | Key | Goes off | Effect lasts | Main numbers |
+|---|---|---|---|---|---|---|
+| HE Grenade | $300 | both | 6 | 1.625 s after spawn (64 Hz step 104) | — | 99 damage, 350 HU radius, ap 0.6 |
+| Flashbang | $200 | both | 7 | 1.625 s after spawn (step 104) | up to 4.87 s white-out | reach 2000 HU |
+| Smoke Grenade | $300 | both | 8 | at rest and ≥ 1.5 s old; at most 12 s in the air; at once in lit fire | 18 s cloud (last 3 s fade) | 164 HU ground radius |
+| Decoy Grenade | $50 | both | 9 | like the smoke | 15 s of fake shots, then a pop | pop ≤ 5 HP within 64 HU |
+| Molotov | $400 | T | 0 | first floor hit at ≤ 30° slope; else after 2 s in the air | each flame 7 s | 16 flames, 40 HP/s, ap 0.9 |
+| Incendiary | $500 | CT | 0 | like the Molotov | each flame 7 s | same fire, ap 0.7375, slows to 0.8 |
+
+(arena-nades.js · NADES, DECOY, INFERNO, FIRE, FIRE_AP, FIRE_FLINCH, goesOff, thinkStep; weapons-data.js · GRENADES)
+
+- Every grenade: kill reward $300, deploy 1000 ms, carry speed 245 HU/s, no reload, no skins. [CS2] (weapons-data.js · GRENADES)
+
+### 6.2 Buying and carrying
+
+- At most 4 grenades: up to 2 flashbangs and 1 of each other kind. [CS2 ammo_grenade_limit_total 4, _flashbang 2] (weapons-data.js · NADE_MAX, FLASH_MAX)
+- One fire grenade at a time: Molotov and Incendiary share a slot. [CS2] (weapons-data.js · FIRE_NADES)
+- Refusals: "You carry four grenades already", "Two flashbangs at most", "You already have a …",
+  "One fire grenade at a time (Molotov or Incendiary)". (weapons-data.js · nadeRefusal)
+- Defuse: only your side's fire grenade; normal buy rules; dead players cannot buy. (weapons-data.js · nadeSideRefusal; arena-logic.js · buy-nade)
+- Deathmatch: free, no side or zone check; only the carry limits apply. (arena-logic.js · buy-nade)
+- A slot key selects exactly that grenade. Key 4 cycles HE → flash → smoke → decoy → fire from the one in hand; two flashbangs are one stop. (weapons-data.js · nadeInSlot, nextNade)
+- Pressing a key for a grenade you lack shows "No … · B to buy some". (lab.js)
+
+### 6.3 Death and rounds
+
+- On death a player drops one grenade: the one in hand, else the first of Molotov, Incendiary, Smoke, HE, Flash, Decoy.
+  [CS2 mp_death_drop_grenade 2; order GD] The rest are deleted. (arena-logic.js · death drop)
+- A grenade in the air when its thrower dies keeps flying and goes off normally. (arena-nades.js · nadesTick)
+- Survivors keep grenades into the next round; the dead start with none. Halftime and overtime clear everyone's loadout, grenades included. (arena-defuse.js · newRound)
+- Every round start removes all grenades in flight, smokes, fires and decoys, and dropped grenades. (arena-defuse.js · newRound)
+- A practice round's end removes all grenades. (arena-logic.js · practice round)
+- A pause freezes every grenade: fuses, smoke and fire timers, HE holes, decoy shots and burn ramps move on by the pause length. (arena-nades.js · holdNades)
+- Bots never buy, carry or throw grenades. (arena-logic.js)
+
+### 6.4 Pulling the pin and strength
+
+- The pin takes 350 ms, counted from the end of the 1000 ms draw: the earliest throw is 1.35 s after selecting. (weapons-data.js · THROW.primeMs)
+- Letting go before the pin is out queues the throw for the moment it is out. (weapons.js · nadeButton)
+- Strength 0–1 [CS:GO SDK m_flThrowStrength]: a Mouse1 pin starts at 1, a Mouse2 pin at 0. (weapons.js · pullPin)
+- While the pin is out and a button is held, strength moves toward 0.5 + 0.5 × M1 − 0.5 × M2
+  (M1 only → 1, M2 only → 0, both → 0.5) at 1.3 per second. From medium to full takes 0.38 s. [CS:GO SDK] (weapons.js · NADE_TRANSITION)
+- The throw happens only when both buttons are up, at the strength reached then. (weapons.js · nadeButton)
+- Below 0.5 the underhand animation is used. [GD threshold] (weapons.js · isUnder)
+- Switching weapons, opening a menu or leaving the window before release cancels the throw; you keep the grenade. (weapons.js · cancelNade)
+- No throw while dead, frozen or after the match. (lab.js · canFire)
+- Defusing: Mouse1 cannot pull a pin, and a held Mouse1 also blocks Mouse2; Mouse2 can pull a pin; a pin already out throws normally;
+  throwing never ends the defuse; a Mouse1 still held when the defuse ends pulls the pin then. [CS:GO SDK] (weapons.js · nadeButton)
+- The release time is the input event's own timestamp, and the look is the raw view (no recoil or smoothing). (weapons.js · releaseAt)
+
+### 6.5 Release, jump-throw and throw delay
+
+- The release state comes from the movement simulation (the 128 Hz tick containing the release, blended by the sub-tick fraction),
+  not the drawn camera. Vertical speed is 0 on the ground. (arena-move.js · resolveThrow)
+- Throw eye height: 64.0626 HU standing, 46.045 HU crouched, linear between. (arena-nades.js · throwEye)
+- Jump-throw: a release from 7/64 s (109 ms) before the jump press to 12.2/64 s (190.6 ms) after it is a jump-throw (nearest take-off wins). [WEB]
+  (A 7.6/64 constant is declared, but the window uses 7/64.) (arena-move.js · JT_WIN, JT_POST)
+- A jump-throw uses the take-off state, then CS2's latch: the pose 0.1 s after the jump under 800 HU/s² gravity,
+  with the upward speed reduced by 3.125 HU/s (not for a crouched jump-throw). [WEB, checked on 66 public flashes] (arena-nades.js · cs2Release, JT_LATCH)
+- A release more than 0.6 ticks before the jump (inside the window) is sent 7/64 + 0.1 s after the release. [WEB] (arena-move.js · resolveThrow)
+- A release 7.6–13.4 ticks before a jump stays a plain ground throw. (arena-move.js)
+- The bindable "Jump-throw" action presses jump and releases at the same moment, so it is always a jump-throw. (input.js · a-jumpthrow)
+- Throw delay: the grenade is made 7/64 s (≈ 109 ms) after the release, from where you are then
+  (on the ground moved on at your speed with no friction; in the air in free fall).
+  The body stops 16 HU short of a wall, the head at a ceiling, the feet on a floor. (arena-nades.js · THROW_DELAY)
+- The client sends the throw at release + 109 ms so the host's arrival time is the spawn time. (arena-ui.js · throwNade)
+
+### 6.6 Host acceptance
+
+- Refused if you are dead, have none of that kind, or it is freeze, warmup, paused, lobby or after the match ("You can't throw now"),
+  or if any number is not finite ("Bad throw"). (arena-nades.js · throwNade; arena-logic.js)
+- The host trusts the eye position and velocity you send (LAN trust). (arena-nades.js · throwNade)
+- One grenade of that kind leaves your loadout per throw. (arena-nades.js · throwNade)
+- Practice: infinite grenades keeps the thrown one; sv_rethrow_last_grenade throws your last one again. (arena-nades.js)
+- A decoy copies your primary, else pistol, else your side's default pistol. (arena-nades.js · g.gun)
+- The flight clock starts when the throw arrives at the host. (arena-nades.js · g.at)
+
+### 6.7 Launch
+
+- Aim pitch: level aim throws 10° up; looking down is scaled by 100/90, looking up by 80/90 (straight up and down stay straight). [Source] (arena-nades.js · launch)
+- Speed = 675 HU/s × (0.7 × strength + 0.3): long 675, medium 438.75, short 202.5 HU/s. [CS2 m_flThrowVelocity 750 × 0.9] (arena-nades.js · THROW)
+- 1.25 × your velocity at the throw moment is added, with no cap. [Source] (arena-nades.js · launch)
+- Spawn point: from the eye, lowered by 12 − 12 × strength HU (long 0, medium 6, short 12),
+  then 22 HU along the throw minus 6 HU (16 HU out in the open). [WEB; Source 22 HU] (arena-nades.js · throwStart)
+- A wall, ceiling, railing, shut door, crate or pane in that path makes it start short of it, never inside or behind a wall. (arena-nades.js · throwStart, backOff)
+
+### 6.8 Flight
+
+- Fixed 64 Hz steps; each grenade has its own clock. (arena-nades.js · NADE_HZ)
+- Gravity 320 HU/s² (800 × 0.4). Max speed 3500 HU/s. [Source] (arena-nades.js · GRAVITY, MAX_V)
+- Sub-steps of at most ≈ 1.82 HU, swept against CS2's triangles, so nothing tunnels through. (arena-nades.js · SUB)
+- The grenade is a ball of radius ≈ 2.27 HU with corners answered like Source's box. (arena-nades.js · R, boxWayOut)
+- Bounce: reflect × 0.45. [Source] One full reflection per 1/128 s half-tick. [WEB] (arena-nades.js · BOUNCE)
+- Off a player: × 0.135 (0.45 × 0.3), and it never rests on a player.
+  Player box for this: 16 HU half-width, 72 HU tall (lower when crouched). (arena-nades.js · PLAYER_BOUNCE, BODY_R, BODY_H)
+- A grenade never hits its own thrower. [Source] (arena-nades.js · bodyHit)
+- Floor padding: on a floor, a bounce faster than ≈ 310 HU/s leaving within 60° of straight up is slowed again by (1.5 − cos). [CS:GO SDK] (arena-nades.js · PAD_V2)
+- Rest: a bounce slower than 20 HU/s stops it; it rests on anything pointing up more than 0.1; on a wall it just drops. [WEB] (arena-nades.js · NADE_STOP, REST_NY)
+- A resting grenade falls again if its floor goes (a door opens, a crate breaks). (arena-nades.js · stepNade)
+- Glass: the grenade breaks it for everyone and keeps 0.4 of its speed [Source]; CS2 window props let it through at full speed. (arena-nades.js · GLASS_KEEP)
+- Physics props: bounce at 0.45, can rest on them, and are pushed. (arena-nades.js · propHit)
+- Water halves the vertical speed on entry; a grenade can rest on a pool bed. [CS:GO SDK] (arena-nades.js · stepNade)
+- 64 HU below the map's lowest triangle the grenade is removed. In the air over 20 s: removed. (arena-nades.js · VOID_DEPTH, AIR_MAX)
+- CS2 maps: grenades hit the map's grenade mesh (grenade clips yes, player-only clips no), shut doors, crates and panes.
+  Railings and grenade-excluded meshes let grenades through only on maps re-imported with CS2's collision data. (arena-nades.js · meshHit)
+- The practice trajectory preview uses the same steps as the host (up to 4 s). (arena-nades.js · simThrow)
+
+### 6.9 HE grenade
+
+- Goes off on 64 Hz step 104: 1.625 s after spawn, ≈ 1.734 s after release.
+  [CS:GO 0.2 s think; step measured on CS2 flashes, applied to HE by analogy] (arena-nades.js · thinkStep)
+- Damage to each living body: round(99 × exp(−d² / (2σ²)) × seen), σ = 350/3 ≈ 116.7 HU,
+  d = 3D distance from 1 HU above the grenade to the chest point; 0 beyond 350 HU. [CS:GO RadiusDamage] (arena-nades.js · heDamage)
+- Chest point = feet + 5 u (≈ 32.5 HU) on a standing hull, lower when crouched. [GD] (arena-nades.js · heDamage)
+- "Seen": chest 0.4, head (1 HU under the hull's top) 0.2, feet 0.2, and two side points 16 HU left and right of the chest 0.1 each; each counts only with a clear line
+  (walls, floors, shut doors, crates, panes block). [CS:GO GetAmountOfEntityVisible] (arena-nades.js · blastClear)
+- Armor: a chest hit with ap 0.6 [CS2 armor ratio 1.2]; at least 1 HP. Helmet irrelevant. (arena-nades.js · NADES.he.ap)
+- Breakables within 350 HU take damage × (1 − d/r)^1.3, with no line-of-sight check; glass breaks; doors never. (arena-logic.js · blastMovers)
+- An HE in or next to a smoke opens a hole (6.11). The victim's damage indicator points to the blast.
+- HE and fire damage count as "utility damage" (not against teammates). (combat-logic.js · hurt)
+
+### 6.10 Flashbang
+
+- Pops on step 104 (1.625 s after spawn). [CS2, measured: median 0.9 HU] (arena-nades.js · thinkStep)
+- Nothing beyond 2000 HU. (arena-nades.js · NADES.flash.radius)
+- Light reaching the eye: 1 if the line flash → eye is clear; otherwise 1/6 for each of three bounce points
+  (50 HU above the flash; 75 HU to each side, 10 HU up) that can see the eye. [CS:GO PercentageOfFlashForPlayer] (arena-nades.js · flashReach)
+- Blocked by CS2 surfaces that block sight (not grenade clips, fences, grates or glass), shut doors, crates, and dense smoke. Never by bodies. (arena-nades.js · lightTo)
+- Distance fall-off: 1 − (d / 2000)^1.4. [GD calibration; CS:GO is linear] (arena-nades.js · FLASH.fall)
+- Facing (cosine between your view and the flash): ≥ 0.6 (within ~53°) × 1; ≥ 0.3 (~73°) × 0.7; ≥ −0.2 (~101°) × 0.4;
+  behind × 0.2 and peak whiteness 200/255. [CS:GO figures] (arena-nades.js · FLASH.tiers)
+- White-out duration = 4870 ms × light × fall-off × facing. 4.87 s is a point-blank flash in the face. [GD, measured by players] (arena-nades.js · FLASH.max)
+- Screen fully white while more than 3 s is left, then fades as (left / 3 s)². Under 3 s never goes fully white. [CS:GO] (arena-nades.js · FLASH.sure)
+- Two flashes stack: the stronger peak and the later end are kept. (arena-nades.js · stackFlash)
+- Everyone in reach is flashed: enemies, teammates and the thrower. (arena-nades.js · nadesTick)
+- Humans: blindness is worked out on each client from its own camera. It whites the screen but does not stop you shooting. (arena-nades-view.js · effect)
+- Those whited out: the living, and spectators watching a player in first person. (lab.js · flashable)
+- Bots: the host runs the same model at the bot's eye. A blinded bot cannot shoot for about the white-out time; a weaker flash never shortens it. (arena-nades.js · blindUntil)
+- Stats: an enemy whited out ≥ 1.96 s counts as "flashed" for the thrower. No flash assists. (arena-nades.js · nadesTick)
+- A kill by a blinded shooter (flash over 0.5) gets the "blind" mark. (combat-logic.js · how.blind)
+
+### 6.11 Smoke grenade
+
+- Goes off at rest (or nearly still for 0.2 s) and at least 1.5 s old; at most 12 s in the air; at once if it flies into lit fire. [GD timing] (arena-nades.js · goesOff)
+- With no surface under it when it pops, it is removed. (arena-nades.js · nadesTick)
+- The cloud lasts 18 s: grows over 1.8 s (radius 35% → 100%) and thins over the last 3 s. (arena-nades.js · SMOKE.grow, fade)
+- Size: 164 HU ground radius [GD, the owner's choice]. CS2's cloud is 144 HU round and about 150 HU high;
+  GD's has 30% more ground area (164² ≈ 1.3 × 144²) and is 30% taller.
+  On a map it is a flood fill of ~19.5 HU cells, about 1931 cells, path length at most ≈ 279 HU, up to ≈ 253 HU high. (arena-nades.js · fillSmoke)
+- The fill spreads nearest-first through open air, never through walls or diagonally past a corner.
+  Up steps cost 1, down steps 0.15, steps across a floor 2+ cells below the canister 0.7 (pooling). [GD] (arena-nades.js · flood)
+- It pours over ledges, out of windows and down stairs, up to 16 cells (≈ 312 HU) below the canister, only onto a floor. (arena-nades.js · VOX_DROP)
+- It passes player clips and fences, not walls. Doors and panes count as they were at the pop. (arena-nades.js · fillSmoke)
+- Sight is blocked when under 2% of light gets through: ≈ 23 HU of full-density smoke. Overlapping clouds add. [GD constant, by eye] (arena-nades.js · SMOKE.k, smokeBlocks)
+- The edge is lumpy (seeded noise, the same on every computer); the dense core is always solid. (arena-nades.js · smokeNoise)
+- A player is hidden only if head, chest and knee lines are all blocked. (arena-nades.js · smokeHides)
+- Smoke hides player models, blocks radar spotting, blocks bots' sight and blocks flashes. (arena-nades.js; gd-radar.js; arena-logic.js · sees)
+- Bullets pass through smoke at full damage; the kill gets the "smoke" mark. (combat-logic.js · how.smoke)
+- Each shot through smoke clears a tube ≈ 8.4 HU in radius along up to 400 u (2600 HU), open 250 ms, closing over 900 ms; the newest 6 count. [GD, by eye] (arena-nades.js · TUNNEL)
+- An HE whose blast reaches the smoke opens a hole of radius 217 HU: opens over 150 ms, stays 1100 ms, closes over 750 ms (~2 s).
+  A blast in the middle clears the whole cloud for that time. (arena-nades.js · SMOKE.holeR, blastHole)
+
+### 6.12 Molotov and Incendiary
+
+- Bursts on the first floor hit within 30° of level; steeper surfaces bounce it on. [CS:GO molotov_maxdetonateslope 30] (arena-nades.js · FIRE_SLOPE_NY)
+- Not burst by 2 s: it goes off in the air. More than 128 HU above the ground (or over nothing): no fire. Else fire on the ground below. (arena-nades.js · airburst)
+- A Molotov breaking where smoke is dense (> 0.35) fizzles: no fire. (arena-nades.js · smokedAt)
+- Flames: up to 16. Each new flame 42 HU from a parent, never more than 150 HU from the first, never within 21 HU of another on a similar height.
+  [CS:GO cvars, unverified for CS2] (arena-nades.js · INFERNO)
+- Spread timing: first try after 20 ms, each gap × 1.1, at most 500 ms; a flame spawns children for 3 s; failed tries retry 3 times. [CS:GO; retries GD]
+  On open ground all 16 flames appear within 0.6–0.9 s, spread 105–145 HU. (arena-nades.js · INFERNO.first)
+- Direction: random, or with chance min(0.8, 0.003 × burst speed × 0.8^generation) within ±45° of the grenade's direction. [CS:GO cvars] (arena-nades.js · velFactor)
+- A child flame lands up to 20 HU above or 32 HU below its parent, and only with nothing (wall, door frame, shut door) between them. (arena-nades.js · INFERNO.up, down)
+- The spread is seeded and identical on host and clients. (arena-nades.js · seedOf)
+- Each flame burns 7 s from its own start; the fire ends with its last flame. [CS2 particle 7.0 s] (arena-nades.js · INFERNO.life)
+- Flame box: 60 HU wide, 80 HU tall. [CS2] (arena-nades.js · INFERNO.half)
+- You burn when your 32 HU body box overlaps a lit flame box and your feet are between the flame floor − 72 HU and + 80 HU. (arena-nades.js · inFire)
+- Damage: a hit every 200 ms, 1 HP then +1 per hit up to 8 (40 HP/s). Out of the fire 600 ms or more: back to 1.
+  Two fires both burn. [40/s CS2; ramp and beat GD] (arena-nades.js · FIRE)
+- Armor: ap 0.9 (Molotov) / 0.7375 (Incendiary); at least 1 HP; the vest wears by half the stopped damage, rounded up. [CS2] (arena-nades.js · FIRE_AP)
+- The thrower burns at full damage; teammates × 0.85 (0 with friendly fire off). (arena-defuse.js · defuseDamage)
+- Slow: Molotov none, Incendiary 0.8. (arena-nades.js · FIRE_FLINCH)
+- Smoke puts fire out: a smoke popping in the fire puts out every flame within ≈ 57 HU across and 39 HU up;
+  then every 200 ms each flame under dense smoke goes out; flames due within 300 ms inside smoke, or whose parent is out, never light.
+  An out fire never re-lights. (arena-nades.js · smotherFlames)
+- Water does not put fire out.
+- Bots avoid lit fire on their floor. (arena-logic.js · danger)
+
+### 6.13 Decoy
+
+- Goes off like a smoke. (arena-nades.js · goesOff)
+- Plays fake shots of the copied gun for 15 s (from 300 ms after it goes off to 200 ms before the end):
+  automatic guns in bursts of 3–6 at the gun's rate, others 1–3 shots 180–400 ms apart; 0.6–2.4 s between bursts. Seeded. [GD approximation] (arena-nades.js · decoyShots)
+- Within 1 s of each fake shot it shows as an enemy dot on the other side's radar. [GD] (arena-nades.js · decoyBlip)
+- End pop at 15 s: round(5 × (1 − d / 64 HU)) HP within 64 HU, clear line only, no armor. Teammates × 0.85. [GD] (arena-nades.js · DECOY)
+
+### 6.14 After it goes off
+
+- States are kept for: HE 1.2 s, flash 1.2 s, smoke 18 s, fire until its last flame, out 0.9 s, decoy 16 s, fizzle 0.6 s. (arena-nades.js · nadesTick)
+- The go-off time is the exact 64 Hz step, not the host tick that saw it. (arena-nades.js · firedAt)
+
+---
+
+## 7. Bomb, plant and defuse
+
+### 7.1 The carrier
+
+- One bomb per round, given at each new round to a random T (players and bots). No Ts → no carrier. (arena-defuse.js · newRound)
+- During the freeze, if nobody carries it and no C4 is on the ground, a random T gets it.
+  A bomb dropped during the freeze stays on the ground and is not re-issued. (arena-defuse.js · defuseTick)
+- The C4: own slot (key 5), price $0, kill reward $0, deploy 1233 ms, carry speed 250 HU/s, no damage as a weapon. (weapons-data.js · C4)
+- Only Ts can carry it ("Only Terrorists carry the bomb"). (arena-logic.js · pickup)
+- A carrier who changes side drops it where they stand, quietly. A queued side change that reaches the carrier at the next round clears the carrier. (arena-logic.js · applyTeam; arena-defuse.js · newRound)
+- A bot removed mid-round while carrying drops it where it stood (live phase). (arena-logic.js · removeBot)
+- A carrier missing from the room for 3 s [GD grace] loses it: in a live round it goes to the last spot a T held it on a floor (else the T spawn);
+  in the freeze it goes to another T. (arena-logic.js · bombKeep BOMB_GONE)
+- Taking over a bot that carries the bomb moves it to you; giving the bot back returns it. (arena-defuse.js · takeover)
+- Others see the C4 on the carrier's back unless it is in his hands. (gd-c4-back.js)
+
+### 7.2 Planting
+
+| Value | GD |
+|---|---|
+| Plant time | 3.2 s |
+| Bomb timer | 40 s |
+| Planter reward | +$300 |
+| Move allowance, first 500 ms | 8 u (≈ 52 HU) from either start point [GD] |
+| Move allowance, after 500 ms | 5 u (≈ 32.5 HU) from the start [GD] |
+
+(arena-defuse.js · DEFUSE, ACT_TOL)
+
+- Only the carrier ("You don't have the bomb"), only in a live round ("Not now"). (arena-defuse.js · defuseApply)
+- You must be in site A or B when you start ("Plant on site A or B").
+  On the CS2 Defuse maps the site is the nav column marked SITE whose place name is BombsiteA / BombsiteB, on the floor nearest your feet within 48 HU.
+  Maps without nav use circles. GD does not use func_bomb_target here. (arena-defuse.js · siteAt)
+- The site is checked only at the start; after that only the move allowance matters. (arena-defuse.js · defuseTick)
+- Hold Mouse1 with the C4 in hand; let go → "Stopped planting".
+  The client re-sends the press every 250 ms at most, so walking onto a site with the button held starts it. A second press never restarts the timer. (lab.js; arena-ui.js · holdSync)
+- The C4's 1233 ms deploy is not waited for: a plant can start on any Mouse1 with the C4 selected. (lab.js)
+- The client refuses a plant in the air ("You must be standing on the ground to plant the C4"), except on a ladder.
+  The host never checks the ground. [CS2 string] (lab.js; gd-bomb-rules.js · MSG.plantGround)
+- While planting: no moving or jumping (velocity zeroed), forced crouch, look free.
+  Switching away from the C4 ends the plant. No firing, no inspect. (lab.js · frozen; gd-bomb-rules.js · plantDuck)
+- The host cancels the plant when the planter's pose is gone, he dies, he no longer carries the bomb (e.g. dropped it), or he moves beyond the allowance. (arena-defuse.js · actMoved)
+- The client's start position is used if within 8 u of the host's copy; else the host's. The bomb lies where the planter stood and faces his yaw at completion. (arena-logic.js; arena-defuse.js)
+- Completion after 3.2 s while still live: bomb planted, timer 40 s, planter +$300 (to the bot if controlled), plant stat +1. (arena-defuse.js · defuseTick)
+- A plant not finished when the round clock hits 0 loses on time.
+- Bots: a T bot with the bomb plants the moment it stands in a site in a live round, even under fire, and holds still.
+  No ground or C4-in-hand check. T bots all go to this round's site (A or B at random; warmup A). (arena-logic.js · defuseBot; arena-defuse.js · tSite)
+- Sound: everyone but the planter hears the plant start at the planter (full to 104 HU, silent at 1102 HU), even for a fake.
+  The completion sound at the bomb reaches 299 HU. (arena-ui.js · bombActs)
+
+### 7.3 Planted bomb
+
+- It explodes 40 s after the plant. A pause stops it. (arena-defuse.js · DEFUSE.bombMs)
+- The round clock is replaced by a pulsing bomb icon: 0.8 s pulse above 20 s left, 0.5 s to 10 s, 0.3 s in the last 10 s.
+  The time-out no longer applies. (gd-hud.js)
+- Beeps: one at the plant, then each next after max(0.15, 0.1 + 0.9 × time left / 40 s) s:
+  1.0 s at the plant, 0.775 s at 30 s left, 0.55 at 20, 0.325 at 10, 0.15 s from 2.2 s before the end.
+  [CS:GO rule, unverified for CS2] (arena-defuse.js · C4_BEEP, beepGapMs)
+- Last 10 s: the 10-second beep and "10 seconds" sound. 1 s before the blast: the trip and warning sounds. [CS:GO from memory, unverified] (arena-defuse.js · C4_END)
+- Banner: "The bomb has been planted / 40 seconds till detonation". [CS2 strings] (gd-hud-alerts.js)
+- While planted, your health bar shows in pulsing red the HP the blast would take at your spot with your armor. [CS2 ExpectedBombHealthBar; pulse thresholds GD] (gd-c4-preview.js)
+
+### 7.4 Explosion
+
+- At the bomb timer, the round ends at once as a T win ("bomb"), even if every T is dead. (arena-defuse.js · defuseTick)
+- If all Ts die after the plant, the round goes on: the CTs must defuse or the bomb explodes.
+- If all CTs die after the plant, the round ends as a T elimination win ($3,250) and the bomb never explodes.
+
+Blast per map [CS2 info_map_parameters bombradius; range R = 3.5 × D, CS:GO SDK; σ = R/3]:
+
+| Map | Damage at the bomb (D) | Range R | Kills 100 HP, no armor, within | Kills 100 HP, 100 kevlar, within |
+|---|---|---|---|---|
+| Dust II | 700 | 2450 HU | 1613 HU | 1293 HU |
+| Mirage, Nuke, Ancient, Overpass | 650 | 2275 HU | 1469 HU | 1165 HU |
+| Inferno, Cache | 600 | 2100 HU | 1326 HU | 1038 HU |
+| Anubis | 450 | 1575 HU | 912 HU | 669 HU |
+| Other maps (GD's Freight Yard, Old Town) | 500 | 1750 HU | 1048 HU | 790 HU |
+
+(gd-c4-blast.js · C4_MAP_DMG, C4_DEFAULT_DMG, C4_RANGE_K)
+
+Damage at distance (no armor / kevlar):
+
+| Map | 0 HU | 250 | 500 | 1000 | 1500 | 2000 |
+|---|---|---|---|---|---|---|
+| Dust II | 700/500 | 668/468 | 580/380 | 331/165 | 130/65 | 35/17 |
+| Mirage / Nuke / Ancient / Overpass | 650/450 | 616/416 | 523/323 | 272/136 | 92/46 | 20/10 |
+| Inferno / Cache | 600/400 | 563/363 | 465/265 | 216/108 | 60/30 | 10/5 |
+| Anubis | 450/250 | 402/202 | 286/143 | 73/36 | 8/4 | 0/0 |
+| GD maps | 500/300 | 456/256 | 346/173 | 115/57 | 18/9 | 0/0 |
+
+- Damage = round(D × exp(−d² / (2σ²))), 0 beyond R. d = 3D distance from the bomb's floor point to the body's centre (feet + 36 HU). [CS:GO RadiusDamage] (gd-c4-blast.js · c4Raw)
+- Walls are ignored ("IGNORE THE WORLD"). [CS:GO SDK] (gd-c4-blast.js)
+- Armor: chest hit with ap 0.5. With kevlar: HP takes 50%, the vest loses half of what it stopped; if the vest runs out, HP takes raw − 2 × kevlar.
+  At least 1 HP. Helmet irrelevant. Dust II at 0 HU with 100 kevlar: 500 HP, −100 armor. [CS:GO SDK] (gd-c4-blast.js · C4_ARMOR)
+- Each living body (both teams, the planter too) is hurt once, when the blast wave reaches it: wave radius = 225 + 2100 × t HU. [CS2 particle]
+  1000 HU away → hurt ≈ 369 ms after the blast; 2450 HU → ≈ 1060 ms. Walking into range before the wave passes still catches you. (gd-c4-blast.js · waveRadius)
+- The bomb is "the world": no killer, no kill credit, no money, no damage tally or assist; full damage to teammates. (combat-logic.js · WORLD_BY)
+- Dropped items are pushed by the wave (through walls); map props once, 0.3 s in. Grenades on the ground are not set off. (gd-c4-blast-host.js · NADE_CHAIN off)
+- The C4 blast slows victims like an HE (0.3 / 0.1). (combat-logic.js · hitMarks)
+
+### 7.5 Defusing
+
+| Value | GD |
+|---|---|
+| Defuse time | 10 s, 5 s with a kit |
+| Max distance (start and keep) | 62 HU across (≈ 9.54 u) [CS:GO m_flMaxUseDistance] |
+| Start cone | bomb within ≈ 45.57° of the crosshair [CS:GO] |
+| Keep cone | within 60° (a 120° cone) [CS:GO] |
+| Aim point | bomb floor + 3 HU |
+| Line-of-sight test | only beyond 36 HU across; eye to 98% of the way to the aim point |
+| Height window (humans) | eye not below the bomb's floor; feet at most 12 u (≈ 78 HU) above it [GD] |
+| Host keep-test grace | 150 ms after the start [GD] |
+| Shots refused after | 120 ms of defusing [GD] |
+| Defuser reward | +$300 [CS:GO, unverified for CS2] |
+| Crouch speed | × 0.4 |
+| Fire delay after the defuse | 0 ms (GD follows pre-October-2025 CS2; live CS2 is 150 ms) |
+
+(gd-bomb-rules.js · DEFUSE_VIEW, defuseView, DEFUSE_FIRE_DELAY_MS; arena-defuse.js · DEFUSE, ACT_TOL)
+
+- CTs only, only while planted ("Nothing to defuse"), one defuser at a time ("Someone is already defusing"). (arena-defuse.js · defuseApply)
+- Press or hold E. The client starts a defuse only within 62 HU, inside the start cone, with line of sight; otherwise E does its normal use. (lab.js)
+- The client refuses a start in the air ("You must be on the ground to defuse the bomb"). The host does not check the ground. [CS2 string] (gd-bomb-rules.js · MSG.defuseGround)
+- Host start checks: distance and height ("Get closer to the bomb"), then cone and line of sight ("Look at the bomb"). (arena-defuse.js · defuseApply)
+- Once started you may look around: the bomb only has to stay in the 60° keep cone, within 62 HU, and in sight beyond 36 HU.
+  Standing on it looking down, any yaw passes. There is no turn-rate limit. (gd-bomb-rules.js)
+- The keep test runs on the client every frame and on the host every tick (from 150 ms in).
+  Failing it ends the defuse with a spark sound at the bomb. Letting go of E or dying never sparks. (arena-defuse.js · spark)
+- After a spark, if E is still held and you look back into the start cone, the defuse restarts from 0. After any other end you must press E again. (lab.js · defuseLookFrame)
+- Progress is never kept: every defuse starts from 0. (arena-defuse.js · defuseApply)
+- Cancelled (no spark) if your pose is gone, you die, or you move beyond the allowance (8 u / 5 u, as for planting). Damage does not cancel it. (arena-defuse.js · actMoved)
+- No walking or jumping while defusing. Crouch works at 0.4 × duck speed; the crouch-spam rule still applies. (lab.js · frozen; arena-move.js · DUCK.defuse)
+- Weapons while defusing: the gun stays up; scoping, reloading, switching and dropping work and do not stop the defuse.
+  The primary attack is refused: no shot, knife slash, Zeus, R8 fan, knife stab or inspect.
+  A held Mouse1 fires on the first frame after the defuse ends (on LAN after the host confirms, ~50 ms). (gd-bomb-rules.js · handsTied; weapons.js · busy)
+- The host refuses any hit from a player who has been defusing 120 ms or more ("You can't shoot while defusing"). Throws are never refused. (gd-bomb-rules.js · bombActRefusal)
+- Grenades while defusing: see 6.4.
+- Completion (10 s, or 5 s with a kit held at the start): CT win ("defuse"), defuser +$300 (to the bot if controlled), defuse stat +1. (arena-defuse.js · defuseTick)
+- A defuse that completes in the same tick as the timer wins for the CTs (up to ~50 ms of grace).
+- If the bomb would go off before the defuse can finish, the progress bar turns red (it still runs). (arena-ui.js · progBar)
+- The kit counts only if you have it at the start. (arena-defuse.js · defuseApply)
+- The client re-sends a held E every 250 ms at most while no defuse runs. (arena-ui.js · holdSync)
+- Bots: a CT bot heads to the bomb once planted. It defuses within 5 u (≈ 32.5 HU) across and with feet within 6 u (≈ 39 HU) of the bomb's floor,
+  if nobody else is — with no look or sight test. It holds still and does not shoot while defusing. (arena-logic.js · defuseBot)
+- Bot takeover is refused while the bot plants or defuses. (arena-defuse.js · takeover)
+
+### 7.6 Defuse kit
+
+- $400, CTs only ("Only CTs use a defuse kit"), one each ("You have a kit"); normal buy rules; refundable in buy time. (arena-defuse.js · PRICE.kit, 'buy-kit')
+- It halves the defuse: 10 s → 5 s. (arena-defuse.js · DEFUSE.kitMs)
+- It cannot be dropped with G; it leaves only when its owner dies. (arena-logic.js · drop)
+- On death it falls from the body: from 36 HU up, 200 HU/s along the facing and up to ±50 HU/s sideways (seeded). Bots' kits drop too. [CS:GO SDK] (arena-logic.js · dropKit)
+- A living CT without a kit takes a dropped one by walking over it or by E. Ts cannot.
+  It lies until the round ends (no 60 s timeout, never removed by the 24-item cap). CTs see dropped kits on the radar. (arena-logic.js)
+- The dead lose their kit at the next round; everyone loses it at halftime and each overtime block. (arena-defuse.js · newRound)
+- A CT bot without a kit takes one within 4 u on its floor. (arena-logic.js · defuseBot)
+
+### 7.7 Dropped bomb
+
+- G drops it only for the carrier ("You don't have the bomb") and only once the host has your pose ("Not in position yet · try again"); allowed in any phase.
+  It is tossed like a dropped gun and lands silently. Dropping during a plant cancels the plant. (arena-logic.js · drop)
+- On death it leaves the hands silently, with the body's velocity. [CS2 mp_death_drop_c4] (arena-logic.js)
+- Pickup: Ts only, only while nobody carries it.
+  The C4's touch box (its box grown 30 HU across and 15 HU upward) must meet the T's hull (32 × 32 HU, 72 HU tall, 54 crouched). [CS:GO SDK] (gd-bomb-pickup.js · BOMB_TOUCH, bombTouches)
+- Line of sight from the eye (or 6 u lower) to the bomb is needed. (gd-bomb-pickup.js · bombSees)
+- Nobody, the dropper included, can take it for 1 s after it leaves a hand [CS:GO SDK], nor before it has landed ("Just dropped"). (gd-bomb-pickup.js · bombReady)
+- Taken by walking over it or by E whenever the touch box touches (no aiming needed). "You have the bomb". (arena-logic.js · pickup)
+- A dropped bomb never expires and is never removed by the item cap; it lies until picked up or the round ends. (arena-logic.js · GROUND_MS)
+- Reset: a dropped bomb at rest goes back to the last place a T held it standing on a nav floor (else the first T spawn) if it lies in
+  a trigger_bomb_reset volume [CS2; only Cache has them: two ledges], or if no T could reach it from any nav floor (jump apex 57 HU) [GD]. (gd-bomb-pickup.js · inBombReset, bombReachable)
+- Bots fetch a loose bomb in a live round: the nearest living, uncontrolled T bot (re-chosen every 1 s) walks to it, then to the site.
+  After 20 s without reaching it, the next nearest tries. Any T bot touching it takes it. (arena-logic.js · fetchBomb)
+
+### 7.8 Bomb results and money
+
+| Outcome | Each winner | Each loser | Extra |
+|---|---|---|---|
+| Bomb explodes | T $3,500 | CT loss bonus | planter got $300 at the plant |
+| Defused | CT $3,500 | T loss bonus + $800 | defuser +$300 |
+| CTs eliminated after the plant | T $3,250 | CT loss bonus | bomb never explodes |
+| Time out, not planted | CT $3,250 | dead Ts: loss bonus; living Ts: $0 | — |
+| Ts eliminated before the plant | CT $3,250 | T loss bonus | — |
+
+(arena-defuse.js · WIN, LOSS, end)
+
+- MVP: the defuser for a defuse, the planter for an explosion. (arena-defuse.js · roundMvp)
+
+### 7.9 Who decides
+
+- The host decides every bomb rule: starts, timers, completion, cancel, spark, explosion, damage, pickup.
+  Clients only predict (freeze, crouch, ground message, cone test). (arena-defuse.js)
+
+---
+
+## 8. Dropping and picking up
+
+### 8.1 Dropping (G)
+
+- G drops the item in hand: primary, pistol, a grenade (one at a time), the Zeus (with its charge) or the bomb.
+  Never the knife ("You can't drop the knife") or the kit ("You can't drop the defuse kit"). The dead cannot drop. (arena-logic.js · 'drop')
+- A dropped gun keeps its rounds [magazine, reserve] and its owner (whose skin it shows) wherever it goes.
+  Anyone can pick it up. It refills to full only if it had no rounds. Bot-owned guns show no skin. (arena-logic.js · dropItem; skins.js · setOwner)
+- Dropping has no money effect; you can give guns to teammates.
+- The toss [CS:GO SDK CSWeaponDrop / VecCheckToss]: released 12 HU under the eye, aimed at a point 100 HU along the view from the body's centre,
+  apex at most 0.2 × the distance, gravity 800 HU/s². Looking level ≈ 191 HU/s forward and 179 HU/s up, landing ≈ 124 HU ahead after ≈ 0.65 s.
+  Your own velocity is added, clamped to 320 HU/s across, +320 up and −900 down. (gd-drop-phys.js · dropToss)
+- The toss starts from the host's copy of you, with your view and velocity. (arena-logic.js · tossOf)
+
+### 8.2 Flight and rest
+
+- The host flies each drop once as a rigid box (the CS2 world model's box; a grenade as a can), bouncing, sliding and tipping on surfaces, doors, breakables and other items.
+  Every client replays the same flight. (gd-drop-body.js)
+- Steps of 1/64 s in 6 sub-steps, at most 7 s. Restitution 0.19, friction 0.64 [CS2 surface values; pairing GD].
+  Spin from the hand ±100°/s [CS:GO SDK]. At rest under 0.35 u/s for 0.25 s [GD]. An impact over 25 HU/s makes a sound. (gd-drop-body.js · BODY)
+- A pane a drop flies through breaks for everyone. (arena-logic.js · tossFlight)
+- A dropped item lies tilted with stairs and slopes up to 35°, never with an end inside a wall; if needed it is moved 0.4–1.2 u to fit. (gd-drop-phys.js · restPlane)
+- In water a dropped item slows (speed decays 4/s) and sinks at most 60 HU/s to the bed. [GD] (gd-water.js · WATER_DRAG, SINK)
+- Bullets passing a lying item push it (it is no cover). Impulse per bullet: 2400 (7.62 / 5.56 / .50AE), 2800 (AWP), 2000 (9 mm / .357 / 5.7), 2100 (.45, USP-S), 600 per pellet;
+  speed change = impulse / mass. Masses [CS2]: rifles 4 kg, SG 553 / AUG 4.5, snipers 5, machine guns 6, shotguns 4, SMGs 3.5, pistols 3,
+  Desert Eagle / R8 / Dual Berettas 4, C4 4, Zeus 3, grenades 3. (gd-drop-knock.js)
+- HE blasts (350 HU, line of sight) and the C4 blast (through walls) push items with min(damage × 300, 30,000) × 0.85–1.15.
+  Caps 2000 HU/s and 30 rad/s; pushes under 5 HU/s are ignored. (gd-drop-knock.js)
+
+### 8.3 Picking up
+
+- Walking over: within 3.2 u (≈ 21 HU) across and 4 u (≈ 26 HU) up or down, once landed (at least 300 ms after the drop),
+  not your own drop for 1.5 s, and only into an empty slot. An occupied slot is never swapped by walking. (arena-logic.js · walk-over)
+- Grenades follow the carry limits; one Zeus at most; the kit for a CT without one; the bomb for a T when nobody carries it (by its touch box, 7.7).
+- E (use) [CS2 +use]: reach 80 HU from the eye [CS:GO PLAYER_USE_RADIUS] + 2.5 u network slack (+2 u for an item in the air).
+  The item you aim at wins (its size seen from you + 0.12 rad slack), not the nearest.
+  E can catch an item in flight. Not your own drop for 1 s. A clear line is needed ("Behind a wall").
+  Into an occupied slot E swaps: the old gun is tossed with its rounds. (gd-use.js · USE_R, useAim)
+- The host uses your view direction if within 50° of turn and 45° of pitch of its copy, else its own. (gd-use.js)
+- Older request form (no aim): the nearest item within 9 u, with a clear line. (arena-logic.js · PICK_R)
+- B-menu Dropped Weapons strip (Defuse): while you may buy, a landed item lying in your side's buy zone can be swapped in from anywhere in the spawn. (gd-ground-strip.js; arena-logic.js · menuReach)
+- Two claims race safely: the second gets "Already taken". (arena-logic.js · 'pickup')
+
+### 8.4 Death drops (Defuse only)
+
+- A dead player drops: the primary (else the pistol) with its rounds; one grenade (6.3); the Zeus with its charge [CS2 mp_death_drop_taser 1];
+  the bomb; the kit. Everything else (the other pistol, other grenades, armor) is gone. (arena-logic.js · death drops)
+- Death drops leave the hands with only the body's motion [CS:GO SDK]; several items spread 40 HU/s to alternating sides [GD]. The C4 is tossed like a G drop.
+- A dead bot drops its gun and its kit.
+- Deathmatch and Practice: nothing drops on death.
+- A player who leaves drops only the C4 (after 3 s), not their guns.
+
+### 8.5 Ground limits
+
+- At most 24 items on the ground; beyond that the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX)
+- An item vanishes 60 s after it was dropped or last knocked, except the C4 and kits. (arena-logic.js · GROUND_MS)
+- In Defuse every dropped item, the C4 and kits included, is cleared at each new round. (arena-defuse.js · newRound)
+- A refunded gun brings back the gun it replaced only if that gun is still on the ground. (arena-logic.js · refund)
+
+### 8.6 Physics props
+
+- CS2 maps' loose props (prop_physics / prop_physics_multiplayer: pots, cans, bottles, buckets, crates, stools) are simulated by the host alone,
+  in fixed 1/64 s steps with gravity 800 HU/s²; clients draw them about 109 ms (7 steps) behind the host. Every new round puts every prop back, whole. (gd-props.js · PROP_HZ, PROP_INTERP)
+- They never block players: a living player's or bot's body standing in a prop pushes it out of the way. Dead bodies push nothing. (gd-props.js)
+- Pushes (kg·in/s; speed change = impulse / mass) [CS:GO SDK values, from memory, not in CS2's files]:
+  a bullet 2400 along its own line (a shotgun pellet 600), up to the gun's range; a knife swing 24,000;
+  an HE blast min(base damage × 300, 30,000) × 0.85–1.15 (seeded) away from the blast, the same for every prop in its radius;
+  a grenade in flight 0.4 kg × 1.45 × its speed into the prop [GD], and the grenade bounces off at 0.45.
+  Caps: 2000 HU/s and 30 rad/s. (gd-props.js · BULLET_J, PELLET_J, KNIFE_J, BLAST_J_PER_DMG, BLAST_J_MAX, NADE_KG)
+- Mass, bounce and friction come from CS2's model data when imported (else GD's 0.0018 kg/HU³ from the box);
+  surfaces combine with the world's default (bounce 0.25, friction 0.8) as a product [GD]. Tall props tip over toward the knock. (gd-props.js)
+- Breakable props (health > 0 in CS2's prop data) take a bullet's damage at range, the knife's, an HE's and 10 from a grenade striking them, and break at 0.
+  Without the imported data, one hit breaks pots and bottles. A grenade through a broken prop flies on at 0.4 × its speed. (gd-props.js · NADE_DMG, NADE_THROUGH)
+- At most 24 props move at once per map; a knock on a sleeping prop beyond that is refused (a pot still breaks). (gd-props.js · MAX_AWAKE)
+- The C4 blast pushes map props once, 0.3 s in (7.4).
+
+---
+
+## 9. Game modes, LAN and bots
+
+### 9.1 Starting a game
+
+- Modes: Deathmatch, Defuse (T vs CT with the bomb) and Practice (any map, helpers). "Casual" is only a Defuse rules preset. (gd-menu.js)
+- Match form defaults: (gd-menu.js · startArena)
+
+| Field | Values | Default |
+|---|---|---|
+| Name | up to 20 letters, digits, space, _ or - | last used, else "Player" |
+| Mode | Deathmatch / Defuse / Practice | Deathmatch |
+| Bots | 0, 1, 2, 3, 4, 5, 7, 9, 11 | 5 |
+| Bot difficulty | Easy / Normal / Hard | Normal |
+| Warmup | 0–600 s, step 5 | 120 s |
+| Freeze time | 0–15 s | 15 s |
+| LAN passcode (desktop host) | 4–12 letters or digits | the room's saved code |
+| Practice bots | Stand still / Move, don't shoot / Fight back | Stand still |
+| Practice options | Infinite ammo, Show bullet impacts, Show grenade paths | all on |
+
+- Play solo (you and bots), Host LAN game (only on the computer running the room), Join LAN game. (gd-menu.js)
+- The host clamps the start: bots 0–11, warmup 0–600 s (only with a lobby), freeze 0–15 s, difficulty easy / normal / hard.
+  A map of the wrong kind is refused ("… is not a Defuse map") except in Practice. A map the room has no file for is refused.
+  No map given: Dust II for Defuse, Freight Yard for Deathmatch. A refused start leaves the old game running. (arena-logic.js · startArena)
+
+| Mode | Maps |
+|---|---|
+| Deathmatch | Freight Yard (260 × 260 u), Old Town (240 × 240 u) |
+| Defuse | Dust II, Mirage, Inferno, Nuke, Cache, Anubis, Ancient; Overpass only once the room has its .bsp |
+| Practice | every map |
+
+(arena-maps.js · MAP_LIST, mapOffered)
+
+- Leaving: solo "Leave match" ends it; the host's "Stop hosting" ends the match for everyone and closes the room; a guest's "Leave game" only disconnects them. (gd-menu.js · gdLeave)
+
+### 9.2 Deathmatch
+
+- Everyone against everyone: no teams, money, rounds or bomb. (arena-logic.js)
+- 10-minute match. Most kills wins (a tie goes to the first in the kill table). The result shows 12 s, then a new match on the next map (or the same). (arena-logic.js · DM_MS)
+- Everything is free from the B menu, anytime, anywhere, while alive: any guns, armor, grenades (carry limits apply) and the Zeus. (arena-logic.js · arenaApply)
+- Respawn 2.5 s after death with full HP and your loadout refilled; nothing drops. Armor is not reset. (combat-logic.js · respawnMs)
+- Respawn spot: of the map's spawns (plus spots 6.5 u and 13 u around each), the one farthest from everyone alive and from spawns given in the last 4 s; random if nobody else is there. (arena-logic.js · bestSpot)
+- Spawn protection 2 s, ended by your first shot; bots too. (combat-logic.js · SPAWN_SAFE_MS)
+- No team voice, radio or pings; no name tags. (gd-radio-host.js; lab.js · setLabelRule)
+- Bots do not fight during a lobby. (arena-logic.js)
+
+### 9.3 Practice
+
+- Any map, Deathmatch rules (free buying, 2.5 s respawn, 2 s spawn protection, no teams), no time limit, no lobby, no team menu, no bot takeover. (arena-logic.js · startArena)
+
+| Setting | Values | Default | Effect |
+|---|---|---|---|
+| Bots | stand / move / fight | stand | stand: never move or shoot; move: wander, never shoot; fight: normal bots |
+| Infinite reserve | on/off | on | reserve never runs down |
+| Infinite magazine | on/off | off | magazine never empties |
+| Infinite grenades | on/off | off | a thrown grenade stays with you |
+| Bullet impacts | on/off | on | your impacts drawn 4 s (your screen) |
+| Grenade paths | on/off | on | your paths drawn 8 s (your screen) |
+| God | per player | off | that player takes no damage |
+| Round time | 0–60 min | 0 (none) | practice round clock |
+| Freeze time | 0–60 s | 0 | still time at each practice round start |
+
+(arena-logic.js · cleanPractice, PR_LIMIT)
+
+- Any player (not only the host) can change practice settings, toggle their own god, kick bots and set the practice round. (arena-logic.js · arenaApply)
+- A practice round: still until the freeze ends, then runs for the round time. At its end everyone (bots too) is alive at full HP,
+  players go to a spawn, grenades are removed, and the next round starts. Round time 0 removes the clock. (arena-logic.js · practiceRound)
+- Practice-only console commands: setpos, setang, noclip, god, sv_infinite_ammo 0/1/2, bot_kick [name], mp_roundtime, mp_freezetime,
+  sv_rethrow_last_grenade, lineup_save. Anywhere: sensitivity, fps_max, getpos, lineups, clear, help, echo. (gd-console.js · PRACTICE_ONLY)
+- sv_infinite_ammo 1 = reserve + magazine + grenades; 2 = reserve only; 0 = all off. (arena-practice.js)
+- bot_kick with a name removes that bot; without, all bots. (arena-logic.js · 'practice-kick')
+- Lineups: standing within 8 HU of a lineup mark shows how to throw it; the aim target turns yellow within 1° and green within 0.1°.
+  Only the host can save lineups to a file. (arena-practice.js; lan/room.mjs)
+
+### 9.4 Teams and sides (Defuse)
+
+- In a match started from the menu, a newcomer has no side: they are a spectator with start money credited, and the team menu (M) opens until they pick.
+  Bots always get a side. (arena-defuse.js · unassigned)
+- M choices: Terrorists, Counter-Terrorists, Auto-select, Spectate. Deathmatch has no teams. (arena-logic.js · changeTeam)
+- A change applies at once in the lobby or warmup, and when a spectator joins a side during the freeze.
+  Otherwise it waits for the next round ("You join the … next round"), including T ↔ CT in the freeze. Picking your current side cancels a queued move. (arena-logic.js · changeTeam)
+- Side limit: a side may be at most one player ahead of the other once you join.
+  Otherwise a bot of that side moves across to make room; with no such bot the move is refused ("… would have too many players").
+  With Manual bot teams only people count and no bot moves. (arena-logic.js · teamRoom)
+- Auto-select picks: fewer humans → fewer players → your current side → the side behind on score → CT; never a side the limit refuses. [WEB] (arena-logic.js · autoTeam)
+- A side change keeps your money, clears your loadout and ammo, and releases a bot you control. (arena-logic.js · applyTeam)
+- Joining a side at once: full HP, a free spawn spot with nobody within 4.5 u (else a random spot of the side). (arena-defuse.js · freeSpot)
+- Bot auto-balance (Auto bot teams): at each round start, while sides differ by 2 or more, bots move from the bigger side and lose their guns. People are never moved. (arena-defuse.js · balanceBots)
+- Spectators are down for the whole match and never spawn. (arena-logic.js · applyTeam)
+- Queued picks carry over into a restarted match (host restart, map change, rematch, warmup end). [WEB; queue GD] (arena-logic.js · sidesNext)
+- Someone who leaves and is not back under the same name within 10 s loses their queued move; their side stays theirs. [GD grace] (lan/room.mjs · forgetLeft)
+- Name tags (Defuse): alive on a side → none; dead, spectating or watching → your own side's only; never on the player you watch. (lab.js · setLabelRule)
+
+### 9.5 Watching when dead
+
+- In-eye first person only (no chase or free camera). Click cycles through living players of your own side (Deathmatch: anyone alive). (arena-spectate.js)
+- With nobody to watch, the frozen death view stays. Spectators can watch nobody, so they keep a frozen view. (arena-spectate.js)
+
+### 9.6 Bots
+
+- At most 11 bots on top of up to 12 people (23 bodies). (arena-logic.js · MAX_BOTS)
+- Anyone in the room can add (1–11 at a time) or remove bots in any mode. The host's Bots setting sets the count exactly. (arena-logic.js · 'add-bot', 'remove-bot')
+- Names: "BOT " + Bat, Tuya, Saraa, Temuulen, Oyun, Ganaa, Bold, Anu, Khulan, Erdene, Naraa, then " 2", " 3"… (arena-logic.js · BOT_NAMES)
+
+| Difficulty | Reaction | Head share | Aim factor |
+|---|---|---|---|
+| Easy | 800 ms | 3% | 0.5 |
+| Normal | 480 ms | 6% | 1.0 |
+| Hard | 260 ms | 12% | 1.4 |
+
+(arena-logic.js · DIFFICULTY)
+
+- Each bot's skill = 0.55 + (number mod 4) × 0.08 (0.55, 0.63, 0.71, 0.79). The table's own skill values are unused. (arena-logic.js · addBot)
+- Sight: targets within min(gun range, 300 u ≈ 1950 HU) with a real line of sight (walls and full-body smoke block). The nearest visible enemy is chosen. (arena-logic.js · sees)
+- Aim: turn rate 6 rad/s; strafe at 14 u/s while fighting. Firing rules are in 5.13. (arena-logic.js)
+- Reload from reserve when empty; with no reserve, the side pistol. Rounds go in at CS2's mag-in moment. (arena-logic.js · botReload)
+- Reloading or under 40 HP, a bot steps to cover: the nearest walkable spot within 20 u hidden from the target, at 30 u/s, re-chosen every 1.5 s. (arena-logic.js · findCover)
+- Bots run (34 u/s) from an HE in the air within 40 u (≈ 260 HU) and from fire on their floor. (arena-logic.js · danger)
+- Bots walk at 26 u/s. Deathmatch: wander between spawns. Defuse: Ts to the round's site; CTs to a site by bot number (odd A, even B); all CTs retake a planted bomb. (arena-logic.js · defuseBot)
+- Bots open doors on their path and smash non-glass breakables in their way. (arena-logic.js · openDoorOnPath)
+- Deathmatch bots start, by creation order, with AK-47, M4A4, AK-47, SMG, M4A4, shotgun, AK-47, AWP (repeating). Defuse bots buy (2.9). (arena-logic.js · BOT_GUNS)
+- Bot teams (host, Defuse): Auto (fill and balance) or Manual (host sets T and CT counts, T + CT ≤ 11, and moves single bots; never auto-moved).
+  Applies at once in the lobby or warmup, else next round. The setting carries between matches. (arena-logic.js · 'settings', moveBot)
+- Bot chatter is voice-only radio to the bot's team and spectators. A human radio command gets "Affirmative" from the nearest living bot teammate 0.5–1.5 s later.
+  Bots never act on radio commands. (gd-bot-chatter.js)
+- The host plans at most one new bot route per 50 ms tick. [GD] (arena-logic.js · ROUTES_PER_TICK)
+- Bots never crouch, jump, use ladders, buy armor or grenades, or take fall damage.
+
+### 9.7 Bot takeover (Defuse only)
+
+- When dead, watching a living bot of your side, press E. (arena-defuse.js · takeover)
+- Only in live or planted rounds; not in warmup, freeze, after the round or match, while paused, in Practice or Deathmatch.
+- Once a round per player, and each bot once a round. Not while it plants or defuses, or if someone else controls it.
+- You get its position, look, HP, armor, gun with its rounds (plus your side's pistol), no grenades, and its bomb and kit.
+- Everything done in it (kills, damage, money, plant, defuse, MVP) is the bot's. Buying is refused.
+- Control ends at your death in it, the round's end, a side change, a new match or your leaving; on leaving, the bot carries on.
+
+### 9.8 LAN room
+
+- One computer runs the room. Ports: TCP 8090 (game), 8091 (HTTPS, for browser team voice), UDP 47791 (desktop game list). (lan/room.mjs; desktop/main.mjs)
+- At most 12 people, host included. The 13th gets "Room full (12/12)." (lan/room.mjs)
+- Passcode: a random 6-character code saved across restarts; the host may set 4–12 letters or digits.
+  A wrong code gets "Incorrect passcode. Ask the host." People already in stay when it changes. The broadcast never sends the code. (lan/room.mjs · roomCode)
+- Host identity: a secret key known only to a page on the room's own computer. Only one host may be connected. (lan/room.mjs · hostKey)
+- Names are made unique by adding " 2", " 3"… (lan/room.mjs · uniqueName)
+- Joining under a name already in the room replaces that seat if its stream is closed or it has been quiet over 3 s. A guest can never take the host's seat. (lan/room.mjs · /api/join)
+- Page and host must run the same protocol version; another version is told to reload. (arena-logic.js · NET_PROTOCOL)
+- A seat is freed by Leave, by 30 s with no request, or by a closed stream not back within 10 s. Pages rejoin by themselves every 2.5 s. (lan/room.mjs; multiplayer.js)
+- A guest loads the host's map file once (22–56 MB per CS2 map), then from cache. Until it reports the same file loaded, it is "loading":
+  not spawned, not shootable, not counted alive, never given the bomb, not reached by grenades. (lan/room.mjs · /api/arena-ready)
+- The desktop app announces a hosted game every second; where broadcasts are blocked, Join scans the local /24 network on port 8090 (at most every 5 s). A game is dropped after 9 s without news. (desktop/main.mjs)
+- While hosting, the desktop app blocks app suspension. (desktop/main.mjs · keepAwake)
+- No player kick: the host can only move a person to Spectator. (lan/room.mjs)
+
+### 9.9 Host vs client
+
+- The host decides: match start and end, every action (buy, drop, pickup, throw, plant, defuse, door, team, takeover…), HP and damage
+  (every hit re-traced), respawns, rounds, money, the bomb, grenades, drops, bots, radar spotting, and voice / chat / radio delivery. (arena-logic.js; lan/room.mjs)
+- Your client decides your own movement and pose (sent ≈ 30 times a second), within the host's gates (3.13). Fall damage is judged by the host from your reported landing.
+- Host-only actions ("Only the host …"): End warmup now, pause, restart round, move to spectator, next map, move bot, settings, change map, restart.
+  Everything else is open to every player under its own rules. (arena-logic.js · arenaApply)
+
+| Host setting | Applies |
+|---|---|
+| Change map | at once: a full new match on it (sides kept) |
+| Restart | at once |
+| Next match map | at the next match |
+| Bots (0–11), difficulty | at once |
+| Freeze time (0–15 s) | lobby, warmup, Deathmatch: at once; Defuse match: next round |
+| Warmup (0–600 s) | only while the lobby runs |
+| Reserve ammo (Magazines / Bullets) | lobby, warmup, Practice: at once; Defuse: next round; Deathmatch: next match |
+| Rules / preset | lobby, warmup: at once; during a match: next match |
+| Bot teams | lobby, warmup: at once; else next round |
+| Pause, restart round, move to spectator (Defuse) | at once |
+
+(arena-logic.js · arenaApply 'settings')
+
+- Request limits per player per second: poses 45, hits 60, voice signalling 60, anything else 35; over that "Too many updates". (lan/room.mjs · RATE)
+
+| What | Rate |
+|---|---|
+| Host tick (bots, rounds, grenades, drops) | every 50 ms (20 Hz) |
+| Positions to every page | every tick, and when a pose arrives (at most every 30 ms) |
+| Your pose to the host | every 33 ms in a match, 66 ms outside |
+| Radar spotting | at most every 66 ms (≈ 15 Hz) |
+
+(lan/room.mjs; multiplayer.js)
+
+- Every match time is the host's clock; each page learns the offset, so computers whose clocks differ still agree. (host-clock.js)
+- Remote players are drawn in the past by clamp(50 ms + network lateness + their send interval, 100, 400) ms; motion is extrapolated at most 100 ms.
+  A jump over 80 u/s (≈ 520 HU/s) or a sample over 600 ms old snaps at once. (multiplayer.js · DELAY)
+
+### 9.10 Communication
+
+- Team voice (hold K) only between current teammates in Defuse; spectators with spectators; the dead still talk to their team. No voice in Deathmatch. (lan/room.mjs · voiceTeam)
+- Chat: team chat reaches your side. All chat reaches everyone, except that during a live round the dead and spectators reach only the dead and spectators.
+  One message per 0.7 s per kind, 120 characters. (gd-radio.js · chatRecipients)
+- Radio (Z): only living T or CT players; reaches your side (alive or dead) and spectators, never the enemy. The host adds your callout (place name).
+  One call per 1.5 s, 60 per round. [CS:GO, low confidence] (gd-radio-host.js; gd-radio.js)
+- Pings (mouse3): only in a match, on a side, alive. Within 4000 u. Five tokens, each back 20 s after use [WEB]. Reach your side and spectators. (lan/room.mjs · /api/gdping)
+
+### 9.11 Map rules
+
+- Spawns: each side's spawn points plus spots 6.5 u and 13 u around them (8 directions), each with floor all round, 72 HU headroom and at least 5.5 u apart. (arena-maps.js · spawnSlots)
+- Doors [CS2 prop_door_rotating]: E within 7 u opens a door away from you or shuts it; walking into a door never opens it.
+  A swing takes ≈ 0.445 s (200°/s, metal doors: Nuke, Overpass, Cache) or ≈ 0.556 s (160°/s, Inferno's wooden door).
+  A door will not shut onto or swing into a living body (it tries its other side). A second press within 300 ms is ignored. Double doors swing together.
+  Doors never break. Every round shuts all doors and restores all glass. (gd-doors.js)
+- Water: see 3.10. Bomb reset volumes: Cache only (7.7).
+- CS2's Wingman / Retakes-only walls, doors and props are removed from maps imported before v52. (cs-maps/cs2-mode-props.js)
+- Nuke's radar shows the lower level when your feet are below −495 HU. [CS2] (gd-radar.js · lowerFeet)
+
+---
+
+## 10. Radar and sound information
+
+### 10.1 Radar spotting (Defuse)
+
+- The host decides who is spotted, about 15 times a second: not spotted, spotted by a living enemy, or heard firing.
+  Clients draw enemies only by that, so a modified page cannot see more. (gd-radar-spot.js)
+- Spotted: an enemy in line of sight within 1000 HU is spotted whichever way the spotter looks;
+  beyond that only when the spotter looks within ≈ 5.1° of him (dot 0.996), at any range. [WEB radar cvars] (gd-radar-spot.js)
+- The line of sight is the host's (map sight lines; smoke hiding the whole body blocks), to the eye, else the chest. Dead players spot nobody. (gd-radar-spot.js)
+- Heard firing: an enemy who fires an unsuppressed gun within 90 u (≈ 585 HU) of any living opponent shows for 600 ms.
+  M4A1-S, USP-S and MP5-SD never reveal. [GD 90 u] (gd-radar-spot.js · HEAR, QUIET)
+- A spotted enemy is shown where he is, with a ring when first spotted. Lost, he stays 2 s as a faded "?" at his last spot. A killed enemy shows a red ✕. (gd-radar.js · LINGER)
+- Teammates always show (with facing); dead teammates as ✕. (gd-radar.js)
+
+| Bomb state | Terrorists | Counter-Terrorists | Spectators |
+|---|---|---|---|
+| Carried | C4 by the carrier | not shown | C4 by the carrier |
+| Dropped | always | only while a living CT has line of sight to it (within 500 u on map-file / nav maps, 220 u on built-in maps) | always |
+| Planted | always (blinking) | always (CS:GO's "spotted" rule is off) | always |
+
+(gd-radar.js · CT_BOMB_SPOTTED = false)
+
+- Dropped kits show to CTs and spectators. A defusing CT gets the defuser icon for his side and spectators. (gd-radar.js)
+- Spectator radar: every T and CT. Dead radar: centred on and turned with the player you watch. (gd-radar.js)
+- Deathmatch radar (no host spotting): an enemy shows only while you (alive) see him within 500 u on map-file / nav maps or 220 u on built-in maps, all round,
+  walls and smoke blocking, or when he fires unsuppressed within 90 u of you. (gd-radar.js)
+- Enemy decoys show as an enemy dot on the other side's radar while firing. (gd-radar.js; arena-nades.js · decoyBlip)
+- Radio calls pulse at the caller's spot for 3 s; pings ring at their mark, for the side that gets them. (gd-radar.js)
+- Your own noise ring (you only) shows how far your sound reaches: steps (running over 135 HU/s) and landings 1100 HU;
+  a jump's push-off 494 HU; a shot your gun's distance (AK-47 2500 HU; USP-S / M4A1-S 1400 HU) [CS2 curves]; walking, crouching, standing: none. (gd-radar.js · PlayerSound)
+
+### 10.2 Sounds that give information
+
+- Footsteps [CS2 rule]: only on the ground, not crouched, faster than 135 HU/s.
+  So Shift-walking (knife 130 HU/s) and crouch-walking (85 HU/s) are silent to everyone.
+  Your own steps play every 0.32 s; others' every 0.3 s, the first the moment running starts. (lab.js; gd-sounds.js · STEP_RUN)
+- Others' speed is judged over 250 ms of their snapshots; a start over 160 HU/s in the last 125 ms counts at once (a peek is heard as it starts).
+  The drawn body must also move over 60 HU/s. Steps are heard from 20 HU above the feet. (gd-sounds.js · stepDue)
+- Footstep range: full volume within 116.6 HU, fading to silence at 1100 HU. [CS2 curve] (gd-sounds.js · GD_RANGE.step)
+- Others' landings play if they fell faster than ≈ 78 HU/s. Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s. Water has its own step, wade and splash sounds. (multiplayer.js; lab.js)
+- Walls muffle sounds: up to −24 dB and a low-pass down to 500 Hz, by the thickness crossed (one 26 HU concrete wall ≈ −9.6 dB). (gd-sounds.js)
+- Suppressed guns (USP-S, M4A1-S, MP5-SD) have no distant sound layer. (gd-sounds.js)
+- Bullet crack: an enemy bullet whose path (eye to where it stopped) passes within 72 HU of a short upright segment from your eye down 24 HU,
+  without hitting you, cracks at its nearest point, at most once per 0.1 s. Worked out on your own computer from the shots it already draws.
+  [CS2 sound BulletBy.Supersonic.Crack; the rule is Source's FX_TracerSound, from memory] (gd-nearmiss.js)
+- Bomb sounds: the plant start reaches 1102 HU; the plant completion 299 HU; the defuse start plays at the bomb for everyone; a spark (cone cut) is heard to 1000 HU. (arena-ui.js · bombActs)
+- A flash ring plays when you are blinded over 1.9 s. (arena-nades-view.js)
+
+---
+
+## 11. Not in GD / differs from CS2
+
+### Not in GD
+
+- No Casual, Wingman, Arms Race or Retakes mode; no map rotation beyond the host's single "next match map".
+- No burst fire (Glock-18, FAMAS) and no silencer on/off (USP-S and M4A1-S are always silenced).
+- No "last weapon" (Q) key and no mouse-wheel weapon switch.
+- No healing of any kind, no drowning, no environmental damage besides falls, fire and the bomb.
+- No flash assists; no CS2 scoreboard score column.
+- No collateral penetration through players: a bullet stops at the first body.
+- No surf, no slippery surfaces, no moving platforms for players, no soft push-apart between players.
+- No armor repair price: a damaged vest with a helmet pays the full $1,000 (or $650 for the vest alone).
+- No selling of items from earlier rounds; no giving or dropping money; no buying for a teammate.
+- No money for assists, killing the bomb carrier or surviving.
+- No mp_starting_losses: the first loss pays $1,400, not CS2 competitive's $1,900.
+- No player kick, ban, vote-kick, team-kill kick or AFK kick; no votes or timeouts besides the host's pause.
+- No coach slots, GOTV or spectator delay; no free camera or third-person spectating; spectators cannot watch anyone.
+- No mp_limitteams or mp_autoteambalance settings; no per-team cap beyond "one ahead"; no bot quota fill.
+- Bots: never buy or carry armor or grenades, never throw, never crouch, jump or use ladders, take no fall damage, are never slowed when hit,
+  ignore loadout slots, do not trace bullets (dice rolls by distance and skill, no wallbangs, shotgun pellets in one zone), and ignore radio commands.
+- No practice-mode bomb or bomb console command.
+- No bomb blast after a CT-elimination win: the round ends and the bomb never explodes.
+
+### Differs from CS2 or unverified
+
+- Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
+- Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick. Below ~16 fps the game runs slower than real time.
+- Body radius against the map is ≈ 8.45 HU, not 16 HU. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
+- Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
+- Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
+- Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5. Tagging and aim punch run only on the victim's computer.
+- Aim punch from being hit (0.06°/HP, × 0.15 with any armor, 4° cap) and the 4° view-punch cap are GD's approximations.
+- Recoil decay (8/s + 18°/s), 45% recoil tracking and 0.055 view punch are CS:GO-era defaults.
+- Spray patterns are GD's own hand-made shapes, not CS2's seeded patterns.
+- The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
+- Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule.
+- The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
+- The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
+- The Zeus 30 s recharge is about 75% sure.
+- Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
+- Run speeds and scoped speeds are GD literals, not read from the CS2 table. The legacy range field (used by bots and record-less hits) can differ from CS2's range.
+- The jump-apex inaccuracy term is GD's reading of the field name.
+- Scoping and the 0 ms fire delay after a defuse follow CS2 as it was before its October 2025 update (live CS2: 150 ms).
+- The CT default starting pistol is USP-S (CS2's file default is P2000).
+- The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
+- Beep timing, the 1 s trip / warning sounds and the $300 plant and defuse awards are CS:GO values, unverified.
+- "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
+- Bots plant with no ground or C4-in-hand check and defuse with no look or sight test, from 32.5 HU instead of 62 HU.
+- The defuse sight test uses only map collision: smoke and players do not block it. Damage does not interrupt a defuse.
+- A defuse that completes in the same tick as the timer wins (up to ~50 ms of grace for CTs).
+- Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
+- Dropped items do not stay on the ground between Defuse rounds (CS2 keeps them). A leaver drops only the C4 (after 3 s), not their guns.
+- Spectators are paid the loss bonus each round (side effect of the payout loop).
+- Start-screen matches use sudden death at 12–12, not MR3 overtime. MR3 can set wallets to $10,000 above a lower cap.
+- Halftime 15 s (medium confidence) and match-over 12 s (low confidence) are not confirmed from CS2's config.
+- Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
+- Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
+- Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),
+  the flash fall-off exponent 1.4, the 4.87 s maximum and the decoy pop (5 HP / 64 HU) are GD's own.
+- Human flash blindness is cosmetic (a white screen; you can still shoot) and computed from your camera; only bots are prevented from shooting.
+- Smoke covers 30% more ground area than CS2's on purpose (164 HU radius against 144 HU) and is 30% taller; its volume, spill, bullet tunnels and light constant are tuned by eye.
+- Water does not put out fire or stop a Molotov from bursting.
+- HE damage to breakables has no line-of-sight check; doors never take damage.
+- A grenade release 7.6–13.4 ticks before a jump is a ground throw (CS2 builds it mid-jump). The ground part of the 109 ms throw delay ignores friction (up to ~2 HU off).
+- Railings and grenade-excluded meshes pass grenades only on maps re-imported with CS2 collision data.
+- Anyone, not just the host, can add or remove bots and change Practice settings.
+- Each bot's skill comes from its creation order; the difficulty table's skill value is unused.
+- The desktop LAN list labels a Practice room "Deathmatch".
+- Deathmatch never resets armor at death, so bought armor carries over.
+- In the lobby warmup, guns and knives do no damage, but grenades and falls do.
+- Unused code: the "one head shot kills" path, the friendly-fire headshot cap, the old linear C4 damage (1750 HU), the ladder look-down constant, and the movement spread multiplier.
