@@ -3,7 +3,8 @@
 //  · Rounds: 15 s freeze (buy), 1:55 to play; buy time ends 20 s after the freeze, only in your spawn.
 //    The dead watch their team until the next round. First to 13; sides swap after 12 (money back to $800).
 //  · Economy: $800 start, $16,000 cap, kill rewards by weapon, win $3,250 / $3,500 (bomb, defuse), loss bonus
-//    $1,400 … $3,400 with the loss streak, +$800 to the Terrorists for a plant they still lose.
+//    $1,400 … $3,400 with the loss streak (a side starts on one loss: the pistol round's loser gets $1,900), +$600 to the
+//    Terrorists for a plant they still lose; spectators earn nothing.
 //  · Bomb: one Terrorist carries it (slot 5); hold to plant on site A or B (3.2 s); it goes off 40 s later
 //    (everyone near dies). A CT holds E on it for 10 s (5 s with a $400 kit) to defuse. It drops when the carrier
 //    dies; only Terrorists can pick it up.
@@ -15,7 +16,7 @@ import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's 
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
 import { c4Boom } from './gd-c4-blast.js';
-import { feetOfPose, defuseView, DEFUSE_VIEW } from './gd-bomb-rules.js';   // (b14 defuse: CS2's look test — the start / keep cone, 62 HU, the line of sight)   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
+import { feetOfPose, defuseView, DEFUSE_VIEW, noteDefuse } from './gd-bomb-rules.js';   // (b15 economy: noteDefuse — the host's 150 ms fire delay after a defuse)   // (b14 defuse: CS2's look test — the start / keep cone, 62 HU, the line of sight)   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
 
 export const JOIN_GRACE_MS = 8000;
 // How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
@@ -90,21 +91,34 @@ export function bombStep(st, p, nowMs, pausedAt = null) {
 // round decides), 'draw', or 'mr3' (CS2 overtime: blocks of six rounds, $10,000 each, sides swap after three).
 export const RULE_LIMITS = { roundS: [60, 300], win: [2, 16], start: [0, 16000], max: [1000, 16000] };
 export const MATCH_PRESETS = { competitive: { roundS: 115, win: 13, start: 800, max: 16000, ff: true, ot: 'mr3' }, short: { roundS: 115, win: 9, start: 800, max: 16000, ff: true, ot: 'sudden' }, casual: { roundS: 135, win: 8, start: 1000, max: 10000, ff: false, ot: 'draw' } };
-export const DEFAULT_RULES = { roundS: DEFUSE.roundMs / 1000, win: DEFUSE.win, start: DEFUSE.start, max: DEFUSE.max, ff: true, ot: 'sudden' };
-const OT_MONEY = 10000;
+// (b15 economy) The start screen plays CS2's overtime (MR3, Premier's — gamemode_competitive_tmm.cfg mp_overtime_enable 1),
+// not sudden death. Every overtime half starts on mp_overtime_startmoney (convars.txt 10000, no cfg overrides it) [WEB],
+// never above this match's money cap [GD: only a GD host can set a cap under $10,000].
+export const DEFAULT_RULES = { roundS: DEFUSE.roundMs / 1000, win: DEFUSE.win, start: DEFUSE.start, max: DEFUSE.max, ff: true, ot: 'mr3' };
+export const OT_START_MONEY = 10000;
+export const otMoney = RU => Math.min(OT_START_MONEY, (RU || DEFAULT_RULES).max);
 export function cleanRules(r = {}) { const n = (v, [lo, hi], d) => Number.isFinite(+v) ? Math.round(Math.max(lo, Math.min(hi, +v))) : d, D = DEFAULT_RULES;
   const out = { roundS: n(r.roundS, RULE_LIMITS.roundS, D.roundS), win: n(r.win, RULE_LIMITS.win, D.win), start: n(r.start, RULE_LIMITS.start, D.start), max: n(r.max, RULE_LIMITS.max, D.max), ff: r.ff === undefined ? D.ff : !!r.ff, ot: ['sudden', 'draw', 'mr3'].includes(r.ot) ? r.ot : D.ot };
   out.start = Math.min(out.start, out.max); return out; }
 export const rulesOf = game => game.combat?.d?.rules || game.arena?.rules || DEFAULT_RULES;
 // Prices come from the weapon table (weapons-data.js); grenades and the kit here.
 export const PRICE = new Proxy({ he: 300, flash: 200, smoke: 300, decoy: 50, molotov: 400, incendiary: 500, kit: 400 }, { get: (o, id) => o[id] ?? weaponById(id)?.price });   // (grenades: weapons.vdata m_nPrice; the Molotov T-only, the Incendiary CT-only — arena-logic buy-nade)
-const WIN = { elim: 3250, time: 3250, bomb: 3500, defuse: 3500 }, LOSS = [1400, 1900, 2400, 2900, 3400];
-// (v53 HITS, the UI audit) CS2's two money rules the files name but do not number: the defuser's own award
-// (Player_Cash_Award_Bomb_Defused " +$%s1 for defusing the C4"; the cvar cash_player_bomb_defused is in the install's
-// whitelist, its value is not — CS:GO's 300, unverified for CS2, as the plant's 300 below) and the Terrorists still alive
+// Team cash, CS2's gamemode_competitive.cfg [WEB: Valve's depot file, SteamDatabase/GameTracking-CS2, 2026-10-14]:
+// cash_team_elimination_bomb_map 3250, _win_by_time_running_out_bomb 3250, _terrorist_win_bomb 3500, _win_by_defusing_bomb 3500;
+// the loss bonus cash_team_loser_bonus 1400 + cash_team_loser_bonus_consecutive_rounds 500 per step, mp_consecutive_loss_max 4
+// steps (the streak itself never counts past 4: a win after five losses steps back to $2,900), mp_starting_losses 1 (each
+// side starts a match — and each half and overtime half — on one loss: the first loss pays $1,900);
+// cash_team_planted_bomb_but_defused 600 to every Terrorist when a planted round is lost.
+export const WIN = { elim: 3250, time: 3250, bomb: 3500, defuse: 3500 }, LOSS = [1400, 1900, 2400, 2900, 3400];
+export const STARTING_LOSSES = 1, LOSS_MAX = 4, PLANT_LOSS_BONUS = 600;
+const startLoss = () => ({ t: STARTING_LOSSES, ct: STARTING_LOSSES });
+// (v53 HITS, the UI audit; b15 economy) The defuser's and the planter's own awards (Player_Cash_Award_Bomb_Defused " +$%s1
+// for defusing the C4"): cash_player_bomb_defused 300, cash_player_bomb_planted 300 in CS2's gamemode_competitive.cfg [WEB:
+// Valve's depot file — the install's workshop whitelist names the cvars, not their values]. The Terrorists still alive
 // when the clock runs out unplanted earn nothing (Team_Cash_Award_no_income " +$0 penalty for running out of time":
 // the loss bonus goes only to the ones who died — CS:GO's rule, the string CS2's). Still counted as a loss for the streak.
-export const DEFUSE_AWARD = 300;
+export const DEFUSE_AWARD = 300, PLANT_AWARD = 300;   // (b15 economy: cash_player_bomb_defused / cash_player_bomb_planted 300 — gamemode_competitive.cfg [WEB])
+export const lossBonus = n => LOSS[Math.max(0, Math.min(LOSS_MAX, n | 0))];
 export const noIncome = (C, loser, reason, k) => loser === 't' && reason === 'time' && !C.down?.[k];
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 export const isDefuse = game => game?.mode === 'arena' && game.arena?.kind === 'defuse';
@@ -211,7 +225,7 @@ export function startDefuse(game, now, players = [], teams = null) {
   // match: this match's id; every round gets `round.id` (match id · round sequence, restarts and warmup included), which
   // round-bound requests (buys, plant, defuse) carry so one sent in a round that has since ended is refused.
   // (the match id is the arena's — arena-logic.js startArena / beginMatch — so every request and frame names one match)
-  game.combat.d = { match: A?.match || now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), rseq: 0, rules: cleanRules(game.arena?.rules), teams: teams ? { ...teams } : {}, money: {}, score: { t: 0, ct: 0 }, loss: { t: 0, ct: 0 }, round: null, bomb: { carrier: null }, kits: {}, n: 0, matchOver: null, pending: {}, history: [], botTeams: game.arena?.botTeams === 'manual' ? 'manual' : 'auto' }; game.combat.stats = {}; msOf(game.combat.d);   // a fresh match: fresh report
+  game.combat.d = { match: A?.match || now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0'), rseq: 0, rules: cleanRules(game.arena?.rules), teams: teams ? { ...teams } : {}, money: {}, score: { t: 0, ct: 0 }, loss: startLoss(), round: null, bomb: { carrier: null }, kits: {}, n: 0, matchOver: null, pending: {}, history: [], botTeams: game.arena?.botTeams === 'manual' ? 'manual' : 'auto' }; game.combat.stats = {}; msOf(game.combat.d);   // a fresh match: fresh report
   // Bots start a match like everyone: their side's pistol, then what round 1's $800 buys (newRound: arm + botBuy) — never
   // the deathmatch gun addBot gave them, nor the rifle they ended the last match with.
   for (const [i, b] of (game.arena.bots || []).entries()) { const k = key(b.name); game.combat.d.teams[k] ??= i % 2 ? 'ct' : 't'; b.weapon = null; b.ctl = null; b.ctlDown = null; b.ctlGone = false; b.ctlPose = null; }   // (bot takeover: a new match — rematch, map change — frees every bot)
@@ -251,9 +265,9 @@ export function newRound(game, players, now) {
   releaseAll(game, players, now);   // (bot takeover: control ends with the round — before the halftime swap, the dead's reset and the spawns)
   if (C.mapState) C.mapState = { map: A.map, v: (C.mapState.v || 0) + 1, doors: {}, broken: {}, hp: {} };   // doors shut and glass whole again (CS)
   const RU = d.rules || DEFAULT_RULES, half = RU.win - 1, reg = 2 * half, ot = RU.ot === 'mr3' && d.n >= reg ? d.n - reg : -1;   // ot: rounds played into overtime
-  if (ot >= 0 && ot % 6 === 0) { for (const k of Object.keys(d.teams)) { d.money[k] = OT_MONEY; delete A.loadout[k]; } d.loss = { t: 0, ct: 0 }; C.armor = {}; d.kits = {}; }   // an overtime block: $10,000 each, fresh gear
+  if (ot >= 0 && ot % 6 === 0) { for (const k of Object.keys(d.teams)) { d.money[k] = otMoney(RU); delete A.loadout[k]; } d.loss = startLoss(); C.armor = {}; d.kits = {}; }   // an overtime block: $10,000 each, fresh gear
   if (d.n === half || (ot > 0 && ot % 6 === 3)) { // halftime (and overtime halves): swap sides (spectators — the unassigned too — stay spectators), money and gear back to the start
-    for (const k of Object.keys(d.teams)) { if (d.teams[k] === 't' || d.teams[k] === 'ct') d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? OT_MONEY : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = { t: 0, ct: 0 }; d.kits = {}; C.armor = {};
+    for (const k of Object.keys(d.teams)) { if (d.teams[k] === 't' || d.teams[k] === 'ct') d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? otMoney(RU) : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = startLoss(); d.kits = {}; C.armor = {};
     for (const b of A.bots) b.weapon = null;
   }
   // Team changes asked for during the last round take effect now.
@@ -343,7 +357,7 @@ export function defuseApply(game, a, name, pose, now, hostPose = null, opts = nu
     const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : 0), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
-    if (!a.hold) { if (r.defuse?.by === k) { r.defuse = null; if (a.why === 'cone') spark(r, k, now); } return 'Stopped defusing'; }
+    if (!a.hold) { if (r.defuse?.by === k) { noteDefuse(r, now); r.defuse = null; if (a.why === 'cone') spark(r, k, now); } return 'Stopped defusing'; }
     if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
     if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > DEFUSE_REACH || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || feetOfPose(pose) - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
     { const L = lookOf(a, hostPose); if (L && Number.isFinite(pose.y)) { const v = defuseView(pose.x, pose.y, pose.z, L.yaw, L.pitch, b, 'start', opts?.los || null); if (!v.ok) throw Error(v.why === 'far' ? 'Get closer to the bomb' : 'Look at the bomb'); } }   // (b14 defuse: CS2's start cone — SDK UseByPlayerNow(Start))
@@ -371,6 +385,7 @@ export function siteAt(game, pose) { if (!pose) return null; const m = map(game)
 export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {   // (los: the map's line test — b14 defuse, arena-logic.js)
   const C = game.combat, d = C.d; if (!d?.round) return false; const r = d.round; let changed = false;
   if (d.paused) return false;   // paused by the host: every clock stands still
+  noteDefuse(r, now);   // (b15: the defuse's last running moment — gd-bomb-rules.js bombActRefusal, CS2's 150 ms fire delay)
   if (d.ctl && ctlTick(game, players, now)) changed = true;   // (bot takeover: the controller left, changed side, or the bot went)
   // Someone new to this round — a first join, or back after leaving (they keep their side: across a map change too) —
   // gets a side if they have none and their starting money if they have none; in the freeze (or a round's first
@@ -393,7 +408,7 @@ export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {
   // Planting: stand still on the site with the bomb.
   // Planting stops only for a real move away (actMoved: past ACT_TOL's grace, 5 units — more than a stop's slide plus position lag), death or losing the bomb.
   if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
-    else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { const pc = creditKey(d, r.plant.by); if (recording(game)) statOf(game, pc).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(pc !== r.plant.by ? { cr: pc } : {}), ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, pc, 300); r.plant = null; r.defuse = null; changed = true; } }
+    else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { const pc = creditKey(d, r.plant.by); if (recording(game)) statOf(game, pc).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(pc !== r.plant.by ? { cr: pc } : {}), ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, pc, PLANT_AWARD); r.plant = null; r.defuse = null; changed = true; } }
   if (r.defuse) { const p = posOf(r.defuse.by), L = r.defuse.hum && r.planted ? poseLook(p) : null, v = L && Number.isFinite(p.y) ? defuseView(p.x, p.y, p.z, L.yaw, L.pitch, r.planted, 'keep', los || null) : null;   /* (b14 defuse: CS2's keep cone each tick on the defuser's newest pose — SDK C4Think UseByPlayerNow(Progress); bots: none) */
     if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }   // (b14 review: death / a move first — a dead defuser's pose keeps a free death-cam look, which must never spark)
     else if (v && !v.ok && now - r.defuse.start >= ACT_TOL.lookMs) { const k = r.defuse.by; r.defuse = null; spark(r, k, now); changed = true; }
@@ -421,8 +436,8 @@ function end(game, winner, reason, now) {
   if (r.phase !== 'warmup') { const m = msOf(d); if (r.mvp) msRow(m, r.mvp.k)[3]++; m.r.push([winner, reason]); if (m.r.length > 40) m.r.shift(); m.sum = sum; m.sumN = d.n; msTouch(m); }
   r.phase = 'over'; r.winner = winner; r.reason = reason; r.overAt = now; r.plant = null; r.defuse = null;   // (mvp: before the defuse is cleared)
   d.score[winner]++; const loser = other(winner); (d.history ??= []).push({ n: d.n, winner, reason, at: now, score: { ...d.score } }); if (d.history.length > 40) d.history.shift();
-  for (const [k, t] of Object.entries(d.teams)) { if (t === winner) gain(d, k, WIN[reason]); else if (noIncome(C, loser, reason, k)) gain(d, k, 0); else gain(d, k, LOSS[Math.min(4, d.loss[loser])] + (loser === 't' && r.planted ? 800 : 0)); }
-  d.loss[loser]++; d.loss[winner] = Math.max(0, d.loss[winner] - 1);
+  for (const [k, t] of Object.entries(d.teams)) { if (t !== 't' && t !== 'ct') continue; if (t === winner) gain(d, k, WIN[reason]); else if (noIncome(C, loser, reason, k)) gain(d, k, 0); else gain(d, k, lossBonus(d.loss[loser]) + (loser === 't' && r.planted ? PLANT_LOSS_BONUS : 0)); }   // (b15 economy: sides only — a spectator or an unassigned player earns nothing)
+  d.loss[loser] = Math.min(LOSS_MAX, (d.loss[loser] || 0) + 1); d.loss[winner] = Math.max(0, d.loss[winner] - 1);
   // The end: first to `win`; at (win − 1) each: sudden death (the next round decides), a draw, or MR3 overtime blocks.
   const RU = d.rules || DEFAULT_RULES, reg = 2 * (RU.win - 1), played = d.score.t + d.score.ct;
   if (RU.ot === 'mr3' && played > reg) { const block = Math.ceil((played - reg) / 6), base = RU.win - 1 + 3 * (block - 1); if (d.score[winner] >= base + 4) d.matchOver = { at: now, winner }; }

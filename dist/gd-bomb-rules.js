@@ -27,14 +27,18 @@
 //    held Mouse1 fires the first frame after the defuse ends (SDK ProcessPrimaryAttack returns before m_bWaitForNoAttack);
 //  · crouch, at 0.4× the duck speed (SDK cs_gamemovement.cpp "Reduce crouch/uncrouch speed significantly while defusing").
 // CS2 since 2025-10-15 (NOTES: "Defusing C4 will now lower the viewmodel weapon, prevent scoping, and delay firing the
-// weapon by 150ms after exiting the defuse") differs on the scope / lowered weapon / 150 ms: the owner's list wins
-// (bullet 3: scope in with the AWP, fire the moment you let go) — DEFUSE_FIRE_DELAY_MS below is the one switch back.
+// weapon by 150ms after exiting the defuse") differs on the scope / lowered weapon / 150 ms. GD keeps the scope and the raised
+// weapon (the owner's list, bullet 3: scope in with the AWP and hold an angle) but takes live CS2's 150 ms fire delay (b15).
 // (no imports: the host, the client and the tests load it alone — combat-logic.js imports it)
 const HU = 2.54 / 16.5, EYE = 64.0626 * HU, DUCK_EYE = 46.045 * HU;   // (weapons-data EYE, combat-logic DUCK_EYE: CS2's 64 / 46 HU eye)
 
-// The fire delay after a defuse ends: 0 — the owner's list (CS:GO, CS2 before 2025-10-15: SDK, a held trigger fires the
-// first frame after). CS2 live since 2025-10-15 uses 150 (NOTES above).
-export const DEFUSE_FIRE_DELAY_MS = 0;
+// The fire delay after a defuse ends: 150 ms — live CS2 since 2025-10-15 (NOTES above; b15, the owner's document ITEM 3;
+// 1.9.1 had 0, CS:GO's / pre-October CS2's). The client holds the trigger that long (weapons.js); the host refuses a hit that
+// arrives sooner than DEFUSE_FIRE_DELAY_MS − DEFUSE_FIRE_SLACK_MS after it last saw the defuse running (defuseEndedAgo).
+export const DEFUSE_FIRE_DELAY_MS = 150;
+// [GD] LAN headroom on the host's side of the delay: a defuse the host ends between its ticks, a hit and the stop sent on
+// different requests — a legit shot always reaches the host ≥ 150 ms after the end; 50 ms of it is forgiven.
+export const DEFUSE_FIRE_SLACK_MS = 50;
 // The host refuses a defuser's shots once the defuse has run this long: a shot fired just before the press
 // may still be on its way (OURS: LAN latency headroom, well under a defuse's 5 s).
 export const DEFUSE_ACT_GRACE_MS = 120;
@@ -42,6 +46,7 @@ export const MSG = {
   plantGround: 'You must be standing on the ground to plant the C4',   // FILES: SFUI_Notice_C4_Plant_Must_Be_On_Ground
   defuseGround: 'You must be on the ground to defuse the bomb',       // FILES: SFUI_Notice_C4_Defuse_Must_Be_On_Ground
   busyShoot: 'You can’t shoot while defusing',                       // OURS
+  justDefused: 'You can’t shoot right after defusing',              // OURS (b15: CS2's 150 ms fire delay)
 };
 
 const keyOf = n => String(n ?? '').trim().toLowerCase().slice(0, 40);
@@ -51,12 +56,18 @@ export function feetOfPose(p) { if (Number.isFinite(p?.fy)) return p.fy; const q
 
 // Is `name` defusing on the host's round record, and for how long (ms; -1 when not)?
 export function defusingFor(round, name, now) { const k = keyOf(name), df = round?.defuse; return df && df.by === k && Number.isFinite(df.start) ? Math.max(0, now - df.start) : -1; }
+// Host: the last moment each round's defuse was seen running (a WeakMap on the round record: never sent, gone with the round).
+// arena-defuse.js notes it every tick and when a defuse is let go. → ms since that defuser's defuse ended, or -1.
+const LAST_DEFUSE = new WeakMap();
+export function noteDefuse(round, now) { const df = round?.defuse; if (df && df.by) LAST_DEFUSE.set(round, { by: df.by, at: now }); }
+export function defuseEndedAgo(round, name, now) { const l = round && LAST_DEFUSE.get(round); if (!l || l.by !== keyOf(name) || round.defuse?.by === l.by) return -1; return Math.max(0, now - l.at); }
 export function plantingNow(round, name) { return !!round?.plant && round.plant.by === keyOf(name); }
 
 // Host: may this player shoot now? null, or why not. (A plant holds the C4 in hand: no gun to fire anyway.) Throws are
 // never refused (b14 defuse: CS2 lets a defuser throw — SDK; the owner's list) — `what` 'throw' always passes.
 export function bombActRefusal(round, name, now, what = 'shoot') {
-  if (what === 'throw') return null; const t = defusingFor(round, name, now); return t >= DEFUSE_ACT_GRACE_MS ? MSG.busyShoot : null; }
+  if (what === 'throw') return null; const t = defusingFor(round, name, now); if (t >= DEFUSE_ACT_GRACE_MS) return MSG.busyShoot;
+  const e = t < 0 ? defuseEndedAgo(round, name, now) : -1; return e >= 0 && e < DEFUSE_FIRE_DELAY_MS - DEFUSE_FIRE_SLACK_MS ? MSG.justDefused : null; }
 
 // Client: forced crouch while planting — the host's plant is yours, or you are holding the plant button with the C4 on a
 // site (the crouch starts with the press, not a round trip later, as the freeze does: lab.js). Never for a defuse.

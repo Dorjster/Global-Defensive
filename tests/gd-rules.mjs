@@ -17,7 +17,7 @@ const M = ARENA_MAPS.dust2, at = ([x, z]) => ({ x: ARENA.cx + x, y: 9.7 + M.nav.
 // ── Limits ──
 { const r = cleanRules({ win: 99, roundS: 10, start: -5, max: 1e9, ot: 'forever' });
   ok('values are kept inside the limits', r.win === RULE_LIMITS.win[1] && r.roundS === RULE_LIMITS.roundS[0] && r.start === 0 && r.max === RULE_LIMITS.max[1], JSON.stringify(r));
-  ok('an unknown tie rule falls back to sudden death; friendly fire defaults on', r.ot === 'sudden' && r.ff === true);
+  ok('an unknown tie rule falls back to the default, MR3 overtime (b15); friendly fire defaults on', r.ot === 'mr3' && r.ff === true);
   ok('nonsense numbers fall back to the defaults', cleanRules({ win: 'x' }).win === DEFUSE.win);
   ok('every preset is within the limits', Object.values(MATCH_PRESETS).every(p => JSON.stringify(cleanRules(p)) === JSON.stringify({ ...cleanRules({}), ...p }))); }
 

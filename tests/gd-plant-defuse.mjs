@@ -23,7 +23,7 @@ const near = (a, b, e, m) => { assert(Math.abs(a - b) <= e, `${m}: ${a} vs ${b}`
 const HU = 2.54 / 16.5, DUCK = 46.045 * HU, D2R = Math.PI / 180;
 
 // 1. The pure rules.
-near(R.DEFUSE_FIRE_DELAY_MS, 0, 0, 'a held trigger fires the moment the defuse ends (the owner\'s list; CS2 live: 150)');
+near(R.DEFUSE_FIRE_DELAY_MS, 150, 0, 'a held trigger fires 150 ms after the defuse ends (live CS2 since 2025-10-15; b15)');
 near(R.feetOfPose({ y: 20, crouched: true }), poseFeet({ y: 20, crouched: true }), 1e-9, 'feet = combat-logic poseFeet (crouched)');
 near(R.feetOfPose({ y: 20 }), poseFeet({ y: 20 }), 1e-9, 'feet = poseFeet (standing)');
 near(R.feetOfPose({ y: 20, fy: 3 }), 3, 0, 'the movement feet win');
@@ -36,6 +36,14 @@ ok(R.agentAct(rd, 'Ann') === 'plant' && R.agentAct(rd, 'Cy') === 'defuse' && R.a
 ok(R.bombActRefusal(rd, 'Cy', 5000 + R.DEFUSE_ACT_GRACE_MS - 1) === null, 'a shot right at the press may still be on its way');
 ok(/defusing/.test(R.bombActRefusal(rd, 'Cy', 6000)) && R.bombActRefusal(rd, 'Cy', 6000, 'throw') === null, 'shots refused while defusing, throws never (b14)');
 ok(R.bombActRefusal(rd, 'Ann', 6000) === null, 'not the planter / others');
+// (b15) The host's side of the 150 ms fire delay: it notes the defuse each tick; after the end it refuses a hit for
+// DEFUSE_FIRE_DELAY_MS − DEFUSE_FIRE_SLACK_MS (100 ms) from the last moment it saw the defuse running.
+{ const r2 = { phase: 'planted', defuse: { by: 'cy', start: 5000 } }; R.noteDefuse(r2, 7000); r2.defuse = null;
+  ok(R.defuseEndedAgo(r2, 'Cy', 7040) === 40 && R.defuseEndedAgo(r2, 'Ann', 7040) === -1, 'the host knows how long ago Cy stopped defusing');
+  ok(/right after defusing/.test(R.bombActRefusal(r2, 'Cy', 7000 + R.DEFUSE_FIRE_DELAY_MS - R.DEFUSE_FIRE_SLACK_MS - 1)) && R.bombActRefusal(r2, 'Cy', 7000 + R.DEFUSE_FIRE_DELAY_MS - R.DEFUSE_FIRE_SLACK_MS) === null, 'a hit sooner than 100 ms after the end is refused, then allowed');
+  ok(R.bombActRefusal(r2, 'Cy', 7010, 'throw') === null && R.bombActRefusal(r2, 'Ann', 7010) === null, '…never a throw, never anyone else');
+  r2.defuse = { by: 'cy', start: 7020 }; ok(R.bombActRefusal(r2, 'Cy', 7030) === null && R.defuseEndedAgo(r2, 'Cy', 7030) === -1, 'a new defuse: its own 120 ms press grace, not the after-delay');
+  ok(R.defuseEndedAgo({ phase: 'planted' }, 'Cy', 1) === -1, 'a round never noted: nothing to refuse'); }
 // The look test (SDK: 62 HU 2D, dot −0.7 start / −0.5 keep, LOS past 36 HU, the bomb point 3 HU up).
 ok(R.DEFUSE_VIEW.maxHU === 62 && R.DEFUSE_VIEW.losHU === 36 && R.DEFUSE_VIEW.dotStart === -0.7 && R.DEFUSE_VIEW.dotKeep === -0.5 && R.DEFUSE_VIEW.upHU === 3 && R.DEFUSE_DUCK_MUL === 0.4, 'CS2 / SDK numbers');
 const bomb0 = { x: 0, y: 0, z: 0 }, eyeAt = (hu, eye = 64.0626) => [0, eye * HU, hu * HU];   // (the eye hu units "south" (+z) of the bomb: looking at it is yaw 0)
@@ -153,10 +161,11 @@ press(P[1].pose); tick(100); letGo('cone'); ok(!d.round.defuse && d.round.spark.
     ok(thrown.length === 1 && thrown[0].strength === 'medium', `not defusing: both held and let go together = medium (${JSON.stringify(thrown[0]?.strength)})`); }
   // a Mouse1 held through the defuse pulls the pin as it ends
   { tied = true; const { W } = rig('flash'); W.button(0, true); frames(W, 300); ok(W.nade.state === 'idle', 'Mouse1 held while defusing: no pin'); tied = false; frames(W, 20); ok(W.nade.state === 'priming', '…the defuse ends with it still held: the pin comes out then'); W.button(0, false); frames(W, 600); }
-  // snipers: scope in while defusing; a held trigger fires the moment the defuse ends
+  // snipers: scope in while defusing; a held trigger fires 150 ms after the defuse ends (b15)
   for (const id of ['sniper', 'ssg08', 'aug']) { tied = true; const { W } = rig(id), s0 = W.shots; W.button(2, true); W.button(2, false); frames(W, 50); ok(W.scope === 1, `${id}: scoped in while defusing (the owner's list; SDK: no defuse check)`);
     W.button(0, true); frames(W, 400); ok(W.shots === s0, `${id}: Mouse1 held mid-defuse — no shot yet`); tied = false; T += 7; W.update(.007);
-    ok(W.shots === s0 + 1, `${id}: let go of E (or the defuse done) — the held trigger fires on that frame (${W.shots - s0})`); W.button(0, false); frames(W, 200); }
+    ok(W.shots === s0, `${id}: let go of E (or the defuse done) — not on that frame (b15: live CS2's 150 ms)`); frames(W, 133); ok(W.shots === s0, `${id}: …nor 140 ms after`);
+    frames(W, 21); ok(W.shots === s0 + 1, `${id}: the held trigger fires once 150 ms have passed (${W.shots - s0})`); W.button(0, false); frames(W, 200); }
   { tied = true; const { W } = rig('ak'), s0 = W.shots; W.button(0, true); frames(W, 100); W.button(0, false); tied = false; frames(W, 200); ok(W.shots === s0, 'a click let go before the defuse ends fires nothing after (SDK)'); }
   { tied = true; const { W } = rig('deagle'); W.setAmmo?.('deagle', [2, 35]); ok(W.reload() === true, 'reload while defusing (SDK, thespike.gg)'); tied = false; }
   { tied = true; const { W } = rig('revolver'), s0 = W.shots; W.button(2, true); frames(W, 300); W.button(2, false); frames(W, 50); ok(W.shots === s0, 'the R8\'s fan (alt-fire) stays refused while defusing (SDK, the guide\'s "not the R8")'); tied = false; }
@@ -189,4 +198,4 @@ ok(/defChain = lastAct === 'defuse' && !!oneName\?\.startsWith\('defuse\/'\)/.te
 ok(/defChain \? 1 : \(D - oneT\) \/ \.15/.test(ag), 'cs2-agents.js: no fade between enter / loop / loop');
 ok(/\(prevAct === 'defuse' \|\| prevAct === 'plant'\) && one && oneName && .{0,40}oneT = Math\.max\(oneT, oneD - \.15\)/.test(ag), 'cs2-agents.js: a plant / defuse that ends lets go of its clip in 0.15 s');
 ok(/Math\.abs\(pitch\) > 1e-3 && \(fw < \.5 \|\| lastAct === 'defuse'\)/.test(ag), 'cs2-agents.js: aim pitch stays on over the defuse clip');
-console.log(`PASS: gd-plant-defuse · ${n} checks (planter: forced duck + the bomb on the floor; defuser — CS2's look cone (360° on top, more room further away, 62 HU, LOS), the host's cut + spark, throws mid-defuse (pin before E, Mouse2→Mouse1→let go full), continuous strength to the host, scope + held trigger fires at the end, reload, switch, crouch 0.4× + duck-spam; shots still refused; bots hold fire; client wiring)`);
+console.log(`PASS: gd-plant-defuse · ${n} checks (planter: forced duck + the bomb on the floor; defuser — CS2's look cone (360° on top, more room further away, 62 HU, LOS), the host's cut + spark, throws mid-defuse (pin before E, Mouse2→Mouse1→let go full), continuous strength to the host, scope + held trigger fires 150 ms after the end (host refuses hits sooner), reload, switch, crouch 0.4× + duck-spam; shots still refused; bots hold fire; client wiring)`);

@@ -10,7 +10,7 @@
 //   node tests/gd-money-rules.mjs
 import assert from 'node:assert/strict';
 import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
-import { DEFUSE, DEFUSE_AWARD, noIncome } from '../dist/arena-defuse.js';
+import { DEFUSE, DEFUSE_AWARD, noIncome, lossBonus } from '../dist/arena-defuse.js';
 import { applyHit } from '../dist/combat-logic.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
@@ -34,7 +34,7 @@ const match = () => { let t = 7e9; const g = { levels: {} }; startArena(g, { map
   const m0 = { ...d.money }, streak = d.loss.t; tick(DEFUSE.roundMs + 500);
   ok(d.round.phase === 'over' && d.round.reason === 'time' && d.round.winner === 'ct', 'the clock ran out unplanted: the CTs win (time)');
   ok(d.money[alive] === m0[alive], `the Terrorist still alive: +$0 ("+$0 penalty for running out of time") — $${m0[alive]} → $${d.money[alive]}`);
-  ok(d.money[dead] === Math.min(16000, m0[dead] + 1400), `the dead Terrorist: the loss bonus $1,400 — $${m0[dead]} → $${d.money[dead]}`);
+  ok(streak === 1 && d.money[dead] === Math.min(16000, m0[dead] + lossBonus(streak)) && lossBonus(streak) === 1900, `the dead Terrorist: the first loss bonus $1,900 (mp_starting_losses 1) — $${m0[dead]} → $${d.money[dead]}`);
   ok(d.money[CT[1]] === Math.min(16000, m0[CT[1]] + 3250), 'the CTs: the time win $3,250');
   ok(d.loss.t === streak + 1, 'the loss streak counts it');
   ok(noIncome(g.combat, 't', 'time', alive) && !noIncome(g.combat, 't', 'time', dead) && !noIncome(g.combat, 't', 'elim', alive) && !noIncome(g.combat, 'ct', 'time', CT[0]), 'only a time loss, only the Terrorists alive'); }
@@ -46,7 +46,7 @@ const match = () => { let t = 7e9; const g = { levels: {} }; startArena(g, { map
   const ctk = Object.keys(d.teams).find(k => d.teams[k] === 'ct'), C = players.find(p => p.name.toLowerCase() === ctk), other = Object.keys(d.teams).find(k => d.teams[k] === 'ct' && k !== ctk);
   C.pose = { ...P.pose, x: P.pose.x + 2 }; const m0 = { ...d.money }; arenaApply(g, { type: 'defuse', hold: true }, C.name, players, now()); tick(DEFUSE.defuseMs + 300);
   ok(d.round.phase === 'over' && d.round.reason === 'defuse', 'defused');
-  ok(DEFUSE_AWARD === 300 && d.money[ctk] === Math.min(16000, m0[ctk] + 300 + 3500), `the defuser: +$300 (CS:GO's cash_player_bomb_defused) + $3,500 — $${m0[ctk]} → $${d.money[ctk]}`);
+  ok(DEFUSE_AWARD === 300 && d.money[ctk] === Math.min(16000, m0[ctk] + 300 + 3500), `the defuser: +$300 (cash_player_bomb_defused, CS2 competitive cfg) + $3,500 — $${m0[ctk]} → $${d.money[ctk]}`);
   ok(d.money[other] === Math.min(16000, m0[other] + 3500), 'a team mate: the $3,500 only'); }
 
 // ── 3. MATCH POINT in MR3 overtime ──
