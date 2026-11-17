@@ -9,6 +9,7 @@
 // folded under "Advanced video".
 import { PRESET_NAMES } from './gd-preset.js';
 import { FPS_TARGETS, targetOf, AUTOQ_LIVE } from './gd-auto-quality.js';
+import { COLOR_LOOKS, COLOR_RANGE, COLOR_KEYS, colorOf, lookOf } from './gd-color.js';
 export const SETTINGS_TABS = Object.freeze([['video', 'Video'], ['audio', 'Audio'], ['game', 'Game'], ['kbm', 'Keyboard / Mouse'], ['crosshair', 'Crosshair / Scopes']]);
 export const tabOf = id => SETTINGS_TABS.some(t => t[0] === id) ? id : 'video';
 export const tabsHTML = cur => SETTINGS_TABS.map(([id, t]) => `<button type="button" data-stab="${id}" aria-pressed="${tabOf(cur) === id}">${t}</button>`).join('');
@@ -45,4 +46,19 @@ export function autoStatusHTML(cur, custom) {
 export function freezeKitHTML(p, kits = [], name = k => k) {
   const cur = p?.freezeKit || 'same', has = kits.includes(cur), opts = [['same', 'Same as music kit'], ['off', 'Off'], ...kits.map(k => [k, name(k)])];
   return `<label title="The music of the freeze time (the round's start) on its own: another kit's freeze track, or none. Your music kit keeps the rest — the round's end, the MVP anthem, the bomb and the last 10 seconds. Only you hear your choice">Freeze time music<select data-set="freezeKit" ${kits.length ? '' : 'disabled'}>${opts.map(([v, t]) => `<option value="${esc(v)}" ${cur === v || (v === 'same' && cur !== 'off' && !has) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+}
+// (b15 colour — the owner: "make player chooses color and gamma as they want on settings") Settings → Video → Colour:
+// one-click looks (CS2 default · Vivid · Warm · Cool · Night-friendly) with Reset, then Gamma, Contrast, Saturation and
+// Colour temperature (gd-color.js: the maths, drawn in the composer's last pass — the 3D view only, the HUD as it is), and a
+// preview picture under the same filter. Moving a slider shows at once (gd-menu.js updates the label and the look in place).
+export const COLOR_ROWS = Object.freeze([['gamma', 'Gamma', 'Lifts the dark areas far more than the bright ones (a gamma curve, like CS2\'s Brightness): above 1 brighter shadows, below 1 deeper'], ['contrast', 'Contrast', 'The difference between dark and bright areas, around mid grey'], ['saturation', 'Saturation', 'How colourful the game is: 0 % black and white, 100 % as made, 200 % twice as colourful'], ['temperature', 'Colour temperature', 'Cooler (blue) to the left, warmer (orange) to the right']]);
+export function colorValueText(k, v) { v = +v; return k === 'gamma' ? v.toFixed(2) : k === 'temperature' ? (v === 0 ? 'Neutral' : (v > 0 ? 'Warm +' : 'Cool −') + Math.round(Math.abs(v) * 100)) : Math.round(v * 100) + ' %'; }
+export function colorHTML(p, art = '') {
+  const c = colorOf(p), look = lookOf(c);
+  const looks = Object.entries(COLOR_LOOKS).map(([id, L]) => `<button type="button" data-clook="${id}" aria-pressed="${look === id}">${esc(L.name)}</button>`).join('') + `<button type="button" data-clook="reset" title="Every colour slider back to its default (the game as it ships)">Reset</button>`;
+  const rows = COLOR_ROWS.map(([k, label, title]) => { const [lo, hi, st] = COLOR_RANGE[k]; return `<label title="${esc(title)}">${label} · ${colorValueText(k, c[k])}<input data-set="${COLOR_KEYS[k]}" type="range" min="${lo}" max="${hi}" step="${st}" value="${c[k]}"></label>`; }).join('\n     ');
+  return `<h3>Colour</h3><div class="gd-color-looks" role="group" aria-label="Colour looks">${looks}<span data-clook-now>${look === 'custom' ? 'Custom' : ''}</span></div>
+     <div class="gd-color-preview" aria-hidden="true"${art ? ` style="background-image:url('${esc(art)}')"` : ''}><i></i></div>
+     <div class="set-grid gd-color">${rows}</div>
+     <p class="cp-muted">Only the game world changes (the HUD, radar and menus keep their colours). Yours only: saved on this computer, never sent to the room.</p>`;
 }

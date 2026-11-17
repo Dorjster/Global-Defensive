@@ -20,6 +20,7 @@ import { SharpenOutputPass } from './gd-sharpen.js';
 import { HUD_BLUR, hudBlurPatch, hudBlurFrame } from './gd-hud-blur.js';   // (v53 PERF4X, GD only: the kill tally badge's world blur drawn in the composer's last pass)
 import { ExposurePass, GD_LOOK, BAKED_LIGHTS_U, BAKED_LIGHT_N, setBakedLight /* (v53 PERF4X) */ } from './gd-exposure.js'; import { createGdDrawOrder } from './gd-render-sort.js'; /* (b11 PERF: a GD match's opaque draws by program, the map lights' arrays once per program) */ import { SSAOPass } from './gd-ssao.js'; import { C4WavePass } from './gd-c4-wave-pass.js' /* (b9: the C4's explosion wave, GD only) */; import { DeathContrastPass } from './gd-deathcam-post.js' /* (v53 DETAILS: the death cam's local contrast, GD only) */; import { FxaaOutputPass } from './gd-fxaa.js';   // (v53 LOOK: GD only — CS2's auto exposure and bloom per map, SSAO on High / Ultra, lights on the baked map)   // (v53 stage 6: Global Defensive's Low / Very Low presets only — scene.userData.gdPreset)
 import { AVATAR_SHADOW } from './avatar.js';
+import { colorPatch, setColor, colorOf, COLOR_STATE } from './gd-color.js';   // (b15 colour: Settings → Video → Colour — Gamma, Contrast, Saturation, Colour temperature in the composer's last pass)
 import { anisotropy, applyFiltering } from './texture-quality.js';
 
 // Shadow map sizes, indoors / outdoors (a Global Defensive map: its shadow box is larger).
@@ -62,7 +63,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   // Worked out again only when a setting changes (no garbage per frame).
   let dirty = true, lastPreset = null, lastBaked = 0, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, gdWavePass = null /* (b9) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
   const gdOrder = createGdDrawOrder(renderer, [BAKED_LIGHTS_U.uBPLp, BAKED_LIGHTS_U.uBPLc]);   // (b11 PERF, GD only — gd-render-sort.js)
-  let gdOutPass = null;   // (v53 PERF4X, GD only: the composer's last pass, patched to draw the kill tally badge's world blur — gd-hud-blur.js)
+  let gdOutPass = null, canvasFilter = '';   // (canvasFilter, b15 colour: the canvas's CSS filter now — the colour with no composer)   // (v53 PERF4X, GD only: the composer's last pass, patched to draw the kill tally badge's world blur — gd-hud-blur.js)
   function apply() {
     if (!dirty && preset() === lastPreset && (scene.userData.gdPreset ?? null) === gdLast) return; dirty = false; lastPreset = preset(); gdLast = scene.userData.gdPreset ?? null; gdOrder.set(!!gdLast);
     // v53 stage 6 (GD only): scene.userData.gdPreset — the Global Defensive preset's row (gd-preset.js), set by app.js only while
@@ -73,7 +74,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     // with a composer), its bloom from the map's .vpost (gdPreset.bloom: Medium and up) and SSAO (gdPreset.ssao: High, Ultra,
     // gd-ssao.js). gdL false in every other mode and on GD's fallback maps: gdKey '' — nothing changes there.
     const gdL = !!gdLast && !software && !!scene.userData.baked, gdBloom = gdL && !!gdLast.bloom, gdSsao = gdL && !!gdLast.ssao, gdKey = gdL ? 'L' + (gdBloom ? 'b' : '') + (gdSsao ? 's' : '') : '';
-    const p = prefs(); G = resolveGraphics(p, lastPreset, software); renderer.toneMappingExposure = G.brightness;
+    const p = prefs(); G = resolveGraphics(p, lastPreset, software); renderer.toneMappingExposure = G.brightness; setColor(colorOf(p));   // (b15 colour: the shared uniforms of every patched last pass, and the canvas filter's string for no composer)
     { const a = anisotropy(p); if (a !== filtering) { const first = !filtering; filtering = a; if (!first) applyFiltering(scene, a); } }   // texture filtering changed: every texture re-sent once
     // A map whose light is baked (a CS2 map's look, scene.userData.baked) has its shadows in its light and takes no
     // shadow map: the sun's shadow pass would only cost (players' contact shadows instead).
@@ -108,6 +109,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
       if (gdLast) composer.addPass(gdDeathPass ??= new DeathContrastPass());   // (v53 DETAILS, GD only: death_cam_phase1.vpost's local contrast — one pass kept across composers, off unless the death cam shows it)
       { const outPass = gdSharp ? new SharpenOutputPass() : gdFx ? new FxaaOutputPass() /* (v53 LOOK: GD Medium's edges) */ : new OutputPass();
         gdOutPass = gdLast && !software ? hudBlurPatch(outPass) : null;   // (v53 PERF4X, GD only: the kill tally badge's world blur in this pass — gd-hud-blur.js)
+        colorPatch(outPass);   // (b15 colour, every mode: the player's colour as the pass's very last step — after the badge's blur; skipped at the defaults)
         composer.addPass(outPass); }
       // (v53 LOOK: a GD map's bloom reads display values — what is above white there is an unclamped spike, such as the
       // water's sun glint on Ancient that bloomed into a white square: clamped to white before the blur. Only this
@@ -272,5 +274,6 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
         gdDeathPass?.sync(!!gdLast); /* (v53 DETAILS: on only while the death cam shows it) */ gdWavePass?.sync(!!gdLast); /* (b9: on only while a C4 wave shows) */ smokeHook.enabled = smoke; if (smoke) sm.begin(composer); try { composer.render(); } finally { if (smoke) sm.end(); }
       } else if (smoke) sm.renderDirect(); else renderer.render(scene, camera);
       scene.userData.gdFlash?.draw();   // (b10: the flashbang's burn-in and white over the finished frame, under the page's HUD — gd-flash-view.js; nothing when not flashed)
+      { const f = composer ? '' : COLOR_STATE.css; if (f !== canvasFilter) { canvasFilter = f; renderer.domElement.style.filter = f; } }   // (b15 colour: no composer — a software renderer, a mode drawn straight to the canvas — the same maths as an SVG filter on the canvas only, and only while a slider is moved)
   }
 }
