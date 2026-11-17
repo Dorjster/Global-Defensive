@@ -107,6 +107,28 @@ for (const [id, dress] of Object.entries(DRESS)) { if (CS_MAP_IDS.includes(id) |
 // The map's collision boxes at (cx, cz), with a grid index for nearby queries (box-grid.js); the same list is handed
 // out again (read only) for the last few maps asked for.
 const BOX_CACHE = new Map();
+// b15 nukevents: CS2's hull against the map's real player collision where a hull zone applies (bsp-map.js hullZonesOf:
+// the vents, doorways and narrow ways): how deep a body at (x, z) — 16 HU each side, heights lo…hi (game units) — is in
+// the sampled lines there (each line's solid stands 4 HU each side of it, so the lines within 20 HU of the centre on both
+// axes count; each adds how far it is inside, HU). 0: clear, or no zone at (x, z) for these feet (arena-move.js blocked).
+const HULL_REACH = 20, ROOM = 54 * 2.54 / 16.5, EDGE = .5 * 2.54 / 16.5;   // (EDGE: a zone's heights held half a unit wider — a floor right at its edge is in it or out of it for good, not by a rounding)
+export function hullOf(Z, cx, cz) { const { x0, y1, W, D, U, cols, LC, cells, lines, vals: V } = Z;
+  const hull = (x, z, feet, lo, hi) => { const hx = x0 + (x - cx + W / 2) / U, hy = y1 - (z - cz + D / 2) / U, a = cells.get(Math.floor((y1 - hy) / 16) * cols + Math.floor((hx - x0) / 16)); if (!a) return 0;
+    let on = false; for (let k = 0; k < a.length; k += 2) if (feet >= a[k] - EDGE && feet <= a[k + 1] + EDGE) { on = true; break; } if (!on) return 0;
+    const i0 = Math.floor((hx - HULL_REACH - x0 - 4) / 8) + 1, i1 = Math.ceil((hx + HULL_REACH - x0 - 4) / 8) - 1, j0 = Math.floor((y1 - 4 - hy - HULL_REACH) / 8) + 1, j1 = Math.ceil((y1 - 4 - hy + HULL_REACH) / 8) - 1; let pen = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const s = lines.get((j + 4) * LC + i + 4); if (s === undefined) continue;
+      for (let k = s + 1, e = s + 1 + 2 * V[s]; k < e; k += 2) if (V[k + 1] > lo && V[k] < hi) { pen += Math.min(HULL_REACH - Math.abs(x0 + 4 + 8 * i - hx), HULL_REACH - Math.abs(y1 - 4 - 8 * j - hy)); break; } }
+    return pen; };
+  // …and the highest top of those lines at most `top` (game units) with a crouched body's room over it on its line (a
+  // floor, not a gap in a railing's lattice) — what CS2's hull stands on there (a vent's lip under its front edge, the
+  // next stair); -Infinity: none, or no zone at (x, z) for feet at `top`.
+  hull.ground = (x, z, top) => { const hx = x0 + (x - cx + W / 2) / U, hy = y1 - (z - cz + D / 2) / U, a = cells.get(Math.floor((y1 - hy) / 16) * cols + Math.floor((hx - x0) / 16)); let g = -Infinity; if (!a) return g;
+    let on = false; for (let k = 0; k < a.length; k += 2) if (top >= a[k] - EDGE && top <= a[k + 1] + EDGE) { on = true; break; } if (!on) return g;
+    const i0 = Math.floor((hx - HULL_REACH - x0 - 4) / 8) + 1, i1 = Math.ceil((hx + HULL_REACH - x0 - 4) / 8) - 1, j0 = Math.floor((y1 - 4 - hy - HULL_REACH) / 8) + 1, j1 = Math.ceil((y1 - 4 - hy + HULL_REACH) / 8) - 1;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const s = lines.get((j + 4) * LC + i + 4); if (s === undefined) continue;
+      for (let k = s + 1, e = s + 1 + 2 * V[s]; k < e; k += 2) if (V[k + 1] <= top && V[k + 1] > g && (k + 2 >= e || V[k + 2] >= V[k + 1] + ROOM)) g = V[k + 1]; }
+    return g; };
+  return hull; }
 export function mapBoxes(map, cx, cz) {
   const key = (map.id || '') + '@' + cx + ',' + cz, hit = BOX_CACHE.get(key); if (hit && hit.map === map) return hit.boxes;
   const list = map.solids.map(s => { const [x, z, w, d, h, mat, y0 = 0] = s; return { minX: cx + x - w / 2, maxX: cx + x + w / 2, minZ: cz + z - d / 2, maxZ: cz + z + d / 2, y0, y1: y0 + h, mat, prop: s.prop || null, walk: !!s.walk, mover: null, role: null, off: false }; });
@@ -131,6 +153,7 @@ export function mapBoxes(map, cx, cz) {
   // A body's radius on these boxes (CS2 map files: their boxes stand 0–8 units proud of the walls, bsp-map.js trimOf — a
   // body this wide keeps CS2's 16-unit stand-off on average; arena-move.js takes it when present).
   if (map.bodyRadius) boxes.bodyRadius = map.bodyRadius;
+  if (map.hullZones) boxes.hull = hullOf(map.hullZones, cx, cz);   // (b15 nukevents: CS2's hull against the real player lines in the vents, doorways and narrow ways — bsp-map.js hullZonesOf, arena-move.js blocked)
   boxes.water = waterOf(map, cx, cz);   // (b13 water: CS2's water here — dropped items sink in it, gd-drop-body.js; null: none)
   BOX_CACHE.delete(key); BOX_CACHE.set(key, { map, boxes }); while (BOX_CACHE.size > 4) BOX_CACHE.delete(BOX_CACHE.keys().next().value); return boxes;
 }
@@ -365,6 +388,7 @@ export function spawnSlots(map, side) {
   const roomy = (x, z, level) => { const f = Number.isFinite(level) ? level : 0;
     for (const b of boxesNear(boxes, x - SLOT_R, z - SLOT_R, x + SLOT_R, z + SLOT_R, SN)) if (!b.off && b.y1 > f + SLOT_STEP && b.y0 < f + SLOT_TALL && x > b.minX - SLOT_R && x < b.maxX + SLOT_R && z > b.minZ - SLOT_R && z < b.maxZ + SLOT_R) return false;
     const NM = boxes.nadeMesh; if (NM) for (const [dx, dz] of SLOT_RING) if (NM.blocked(x + dx, f + SLOT_STEP, z + dz, x + dx, f + SLOT_TALL, z + dz, true)) return false;
+    if (boxes.hull && boxes.hull(x, z, f, f + SLOT_STEP, f + SLOT_TALL) > 0) return false;   // (b15 nukevents: where CS2's hull applies — a narrow way — it fits there too)
     return true; };
   const free = (x, z, level = levelOf(x, z)) => ground(x, z, level) && roomy(x, z, level) && out.every(([a, b]) => Math.hypot(a - x, b - z) >= 5.5);
   const lv = l => Number.isFinite(l) ? +l.toFixed(2) : undefined;

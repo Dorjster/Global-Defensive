@@ -44,7 +44,8 @@ for (const f of files) { const id = f.replace(/\.bsp$/i, ''), buf = readFileSync
   const NM = boxes.nadeMesh, meshTop = (x, z, lo, hi) => { if (!NM || !NM.blocked(x, hi, z, x, lo, z)) return NaN; let a = lo, b = hi; for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (NM.blocked(x, hi, z, x, m, z)) a = m; else b = m; } return (a + b) / 2; };
   const callout = (x, z) => { let best = '', bd = Infinity; for (const c of M.callouts || []) { const d = Math.hypot(c.x - (x - cx), c.z - (z - cz)); if (d < bd) { bd = d; best = c.name; } } return best; };
   const jump = (c, r, dc, dr, f, top, crouch) => { const face = { x: X(c) + dc * C.cell / 2, z: Z(r) + dr * C.cell / 2 };
-    for (const d of [.05, .3, .8, 1.5]) { const s = createMoveState(Y(f)); s.x = X(c) - dc * C.cell * 2.5; s.z = Z(r) - dr * C.cell * 2.5; const clk = createMoveClock(), inp = { wish: [dc, dr], weapon: 'knife', duck: false }; let jumped = false, t = 0;
+    // (the last two: CS2's hull, where it applies — a ledge in a narrow way, b15 arena-maps.js hullOf — stops 16 HU out, ±4)
+    for (const d of [.05, .3, .8, 1.5, MOVE.hull - MOVE.radius + .3, MOVE.hull - MOVE.radius + 1]) { const s = createMoveState(Y(f)); s.x = X(c) - dc * C.cell * 2.5; s.z = Z(r) - dr * C.cell * 2.5; const clk = createMoveClock(), inp = { wish: [dc, dr], weapon: 'knife', duck: false }; let jumped = false, t = 0;
       for (let k = 0; k < 128 * 1.6; k++) { if (!jumped && (face.x - s.x) * dc + (face.z - s.z) * dr <= MOVE.radius + d) { jumped = true; t = k; pressJump(clk, NaN); }
         inp.duck = crouch && jumped && k > t; moveTicks(s, clk, inp, world, 1 / 128);
         if (jumped && s.onGround && Math.abs(s.y - Y(top)) < 2.5 * HU && (s.x - face.x) * dc + (s.z - face.z) * dr > 0) return true; } }

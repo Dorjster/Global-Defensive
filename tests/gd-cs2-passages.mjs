@@ -60,13 +60,14 @@ if (have.includes('nuke')) {
   // the roof, and a jump went on up through it (arena-move.js ceilingIn only saw ceilings over the head), onto it and out
   // of the map. From every spot on the vents' floor (16-unit grid, grille broken), in eight directions, W held and jumping
   // every 0.3 s for 2.5 s: the feet stay between the floor and the roof (the shaft up to A aside, and the two drops onto
-  // the covers over B — whole here — at the vents' ends).
+  // the covers over B — whole here — at the vents' ends; the west cover's −640 floor runs on to x ≈ 480, and a body that
+  // drops there early — CS2's hull lands it sooner, b15 nukevents — walks on along it; still never below −650).
   { const lad = (M.ladders || []).map(([a, b, c, d, y0, y1]) => ({ minX: a, maxX: b, minZ: c, maxZ: d, y0, y1 })), w2 = { ...world, ladders: lad };
     let tries = 0; const out = [];
     for (let hx = 430; hx <= 1000; hx += 16) for (let hy = -1500; hy <= -1356; hy += 16) { const [x, z] = G(hx, hy), g = MV.groundAt(boxes, x, z, gy(-590)); if (Math.abs(toH(0, 0, g)[2] + 604) > 9 || MV.blocked(boxes, null, x, z, g)) continue;
       for (let a = 0; a < 8; a++) { const d = [Math.cos(a * Math.PI / 4), Math.sin(a * Math.PI / 4)], s = MV.createMoveState(g); s.x = x; s.z = z; tries++;
         for (let t = 0; t < 320; t++) { MV.moveStep(s, { wish: d, look: d, weapon: 'knife', jump: t % 40 < 4 }, w2, 1 / 128); const p = toH(s.x, s.z, s.y);
-          if ((p[2] > -560 && !(p[0] < 484 && p[1] > -1470)) || p[2] < -650 || (p[2] < -616 && !((p[0] > 580 && p[0] < 712 && p[1] < -1468) || (p[0] > 1040 && p[1] > -1420 && p[1] < -1300)))) { if (out.length < 4) out.push([hx, hy, a, t, ...p.map(Math.round)]); else out.length++; break; } } } }
+          if ((p[2] > -560 && !(p[0] < 484 && p[1] > -1470)) || p[2] < -650 || (p[2] < -616 && !((p[0] > 480 && p[0] < 712 && p[1] < -1468) || (p[0] > 1040 && p[1] > -1420 && p[1] < -1300)))) { if (out.length < 4) out.push([hx, hy, a, t, ...p.map(Math.round)]); else out.length++; break; } } } }
     ok('Nuke vents: jumping everywhere in them (W held, 8 directions) stays inside — never up through their roof', tries > 400 && !out.length, tries + ' runs, ' + out.length + ' left the vents · e.g. ' + JSON.stringify(out.slice(0, 4))); }
 }
 // ── Low ceilings on every map: jumping never takes the body into or through a ceiling ──
@@ -105,7 +106,10 @@ for (const id of have) { const M = AM.ARENA_MAPS[id]; if (!M?.ladders?.length) c
   const bad = []; let climbs = 0;
   for (const L of chains) { const cx = (L.minX + L.maxX) / 2, cz = (L.minZ + L.maxZ) / 2, thinX = L.maxX - L.minX <= L.maxZ - L.minZ, half = (thinX ? L.maxX - L.minX : L.maxZ - L.minZ) / 2, at = toH(cx, cz, L.y0);
     const lobby = id === 'nuke' && Math.abs(at[0] - 234) < 4 && Math.abs(at[1] + 848) < 4; let res = 'no side to climb from';
-    for (const sg of [1, -1]) { const nx = thinX ? sg : 0, nz = thinX ? 0 : sg, x0 = cx + nx * (half + MV.MOVE.radius + .3), z0 = cz + nz * (half + MV.MOVE.radius + .3);
+    // (b15 nukevents: where CS2's hull applies — a ladder in a narrow way, arena-maps.js hullOf — the body stands no nearer
+    // its wall than the hull's half-width: the first spot out from the face, up to the ladder's reach, where it fits)
+    for (const sg of [1, -1]) { const nx = thinX ? sg : 0, nz = thinX ? 0 : sg; let o = MV.MOVE.radius + .3; for (; o < MV.MOVE.hull + 2 * MV.LADDER.reach - .05; o += .05 * U) { const g = MV.groundAt(boxes, cx + nx * (half + o), cz + nz * (half + o), L.y0 + st); if (!MV.blocked(boxes, null, cx + nx * (half + o), cz + nz * (half + o), g)) break; }
+      const x0 = cx + nx * (half + o), z0 = cz + nz * (half + o);
       const g = MV.groundAt(boxes, x0, z0, L.y0 + st), g2 = MV.groundAt(boxes, x0 + nx * 3, z0 + nz * 3, L.y0 + st);
       if (Math.abs(g - L.y0) > 30 * U || MV.blocked(boxes, null, x0, z0, g) || Math.abs(g2 - L.y0) > 30 * U || MV.blocked(boxes, null, x0 + nx * 3, z0 + nz * 3, g2)) continue;
       const s = MV.createMoveState(g); s.x = x0; s.z = z0; const f = [-nx, -nz]; let behind = 0, snap = null;

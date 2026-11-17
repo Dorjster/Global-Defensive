@@ -38,7 +38,8 @@ export function floorLight(bsp, G, opts) {
 }
 
 // Footstep surfaces, by their code in floorSurface's result (UNKNOWN: no face says — the map's own default).
-export const SURFACES = ['concrete', 'metal', 'wood', 'grass', 'carpet'];
+export const SURFACES = ['concrete', 'metal', 'wood', 'grass', 'carpet', 'metalvent', 'metalgrate'];   // (b15 nukevents: 5, 6 — CS2 maps only: a metal floor whose CS2 surface property is metalvent / metalgrate, from the bullets' layer; they step as CS2's CT_MetalVent / CT_MetalGrate)
+const FINE_METAL = { metalvent: 5, metalgrate: 6 };
 export const UNKNOWN = 255;
 // A texture name or a Source $surfaceprop as a footstep surface. Hard floors named for their stone win over the
 // ground they lie in ("stone_ground", "ground_tile"); dirt, sand, mud and gravel step like grass (soft).
@@ -55,8 +56,10 @@ export function floorSurface(bsp, G, opts) {
   const { cols, rows, n, z } = G, N = cols * rows, out = new Uint8Array(N * MAXF).fill(UNKNOWN), near = new Float32Array(N * MAXF).fill(Infinity);
   // A Counter-Strike 2 map (cs2-map.js): its collision says what each floor is made of (concrete, sand, metal…).
   if (bsp.cs2) { if (!bsp.surfaceAt) return null; const { x0, y1 } = opts;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const i = r * cols + c; for (let k = 0; k < n[i]; k++) { const name = bsp.surfaceAt(x0 + (c + .5) * CELL, y1 - (r + .5) * CELL, z[i * MAXF + k]); if (name) out[i * MAXF + k] = surfaceOf(name); } }
-    fillUnknown(G, out); const cnt = [0, 0, 0, 0, 0]; for (const v of out) if (v < 5) cnt[v]++; const common = cnt.indexOf(Math.max(...cnt));
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const i = r * cols + c; for (let k = 0; k < n[i]; k++) { const hx = x0 + (c + .5) * CELL, hy = y1 - (r + .5) * CELL, h = z[i * MAXF + k], name = bsp.surfaceAt(hx, hy, h); if (!name) continue; let v = surfaceOf(name);
+      if (v === 1 && bsp.bulletSpans) for (const sp of bsp.bulletSpans(hx, hy, h - 6, h + 2)) if (Math.abs(sp[1] - h) <= 4 && FINE_METAL[sp[2]]) { v = FINE_METAL[sp[2]]; break; }   // (the floor's own CS2 property: header.pens names — Nuke's vents are metalvent)
+      out[i * MAXF + k] = v; } }
+    fillUnknown(G, out); const cnt = SURFACES.map(() => 0); for (const v of out) if (v < SURFACES.length) cnt[v]++; const common = cnt.indexOf(Math.max(...cnt));
     for (let j = 0; j < out.length; j++) if (out[j] === UNKNOWN) out[j] = common;   // (collision-only floors, no face of the look near: the map's common ground)
     return out; }
   const vbsp = bsp.format === 'vbsp', src = vbsp ? bsp.source : bsp; if (!src?.faces?.length) return null;
