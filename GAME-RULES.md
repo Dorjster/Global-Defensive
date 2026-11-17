@@ -161,7 +161,9 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 - After the round ends, play goes on until the next round: you can move, shots still count and bots keep fighting.
   Bots stop only in the freeze, after the match ends, or while paused. (combat-logic.js · combatApply; arena-logic.js · arenaTick; lab.js · frozen)
 - The round-end phase shows CS2's win panel with the MVP, plays the round-end music (or the MVP's anthem) and shows
-  your damage report under the enemy portraits. The win panel lasts until the next freeze; the damage report lasts until the next round goes live. (gd-round-panel.js; gd-sounds.js · createRoundSounds; gd-hud.js)
+  your damage report under the enemy portraits. The win panel lasts the whole round-end phase, until the next freeze (7 s; 22 s before a side swap) [GD];
+  the damage report lasts until the next round goes live [CS2 flow: hudwinpanel.vts keeps the round's report for mp_round_restart_delay + mp_freezetime − 1 s].
+  mp_win_panel_display_time 3 [WEB-depot] is not applied to rounds (see 11). (gd-round-panel.js · roundPanelHTML, roundDamageFor; gd-sounds.js · createRoundSounds; gd-hud.js)
 - The next round starts 7 s after the round ends, or 22 s before a side swap (regulation's halftime and each overtime half). [WEB] (arena-defuse.js · nextRoundAt)
   The round clock counts down to it, with HALFTIME over it before a side swap. (gd-hud.js · timer)
   If a bomb that went off is still sending its blast wave out at that moment, the next round waits until the wave has passed
@@ -2127,6 +2129,10 @@ Damage at distance (no armor / kevlar):
 - Dropped weapons staying from one Defuse round to the next is the owner's rule (parity document item 4). It is not confirmed in CS2:
   CS:GO's round restart (CleanUpMap) removed them, and no CS2 match has been checked. The wipe points (warmup, restart, first round of each half,
   overtime blocks and halves) are GD's.
+- The win panel stays for the whole round-end phase (7 s, or 22 s before a side swap), not CS2's mp_win_panel_display_time 3 [WEB-depot, gamemode_competitive.cfg]. [GD]
+  No CS2 panel script reads that cvar (in pak01_dir.vpk only a list of cvar names holds it), and CS2's round-end report
+  (panorama/scripts/hud/hudwinpanel.vts) runs for mp_round_restart_delay + mp_freezetime − 1 s, so in CS2 the round's panel is tied to the round restart, not to a 3 s timer.
+  What the 3 s does in CS2 (halftime / match end) is unconfirmed. GD's damage report stays 1 s longer than that CS2 report (until the round goes live).
 - The round-end gap, halftime and match-end timers are CS2's build defaults, read from SteamDatabase's mirror of Valve's files [WEB], not from a local cfg (the install has none).
 - CS2 may enter its halftime phase before the first overtime half too ("before every half of overtime"); GD keeps the plain 7 s gap and no side swap there.
 - Overtime blocks go on until one side wins a block. CS2 Premier's cfg sets mp_overtime_limit 1; what it does on a second tie is unconfirmed. Plain CS2 competitive has no overtime at all.
