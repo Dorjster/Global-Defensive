@@ -7,10 +7,8 @@
 //    host's 3 s) she is dead on every page ("disconnected", no killer) and her M4A4 (its rounds), flash, Zeus and kit
 //    lie where she stood — tossed as rigid bodies every page replays;
 //  · nothing expires mid-round: a pistol dropped 60+ s before is still there (weapon_auto_cleanup_time 0);
-//  · b15 ITEM 4 (owner rule): the next round keeps the guns, grenades and Zeus on every page (same ids, as meshes); only the
-//    C4 and kits go;
-//  · Low and Medium frames per second on Cee's page, looking at the pile of 48, and at the same spawn next round.
-//  NOT RUN since the b15 ITEM 4 change (LAN runs deferred to after stage 5).
+//  · the round restart removes every item on the ground, on every page (CS's CleanUpMap: weapons with no owner);
+//  · Low and Medium frames per second on Cee's page, looking at the pile of 48, and at the empty spawn next round.
 //   GD_MAPS_DIR=<maps> GD_ASSETS_DIR=<assets> node tests/browser/gd-keepdrops-lan-e2e.mjs <repo-root> <out-dir>
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-keepdrops-e2e')] = process.argv.slice(2); mkdirSync(out, { recursive: true });
@@ -84,15 +82,13 @@ try {
   s = await G(host); const oldest = Math.min(...s.ground.filter(x => x.by === 'Cee').map(x => x.at)); const wait = oldest + 61000 - await hostNow();
   if (wait > 0) await host.waitForTimeout(wait); s = await G(host);
   check('61 s after it was dropped, a pistol still lies there mid-round (no lifetime in Defuse: weapon_auto_cleanup_time 0)', Number.isFinite(oldest) && s.rid === rid1 && s.ground.some(x => x.at === oldest) && (await hostNow()) - oldest > 60000, s.phase + ' · ' + s.ground.length + ' items');
-  // b15 ITEM 4: the next round keeps the guns, grenades and Zeus on every page; only the C4 and kits go
-  const keptIds = (await G(host)).ground.filter(x => x.item !== 'c4' && x.item !== 'kit').map(x => x.id);
+  // the round restart clears the ground on every page
   await host.waitForFunction(rid => __infra.lab.world.operations.game.combat.d.round.id !== rid, rid1, { timeout: 150000, polling: 250 });
-  const cl = []; for (const [nm, p] of [['host', host], ['cee', cee]]) { const a = await p.waitForFunction(rid => { const g = __infra.lab.world.operations.game; return g.combat.d.round.id !== rid && !(g.combat.ground || []).some(x => x.item === 'c4' || x.item === 'kit'); }, rid1, { timeout: 8000 }).then(() => true, () => false); await p.waitForTimeout(700);
-    const gr = (await G(p)).ground, ids = gr.map(x => x.id); cl.push({ nm, a, n: gr.length, m: await meshes(p), sub: ids.every(id => keptIds.includes(id)), most: ids.length >= keptIds.length - 3 }); }
-  check('the next round: the guns, grenades and Zeus still lie there on every page (same ids, as meshes); the C4 and kits are gone (owner rule, item 4)', cl.every(x => x.a && x.sub && x.most && x.m === x.n), JSON.stringify(cl) + ' kept ' + keptIds.length);
+  const cl = []; for (const [nm, p] of [['host', host], ['cee', cee]]) { const a = await p.waitForFunction(rid => { const g = __infra.lab.world.operations.game; return g.combat.d.round.id !== rid && !(g.combat.ground || []).length; }, rid1, { timeout: 8000 }).then(() => true, () => false); await p.waitForTimeout(700); cl.push(nm + ':' + a + '/' + await meshes(p)); }
+  check('the next round: nothing on the ground on any page (CleanUpMap removes weapons with no owner — guns, grenades, Zeus, kit)', cl.every(x => x.endsWith(':true/0')), cl.join(' '));
   await cee.evaluate(() => { const s = __infra.lab.world.operations.game.combat.spawnTo.cee; __infra.lab.look(s.x, s.z, s.x, (s.y ?? 0) + 2, s.z - 30, (s.y ?? 0) + 9.7); }); await cee.waitForTimeout(700);
   report.empty = { items: (await G(cee)).ground.length, low: await fps(cee, 'Low'), medium: await fps(cee, 'Medium') };
-  console.log('  Cee 1920×1080, same view, next round (kept drops): Low ' + JSON.stringify(report.empty.low) + ' · Medium ' + JSON.stringify(report.empty.medium));
+  console.log('  Cee 1920×1080, same view, nothing on the ground: Low ' + JSON.stringify(report.empty.low) + ' · Medium ' + JSON.stringify(report.empty.medium));
   check('Low and Medium hold 60 fps on Cee\'s page with the pile of 48 (≥ 57 measured, each preset in force)', report.pile.low.fps >= 57 && report.pile.medium.fps >= 57 && /low/i.test(report.pile.low.row) && /medium/i.test(report.pile.medium.row), JSON.stringify(report.pile));
   await cee.screenshot({ path: path.join(out, '3-next-round.jpg'), type: 'jpeg', quality: 80 });
 } catch (e) { check('the run finished', false, e.stack || e.message); }

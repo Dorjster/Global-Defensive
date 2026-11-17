@@ -173,14 +173,9 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 ### 1.5 Round start
 
 - Every new round: doors close, glass is restored, HP resets to 100 for everyone (survivors too),
-  and grenades in flight, smokes, fires, the damage tally and the buy log are cleared. (arena-defuse.js · newRound)
-- Dropped guns, grenades and the Zeus stay on the ground into the next round, exactly as they lie (same place, pose and rounds);
-  only the C4 and defuse kits are removed. [GD: the owner's parity document, item 4, "keep dropped weapons between Defuse rounds as CS2
-  does; only the C4 and kits reset". Not confirmed in CS2 itself: the CS:GO SDK's CleanUpMap removed them, and no CS2 test has been run.]
-  The ground is wiped completely where everyone's gear resets: in the warmup, after a restart, at the first round of the match and of
-  the second half, and at each overtime block and overtime half [GD]. A reserve-ammo model changed for the new round refills the guns
-  lying there in it, as the carried ones are. A living player spawning on a kept gun picks it up as anywhere else (8.3).
-  (arena-defuse.js · newRound, keptGround, wipeGround)
+  and grenades in flight, smokes, fires, dropped items, the damage tally and the buy log are cleared. (arena-defuse.js · newRound)
+  Every item lying on the ground goes: guns, grenades, the Zeus, kits and the C4. CS2 does the same: its round restart (CleanUpMap)
+  removes every weapon that has no owner [CS:GO SDK cs_gamerules CleanUpMap; WEB for CS2: no cvar keeps them, and both cleanup cvars are off].
 - Anyone who died last round loses everything (gun, grenades, armor, kit)
   and restarts with the side's default pistol. (arena-defuse.js · newRound)
 - Survivors keep their gear, with every gun refilled to a full magazine and reserve. (combat-logic.js · refillAll)
@@ -1655,7 +1650,7 @@ Damage at distance (no armor / kevlar):
 - It cannot be dropped with G; it leaves only when its owner dies. (arena-logic.js · drop)
 - On death it falls from the body: from 36 HU up, 200 HU/s along the facing and up to ±50 HU/s sideways (seeded). Bots' kits drop too. [CS:GO SDK] (arena-logic.js · dropKit)
 - A living CT without a kit takes a dropped one by walking over it or by E. Ts cannot.
-  It lies until the round ends (never removed by the item cap), then goes (1.5). CTs see dropped kits on the radar. (arena-logic.js; arena-defuse.js · keptGround)
+  It lies until the round ends (never removed by the item cap). CTs see dropped kits on the radar. (arena-logic.js)
 - The dead lose their kit at the next round; everyone loses it at halftime and each overtime block. (arena-defuse.js · newRound)
 - A CT bot without a kit takes one within 4 u on its floor. (arena-logic.js · defuseBot)
 
@@ -1669,7 +1664,7 @@ Damage at distance (no armor / kevlar):
 - Line of sight from the eye (or 6 u lower) to the bomb is needed. (gd-bomb-pickup.js · bombSees)
 - Nobody, the dropper included, can take it for 1 s after it leaves a hand [CS:GO SDK], nor before it has landed ("Just dropped"). (gd-bomb-pickup.js · bombReady)
 - Taken by walking over it or by E whenever the touch box touches (no aiming needed). "You have the bomb". (arena-logic.js · pickup)
-- A dropped bomb never expires and is never removed by the item cap; it lies until picked up or the round ends, then goes (1.5). (arena-logic.js · GROUND_MS; arena-defuse.js · keptGround)
+- A dropped bomb never expires and is never removed by the item cap; it lies until picked up or the round ends. (arena-logic.js · GROUND_MS)
 - Reset: a dropped bomb at rest goes back to the last place a T held it standing on a nav floor (else the first T spawn) if it lies in
   a trigger_bomb_reset volume [CS2; only Cache has them: two ledges], or if no T could reach it from any nav floor (jump apex 57 HU) [GD]. (gd-bomb-pickup.js · inBombReset, bombReachable)
 - Bots fetch a loose bomb in a live round: the nearest living, uncontrolled T bot (re-chosen every 1 s) walks to it, then to the site.
@@ -1755,14 +1750,13 @@ Damage at distance (no armor / kevlar):
 
 ### 8.5 Ground limits
 
-- Defuse: a dropped item has no lifetime: a gun, grenade or Zeus lies until it is picked up or the ground is wiped (1.5), across rounds;
-  the C4 and kits until the round ends. CS2 has no lifetime and no count cap.
+- Defuse: a dropped item lies until it is picked up or the round restarts. CS2 has no lifetime and no count cap.
   [WEB weapon_auto_cleanup_time 0, weapon_max_before_cleanup 0: compiled defaults, not set by gamemode_competitive.cfg]
-  GD keeps a ceiling of 48 items for low-end computers [GD]; items kept from earlier rounds count. A round's deaths leave about 25,
-  so a few rounds of kept drops or a buy-and-drop spree reach it. Beyond 48, the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX_DEFUSE)
+  GD keeps a ceiling of 48 items for low-end computers [GD]. A round's deaths leave about 25, so only a buy-and-drop spree reaches it.
+  Beyond 48, the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX_DEFUSE)
 - Deathmatch and Practice: at most 24 items, and each vanishes 60 s after it was dropped or last knocked (the C4 and kits excepted) [GD].
   (arena-logic.js · GROUND_MAX, GROUND_MS)
-- In Defuse a new round removes only the C4 and kits; guns, grenades and the Zeus stay (1.5). (arena-defuse.js · newRound, keptGround)
+- In Defuse every dropped item, the C4 and kits included, is cleared at each new round, as in CS2 (1.5). (arena-defuse.js · newRound)
 - A refunded gun brings back the gun it replaced only if that gun is still on the ground. (arena-logic.js · refund)
 
 ### 8.6 Physics props
@@ -2126,9 +2120,6 @@ Damage at distance (no armor / kevlar):
   until its blast wave has passed. What CS2 does with a blast at the restart moment is not known. [GD]
 - Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
 - Defuse keeps at most 48 items on the ground (CS2 has no cap). A leaver dies 3 s after the room drops them, not at once.
-- Dropped weapons staying from one Defuse round to the next is the owner's rule (parity document item 4). It is not confirmed in CS2:
-  CS:GO's round restart (CleanUpMap) removed them, and no CS2 match has been checked. The wipe points (warmup, restart, first round of each half,
-  overtime blocks and halves) are GD's.
 - The win panel stays for the whole round-end phase (7 s, or 22 s before a side swap), not CS2's mp_win_panel_display_time 3 [WEB-depot, gamemode_competitive.cfg]. [GD]
   No CS2 panel script reads that cvar (in pak01_dir.vpk only a list of cvar names holds it), and CS2's round-end report
   (panorama/scripts/hud/hudwinpanel.vts) runs for mp_round_restart_delay + mp_freezetime − 1 s, so in CS2 the round's panel is tied to the round restart, not to a 3 s timer.

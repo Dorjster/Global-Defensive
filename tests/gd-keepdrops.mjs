@@ -2,9 +2,8 @@
 //  · a dropped item lies until the round restart: weapon_auto_cleanup_time 0 (no 60 s lifetime) and
 //    weapon_max_before_cleanup 0 (no count cap) [WEB-depot convars.txt + gamemode_competitive.cfg]; GD keeps a 48-item
 //    ceiling of its own for low-end pages (GROUND_MAX_DEFUSE), never reached by a round's deaths;
-//  · b15 ITEM 4 (the owner's parity document): dropped guns, grenades and the Zeus lie on into the next rounds (same id,
-//    pose and rounds); a round start removes only the C4 and defuse kits; the ground is wiped where everyone's gear
-//    resets (warmup, restart, first round of the match and of each half, each overtime block and half) [GD];
+//  · the round restart removes every item lying on the ground — guns, grenades, the Zeus, kits, the C4 — and survivors
+//    keep what they hold (CS's CleanUpMap removes each weapon with no owner; Source SDK cs_gamerules.cpp);
 //  · someone who leaves mid-round dies where they stood and drops what a death drops (mp_disconnect_kills_players 1,
 //    "kill them first (triggering item drops, stats, etc.)"): best gun with its rounds, a grenade, the Zeus, the kit;
 //    a 3 s blip that comes back changes nothing; not in the warmup or a paused match; back in the same round: dead.
@@ -12,7 +11,7 @@
 // A scripted two-round replay on the built-in Dust II (runs everywhere; the LAN/browser run is tests/browser/gd-keepdrops-lan-e2e.mjs).
 //   node tests/gd-keepdrops.mjs
 import { startArena, arenaApply, arenaTick, GROUND_MS, GROUND_MAX, GROUND_MAX_DEFUSE, LEAVE_MS } from '../dist/arena-logic.js';
-import { DEFUSE, newRound, keptGround } from '../dist/arena-defuse.js';
+import { DEFUSE } from '../dist/arena-defuse.js';
 import { isDown, applyHit } from '../dist/combat-logic.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
@@ -63,18 +62,14 @@ ok('constants: Defuse ceiling 48 (OURS), Deathmatch 24 / 60 s, a leaver dies aft
   ok('Bo, the last CT, picks up the M4A4 walking over it once it has landed', (() => { P.find(p => p.name === 'Bo').pose = { x: ak.x, y: (ak.y || 0) + EYE, z: ak.z, yaw: 0 }; tick(300); return g.arena.loadout.bo?.primary === 'm4' && !items(g, 'm4').length; })(), g.arena.loadout.bo?.primary);
   P.find(p => p.name === 'Bo').pose = at(M.ct[1]);
 
-  // 4 · next round: the guns, grenades and Zeus lie on; the C4 and kits go; survivors keep their gear
+  // 4 · round restart: everything lying on the ground goes; survivors keep their gear
   const rid = d.round.id; for (let i = 0; i < 10 && !isDown(g, 'Bo', t); i++) applyHit(g, 'Ann', 'Bo', weaponById('ak'), 'head', 20, 1, t);
   tick(200); ok('Bo dies (CTs eliminated): the round ends', d.round.phase !== 'live' && d.round.winner === 't', d.round.phase + ' ' + d.round.winner);
-  const before = items(g).map(x => x.item).sort().join(','), m4End = JSON.parse(JSON.stringify(items(g, 'm4')[0] || null));
+  const before = items(g).map(x => x.item).sort().join(',');
   ok('…on the ground at the end: Cy\'s flash, Zeus and kit, Ann\'s Deagle and Glock, Bo\'s M4A4', /deagle/.test(before) && /flash/.test(before) && /zeus/.test(before) && /kit/.test(before) && /m4/.test(before), before);
-  for (const p of P) p.pose = at(p.name === 'Ann' ? M.t[2] : p.name === 'Dee' ? M.t[3] : p.name === 'Cy' ? M.ct[2] : M.ct[3]);   // (each to a spawn spot with nothing on it: standing on a kept gun would pick it up, as in CS2)
   tick(DEFUSE.nextMs ? DEFUSE.nextMs + 500 : 7500); for (let i = 0; i < 40 && d.round.id === rid; i++) tick(500);
   ok('the next round starts', d.round.id !== rid);
-  const after = items(g).map(x => x.item).sort().join(',');
-  ok('…the guns, grenades and the Zeus still lie there (owner: weapons stay between Defuse rounds)', /deagle/.test(after) && /flash/.test(after) && /zeus/.test(after) && /m4/.test(after), after);
-  ok('…the C4 and kits are gone', !items(g, 'c4').length && !items(g, 'kit').length, after);
-  ok('…the same items, untouched: Bo\'s M4A4 keeps its id, place, pose and 17 + 60 rounds', (() => { const m = items(g, 'm4')[0]; return !!m4End && !!m && m.id === m4End.id && m.x === m4End.x && m.z === m4End.z && m.y === m4End.y && JSON.stringify(m.q) === JSON.stringify(m4End.q) && m.ammo[0] === 17 && m.ammo[1] === 60; })(), JSON.stringify(items(g, 'm4').map(x => [x.id, x.by, x.ammo])));
+  ok('…with nothing on the ground: guns, grenades, the Zeus, kits, the C4 all removed (CleanUpMap)', items(g).length === 0, items(g).map(x => x.item).join(','));
   ok('…Ann (alive) keeps her smoke; Cy and Bo (dead) restart with the CT pistol', g.arena.loadout.ann.nades.includes('smoke') && g.arena.loadout.cy.primary === null && g.arena.loadout.bo.primary === null, JSON.stringify({ ann: g.arena.loadout.ann, cy: g.arena.loadout.cy }));
   ok('…Cy (back) is alive this round', !isDown(g, 'Cy', t));
 
@@ -108,7 +103,7 @@ ok('constants: Defuse ceiling 48 (OURS), Deathmatch 24 / 60 s, a leaver dies aft
     const c1 = S.CT[0]; tryA(g, { type: 'loadout', primary: 'm4' }, c1.name, P, S.t); const rid = d.round.id; d.round.endsAt = S.t + 100; S.tick(400);
     P.splice(P.indexOf(c1), 1); S.tick(LEAVE_MS + 500); ok('a CT leaves in the round-end gap: he dies and his M4A4 drops', d.round.phase === 'over' && isDown(g, c1.name, S.t) && items(g, 'm4').length === 1, d.round.phase + ' · ' + items(g).map(x => x.item).join());
     for (let i = 0; i < 60 && d.round.id === rid; i++) S.tick(500); S.tick(500);
-    ok('…the next round: his M4A4 still lies there, nothing else (a spectator drops nothing)', d.round.id !== rid && items(g).length === 1 && items(g, 'm4').length === 1, JSON.stringify(items(g).map(x => [x.item, x.by])));
+    ok('…the next round: the ground is empty (a spectator drops nothing either)', d.round.id !== rid && items(g).length === 0, JSON.stringify(items(g).map(x => [x.item, x.by])));
     P.push(c1); S.tick(300); ok('…and he is alive when he comes back', !isDown(g, c1.name, S.t)); }
   { const S = setup(0), { g, P } = S, d = g.combat.d; d.round.phase = 'live'; d.round.endsAt = S.t + 1e7; d.round.buyUntil = S.t + 1e6; S.tick(100);
     const [t1] = S.T, [c1] = S.CT; tryA(g, { type: 'loadout', primary: 'ak' }, t1.name, P, S.t); tryA(g, { type: 'loadout', primary: 'm4' }, c1.name, P, S.t); d.bomb.carrier = t1.name.toLowerCase();
@@ -124,32 +119,6 @@ ok('constants: Defuse ceiling 48 (OURS), Deathmatch 24 / 60 s, a leaver dies aft
   ok('Deathmatch: still at most 24 items', items(g).length === GROUND_MAX, String(items(g).length));
   tick(GROUND_MS + 1000); ok('Deathmatch: dropped guns still go after 60 s', items(g).length === 0, String(items(g).length));
   tryA(g, { type: 'loadout', primary: 'ak' }, 'Bo', P, t); P.pop(); tick(LEAVE_MS + 1000); ok('Deathmatch: a leaver drops nothing', items(g).length === 0 && !isDown(g, 'Bo', t));
-}
-
-// ── b15 ITEM 4: keptGround (pure) and where newRound wipes the ground ──
-{ const G0 = [{ id: 'g1', item: 'ak', ammo: [3, 10], x: 1 }, { id: 'g2', item: 'c4', x: 2 }, { id: 'g3', item: 'kit', x: 3 }, { id: 'g4', item: 'flash', ammo: null, x: 4 }, { id: 'g5', item: 'zeus', ammo: null, x: 5 }];
-  const k = keptGround(G0); ok('keptGround: the C4 and kit go, the rifle, flash and Zeus stay as they are (same objects)', k.map(x => x.id).join() === 'g1,g4,g5' && k[0] === G0[0] && k[0].ammo[0] === 3);
-  const kb = keptGround(G0, 'bullets'), km = keptGround(G0, 'magazines'); ok('keptGround: a new reserve model refills the guns in it, not grenades', kb[0].ammo.join() !== '3,10' && km[0].ammo.join() !== '3,10' && kb[1] === G0[3], JSON.stringify([kb[0].ammo, km[0].ammo]));
-  ok('keptGround: nothing → []', keptGround(undefined).length === 0 && keptGround([]).length === 0);
-  const P = [{ name: 'Ann' }, { name: 'Bo' }].map((p, i) => ({ ...p, pose: at(i ? M.ct[0] : M.t[0]) }));
-  const round = (n, extra = {}) => { const g = { levels: {} }; let t = 7e9; startArena(g, { map: 'dust2', kind: 'defuse', bots: 0, freezeS: 0 }, t); arenaTick(g, P, .05, t += 50);
-    const d = g.combat.d; d.teams.ann = 't'; d.teams.bo = 'ct'; Object.assign(g.arena, extra); d.n = n; g.combat.ground = G0.map(x => ({ ...x }));
-    newRound(g, P, t += 50); return g; };
-  const half = DEFUSE.win - 1, reg = 2 * half, ids = g => items(g).map(x => x.id).join();
-  ok('newRound mid-half (round 5 → 6): rifle, flash, Zeus kept; C4 and kit gone', ids(round(5)) === 'g1,g4,g5', ids(round(5)));
-  ok('newRound into the last round of the first half: kept', ids(round(half - 1)) === 'g1,g4,g5');
-  ok('newRound at halftime (sides swap, gear resets): the ground is wiped', ids(round(half)) === '', ids(round(half)));
-  ok('newRound into the second half\'s 2nd round: kept', ids(round(half + 1)) === 'g1,g4,g5');
-  ok('newRound into the first overtime round (an overtime block, $10,000 and fresh gear): wiped', ids(round(reg)) === '', ids(round(reg)));
-  ok('newRound inside an overtime half: kept', ids(round(reg + 1)) === 'g1,g4,g5' && ids(round(reg + 4)) === 'g1,g4,g5');
-  ok('newRound at the overtime halftime and the next block: wiped', ids(round(reg + 3)) === '' && ids(round(reg + 6)) === '');
-  ok('newRound after a restart: wiped', ids(round(5, { restarting: true })) === '');
-  ok('newRound in the warmup: wiped', ids(round(0, { lobby: { started: false } })) === '');
-  // the 48 cap counts what lies on from earlier rounds: kept items + new drops never exceed it, the C4 never removed
-  { const g = round(5); const d = g.combat.d; d.round.phase = 'live'; d.round.buyUntil = 8e9; d.round.endsAt = 8e9; let t = 7e9 + 200;
-    g.combat.ground = Array.from({ length: 47 }, (_, i) => ({ id: 'k' + i, item: 'p250', ammo: [13, 26], x: ARENA.cx, z: ARENA.cz, y: 0, at: t })); d.bomb.carrier = 'ann';
-    tryA(g, { type: 'drop', slot: 'bomb', yaw: 0, dx: 0, dy: 0, dz: -1 }, 'Ann', P, t); for (let i = 0; i < 5; i++) { d.money.bo = 16000; tryA(g, { type: 'loadout', secondary: 'deagle' }, 'Bo', P, t); tryA(g, { type: 'drop', slot: 'secondary', yaw: 0, dx: 0, dy: 0, dz: -1 }, 'Bo', P, t += 10); }
-    ok('47 items kept from earlier rounds + a C4 + 5 drops: still 48, the C4 kept, the oldest gone first', items(g).length === GROUND_MAX_DEFUSE && items(g, 'c4').length === 1 && !items(g).some(x => x.id === 'k0'), items(g).length + ' · c4 ' + items(g, 'c4').length); }
 }
 
 console.log((fail ? 'FAIL' : 'PASS') + ': gd-keepdrops · ' + pass + ' passed, ' + fail + ' failed');
