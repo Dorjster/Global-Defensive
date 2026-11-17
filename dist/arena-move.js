@@ -17,7 +17,12 @@ export const HU = 2.54 / 16.5;
 // player half-width (32 HU across) against other players and bots. lift: a duck in the air tucks the feet up 9 HU
 // (approximation: half of the 18 HU the hull loses — a crouch-jump then clears ~66 HU against a plain jump's ~57, the
 // community-measured CS numbers; not checked against CS2's code). bhop: CS:GO's no-bunny-hop cap (1.1 × max speed).
-// accelScale: the ground acceleration is figured on at least 250 HU/s (CS:GO's Accelerate: max(250, wishspeed)).
+// accelScale: the ground acceleration is figured on at least 250 HU/s (Source's Accelerate: max(250, wishspeed)) …
+// b15 movefeel: … times the weapon's own max speed over 250 (CS2 sv_accelerate_use_weapon_speed 1 [WEB-depot convars]:
+// "the weapon you hold affects your acceleration"; the exact form is GD's reading): an AK (215) speeds up at 215/250 of a
+// knife's rate, so every weapon takes the same ≈ 0.44 s to 95 % of its own top speed (before: an AK 0.30 s, an AWP 0.26 s —
+// rifles felt snappier and faster than CS2's). GD's 1/128 s ticks with sub-tick keys against CS2's 64 Hz
+// ticks split at each key's moment (tests/gd-move-measure.mjs): the same times within a tick and stop distances within 2 %.
 export const MOVE = { friction: 5.2, stopspeed: 80 * HU, accelerate: 5.5, airaccelerate: 12, aircap: 30 * HU, gravity: 800 * HU, jump: 301.993 * HU, walk: .52, duck: .34, step: 18 * HU, height: 72 * HU, duckHeight: 54 * HU, radius: 1.3, bhop: 1.1, hull: 16 * HU, lift: 9 * HU, accelScale: 250 * HU };
 // Eye heights in Global Defensive (game units), in between with the duck. v53 GUNS (mv-eye-height, C6, H12): CS2's view
 // offset — standing 64.0626 HU (MEASURED: CS2's own getpos lines on Mirage minus the floor under them, 64.062 / 64.063:
@@ -169,6 +174,10 @@ function roomToStand(boxes, nh, x, z, feet, h0) {
 // `scale`: the speed the acceleration is figured on — on the ground CS's max(250, wishspeed) (CS:GO's Accelerate,
 // kAccelerationScale; CS2 feels the same: a crouch-walk is at its 85 HU/s in under 0.1 s — on plain Source's wishspeed,
 // friction's 416 HU/s² at a crawl left ~33 HU/s² and a crouch from standing took 2.5 s to get going); in the air the wish.
+// b15 movefeel: the ground acceleration's scale — max(250, wish speed) × min(1, the weapon's max speed / 250) (CS2
+// sv_accelerate_use_weapon_speed 1). The weapon's max is the one in force (scoped, the R8's fan mode); walking, crouching,
+// a tag or the Negev's firing slow-down lower the wish speed, not this scale.
+export const accelScaleOf = (input, wishspeed) => Math.max(MOVE.accelScale, wishspeed) * Math.min(1, maxSpeed(input.weapon, input.scoped) / MOVE.accelScale);
 function accelerate(s, wx, wz, wishspeed, accel, dt, cap = Infinity, scale = wishspeed) {
   const current = s.vx * wx + s.vz * wz, add = Math.min(wishspeed, cap) - current;
   if (add <= 0) return; const a = Math.min(accel * dt * scale, add); s.vx += a * wx; s.vz += a * wz;
@@ -376,7 +385,7 @@ export function moveStep(s, input, world, dt) {
     // player who has let go stands exactly still, so a "standing" throw carries nothing of the walk.
     const sp = Math.hypot(s.vx, s.vz);
     if (sp > 0) { const drop = Math.max(sp, MOVE.stopspeed) * MOVE.friction * dt, k = Math.max(0, sp - drop) / sp * (s.stamina > 0 ? Math.pow((100 - s.stamina) / 100, dt * STAMINA.ref) : 1); s.vx *= k; s.vz *= k; }
-    accelerate(s, wx, wz, wishspeed, MOVE.accelerate, dt, Infinity, wishspeed > 0 ? Math.max(MOVE.accelScale, wishspeed) : 0);
+    accelerate(s, wx, wz, wishspeed, MOVE.accelerate, dt, Infinity, wishspeed > 0 ? accelScaleOf(input, wishspeed) : 0);
     if (s.vx * s.vx + s.vz * s.vz < STOP_SNAP * STOP_SNAP) s.vx = s.vz = 0;
   } else if (!climbing && swim) {
     // (b13 water, SDK WaterMove: sv_waterfriction 1, sv_wateraccelerate 10, no air cap; no keys: sinking at 60 HU/s, jump
