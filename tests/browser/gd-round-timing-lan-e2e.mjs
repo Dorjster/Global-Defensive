@@ -49,7 +49,7 @@ try {
 
   // Round 1: the host stands 10 u from the guest (the game's own placement, lab.look — as gd-lan-wifi-e2e); the guest shoots
   // him with real clicks (the page's own input, pointer lock faked as headless pages have none) until a hit lands.
-  for (const p of [host, guest]) await p.evaluate(() => { const cv = __infra.renderer.domElement; Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => cv }); __infra.lab.enter(); });
+  for (const p of [host, guest]) await p.evaluate(() => { const cv = __infra.renderer.domElement; Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => cv }); __infra.lab.enter(); const U = __infra.lab.arenaUI; U?.teamMenu?.(false); U?.buy?.(false); });   // (the team menu the join opened: keys and clicks behind it do nothing)
   const gs0 = await guest.evaluate(() => { const c = __infra.camera.position; return { x: c.x, y: c.y, z: c.z }; });
   const putHost = o => host.evaluate(([s, o]) => __infra.lab.look(s.x + o[0], s.z + o[1], s.x, s.y, s.z, s.y), [gs0, o]);
   let off = null; for (let a = 0; a < 8 && !off; a++) { const o = [Math.sin(a * Math.PI / 4) * 10, Math.cos(a * Math.PI / 4) * 10]; await putHost(o); await host.waitForTimeout(900); const hy = await host.evaluate(() => __infra.camera.position.y); if (Math.abs(hy - gs0.y) < .5) off = o; }
@@ -81,7 +81,7 @@ try {
   await guest.keyboard.down('KeyW'); await guest.waitForTimeout(700); await guest.keyboard.up('KeyW'); await guest.waitForTimeout(200);
   const p1 = await guest.evaluate(() => ({ x: __infra.camera.position.x, z: __infra.camera.position.z })), moved = Math.hypot(p1.x - p0.x, p1.z - p0.z);
   check('after the round\'s end the guest still walks (W: moved ' + moved.toFixed(1) + ' u)', moved > 8, JSON.stringify({ p0, p1 }));
-  const s2 = await shootHost(); s = await D(host);
+  const s2 = await shootHost(6); s = await D(host);
   check('…and still shoots: his shot after the round\'s end hurts the host (host-authoritative)', s2.after < s2.before && s.phase === 'over', JSON.stringify({ ...s2, phase: s.phase }));
   // Frames during the round's end (the guest's rAF intervals over 3 s).
   const fr = await guest.evaluate(() => new Promise(res => { const a = []; let l = performance.now(); const f = t => { a.push(t - l); l = t; if (a.length < 180) requestAnimationFrame(f); else { a.sort((x, y) => x - y); res({ med: +a[a.length >> 1].toFixed(2), p95: +a[Math.floor(a.length * .95)].toFixed(2), n: a.length }); } }; requestAnimationFrame(f); })); log.frames = fr;
