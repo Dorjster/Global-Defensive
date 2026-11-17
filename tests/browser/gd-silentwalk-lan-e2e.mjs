@@ -52,27 +52,27 @@ try {
   const keyEv = (P, type, key, code) => P.evaluate(([type, key, code]) => window.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true })), [type, key, code]);
   const amOf = P => P.evaluate(() => { const a = __infra.lab.move?.am; return a ? { x: a.x, y: a.y, z: a.z, g: a.onGround } : null; });
   // Bob's mv as Darja's page has it (the host's word), sampled while he moves.
-  const watchMv = () => D.evaluate(() => { window.__mv = []; clearInterval(window.__mvT); window.__mvT = setInterval(() => { const p = (__infra.lab.lan.players || []).find(q => q.name === 'Bob'); if (p?.pose && Number.isInteger(p.pose.mv)) window.__mv.push(p.pose.mv); }, 50); });
-  const mvSeen = () => D.evaluate(() => { clearInterval(window.__mvT); return window.__mv.splice(0); });
+  const watchMv = () => D.evaluate(() => { window.__mv = []; clearInterval(window.__mvT); window.__mvT = setInterval(() => { const p = (__infra.lab.lan.players || []).find(q => q.name === 'Bob'); if (p?.pose && Number.isInteger(p.pose.mv)) window.__mv.push(p.pose.mv); const m = [...__infra.lab.lan.models.values()].find(q => q.pname === 'Bob'); window.__vis = (window.__vis || 0) + (m && (m.g.visible || m.smokeHid) ? 1 : 0); window.__visN = (window.__visN || 0) + 1; }, 50); });
+  const mvSeen = () => D.evaluate(() => { clearInterval(window.__mvT); window.__visLast = [window.__vis || 0, window.__visN || 0]; window.__vis = window.__visN = 0; return window.__mv.splice(0); });
   // A spot for Darja: beside Bob's start (perpendicular, then behind), on a floor, not in a wall; else his start minus 12 units.
   const spotFor = (x, z, fy, dx, dz) => B.evaluate(async ([x, z, fy, dx, dz]) => { const { groundAt, blocked, MOVE } = await import('/arena-move.js'); const bx = __infra.lab.arenaScene.boxes, R = bx.bodyRadius || MOVE.radius;
     for (const [ox, oz] of [[-dz * 6, dx * 6], [dz * 6, -dx * 6], [-dx * 8, -dz * 8], [-dz * 10, dx * 10], [dz * 10, -dx * 10], [-dx * 14, -dz * 14]]) { const px = x + ox, pz = z + oz, g = groundAt(bx, px, pz, fy + 3); if (Number.isFinite(g) && Math.abs(g - fy) < 4 && !blocked(bx, null, px, pz, g + .05, MOVE.height, R)) return [px, pz, g]; }
     return [x - dx * 12, z - dz * 12, fy]; }, [x, z, fy, dx, dz]);
   const walk = async (P, ms, shift) => { if (shift) { await keyEv(P, 'keydown', 'Shift', 'ShiftLeft'); await P.waitForTimeout(80); } await keyEv(P, 'keydown', 'w', 'KeyW'); await P.waitForTimeout(ms); await keyEv(P, 'keyup', 'w', 'KeyW'); await P.waitForTimeout(450); if (shift) await keyEv(P, 'keyup', 'Shift', 'ShiftLeft'); };
   const fromBob = L => L.filter(t => t[3] === 'Bob' && t[1] > 0), ownMove = L => L.filter(t => /^(step|land|water|wade)/.test(t[0]) && (t[3] === null || t[3] === 'me'));
-  let jumped = false;
+  let jumped = false, shifted = false;
   for (const [name, x, z, fy, dx, dz] of WALKS[MAP]) {
     const [sx, sz, sy] = await spotFor(x, z, fy, dx, dz); await place(D, sx, sz, sy, dx, dz);
     const R = { name };
-    for (const [leg, shift, ms] of [['walk', true, 2400], ['run', false, 1250]]) {
+    for (const [leg, shift, ms] of [['walk', true, 2200], ['run', false, 1150]]) {
       await place(B, x, z, fy, dx, dz); await B.waitForTimeout(900); await taps(D); await taps(B); await watchMv();
       const a0 = await amOf(B); await D.evaluate(() => { window.__fN = 0; window.__f0 = performance.now(); window.__fOn = true; const f = () => { if (!window.__fOn) return; window.__fN++; requestAnimationFrame(f); }; requestAnimationFrame(f); }); await walk(B, ms, shift); const a1 = await amOf(B); const fps = await D.evaluate(() => { window.__fOn = false; return +(window.__fN / ((performance.now() - window.__f0) / 1000)).toFixed(1); });
       let back = null, tdb = [], tbb = [];
-      if (shift) { await B.waitForTimeout(300); await taps(D); await taps(B); await B.evaluate(([dx, dz]) => __infra.lab.look(__infra.lab.move.am.x, __infra.lab.move.am.z, __infra.lab.move.am.x - dx * 50, __infra.camera.position.y, __infra.lab.move.am.z - dz * 50, __infra.camera.position.y), [dx, dz]).catch(() => {}); }
-      const td = await taps(D), tb = await taps(B);
+      if (shift) await B.waitForTimeout(300); const td = await taps(D), tb = await taps(B);   // (reviewer: the forward walk's sounds — they used to be cleared here, before the check, so only the walk back was checked)
+      if (shift) { await B.evaluate(([dx, dz]) => __infra.lab.look(__infra.lab.move.am.x, __infra.lab.move.am.z, __infra.lab.move.am.x - dx * 50, __infra.camera.position.y, __infra.lab.move.am.z - dz * 50, __infra.camera.position.y), [dx, dz]).catch(() => {}); }
       if (shift) { await B.waitForTimeout(600); await taps(D); await taps(B); const b0 = await amOf(B); await walk(B, ms, true); const b1 = await amOf(B); tdb = await taps(D); tbb = await taps(B); back = { from: b0, to: b1 }; }
       const mv = await mvSeen(), dist = a0 && a1 ? Math.hypot(a1.x - a0.x, a1.z - a0.z) / (2.54 / 16.5) : 0, rise = a0 && a1 ? (a1.y - a0.y) / (2.54 / 16.5) : 0;
-      R[leg] = { fps, dist: Math.round(dist), rise: Math.round(rise), heard: fromBob(td), own: ownMove(tb), back, heardBack: fromBob(tdb), ownBack: ownMove(tbb), mvWalking: mv.filter(b => b & 2).length, mvN: mv.length };
+      R[leg] = { fps, dist: Math.round(dist), rise: Math.round(rise), heard: fromBob(td), own: ownMove(tb), back, heardBack: fromBob(tdb), ownBack: ownMove(tbb), mvWalking: mv.filter(b => b & 2).length, mvN: mv.length, bobDrawn: await D.evaluate(() => window.__visLast) };
       console.log(`INFO ${MAP} · ${name} · ${leg}: ${Math.round(dist)} HU (rise ${Math.round(rise)} HU) · Darja heard ${JSON.stringify(R[leg].heard.slice(0, 6))} · Bob own ${JSON.stringify(R[leg].own.slice(0, 4))}${back ? ` · back: Darja ${JSON.stringify(R[leg].heardBack.slice(0, 6))}, own ${JSON.stringify(R[leg].ownBack.slice(0, 4))}` : ''} · mv walking ${R[leg].mvWalking}/${mv.length} · Darja ${fps} fps`); }
     report.walks.push(R); check(`W4 ${MAP} · ${name}: Darja's frame rate while Bob moves (${PRESET}): ${R.walk.fps} / ${R.run.fps} fps (two browsers on one laptop)`, R.walk.fps >= 50 && R.run.fps >= 50);
     check(`W1 ${MAP} · ${name}: Bob Shift-walks it (${R.walk.dist} HU, ${R.walk.rise >= 0 ? 'up' : 'down'} ${Math.abs(R.walk.rise)} HU) and back — Darja hears nothing of his movement, Bob nothing of his own; the host passed his walk bit`,
@@ -80,7 +80,15 @@ try {
     const steps = R.run.heard.filter(t => /^step\./.test(t[0])).length, lands = R.run.heard.filter(t => /^land\./.test(t[0])).length;
     check(`W2 ${MAP} · ${name}: the same way run, Darja hears his steps (${steps}) and no landing from it (${lands})`, steps >= 2 && lands === 0, JSON.stringify(R.run.heard.slice(0, 8)));
     if (!jumped) { jumped = true; await place(B, x, z, fy, dx, dz); await B.waitForTimeout(900); await taps(D); await keyEv(B, 'keydown', ' ', 'Space'); await B.waitForTimeout(120); await keyEv(B, 'keyup', ' ', 'Space'); await B.waitForTimeout(1600);
-      const tj = fromBob(await taps(D)); report.jump = tj; check(`W3 ${MAP}: a jump where Bob stands — Darja hears its landing (the host's count)`, tj.some(t => /^land\./.test(t[0])), JSON.stringify(tj)); } }
+      const tj = fromBob(await taps(D)); report.jump = tj; check(`W3 ${MAP}: a jump where Bob stands — Darja hears its landing (the host's count)`, tj.some(t => /^land\./.test(t[0])), JSON.stringify(tj)); }
+    if (!shifted) { shifted = true; await place(B, x, z, fy, dx, dz); await B.waitForTimeout(900); await taps(D); await taps(B);
+      // W5 (reviewer): a run (0.5 s), then Shift pressed with W still held (0.9 s, inside the route) — the run is heard; no step, splash or
+      // wade from 0.3 s after Shift (the slow-down from 250 included; a landing off a ledge past the route end would be a real one).
+      await keyEv(B, 'keydown', 'w', 'KeyW'); await B.waitForTimeout(500); await keyEv(B, 'keydown', 'Shift', 'ShiftLeft'); const tB = await B.evaluate(() => performance.now()), tD = await D.evaluate(() => performance.now());
+      await B.waitForTimeout(900); await keyEv(B, 'keyup', 'w', 'KeyW'); await B.waitForTimeout(450); await keyEv(B, 'keyup', 'Shift', 'ShiftLeft');
+      const ts = fromBob(await taps(D)), ob = ownMove(await taps(B)), before = ts.filter(t => t[4] < tD).length, late = ts.filter(t => t[4] > tD + 300 && !/^land\./.test(t[0])), ownLate = ob.filter(t => t[4] > tB + 60 && !/^land\./.test(t[0]));
+      report.shift = { tD, tB, heard: ts, own: ob }; check(`W5 ${MAP} · ${name}: Bob runs (Darja heard ${before} steps), then presses Shift — nothing heard from 0.3 s after it (${late.length}), none of his own after it (${ownLate.length})`, before >= 1 && late.length === 0 && ownLate.length === 0, JSON.stringify({ ts, ob })); }
+  }
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('the run finished', false, (e.stack || e.message) + ' · page errors: ' + errs.slice(0, 3).join(' | ')); }
 finally { writeFileSync(path.join(out, 'silentwalk-lan-' + MAP + '-' + PRESET + '.json'), JSON.stringify(report, null, 1)); for (const b of browsers) await b.close().catch(() => {}); server.kill(); }

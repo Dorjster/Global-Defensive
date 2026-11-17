@@ -1932,6 +1932,7 @@ Damage at distance (no armor / kevlar):
 - Footstep range: full volume within 116.6 HU, fading to silence at 1100 HU. [CS2 curve] (gd-sounds.js · GD_RANGE.step)
 - Landings: every landing from the air plays, for you and for others (the host's landing count). A step down stairs (≤ 18 HU, the feet
   snapped down, never in the air) is never a landing. [GD 1.9.2] (arena-move.js · moveStep; multiplayer.js)
+  Others hear a landing when the host's count moves on by 1–8; a count that starts again (a rejoin) is none. [GD] (gd-step-state.js · landedSince)
 - Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s, not while walking (Shift). [GD] (lab.js; gd-step-state.js · ladderAudible)
 - Water has its own step, wade and splash sounds. Going into or out of water splashes, except while walking or ducked. [GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove)
 - Walls muffle sounds: up to −24 dB and a low-pass down to 500 Hz, by the thickness crossed (one 26 HU concrete wall ≈ −9.6 dB). (gd-sounds.js)

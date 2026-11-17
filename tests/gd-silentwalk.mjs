@@ -12,7 +12,7 @@
 //     same snapshots (stepDue's peek, the landing over ~78 HU/s) is counted beside it for the report.
 //   node tests/gd-silentwalk.mjs [map ids…]
 import { readFileSync, existsSync } from 'node:fs';
-import { MV, MV_HOST, moveBits, stepAudible, ladderAudible, quietMove, hostMoveBits, stepDueBits, STEP_SPEED } from '../dist/gd-step-state.js';
+import { MV, MV_HOST, moveBits, stepAudible, ladderAudible, quietMove, hostMoveBits, stepDueBits, landedSince, STEP_SPEED } from '../dist/gd-step-state.js';
 import { stepDue, bufSpeed } from '../dist/gd-sounds.js';
 import { mapsDir, skipLoud } from './lib/maps-dir.mjs';
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); if (!c) process.exitCode = 1; };
@@ -49,6 +49,7 @@ const HU = 2.54 / 16.5;
   { const st = {}, out = feed(st, [[0, 0, 7.2]]); check('host: a bad value is masked (no stray bits)', (hostMoveBits({}, 1 << 9, 0, 0, 0, 0, 0, false) & ~63) === 0 && out.length === 1); }
   { const m = {}; let s = 0, first = NaN; for (let i = 0; i < 100; i++) { const mv = i < 30 ? MV.walking | MV.ground : MV.moving | MV.ground; if (stepDueBits(m, .01, mv)) { s++; if (first !== first) first = i; } }
     check('remote: silent while walking, the first step the moment it is a run, then every 0.3 s', first === 30 && s === 3, `first at tick ${first}, ${s} steps`); }
+  check('remote: a landing is the host count moving on (1, 2, past the wrap); never a count started again (5 → 0, a rejoin), never the same', landedSince(3, 4) && landedSince(3, 5) && landedSince(999999, 0) && !landedSince(5, 0) && !landedSince(4, 4) && !landedSince(undefined, 1) && !landedSince(0, 500));
   { const m = {}; let s = 0; for (let i = 0; i < 100; i++) if (stepDueBits(m, .01, MV.moving | MV.ground, false)) s++; check('remote: a body not drawn (and not smoke-hidden) is not heard', s === 0); }
 }
 
@@ -100,7 +101,7 @@ else {
     const m = {}, old = {}; let steps = 0, lands = 0, rungs = 0, wets = 0, oldSteps = 0, oldLands = 0, lc0, wet0, py, fallV = 0, air = false;
     for (let t = 200; t < F.at(-1).t; t += 1000 / 60) { const rt = t - 100; let a = null, b = null; for (let i = buf.length - 1; i > 0; i--) if (buf[i - 1].t <= rt) { a = buf[i - 1]; b = buf[i]; break; } if (!a) continue;
       const k = Math.min(1, (rt - a.t) / Math.max(1, b.t - a.t)), x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k, hb = k >= 1 ? b : a, dt = 1 / 60;
-      if (mode === 'new') { if (lc0 !== undefined && hb.l !== lc0) lands++; lc0 = hb.l; if (ladderAudible(hb.m)) rungs++; if (stepDueBits(m, dt, hb.m)) steps++;
+      if (mode === 'new') { if (lc0 !== undefined && landedSince(lc0, hb.l)) lands++; lc0 = hb.l; if (ladderAudible(hb.m)) rungs++; if (stepDueBits(m, dt, hb.m)) steps++;
         const wet = waterDepth(world.water, x, y, z) > 0; if (wet0 !== undefined && wet !== wet0 && !quietMove(hb.m)) wets++; wet0 = wet; }
       // 1.9.1's guess (multiplayer.js before 1.9.2): the fall from the drawn height over a coarse floor, the step from the snapshots' speed.
       const vy = py === undefined ? 0 : (y - py) / dt; py = y; if (air || vy * vy > .0025) { const fl = floorTop(world.boxes, x, z, y + .5); const was = air; air = Number.isFinite(fl) && y - fl > 1.2; if (air && vy < 0) fallV = Math.max(fallV, -vy); if (was && !air && fallV > 12) oldLands++; if (!air) fallV = 0; }

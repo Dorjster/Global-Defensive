@@ -53,6 +53,10 @@ export function hostMoveBits(st, mv, x, z, fy, ct, now, crouched) {
   return b & ~MV.landed;
 }
 
+// A remote body's landing: the host's count lc (mod 1e6) moved on by a few since the last drawn pose. A count that went
+// back or jumped (the host started it again: a rejoin, a restarted host) is no landing.
+export function landedSince(lc0, lc) { if (!Number.isInteger(lc0) || !Number.isInteger(lc)) return false; const d = ((lc - lc0) % 1e6 + 1e6) % 1e6; return d > 0 && d < 9; }
+
 // A remote body's step timer (the drawn moment's bits): a step every `every` s while audible, the first the moment it
 // becomes audible (a peek is heard as it starts). Returns true when a step is due.
 export function stepDueBits(m, dt, mv, heard = true, every = .3) {
