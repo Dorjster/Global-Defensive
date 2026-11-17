@@ -63,13 +63,20 @@ export function modeOffHit(L, h) { const E = 1.5;
 // solid rays are one side's pair, the others open (bit j: rayP, j = (−4, −4), (4, −4), (−4, 4), (4, 4) Hammer),
 // with the side of the column they can lose (cs-mapbuild.js mergeSegs: 1 −x, 2 +x, 3 −z, 4 +z in game axes; Hammer +y
 // is the game's −z); [[bottom, top, side 0–4], …] or null when no piece loses anything. Pieces under 2Q stay whole.
-const TRIM = new Int8Array(16), ZS = [], PCS = []; TRIM[10] = 1; TRIM[5] = 2; TRIM[3] = 3; TRIM[12] = 4;
+const TRIM = new Int8Array(16), ZS = [], PCS = []; TRIM[10] = 1; TRIM[5] = 2; TRIM[3] = 3; TRIM[12] = 4; const PAIR = [0, 10, 5, 3, 12];   // (PAIR[side]: the rays solid in a stretch that loses that side)
 function trimOf(R, lo, hi) { let full = 0; for (let j = 0; j < 4; j++) { let cov = 0; const L = R[j]; for (let i = 0; i < L.length; i++) { const o = Math.min(hi, L[i][1]) - Math.max(lo, L[i][0]); if (o > 0) cov += o; } if (cov >= hi - lo - 2 * Q) full++; }
   if (full > 2) return null;   // (three rays or more all along, but for less than a piece: no piece is one side's pair — most columns, sloped floors)
   ZS.length = 0; ZS.push(lo, hi); for (let j = 0; j < 4; j++) for (const s of R[j]) for (let e = 0; e < 2; e++) { const v = s[e]; if (v > lo + Q / 2 && v < hi - Q / 2) ZS.push(Math.round(v / Q) * Q); }
   ZS.sort((a, b) => a - b); PCS.length = 0; let any = false;
   for (let k = 0; k + 1 < ZS.length; k++) { const a = ZS[k], b = ZS[k + 1]; if (b - a < 1e-6) continue; const mid = (a + b) / 2; let m = 0; for (let j = 0; j < 4; j++) for (const s of R[j]) if (s[0] <= mid && s[1] >= mid) { m |= 1 << j; break; }
-    const code = b - a >= 2 * Q ? TRIM[m] : 0, n = PCS.length; if (code) any = true; if (n && PCS[n - 1] === code) PCS[n - 2] = b; else PCS.push(a, b, code); }
+    const code = b - a >= 2 * Q && TRIM[m] ? TRIM[m] : m === 15 ? 0 : -1 - m, n = PCS.length; if (code > 0) any = true; if (n && PCS[n - 1] === code) PCS[n - 2] = b; else PCS.push(a, b, code); }
+  // (b15 nukevents: a piece whose solid rays are no side's pair — none (a gap under 4 units the stretch was merged across), one,
+  // or a pair too short to count — lies in the half a trimmed neighbour stands in when its rays are within that neighbour's
+  // pair, and takes its trim. Nuke's east vent wall has a sloping 3.5-unit groove (−596…−592.5 at x 840, rising east): kept
+  // whole, each column's bit of it became a 4–8 unit ledge standing 8 units out into the vent at shin height, which the body
+  // stepped onto and wedged its head in the vent's roof. Else it stays whole, as before.)
+  for (let k = 2; k < PCS.length; k += 3) if (PCS[k] < 0) { const m = -1 - PCS[k], p = k > 2 ? PCS[k - 3] : 0, q = k + 3 < PCS.length ? PCS[k + 3] : 0; PCS[k] = p > 0 && !(m & ~PAIR[p]) ? p : q > 0 && !(m & ~PAIR[q]) ? q : 0; if (PCS[k]) any = true; }
+  for (let k = 5; k < PCS.length; k += 3) if (PCS[k] === PCS[k - 3]) { PCS[k - 4] = PCS[k - 1]; PCS.splice(k - 2, 3); k -= 3; }
   if (!any) return null; const out = []; for (let k = 0; k < PCS.length; k += 3) out.push([PCS[k], PCS[k + 1], PCS[k + 2]]); return out; }
 // The four rays alike (a column inside a solid, or open, or under a plain floor): nothing to trim (most columns).
 function sameRays(R) { const A = R[0]; for (let j = 1; j < 4; j++) { const B = R[j]; if (B.length !== A.length) return false; for (let k = 0; k < A.length; k++) if (B[k][0] !== A[k][0] || B[k][1] !== A[k][1]) return false; } return true; }
@@ -265,6 +272,13 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   // by the movement has its eye a median 14.4–19.0 Hammer units from the nearest real surface over the eight maps at
   // 1.3 (CS2: 16 — its hull's half-width); at 1.2 (7.8 HU) 13.7–16.4, at 1.5 (9.75 HU) 17.4–18.8. So 1.3 stays.
   if (trimOn) map.bodyRadius = 1.3;
+  // b15 nukevents — CS2's own hull in the vents: there the body is CS2's (32 HU across, 16 each side of the centre) against
+  // the map's real player collision — the vertical lines it was sampled on, 8 units apart (each line's solid taken as
+  // 4 units each side of it) — not the 1.3-unit radius on the columns' boxes (8.45 HU on boxes 0–8 proud of the walls:
+  // a body hugged a vent's wall up to 8 HU closer than CS2's). Vents are straight, square ducts (no slanted walls for the
+  // columns' wall sliding), and their walls stand within ±4 of a line, so CS2's hull fits where CS2 says: a 48-unit duct
+  // leaves it 16 units of room, as in CS2. Places named Vents (Nuke's A–B vents); arena-move.js blocked → boxes.hull.
+  if (trimOn) { const hz = hullZonesOf(G, bsp, { x0, y1, W, D, zLow, U, cols, rows }); if (hz) map.hullZones = hz; }
   map.physProps = (bsp.props || []).map(p => { const a = toGame(p.mins[0], p.maxs[1], p.mins[2]), c = toGame(p.maxs[0], p.mins[1], p.maxs[2]); return { i: p.i, model: p.model, mass: p.mass, breaks: !!p.breaks, x: (a[0] + c[0]) / 2, z: (a[2] + c[2]) / 2, y: a[1], h: c[1] - a[1], rx: Math.abs(c[0] - a[0]) / 2, rz: Math.abs(c[2] - a[2]) / 2 }; });   // (physics props, game units: pushed about — arena-physprops.js)
   if (!bsp.cs2) map.columns.segs = null;   // (Counter-Strike 2 maps: drawn from their columns until their own meshes are converted)
   // The baked light on each floor and what it is made of (map-light.js), by spot in game units (x, z, feet):
@@ -276,6 +290,40 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   map.surfaceAt = (x, zz, feet) => { if (!surface) return null; const j = floorIndex(x, zz, feet), v = j >= 0 ? surface[j] : UNKNOWN; return v === UNKNOWN ? null : SURFACES[v]; };
   return map;
 }
+// The hull zones (b15 nukevents, above). Which floors: (1) every floor whose place is a vent (/vent/i — Nuke's Vents: the
+// ducts, the shaft down from A with its ladder), from HULL_DOWN under it (more than a step: a body stepping up onto it
+// was already held by the hull on the way, never lifted into the lines) to 72 over it or to a crouched body's room under
+// its ceiling, whichever is higher (a jump; the shaft's drop from A); (2) a doorway or narrow way: a floor with walls on
+// both sides along x or y HULL_MIN–HULL_TIGHT apart at waist height (19–53 units over it), each wall straight across
+// both of the column's lines (an axis-aligned frame — slanted walls keep the columns' plane sliding, arena-move.js
+// wallHit), from HULL_DOWN under it to 72 over it — a gap narrower than HULL_MIN by the lines (each wall within ±4 of where they
+// put it: CS2's 32-unit hull may fit there with no room to spare, as up Nuke's Lobby ladder or Mirage's) keeps the columns'
+// body, never a hull the sampling could make too wide for it — there, and on any floor narrower than that along either
+// axis. Each such floor's heights hold in the 8 cells round it too (a body whose centre
+// is beside it). The lines within 20 units of those cells (Hammer x, y = 8k + 4: the columns' own rays) keep their
+// solid stretches (game units). { cells: cell → [lo, hi, …] feet (game units), lines: line → offset into vals (count,
+// then bottom, top …) } with the grids' origin; null when the map has none (or is not a CS2 file).
+const HULL_TIGHT = 96, HULL_MIN = 56, HULL_DOWN = 24, VENT = /vent/i;
+function hullZonesOf(G, bsp, { x0, y1, W, D, zLow, U, cols, rows }) {
+  if (!bsp.solidAny) return null; const { n, z, place, places } = G, ceil = G.ceil, vent = places.map(p => VENT.test(p || '')), any = bsp.solidAny, own = new Map(), narrow = new Map();
+  const add = (m, i, lo, hi) => { let a = m.get(i); if (!a) m.set(i, a = []); for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) { a[k] = Math.min(a[k], lo); a[k + 1] = Math.max(a[k + 1], hi); return; } a.push(lo, hi); };
+  // (the distance from (hx, hy) along (dx, dy) to the first pair of lines — both of the column's, across — solid in the
+  // band; 0: none within `max`, or only one of the pair (a wall not square to the axis))
+  const wallAt = (hx, hy, dx, dy, z0, z1, max) => { for (let d = 4; d <= max; d += 8) { const px = hx + dx * d, py = hy + dy * d, a = any(px + dy * 4, py + dx * 4, z0, z1), b = any(px - dy * 4, py - dx * 4, z0, z1); if (a && b) return d; if (a || b) return 0; } return 0; };
+  let nv = 0, nt = 0;
+  for (let i = 0; i < cols * rows; i++) for (let k = 0; k < n[i]; k++) { const v = i * MAXF + k, f = z[v], room = (ceil ? ceil[v] : Infinity) - f; if (!(room >= 54)) continue;
+    if (vent[place[v]]) { add(own, i, f - HULL_DOWN, Math.max(f + 72, Math.min(room, 400) + f - 54)); nv++; continue; }
+    const hx = x0 + (i % cols) * CELL + CELL / 2, hy = y1 - ((i / cols) | 0) * CELL - CELL / 2, z0 = f + 19, z1 = f + Math.min(53, room - 1); let narrowest = Infinity;
+    for (const [dx, dy] of [[1, 0], [0, 1]]) { const e = wallAt(hx, hy, dx, dy, z0, z1, HULL_TIGHT); if (!e) continue; const w = wallAt(hx, hy, -dx, -dy, z0, z1, HULL_TIGHT + 8 - e); if (w) narrowest = Math.min(narrowest, e + w - 8); }
+    if (narrowest < HULL_MIN) add(narrow, i, f - HULL_DOWN, f + 72); else if (narrowest < HULL_TIGHT) { add(own, i, f - HULL_DOWN, f + 72); nt++; } }
+  if (!own.size) return null;
+  const cells = new Map(), clash = (j, lo, hi) => { const a = narrow.get(j); if (a) for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) return true; return false; };
+  for (const [i, a] of own) { const c = i % cols, r = (i / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue; const j = rr * cols + cc; for (let k = 0; k < a.length; k += 2) if (!clash(j, a[k], a[k + 1])) add(cells, j, a[k], a[k + 1]); } }
+  const LC = 2 * cols + 8, lines = new Map(), vals = [];
+  for (const [j, a] of cells) { const c = j % cols, r = (j / cols) | 0; cells.set(j, Float32Array.from(a, h => (h - zLow) * U));
+    for (let my = -2; my <= 3; my++) for (let mx = -2; mx <= 3; mx++) { const ix = 2 * c + mx, iy = 2 * r + my, key = (iy + 4) * LC + ix + 4; if (lines.has(key)) continue; lines.set(key, vals.length);
+      const sp = bsp.solidSpans(0, x0 + 4 + 8 * ix, y1 - 4 - 8 * iy, -1e5, 1e5); vals.push(sp.length); for (const [b, t] of sp) vals.push((b - zLow) * U, (t - zLow) * U); } }
+  return { x0, y1, W, D, U, cols, LC, cells, lines, vals: new Float32Array(vals), vents: nv, tight: nt }; }
 // A brush model's bounds, moved by an entity origin.
 function bounds(m, off) { return { mins: m.mins.map((v, j) => v + off[j]), maxs: m.maxs.map((v, j) => v + off[j]) }; }
 // Least-squares 2D similarity src → dst (Umeyama), heights by the same scale plus a shift; err: mean distance (units).

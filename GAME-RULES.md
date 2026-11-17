@@ -504,6 +504,7 @@ Bots use a much simpler mover on the host (3.15).
 - A jump right after landing reaches ≈ 41 HU instead of 57, so jump spam misses a box a plain jump reaches. (arena-move.js)
 - Hitting a ceiling (a map box or a player's feet above you) while rising sets vertical speed to 0. (arena-move.js · ceilingIn, headIn)
 - A ceiling already inside your head blocks a jump, so you cannot jump through a low roof onto it. (arena-move.js · ceilingIn)
+- In a hull zone (3.5) the real lines over your hull are a ceiling too: a vent's roof stops a jump there (feet ≈ 14 HU up under an 86 HU roof). (arena-move.js · hullUp)
 - Jump-throw timing is in Grenades (6.5).
 
 ### 3.5 Crouching and heights
@@ -511,6 +512,16 @@ Bots use a much simpler mover on the host (3.15).
 - Hull: 32 HU wide (half-width 16), 72 HU tall standing, 54 HU crouched. [CS2] (arena-move.js · MOVE.height, duckHeight, hull)
 - Against the map your body radius is 1.3 u (≈ 8.45 HU), not 16 HU, because GD's map collision is in 16 HU columns.
   A map may override it. Other players use the full 16 HU hull. [GD] (arena-move.js · MOVE.radius)
+- Hull zones (CS2 map files): in the vents (every floor whose place name contains "vent", e.g. Nuke's A–B vents and the drop shaft from A)
+  and in doorways and narrow ways (axis-aligned walls on both sides 56–96 HU apart at waist height, 19–53 HU over the floor),
+  your body is also CS2's full hull (16 HU half-width) against the map's real player collision, sampled as vertical lines every 8 HU
+  (each line's solid counts 4 HU to each side). So you stop 16 HU from a vent's wall (±4), as in CS2, not 8.45 HU.
+  A zone runs from 24 HU under its floor to 72 HU over it (vents: to the ceiling, for the shaft drop). Gaps under 56 HU by the lines keep the columns' body.
+  [CS2 hull; zones GD] (bsp-map.js · hullZonesOf, HULL_TIGHT, HULL_MIN; arena-maps.js · hullOf; arena-move.js · blocked)
+- In a hull zone a body already in the lines (put there by a spawn, the network or a drop) is never moved standing still,
+  never moved deeper, and while you press a key it is eased out up to 0.25 HU a tick (32 HU/s), never back against your keys.
+  Where no such step helps (a pocket narrower than the hull every way), the hull lets go for that tick and the columns alone hold you, so nobody is trapped. [GD] (arena-move.js · moveStep, HULL_EASE)
+- In a hull zone you stand up only if a 72 HU hull fits the lines too (CS2's unduck trace). (arena-move.js · roomToStand)
 - Duck speed: fully down or up in 1/8 s at full duck speed (8 per second).
   The rate is fixed when the key changes, at max(1.5, duck speed then). A fresh crouch is down in 0.125 s. [CS:GO; base timing GD] (arena-move.js · DUCK)
 - The hull becomes 54 only once fully down. Standing up returns to 72 at once if there is room. (arena-move.js · moveStep)
@@ -534,6 +545,13 @@ Bots use a much simpler mover on the host (3.15).
   so a ledge is reached in the air only once your feet are over it. A step-up in the air also needs head room. [Source rule] (arena-move.js · STEP_TOP, blocked)
 - A floor that drops by ≤ 18 HU snaps you down onto it (walking down stairs). A bigger drop leaves you in the air. (arena-move.js · moveStep)
 - You rest on the highest top your 16 HU half-width hull overlaps, so you never sink into a dip narrower than the hull. [Source rule] (arena-move.js · groundAt)
+- In a hull zone (3.5) your hull also stands on the real lines under any part of it that have crouching room over them (a vent's lip under its front edge, the next stair),
+  never on a gap in a railing's lattice. In the air you land only on a top you came down past. [Source rule] (arena-maps.js · hullOf.ground; arena-move.js · groundBy)
+- In a hull zone, going down stairs under a roof that comes down with them, you are never held up on the step behind with your head in the roof:
+  a move whose hull hits the lines at your feet is taken when the floor there is up to 18 HU lower and the hull fits over it (Source's StayOnGround). [Source rule] (arena-move.js · hullDown)
+- Map columns at a wall's groove: a stretch of a wall column whose solid sides belong to no single face (a groove of a few HU the column was merged across)
+  takes the trim of the neighbouring stretch it lies in, so it no longer stands 8 HU out from the wall as a shin-high ledge.
+  Nuke's east vent had one (a 3.5 HU groove at −596…−592.5): you stepped onto it and wedged your head in the vent's roof. [GD] (bsp-map.js · trimOf, PAIR)
 - A ceiling exactly 72 HU above the feet is touched, not entered: you can stand under it. (arena-move.js · blocked)
 - The arena's bounds are solid walls. (arena-move.js · blocked)
 
@@ -547,6 +565,7 @@ Bots use a much simpler mover on the host (3.15).
   Accepted planes: 5° (ground) or 10° (air) to 85° off the blocked axis; a mesh wall must agree with the columns within 20°;
   faces within 3° of the grid count as flat. Door jambs, inner corners, pillars and doorways get no plane, so you stop in corners. (arena-move.js · meshWall, wallPlane, PL)
 - Running into a wall at under ~17.6° from square stops you; at steeper angles you slide. [GD, derived] (arena-move.js · wallPlane)
+- In a hull zone (3.5), a move blocked only by the real lines is a flat wall on that axis: you slide along it, with the corner nudge, never along the columns' staircase planes. (arena-move.js · hullOnly)
 - Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)
 - Known limit: sliding is still a little off on walls 10–15° off the map grid. (UPDATE-1.9.0.md)
 
@@ -1912,6 +1931,9 @@ Damage at distance (no armor / kevlar):
 - Footsteps [CS2 rule]: only on the ground, not crouched, faster than 135 HU/s.
   So Shift-walking (knife 130 HU/s) and crouch-walking (85 HU/s) are silent to everyone.
   Your own steps play every 0.32 s; others' every 0.3 s, the first the moment running starts. (lab.js; gd-sounds.js · STEP_RUN)
+- Step surfaces: concrete, metal, wood, grass, carpet, and on CS2 maps metal vent and metal grate (a metal floor whose CS2 surface property is metalvent / metalgrate,
+  e.g. Nuke's vents). They play CS2's CT_MetalVent.StepLeft / Land_MetalVent.StepLeft (reverb 0.3) and CT_MetalGrate.StepLeft / Land_MetalGrate.StepLeft
+  [CS2 surfaceproperties_footsteps.txt, game_sounds_footsteps.vsndevts]; until those are imported they play CS2's solid-metal steps. (map-light.js · SURFACES; gd-sounds.js · STEP_BASE)
 - Others' speed is judged over 250 ms of their snapshots; a start over 160 HU/s in the last 125 ms counts at once (a peek is heard as it starts).
   The drawn body must also move over 60 HU/s. Steps are heard from 20 HU above the feet. (gd-sounds.js · stepDue)
 - Footstep range: full volume within 116.6 HU, fading to silence at 1100 HU. [CS2 curve] (gd-sounds.js · GD_RANGE.step)
@@ -1953,7 +1975,7 @@ Damage at distance (no armor / kevlar):
 
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
 - Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick. Below ~16 fps the game runs slower than real time.
-- Body radius against the map is ≈ 8.45 HU, not 16 HU. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
+- Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
 - Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
 - Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
 - Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5. Tagging and aim punch run only on the victim's computer.

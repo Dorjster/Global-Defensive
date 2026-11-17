@@ -92,7 +92,12 @@ const radiusOf = boxes => Number.isFinite(boxes?.bodyRadius) ? boxes.bodyRadius 
 // up to a step above the feet) — the maps' ramps and stairs are staircases of 16 HU columns, and as CS2's smooth ramps
 // and clipped stairs never catch a body jumping up or down them, their columns must not either (a jump up a ramp would
 // stop dead). AIR: in the air (a player's head is never stepped onto in the air). RAD: the map's body radius. CUR: the body.
-let STEP_TOP = Infinity, AIR = false, RAD = MOVE.radius, CUR = null, HEAD = false;
+let STEP_TOP = Infinity, AIR = false, RAD = MOVE.radius, CUR = null, HEAD = false, HPEN = 0;
+// (b15 nukevents) On the ground in a hull zone, a spot whose lines catch the hull at these feet may still be walked to
+// when the floor there is lower, within a step, and the hull fits over that floor: walking down stairs under a sloping
+// roof, Source moves the hull and keeps it on the ground (StayOnGround) — it never stays up on the step behind into the roof.
+const hullDown = (boxes, x, z, feet, h, r) => { const H = boxes.hull, g = Math.max(groundAt(boxes, x, z, feet - MOVE.step, r), H.ground(x, z, feet - EPS));
+  return g < feet - EPS && feet - g <= MOVE.step + EPS && H(x, z, g, g + MOVE.step + EPS, g + h - EPS) <= HPEN + 1e-6; };
 // Ground under (x, z): the highest box top within a step of the feet (0 = floor).
 export function groundAt(boxes, x, z, feet, r = radiusOf(boxes)) {
   let g = 0; for (const b of boxesNear(boxes, x - r, z - r, x + r, z + r, NG)) if (b.y1 <= feet + MOVE.step + EPS && b.y1 > g && x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) g = b.y1;
@@ -102,6 +107,7 @@ export function groundAt(boxes, x, z, feet, r = radiusOf(boxes)) {
 // (AIR) only with head room over the top it would land on (Source's step traces up first: a low ceiling stops it).
 export function blocked(boxes, bounds, x, z, feet, h = MOVE.height, r = radiusOf(boxes)) { const st = Math.min(feet + MOVE.step, STEP_TOP) + EPS;
   if (bounds && (x < bounds.minX + r || x > bounds.maxX - r || z < bounds.minZ + r || z > bounds.maxZ - r)) return true;
+  if (boxes?.hull && boxes.hull(x, z, feet, st, feet + h - EPS) > HPEN + 1e-6 && (AIR || !hullDown(boxes, x, z, feet, h, r))) return true;   // (b15 nukevents: in the vents, doorways and narrow ways, CS2's 32 HU hull against the map's real player lines too — arena-maps.js hullOf; HPEN: moveStep)
   let g = feet, c = Infinity;
   for (const b of boxesNear(boxes, x - r, z - r, x + r, z + r, NB)) if (b.y1 > st ? (b.y0 < feet + h - EPS || AIR && b.y0 < c) : AIR && b.y1 > g) if (x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) {
     if (b.y1 <= st) g = b.y1; else if (b.y0 < feet + h - EPS) return true; else c = b.y0; }   // (v53: a ceiling exactly a hull's height over the feet is touched, not entered — Source's trace; under one 72.000 HU up a standing body froze)
@@ -139,7 +145,7 @@ const blockedBy = (boxes, nh, bounds, x, z, feet, h) => { if (climbX === climbX 
 // (`from`: the feet when the tick began) a head counts only when the feet come down onto it from above; on the ground,
 // one within a step up or down — a support that stands up lifts you, one that crouches lowers you, and none moves you
 // sideways (Source's ground entity carries a body only on moving brushes, not on a player; not checked in CS2's code).
-const groundBy = (boxes, nh, x, z, feet, from = NaN) => { let g = groundAt(boxes, x, z, feet, RAD); HEAD = false;
+const groundBy = (boxes, nh, x, z, feet, from = NaN) => { let g = groundAt(boxes, x, z, feet, RAD); HEAD = false; if (boxes.hull) { const hg = boxes.hull.ground(x, z, (from === from ? Math.max(from, feet) : feet + MOVE.step) + EPS); if (hg > g) g = hg; }   // (b15 nukevents: in a hull zone CS2's hull stands on the real lines under any part of it — the edge of a vent's lip, the next stair up within a step on the ground — or, in the air, lands on one it came down past this tick, never lifted onto one — arena-maps.js hullOf.ground)
   for (let i = 0; i < nh; i++) { const b = HULLS[i]; if (b.inside || b.y1 <= g || Math.abs(x - b.cx) >= PW || Math.abs(z - b.cz) >= PW) continue;
     if (from === from ? b.y1 <= from + EPS : b.y1 <= feet + MOVE.step + EPS) { g = b.y1; HEAD = true; } }
   return g; };
@@ -150,6 +156,9 @@ const groundBy = (boxes, nh, x, z, feet, from = NaN) => { let g = groundAt(boxes
 // into the roof's box, and a jump from there went on up through the roof onto it — out of the map into the void.
 const ceilingIn = (list, n, x, z, y, ny, h, lad = null) => { const r = RAD; for (let i = 0; i < n; i++) { const b = list[i]; if (b.y0 > y + MOVE.step + EPS && b.y0 < ny + h - EPS && x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) {
   if (lad && b.minX < lad.maxX + r && b.maxX > lad.minX - r && b.minZ < lad.maxZ + r && b.maxZ > lad.minZ - r && b.y0 < lad.y1 + 1) continue; return true; } } return false; };
+// (b15 nukevents) In a hull zone the real lines over the head are a ceiling too: one between the head now and where
+// rising to ny would put it (a vent's lintel, its roof) stops the jump there — Source's trace up.
+const hullUp = (boxes, s, ny, h) => { const H = boxes.hull; return !!H && ny > s.y && H(s.x, s.z, ny, s.y + h, ny + h - EPS) > 1e-6; };
 // Someone over the head (feet in its top step or higher) is a ceiling too: the one below can't jump through them.
 const headIn = (nh, x, z, y, ny, h) => { for (let i = 0; i < nh; i++) { const b = HULLS[i]; if (!b.inside && b.y0 >= y + h - MOVE.step - EPS && b.y0 < ny + h && Math.abs(x - b.cx) < PW && Math.abs(z - b.cz) < PW) return true; } return false; };
 // Room to stand up from `h0` tall, feet at `feet`: the map's, and nobody in the way — someone standing on the head is
@@ -161,6 +170,7 @@ function liftRoom(boxes, nh, i, up, depth) { const b = HULLS[i]; if (blocked(box
   return true; }
 function roomToStand(boxes, nh, x, z, feet, h0) {
   if (climbX === climbX ? blockedClimbing(boxes, null, x, z, feet, MOVE.height) : blocked(boxes, null, x, z, feet, MOVE.height, RAD)) return false;
+  if (boxes.hull && boxes.hull(x, z, feet, feet + MOVE.step + EPS, feet + MOVE.height - EPS) > 0) return false;   // (b15 nukevents: in a hull zone a standing hull must be clear of the real lines — CS2's unduck trace; one still being eased out stays down)
   for (let i = 0; i < nh; i++) { const b = HULLS[i]; if (b.inside || Math.abs(x - b.cx) >= PW || Math.abs(z - b.cz) >= PW) continue;
     if (b.y0 >= feet + h0 - MOVE.step - EPS) { const up = feet + MOVE.height - b.y0; if (up > EPS && !liftRoom(boxes, nh, i, up, 0)) return false; }
     else if (solidTo(b, feet, MOVE.height, MOVE.step)) return false; }
@@ -189,6 +199,10 @@ function corner(boxes, nh, bounds, s, x, z, ax, az, along, height) {
   for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) { const o = CORNER_STEPS[i] * (k ? -first : first); if (k && Math.abs(along) > 1e-3) continue; if (!blockedBy(boxes, nh, bounds, x + ax * o, z + az * o, s.y, height) && !blockedBy(boxes, nh, bounds, s.x + ax * o, s.z + az * o, s.y, height)) return o; }
   return 0;
 }
+// (b15 nukevents) Blocked only by CS2's hull against the real lines (a hull zone: straight, axis-aligned walls — bsp-map.js
+// hullZonesOf): a flat wall on that axis — Source's clip, with the small-corner nudge — never one of the columns' staircase
+// planes (stairSide / planeHit read the boxes' steps; the lines' 8-unit grid would pass for one and slide the body off at 45°).
+const hullOnly = (boxes, nh, bounds, x, z, y, h) => { if (!boxes.hull || climbX === climbX) return false; const p = HPEN; HPEN = Infinity; const b = blockedBy(boxes, nh, bounds, x, z, y, h); HPEN = p; return !b; };
 // A wall built as a staircase of collision cells (an angled wall), blocked moving along (bx, bz): free again one cell
 // further along (ax, az) on exactly one side, and blocked again one cell on from there (the next step: a flat wall's
 // end is open beyond) — that side (±1), or 0 for a flat wall.
@@ -300,7 +314,21 @@ function planeHit(boxes, nh, bounds, s, ax, k, dmove, h, not45 = false) { if (cl
   const vn = s.vx * nx + s.vz * nz; if (vn < 0) { s.vx -= nx * vn; s.vz -= nz * vn; }
   const px = tx + nx * d, pz = tz + nz * d; if (d <= Math.abs(dmove) + EPS && !blockedBy(boxes, nh, bounds, px, pz, s.y, h)) { s.x = px; s.z = pz; }
   s.wall = 2; s.wnx = nx; s.wnz = nz; s.wc = c; s.owx = s.owz = 0; return true; }
-export function moveStep(s, input, world, dt) {
+// b15 nukevents: in a hull zone (boxes.hull) a body already in the real lines there (it walked in hugging a wall at the
+// columns' 8.45 HU, dropped in, was put there by the network or a spawn) is never stuck: for this tick no move may take
+// it deeper (HPEN: how deep it is now), and while it moves it is eased out first — up to HULL_EASE HU a tick (32 HU/s at
+// 128 Hz) the way that frees it most, never back against the keys, where the map's boxes allow — so within a few ticks it walks where CS2's hull would.
+// Standing still it is never moved (a lineup thrown from CS2's own spot, which the lines' ±4 HU may call a little in).
+// Where no easing step frees it at all (a pocket narrower than the hull every way) the hull lets go for that tick.
+const HULL_EASE = .25, EASE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export function moveStep(s, input, world, dt) { const boxes = world?.boxes, H = boxes?.hull;
+  if (H) { const h = s.ducked ? MOVE.duckHeight : MOVE.height, lo = s.y + MOVE.step + EPS, hi = s.y + h - EPS; let p = H(s.x, s.z, s.y, lo, hi);
+    const w = input?.wish; if (p > 0 && !s.onLadder && w && (w[0] || w[1])) { RAD = radiusOf(boxes); HPEN = Infinity; const e = HULL_EASE * HU; let bx = 0, bz = 0, bp = p;
+      for (const [dx, dz] of EASE) { if (dx * w[0] + dz * w[1] < -1e-6) continue; const q = H(s.x + dx * e, s.z + dz * e, s.y, lo, hi); if (q < bp - 1e-6 && !blocked(boxes, world.bounds || null, s.x + dx * e, s.z + dz * e, s.y, h, RAD)) { bp = q; bx = dx * e; bz = dz * e; } }
+      if (bx || bz) { s.x += bx; s.z += bz; p = bp; } else p = Infinity; }   // (no way out a little at a time — a pocket the lines make too narrow for the hull all round, which the columns let a body into: this tick the columns alone hold it, so nobody is ever trapped there)
+    HPEN = p; }
+  try { return stepOnce(s, input, world, dt); } finally { HPEN = 0; } }
+function stepOnce(s, input, world, dt) {
   const bounds = world?.bounds || null, boxes = world?.boxes || NONE; RAD = radiusOf(boxes); CUR = s; AIR = false; STEP_TOP = Infinity; s.dy = 0;
   const nh = world?.others?.length ? hullsFor(s, world.others, s.ducked ? MOVE.duckHeight : MOVE.height) : 0;
   s.stamina = Math.max(0, s.stamina - STAMINA.recover * dt);
@@ -412,11 +440,13 @@ export function moveStep(s, input, world, dt) {
   // straight into its end you never slide round it); a step of a staircase wall (stairSide) puts you on its plane.
   if (!moved) { let dx = s.vx * dt; if (s.owx) { if (s.owx * dx > 0) { const p = Math.sign(dx) * Math.min(Math.abs(dx), Math.abs(s.owx)); dx -= p; s.owx -= p; } else s.owx = 0; }
     if (!blockedBy(boxes, nh, bounds, s.x + dx, s.z, s.y, height)) s.x += dx;
+    else if (hullOnly(boxes, nh, bounds, s.x + dx, s.z, s.y, height)) { const n = corner(boxes, nh, bounds, s, s.x + dx, s.z, 0, 1, s.vz, height); if (n) { s.x += dx; s.z += n; s.owz = n; } else s.vx = 0; }
     else { const k = Math.sign(dx), sz = stairSide(boxes, nh, bounds, s.x + dx, s.z, 0, 1, k, 0, s.y, height);
       if (sz && inSteps(boxes, bounds, s.x, s.z, -k, sz, s.y, height)) { if (!planeHit(boxes, nh, bounds, s, 0, k, dx, height, true)) wallHit(boxes, nh, bounds, s, s.x + dx, s.z, -k * Math.SQRT1_2, sz * Math.SQRT1_2, height, Math.abs(dx)); }
       else if (!planeHit(boxes, nh, bounds, s, 0, k, dx, height)) { const n = corner(boxes, nh, bounds, s, s.x + dx, s.z, 0, 1, s.vz, height); if (n) { s.x += dx; s.z += n; s.owz = n; } else s.vx = 0; } }
     let dz = s.vz * dt; if (s.owz) { if (s.owz * dz > 0) { const p = Math.sign(dz) * Math.min(Math.abs(dz), Math.abs(s.owz)); dz -= p; s.owz -= p; } else s.owz = 0; }
     if (!blockedBy(boxes, nh, bounds, s.x, s.z + dz, s.y, height)) s.z += dz;
+    else if (hullOnly(boxes, nh, bounds, s.x, s.z + dz, s.y, height)) { const n = corner(boxes, nh, bounds, s, s.x, s.z + dz, 1, 0, s.vx, height); if (n) { s.z += dz; s.x += n; s.owx = n; } else s.vz = 0; }
     else { const k = Math.sign(dz), sx = stairSide(boxes, nh, bounds, s.x, s.z + dz, 1, 0, 0, k, s.y, height);
       if (sx && inSteps(boxes, bounds, s.x, s.z, sx, -k, s.y, height)) { if (!planeHit(boxes, nh, bounds, s, 1, k, dz, height, true)) wallHit(boxes, nh, bounds, s, s.x, s.z + dz, sx * Math.SQRT1_2, -k * Math.SQRT1_2, height, Math.abs(dz)); }
       else if (!planeHit(boxes, nh, bounds, s, 1, k, dz, height)) { const n = corner(boxes, nh, bounds, s, s.x, s.z + dz, 1, 0, s.vx, height); if (n) { s.z += dz; s.x += n; s.owx = n; } else s.vz = 0; } } }
@@ -429,12 +459,12 @@ export function moveStep(s, input, world, dt) {
   // so it never sinks into a dip narrower than itself and meets the next step from the ledge it was on. Stepping UP and
   // the walls still use the map body radius RAD; in the air nothing changes.)
   let ground = groundBy(boxes, nh, s.x, s.z, s.y, s.onGround ? NaN : s.y); const y0 = s.y, onHead = HEAD;
-  if (s.onGround && ground < s.y - EPS) { const hg = groundAt(boxes, s.x, s.z, s.y - MOVE.step, MOVE.hull); if (hg > ground) ground = hg; }
+  if (s.onGround && ground < s.y - EPS) { const hg = groundAt(boxes, s.x, s.z, s.y - MOVE.step, MOVE.hull); if (hg > ground && !(boxes.hull && boxes.hull(s.x, s.z, hg, hg + MOVE.step + EPS, hg + height - EPS) > 1e-6)) ground = hg; }   // (b15 nukevents: not onto a step where the hull's head would be in the real lines of a hull zone — blocked / hullDown)
   if (s.onGround) { if (s.y - ground > MOVE.step + EPS) s.onGround = false; else if (!(onHead && ground > s.y + EPS && blocked(boxes, null, s.x, s.z, ground, height, RAD))) s.y = ground; }
   if (!s.onGround) {
     const ny = s.y + (climbing ? s.vy : (vy0 + s.vy) / 2) * dt;
     const near = s.vy > 0 ? boxesNear(boxes, s.x - RAD, s.z - RAD, s.x + RAD, s.z + RAD, NC) : null;
-    if (s.vy > 0 && (ceilingIn(near, near.length, s.x, s.z, s.y, ny, height, climbing ? lad : null) || headIn(nh, s.x, s.z, s.y, ny, height))) s.vy = 0;
+    if (s.vy > 0 && (ceilingIn(near, near.length, s.x, s.z, s.y, ny, height, climbing ? lad : null) || headIn(nh, s.x, s.z, s.y, ny, height) || !climbing && hullUp(boxes, s, ny, height))) s.vy = 0;
     else s.y = ny;
     const g = groundBy(boxes, nh, s.x, s.z, Math.max(s.y, ground), y0);
     if (s.vy <= 0 && s.y <= g) { if (!climbing) { s.landed = 1; s.landSpeed = -s.vy / HU; s.landWet = !!world?.water && waterLevel(world.water, s.x, g, s.z, height) > 0;   /* (b13 water: SDK CheckFalling — landing in water costs no fall damage) */ s.stamina = Math.min(STAMINA.max, s.stamina + STAMINA.land * s.landSpeed); } s.y = g; s.vy = 0; s.onGround = true; s.lift = 0; }

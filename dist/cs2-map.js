@@ -76,6 +76,10 @@ export function parseCs2Map(buf) {
   const SPAWN = { info_player_terrorist: 'info_player_deathmatch', info_player_counterterrorist: 'info_player_start' }; H.entities = H.entities.map(e => SPAWN[e.classname] ? { ...e, classname: SPAWN[e.classname] } : e);
   return { format: 'vbsp', cs2: true, source: null, id: H.id, origin: H.source, models, entities: H.entities, ladderBoxes: H.ladderBoxes || [],   // (ladders: CS2's ladder surfaces as climbing volumes, import-cs2-map.mjs)
     solidSpans: (head, x, y, z0, z1) => spans(P, x, y, z0, z1),   // (the builder's world part: head 0)
+    // (b15 nukevents: is anything of the players' collision on the line through (x, y) between z0 and z1 — allocation-free, for
+    // the builder's hull zones: bsp-map.js hullZonesOf)
+    solidAny: (x, y, z0, z1) => { const i = at(P, x, y); if (i < 0) return false; const f = P.fix?.get(i); if (f) { for (let k = 0; k < f.length; k += 2) if (f[k + 1] / 2 > z0 && f[k] / 2 < z1) return true; return false; }
+      for (let k = P.offs[i]; k < P.offs[i + 1]; k += 2) if (P.vals[k + 1] / 2 > z0 && P.vals[k] / 2 < z1) return true; return false; },
     bulletSpans: B ? (x, y, z0, z1) => { const i = at(B, x, y), out = []; if (i < 0) return out; for (let k = B.offs[i]; k < B.offs[i + 1]; k += 2) { const b = B.vals[k] / 2, t = B.vals[k + 1] / 2; if (t > z0 && b < z1) out.push([Math.max(b, z0), Math.min(t, z1), PENS[PEN[k >> 1]] || 'concrete']); } return out; } : null,
     props: H.props || [],                                          // physics props (pots, cans, stools): pushed about, never in the way
     modeOff: H.modeOff || null,                                    // another mode's walls and props the look still draws (v52 files; bsp-map.js modeOffOf)

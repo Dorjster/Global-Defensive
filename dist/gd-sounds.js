@@ -32,6 +32,8 @@ export const NADE_THROW_GEAR = new Set(['he', 'smoke', 'incendiary']), NADE_BOUN
 // Surfaces (arena-scene surfaceAt / map-light SURFACES) → CS2's footstep material; a bullets' box material → CS2's
 // bullet-impact family.
 export const STEP_CS2 = { concrete: 'Concrete', metal: 'SolidMetal', wood: 'Wood', grass: 'Grass', carpet: 'Carpet' };
+// (b15 nukevents: the finer metal floors CS2 maps name — map-light.js SURFACES 5, 6 — and the class each falls back to)
+export const STEP_BASE = { metalvent: 'metal', metalgrate: 'metal' };
 // (v53 stage 5: each class's CS2 surface property's own audiosounds.bulletimpact, surfaceproperties.vsurf in the user's
 // install — gd-surface-props.js: plaster's is Concrete.BulletImpact, a tiled roof's Tile.BulletImpact; any other name,
 // a CS2 door's or breakable's own surface property, goes by its event's family: impactFamily)
@@ -160,6 +162,11 @@ E('nade.fire.fade', 'Inferno.FadeOut', [], { mix: 'foley' }); E('nade.fire.out',
 // (steps and landings: CS2's Base.Footstep / Base.Land — reverb_wet 1.0, distance_effect_mix 1.0 / 0.6, the sound 20 HU over the
 // feet: position_offset [0, 0, 20] — STEP_UP)
 for (const [s, M] of Object.entries(STEP_CS2)) { E(`step.${s}`, `CT_${M}.StepLeft`, steps(s), { mix: 'step', pr: 2, pv: .55, wet: 1, dm: 1 }); E(`land.${s}`, `Land_${M}.StepLeft`, take('land'), { mix: 'step', pr: 2, pv: .45, wet: 1, dm: .6 }); }
+// (b15 nukevents: CS2's own steps on a vent's sheet metal and on grating — scripts/surfaceproperties_footsteps.txt: metalvent →
+// CT_MetalVent.StepLeft (metal_auto_01…06, reverb_wet 0.3, distance_effect_mix 0.6), metalgrate → CT_MetalGrate.StepLeft
+// (metal_grate_01…08, volume 0.9, reverb_wet 1.0, dm 0.6); landing: Land_MetalVent / Land_MetalGrate.StepLeft (Base.Land) —
+// game_sounds_footsteps.vsndevts. Until they are imported they sound as solid metal (rebuild: STEP_BASE).)
+for (const [s, M, o] of [['metalvent', 'MetalVent', { wet: .3 }], ['metalgrate', 'MetalGrate', { wet: 1 }]]) { E(`step.${s}`, `CT_${M}.StepLeft`, steps('metal'), { mix: 'step', pr: 2, pv: .55, dm: .6, ...o }); E(`land.${s}`, `Land_${M}.StepLeft`, take('land'), { mix: 'step', pr: 2, pv: .45, dm: .6, wet: o.wet }); }
 E('step.ladder', 'CT_Ladder.StepLeft', steps('metal'), { mix: 'step', pr: 2, pv: .5 });
 // (b13 water: CS2's water — feet in it step as CT_Water.StepLeft (puddle_01…09, distance_effect_mix 0.6), waist deep as
 // ct_wade.StepLeft, land as Land_WaterVol.StepLeft (water_splash_01…03, volume 0.4); going in / out: Water.PlayerEnter /
@@ -388,6 +395,7 @@ const DMIX = { gun: 1, far: 0, step: 1, impact: .5, foley: .5, boom: 0, bomb: .5
 // Every kit's own copy (music.<role>@<kit>, the import's --kits): resolved from its role's event, with that kit's files.
 const KIT_ID = /^music\.(\w+)@([\w.-]+)$/;
 function rebuild(ov) { OV = ov || {}; for (const id in RES) if (!EVENTS[id]) delete RES[id]; for (const id in EVENTS) RES[id] = resolve(id);
+  for (const k in STEP_BASE) for (const p of ['step.', 'land.']) if (!RES[p + k]?.cs2 && RES[p + STEP_BASE[k]]?.cs2) RES[p + k] = RES[p + STEP_BASE[k]];   // (b15: a vent or grate without its own CS2 import steps as CS2's solid metal)
   for (const id in OV) { const m = KIT_ID.exec(id), e = m && EVENTS['music.' + m[1]]; if (e && OV[id]?.files?.length) RES[id] = resolve(id, { ...e, id, cs: 'Music.' + (MUSIC_ROLES[m[1]] || m[1]) + '.' + m[2] }); } }
 rebuild({});
 export const gdEvent = id => RES[id] || null;
