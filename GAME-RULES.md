@@ -2073,8 +2073,14 @@ Damage at distance (no armor / kevlar):
 
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
 - Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick (measured: same times within a CS2 tick, distances within 2 %). Below ~16 fps the game runs slower than real time.
-- Jumping and landing still use the pre-2026 stamina rules (sv_legacy_jump 1). CS2's January 2026 jump costs no stamina and slows a landing by "a simple function of landing time" that Valve has not published.
-- Ladder climb is 200 HU/s; the build's sv_ladder_scale_speed 0.78 ("scale top speed on ladders") is not applied until CS2 is measured.
+- UNVERIFIED, waiting for the owner: jumping and landing still use the pre-2026 stamina rules (GD behaves as sv_legacy_jump 1, with sv_staminajumpcost 0.08
+  and sv_staminalandcost 0.05). The build default is sv_legacy_jump false [WEB convars.txt]: CS2's January 2026 jump costs no stamina and slows a landing by
+  "a simple function of landing time" that Valve has not published. GD measured: a running knife jump lands to a slowest 137 HU/s and is back to 99 % in 0.57 s
+  (tests/gd-move-measure.mjs). No CS2 reference has been measured: this computer cannot run CS2 (it has only CS2's extracted files) and no demo of a
+  running-jump landing is at hand. To close it: offline CS2 with cl_showpos 1 (or a demo), a running knife jump on flat ground; record the slowest speed after
+  landing and the time back to 99 %, then model the 2026 landing or keep this line.
+- UNVERIFIED, waiting for the owner: ladder climb is 200 HU/s (the parity document's target); the build's sv_ladder_scale_speed 0.78 ("scale top speed on ladders")
+  [WEB convars.txt] is not applied. If it scaled the 200 HU/s climb, CS2 would climb at 156 HU/s. To close it: getpos twice over a timed climb in offline CS2.
 - The acceleration's weapon scale (3.3) is GD's reading of sv_accelerate_use_weapon_speed; it matches its documented effect.
 - Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
 - Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
