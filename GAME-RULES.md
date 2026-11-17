@@ -560,6 +560,15 @@ Bots use a much simpler mover on the host (3.16).
   (each line's solid counts 4 HU to each side). So you stop 16 HU from a vent's wall (±4), as in CS2, not 8.45 HU.
   A zone runs from 24 HU under its floor to 72 HU over it (vents: to the ceiling, for the shaft drop). Gaps under 56 HU by the lines keep the columns' body.
   [CS2 hull; zones GD] (bsp-map.js · hullZonesOf, HULL_TIGHT, HULL_MIN; arena-maps.js · hullOf; arena-move.js · blocked)
+- Why only in zones, not everywhere (measured in 1.9.2 on the eight imported CS2 maps, tests/gd-hull-scope.mjs --all): the cost fits.
+  The hull everywhere ('wide': 93–99 % of floors) adds at most 1.9 µs a tick per player (zones: at most 0.4 µs; 4.3–9.8 µs base),
+  119k–171k sampled lines (2.8–6.7 MB, zones 0.1–0.7 MB) and a map build from no change to +0.6 s. It is turned down for behaviour: with it,
+  the 8 HU sampling (each wall up to 4 HU off) closes places where CS2's hull fits. Nuke's secret vent mouth can no longer be jumped
+  into from 16 HU out (gd-nuke-vents N5 37/39), Nuke's ladder #3 at 234,-848 has no side to climb from (gd-cs2-passages),
+  Inferno's wooden door stops a walk (gd-map-entries), and Dust II gets 2 edge snags at Hammer -2008/-1960,-936 (gd-map-sweep). On every floor ('every', narrow gaps too) the results are the same. On the plus side the
+  wall stand-off would be closer to CS2's 16 HU (p90 16.4–19.5 HU against 19.4–29.6 HU). An exact hull trace is not possible from the map
+  file: its triangle mesh (the grenades' collision) has no player clips; only the sampled lines have them. [GD, measured]
+  (bsp-map.js · HULL_SCOPE; tests/gd-hull-scope.mjs --run <zones|wide|every> <test> to re-run any test with it)
 - In a hull zone a body already in the lines (put there by a spawn, the network or a drop) is never moved standing still,
   never moved deeper, and while you press a key it is eased out up to 0.25 HU a tick (32 HU/s), never back against your keys.
   Where no such step helps (a pocket narrower than the hull every way), the hull lets go for that tick and the columns alone hold you, so nobody is trapped. [GD] (arena-move.js · moveStep, HULL_EASE)
@@ -2088,7 +2097,7 @@ Damage at distance (no armor / kevlar):
 - UNVERIFIED, waiting for the owner: ladder climb is 200 HU/s (the parity document's target); the build's sv_ladder_scale_speed 0.78 ("scale top speed on ladders")
   [WEB convars.txt] is not applied. If it scaled the 200 HU/s climb, CS2 would climb at 156 HU/s. To close it: getpos twice over a timed climb in offline CS2.
 - The acceleration's weapon scale (3.3) is GD's reading of sv_accelerate_use_weapon_speed; it matches its documented effect.
-- Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
+- Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). The hull everywhere was measured (1.9.2, 8 maps): the cost fits (≤ 1.9 µs a tick), but the 8 HU sampling then blocks a Nuke vent-mouth jump, a Nuke ladder, Inferno's wooden door and adds 2 Dust II edge snags, so it stays in the zones (3.5). The map file's triangles have no player clips, so no exact hull trace. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
 - Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
 - Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
 - Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5. Tagging and aim punch run only on the victim's computer.

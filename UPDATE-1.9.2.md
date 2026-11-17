@@ -83,6 +83,7 @@ GD's times come out about 8 ms earlier. That is sampling, not physics: GD sample
 - You no longer get stuck in Nuke's vents: a small invisible ledge inside the vent is gone.
 - Running into the A-site vent drop no longer lands you on an invisible ledge.
 - In vents, doorways and narrow ways your body now has CS2's full width, so you stop where CS2 stops you.
+- Everywhere else your body keeps its old width against walls. CS2's full width everywhere was tested on all eight maps: it costs almost nothing, but it blocked a Nuke ladder, a jump into a Nuke vent and Inferno's wooden door, so it stays in the tight spots.
 - You can't get trapped crouching under a vent's sloping roof any more.
 - Nuke's vents and grates now sound like metal vents and grates, as in CS2.
 
