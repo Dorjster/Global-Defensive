@@ -293,7 +293,7 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   // The round timer, every frame (only its seconds are compared): CS2's .teamcounter_timer; planted: the bomb icon,
   // pulsing every 0.8 / 0.5 / 0.3 s (BombPlantedPulse__Slow / Medium / Fast — at the beep schedule's thirds).
   function timer(G) {
-    const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = hostNow();
+    const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = Number.isFinite(d.paused?.at) ? d.paused.at : hostNow();   // (paused: every clock stands at the pause moment — the host moves each deadline on by the pause at resume; b15 roundtiming)
     // (round flow) between rounds: the countdown to the next round (r.nextAt: the host's round-end gap, plus the halftime
     // pause before a side swap — then "HALFTIME" over it, r.half); the match's end: the countdown to the next match
     // (d.matchOver.nextAt, CS2's mp_match_restart_delay — b15 roundtiming); no nextAt (an older host): 0:00.

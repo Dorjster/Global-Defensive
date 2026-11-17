@@ -214,6 +214,7 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 
 - Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, halftime, the match-end countdown, bomb, plant, defuse, lobby, grenades).
   On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
+  While paused, the round clock (freeze, round, bomb, next round, next match) shows the time left at the pause and does not run down. (gd-hud.js · timer; arena-ui.js · defuseHud)
 - While paused: hits, throws, plant and defuse are refused, bots stop, grenades in flight are held,
   and your movement is frozen. Buying and loadout changes still work. (arena-defuse.js · defuseApply; lab.js · frozen)
 - Restart round (host only, not after the match is over): a new round without adding to the round count.

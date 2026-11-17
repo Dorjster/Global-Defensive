@@ -8,7 +8,8 @@
 //    portrait ("X in 1"); the guest can still walk (W moves him) and shoot (his shot after the round's end hurts the host,
 //    host-authoritative); still the round's end 8 s on; the next round starts ≈ 22 s after the end, sides swapped;
 //  · round 2 runs out (1–1, a draw): d.matchOver.nextAt = end + 25 s on both; the guest's clock counts down from 0:25 and
-//    the banner says "new match in N s"; still over at 13 s (GD's old 12 s); a new match ≈ 25 s after the end;
+//    the banner says "new match in N s"; still over at 13 s (GD's old 12 s); then the host pauses 4 s: the guest's clock and
+//    banner stand still, nextAt moves on by the pause on both; a new match ≈ 25 s + the pause after the end;
 //  · the guest's frames during the round's end (rAF intervals) and no page errors.
 //   GD_MAPS_DIR=<maps> GD_ASSETS_DIR=<assets> node tests/browser/gd-round-timing-lan-e2e.mjs <repo-root> <out-dir>
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -102,9 +103,18 @@ try {
   check('the MATCH OVER banner counts down too ("new match in N s")', /new match in \d+ s/.test(ban), ban);
   await guest.waitForFunction(o => Date.now() >= o + 13000, g2.mo.at, { timeout: 30000 }); s = await D(guest);
   check('13 s after the end: still the match\'s end (GD\'s old 12 s would have restarted)', !!s.mo && s.match === g2.match, JSON.stringify([!!s.mo, s.match, g2.match]));
-  await guest.waitForFunction(m => __infra.lab.world.operations.game.arena?.match !== m, g2.match, { timeout: 30000 });
+  // (review) the host pauses at the match's end: the guest's clock and banner stand still, no new match; on resume the
+  // countdown goes on from where it stood (d.matchOver.nextAt moved on by the pause) — the new match comes that much later.
+  await act(host, { type: 'pause', on: true }); await guest.waitForFunction(() => !!__infra.lab.world.operations.game.combat.d.paused, null, { timeout: 5000 }); await guest.waitForTimeout(700);
+  const P1 = await hud(guest), B1 = await guest.evaluate(() => document.getElementById('ar-banner').textContent.replace(/\s+/g, ' ')); await guest.waitForTimeout(4000);
+  const P2 = await hud(guest), B2 = await guest.evaluate(() => document.getElementById('ar-banner').textContent.replace(/\s+/g, ' ')); s = await D(guest); log.pause = { P1: P1.clock, P2: P2.clock, B1, B2 };
+  check('paused at the match\'s end: the guest\'s clock and banner stand still over 4 s, no new match', P1.clock === P2.clock && /^0:\d\d$/.test(P1.clock || '') && /new match in \d+ s/.test(B2) && B1.match(/in (\d+) s/)?.[1] === B2.match(/in (\d+) s/)?.[1] && s.match === g2.match && !!s.mo, JSON.stringify(log.pause));
+  await act(host, { type: 'pause', on: false }); await guest.waitForFunction(() => !__infra.lab.world.operations.game.combat.d.paused, null, { timeout: 5000 }); await guest.waitForTimeout(300);
+  const g3 = await D(guest), held = g3.mo.nextAt - g2.mo.nextAt; log.held = held;
+  check('resumed: the next match moved on by the pause (' + (held / 1000).toFixed(2) + ' s) on both computers', held >= 4500 && held < 9000 && (await D(host)).mo?.nextAt === g3.mo.nextAt, JSON.stringify({ held }));
+  await guest.waitForFunction(m => __infra.lab.world.operations.game.arena?.match !== m, g2.match, { timeout: 40000 });
   const gap2 = await guest.evaluate(() => Date.now()) - g2.mo.at; s = await D(guest);
-  check('a new match ' + (gap2 / 1000).toFixed(2) + ' s after the end (CS2: 25 s), round 1', Math.abs(gap2 - 25000) <= 800 && s.n === 1 && !s.mo, JSON.stringify({ gap2, n: s.n }));
+  check('a new match ' + (gap2 / 1000).toFixed(2) + ' s after the end (CS2: 25 s + the ' + (held / 1000).toFixed(1) + ' s pause), round 1', Math.abs(gap2 - 25000 - held) <= 800 && s.n === 1 && !s.mo, JSON.stringify({ gap2, held, n: s.n }));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('run', false, (e.stack || e).toString().slice(0, 600)); }
 writeFileSync(path.join(out, 'round-timing.json'), JSON.stringify(log, null, 1)); console.log('log: ' + path.join(out, 'round-timing.json'));
