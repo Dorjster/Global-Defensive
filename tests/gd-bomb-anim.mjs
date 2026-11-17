@@ -82,7 +82,8 @@ const frames = (P, sec, feed = null) => { for (let left = sec * 1000; left > 1e-
   const s0 = P.shots; P.press(true); frames(P, .2, feed); P.press(false); frames(P, .05, feed); ok('…no shot while defusing (a click, let go before the defuse ends)', P.shots === s0 && P.bombAct === 'defuse', P.shots + ' ' + s0);
   r.defuse = null; frames(P, .1, feed); ok('…and a click let go during the defuse fires nothing after it (SDK: only a trigger still held)', P.shots === s0 && P.bombAct === null, P.shots + ' ' + s0);
   r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .3, feed); const s1 = P.shots; P.press(true); frames(P, .3, feed); const held = P.shots;
-  r.defuse = null; frames(P, 1 / 60, feed); ok('…a trigger held through the defuse fires on the first frame after it ends (DEFUSE_FIRE_DELAY_MS 0 — b14)', held === s1 && P.shots === s1 + 1 && s.clipNow !== 'draw', held + ' → ' + P.shots); P.press(false);
+  r.defuse = null; frames(P, 1 / 60, feed); ok('…a trigger held through the defuse does not fire on the first frame after it ends (b15: live CS2\'s 150 ms)', held === s1 && P.shots === s1 && s.clipNow !== 'draw', held + ' → ' + P.shots);
+  frames(P, .11, feed); ok('…nor 127 ms after', P.shots === s1, P.shots + ''); frames(P, .05, feed); ok('…it fires once DEFUSE_FIRE_DELAY_MS (150 ms) has passed, with no draw replayed (the weapon stays raised)', P.shots === s1 + 1 && s.clipNow !== 'draw' && !P.drawing, P.shots + ' ' + s.clipNow); P.press(false);
   frames(P, .3, feed); r.defuse = { by: 'me', start: 1e5 + (T - base), ms: 5000 }; frames(P, .4, feed); ok('…R reloads while defusing (b14: SDK — the reload has no defuse check)', P.reload() === true && P.bombAct === 'defuse');
   r.defuse = null; frames(P, 3, feed);
   F.setAuthoredForTest('ak', null); B.resetBombAnim(); }

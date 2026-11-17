@@ -67,19 +67,21 @@ Deathmatch and Practice are in section 9.
 | Start money | $0–$16,000 (never above the cap) | $800 |
 | Money cap | $1,000–$16,000 | $16,000 |
 | Friendly fire | on / off | on |
-| At (win−1)–(win−1) | sudden / draw / mr3 | sudden |
+| At (win−1)–(win−1) | sudden / draw / mr3 | mr3 (MR3 overtime) |
 
 - Presets: (arena-defuse.js · MATCH_PRESETS)
 
 | Preset | Round | First to | Start $ | Cap $ | Friendly fire | Tie rule |
 |---|---|---|---|---|---|---|
-| default (start screen) | 115 s | 13 | 800 | 16,000 | on | sudden death |
+| default (start screen) | 115 s | 13 | 800 | 16,000 | on | MR3 overtime |
 | competitive | 115 s | 13 | 800 | 16,000 | on | MR3 overtime |
 | short | 115 s | 9 | 800 | 16,000 | on | sudden death |
 | casual | 135 s | 8 | 1,000 | 10,000 | off | draw |
 
 - A match started from the start screen passes no rules, so it uses the defaults:
-  first to 13 with sudden death, not MR3 overtime. (gd-world.js · startArena; arena-defuse.js · DEFAULT_RULES)
+  first to 13 with MR3 overtime at 12–12, the same as the competitive preset.
+  [WEB: CS2 Premier, gamemode_competitive_tmm.cfg mp_overtime_enable 1; plain gamemode_competitive.cfg leaves overtime off]
+  An unknown tie rule also falls back to MR3. (gd-world.js · startArena; arena-defuse.js · DEFAULT_RULES, cleanRules)
 - Only the host can change the rules.
   A change made in the lobby or warmup applies at once.
   A change made during a match waits for the next match. A running match never changes its rules. (arena-logic.js · arenaApply 'settings', A.rulesNext)
@@ -197,17 +199,18 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
   - every wallet goes back to the start money;
   - all loadouts (survivors' guns and grenades too), armor and kits are cleared;
   - scores swap with the sides, so each team keeps its score;
-  - both loss streaks reset to 0;
+  - both loss streaks go back to 1 (mp_starting_losses), so each side's first loss of the half pays $1,900 [WEB: CS2 gamemode_competitive.cfg, Valve's depot file via SteamDatabase/GameTracking-CS2];
   - bots lose their weapons.
 - A side wins the match the moment its score reaches "rounds to win". (arena-defuse.js · end)
-- At (win−1)–(win−1): (arena-defuse.js · end, newRound, OT_MONEY)
-  - sudden (default): nothing special. The next round decides the match. No money reset.
+- At (win−1)–(win−1): (arena-defuse.js · end, newRound, OT_START_MONEY, otMoney)
+  - sudden (short preset): nothing special. The next round decides the match. No money reset.
   - draw (casual): after exactly 2 × (win − 1) rounds with a tie, the match ends as a draw.
-  - mr3 (competitive): overtime blocks of 6 rounds.
-    - At each block start (after round 24, 30, 36…) every wallet is set to $10,000,
-      loadouts, armor and kits are cleared, and both loss streaks reset. Sides do not swap here.
+  - mr3 (default and competitive): overtime blocks of 6 rounds. [WEB: mp_overtime_maxrounds 6]
+    - At each block start (after round 24, 30, 36…) every wallet is set to $10,000 [WEB: mp_overtime_startmoney 10000],
+      or to the money cap if the host set one lower [GD]; loadouts, armor and kits are cleared,
+      and both loss streaks go back to 1 [WEB: mp_starting_losses]. Sides do not swap here.
     - Sides swap after the 3rd round of each block (after round 27, 33…),
-      again with $10,000, cleared gear and reset streaks. Scores swap with the sides.
+      again with $10,000 (or the lower cap), cleared gear and streaks back to 1. Scores swap with the sides.
     - A side wins block b on reaching win − 1 + 3(b − 1) + 4: 16 for block 1, 19 for block 2, and so on.
 - After the deciding round, the next match starts 25 s later [WEB mp_match_restart_delay] on the host's chosen next map (or the same map)
   (a bomb blast still in progress then finishes first, as between rounds [GD]),
@@ -217,7 +220,7 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 ### 1.8 Pause, restart and clock jumps
 
 - Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, halftime, the match-end countdown, bomb, plant, defuse, lobby, grenades).
-  This includes a bomb still ticking after the round has ended, and the 12 s match-over scoreboard: a pause there holds
+  This includes a bomb still ticking after the round has ended, and the 25 s match-over scoreboard: a pause there holds
   the next match by the paused time (d.matchOver.hold), so a bomb held by the pause can still go off before it. [GD]
   (arena-defuse.js · matchOverEnd)
   On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
@@ -264,8 +267,8 @@ A refund in Deathmatch says "Nothing to refund in deathmatch". (arena-logic.js �
 - Start money is the rule value (default $800). It is given when a player first appears in a match
   (on a side or as a spectator), and at the first round of a half if they have none. (arena-defuse.js · startDefuse, newRound, assignTeam)
 - Every gain and spend is clamped to $0 – cap (default $16,000; casual $10,000). (arena-defuse.js · gain)
-- MR3 overtime sets wallets to $10,000 directly, without the clamp.
-  With a cap below $10,000 a wallet can sit above the cap until the next gain or spend. (arena-defuse.js · newRound OT_MONEY)
+- MR3 overtime sets every wallet to $10,000 [WEB: mp_overtime_startmoney], never above the match's cap [GD].
+  (arena-defuse.js · newRound, OT_START_MONEY, otMoney)
 - Bots' wallets follow the same rules. (arena-defuse.js · botBuy, gain)
 - A side change keeps your money. (arena-logic.js · applyTeam)
 - While you control a bot, everything you earn (kills, plant, defuse) goes to the bot's wallet,
@@ -275,37 +278,39 @@ A refund in Deathmatch says "Nothing to refund in deathmatch". (arena-logic.js �
 
 | Round result | Each winner gets |
 |---|---|
-| Elimination (either side) | $3,250 |
-| Time ran out, not planted (CT) | $3,250 |
-| Bomb exploded (T) | $3,500 |
-| Bomb defused (CT) | $3,500 |
+| Elimination (either side) | $3,250 [WEB cash_team_elimination_bomb_map] |
+| Time ran out, not planted (CT) | $3,250 [WEB cash_team_win_by_time_running_out_bomb] |
+| Bomb exploded (T) | $3,500 [WEB cash_team_terrorist_win_bomb] |
+| Bomb defused (CT) | $3,500 [WEB cash_team_win_by_defusing_bomb] |
 
-(arena-defuse.js · WIN, end)
+All money values in this section were checked against CS2 gamemode_competitive.cfg, Valve's depot file via SteamDatabase/GameTracking-CS2 (2026-10-14) and the build's convar list (DumpSource2 convars.txt). The local install ships no cfg files. mp_startmoney 800, mp_maxmoney 16000 and mp_afterroundmoney 0 match. (arena-defuse.js · WIN, end)
 
-- Loss bonus ladder: $1,400 → $1,900 → $2,400 → $2,900 → $3,400.
+- Loss bonus ladder: $1,400 → $1,900 → $2,400 → $2,900 → $3,400
+  [WEB cash_team_loser_bonus 1400, cash_team_loser_bonus_consecutive_rounds 500, mp_consecutive_loss_max 4].
   Each loser is paid the step for the losing side's streak before this loss is added.
-  So a side's first loss pays $1,400, and the 5th and later losses in a row pay $3,400. (arena-defuse.js · LOSS, end)
-- Streak counter: the loser's streak goes up 1; the winner's goes down 1 (never below 0).
-  A win moves the ladder one step back; it does not reset it.
-  Streaks start at 0 each match and reset at halftime and each overtime block. (arena-defuse.js · end)
+  Streaks start at 1 [WEB mp_starting_losses 1], so a side's first loss (the pistol round) pays $1,900,
+  then $2,400, $2,900, and $3,400 for the 4th and later losses in a row. (arena-defuse.js · LOSS, STARTING_LOSSES, lossBonus, end)
+- Streak counter: the loser's streak goes up 1, but never past 4 [WEB mp_consecutive_loss_max 4]; the winner's goes down 1 (never below 0).
+  A win moves the ladder one step back; it does not reset it. So a win after five losses in a row makes the next loss pay $2,900, not $3,400.
+  A side that wins the pistol round drops to 0, so its next loss pays $1,400.
+  Streaks start at 1 each match and go back to 1 at halftime and at each overtime half. (arena-defuse.js · end, LOSS_MAX, startLoss)
 - Plant bonus: when T loses a round in which the bomb was planted (that is, a defuse),
-  every T gets +$800 on top of the loss bonus, alive or dead. (arena-defuse.js · end)
+  every T gets +$600 on top of the loss bonus, alive or dead [WEB cash_team_planted_bomb_but_defused 600]. (arena-defuse.js · PLANT_LOSS_BONUS, end)
 - No income for Ts who survive a time-out: if T loses on time without a plant, Ts still alive get $0.
   Only dead Ts get the loss bonus. The loss still counts for the streak.
   [CS:GO rule; HUD string CS2 "Team_Cash_Award_no_income"] (arena-defuse.js · noIncome)
-- Spectators and unassigned players are paid the losing side's loss bonus every round,
-  because the payout loops over every player. They keep it if they join a side.
-  This is a side effect, not a designed rule. (arena-defuse.js · end)
+- Spectators and unassigned players earn nothing at the round's end; only players on T or CT are paid. (arena-defuse.js · end)
 - Personal awards, paid at once: planter +$300 when the plant completes; defuser +$300 when the defuse completes.
-  Both are CS:GO values, unverified for CS2. (arena-defuse.js · defuseTick, DEFUSE_AWARD)
-- The buy menu's "Next Round Minimum" = your money + your side's current loss step, capped.
+  [WEB cash_player_bomb_planted 300, cash_player_bomb_defused 300] (arena-defuse.js · defuseTick, PLANT_AWARD, DEFUSE_AWARD)
+- The buy menu's "Next Round Minimum" = your money + your side's current loss step, capped (at a match's start: + $1,900).
   It is display only and ignores the time-out and plant-bonus rules. (gd-buymenu-view.js · nextRoundMin)
 
 ### 2.3 Kill rewards
 
 - The killer of an enemy gets the weapon's kill award [CS2 weapons.vdata].
   HE, Molotov, Incendiary and Decoy kills are fixed at $300. The C4 pays $0 (it is "the world": no credit at all).
-  A weapon with no entry pays $300. Rewards are the same in every preset. (arena-defuse.js · defuseKill)
+  A weapon with no entry pays $300 [WEB cash_player_killed_enemy_default 300, factor 1]. Rewards are the same in every preset.
+  Every weapon's award was checked against the install's weapons.vdata m_nKillAward [CS2]: all match. (arena-defuse.js · defuseKill)
 
 | Weapon class | Kill reward |
 |---|---|
@@ -324,7 +329,7 @@ A refund in Deathmatch says "Nothing to refund in deathmatch". (arena-logic.js �
 | Flashbang, Smoke (impact kill) | $300 |
 | C4 | $0 |
 
-- Team kill: −$300 (never below $0), only with friendly fire on.
+- Team kill: −$300 (never below $0), only with friendly fire on [WEB cash_player_killed_teammate −300].
   With friendly fire off, teammates take no damage, so there are no team kills.
   A team kill adds no kill to the count. (arena-defuse.js · defuseKill; combat-logic.js · hurt)
 - Suicide (your own grenade, a fall): no money change, no kill credit. (arena-defuse.js · defuseKill)
@@ -799,7 +804,7 @@ Full rules are in sections 6 and 7.
 ### 4.10 Host checks on hits
 
 - The host refuses a hit when: not in a GD match; Defuse freeze, match over, lobby not started, or paused;
-  the shooter is down, does not own the weapon, or is defusing (after 120 ms);
+  the shooter is down, does not own the weapon, is defusing (after 120 ms), or ended a defuse less than 100 ms ago;
   the target is self, missing, already down, or still loading the map ("Not in the match yet"). (combat-logic.js · combatApply; lan/room.mjs · /api/combat)
 - The host re-traces every shot from its record (eye, raw look, aim punch, inaccuracy, shot number)
   against the target where the shooter saw it, through the walls. The client's zone and pellet count are only hints.
@@ -1431,7 +1436,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
 |---|---|
 | Plant time | 3.2 s |
 | Bomb timer | 40 s |
-| Planter reward | +$300 |
+| Planter reward | +$300 [WEB cash_player_bomb_planted] |
 | Move allowance, first 500 ms | 8 u (≈ 52 HU) from either start point [GD] |
 | Move allowance, after 500 ms | 5 u (≈ 32.5 HU) from the start [GD] |
 
@@ -1482,7 +1487,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
   This holds for any round end while the bomb is planted and not defused. (arena-defuse.js · defuseTick)
   - If its timer reaches 0 before the next round starts (7 s after the round end, or 22 s before a side swap),
     it explodes with the full blast below: the same wave timing, map D / R, armor, and pushes on items and props.
-    After the deciding round it can still explode during the 12 s scoreboard. [WEB]
+    After the deciding round it can still explode during the 25 s scoreboard. [WEB]
   - Its victims (either side, the saving players too) are dead going into the next round:
     they lose their gear like any death, and their death drops happen. [WEB] (arena-defuse.js · newRound)
   - The kill gives no credit or money. The round's winner, reason, score and payout do not change. [WEB]
@@ -1534,11 +1539,11 @@ Damage at distance (no armor / kevlar):
 | Height window (humans) | eye not below the bomb's floor; feet at most 12 u (≈ 78 HU) above it [GD] |
 | Host keep-test grace | 150 ms after the start [GD] |
 | Shots refused after | 120 ms of defusing [GD] |
-| Defuser reward | +$300 [CS:GO, unverified for CS2] |
+| Defuser reward | +$300 [WEB cash_player_bomb_defused] |
 | Crouch speed | × 0.4 |
-| Fire delay after the defuse | 0 ms (GD follows pre-October-2025 CS2; live CS2 is 150 ms) |
+| Fire delay after the defuse | 150 ms [CS2 live, 2025-10-15 update notes]; the host enforces 100 ms of it [GD slack] |
 
-(gd-bomb-rules.js · DEFUSE_VIEW, defuseView, DEFUSE_FIRE_DELAY_MS; arena-defuse.js · DEFUSE, ACT_TOL)
+(gd-bomb-rules.js · DEFUSE_VIEW, defuseView, DEFUSE_FIRE_DELAY_MS, DEFUSE_FIRE_SLACK_MS; arena-defuse.js · DEFUSE, ACT_TOL)
 
 - CTs only, only while planted ("Nothing to defuse"), one defuser at a time ("Someone is already defusing"). (arena-defuse.js · defuseApply)
 - Press or hold E. The client starts a defuse only within 62 HU, inside the start cone, with line of sight; otherwise E does its normal use. (lab.js)
@@ -1554,8 +1559,12 @@ Damage at distance (no armor / kevlar):
 - No walking or jumping while defusing. Crouch works at 0.4 × duck speed; the crouch-spam rule still applies. (lab.js · frozen; arena-move.js · DUCK.defuse)
 - Weapons while defusing: the gun stays up; scoping, reloading, switching and dropping work and do not stop the defuse.
   The primary attack is refused: no shot, knife slash, Zeus, R8 fan, knife stab or inspect.
-  A held Mouse1 fires on the first frame after the defuse ends (on LAN after the host confirms, ~50 ms). (gd-bomb-rules.js · handsTied; weapons.js · busy)
-- The host refuses any hit from a player who has been defusing 120 ms or more ("You can't shoot while defusing"). Throws are never refused. (gd-bomb-rules.js · bombActRefusal)
+  A held Mouse1 fires 150 ms after the defuse ends: after you let go of E, or after the host ends it, whichever is later.
+  The weapon stays raised during the delay; only the primary attack (shot, slash, Zeus, R8 fan) waits. (gd-bomb-rules.js · handsTied, DEFUSE_FIRE_DELAY_MS; weapons.js · busy, fireHoldUntil)
+- The host refuses any hit from a player who has been defusing 120 ms or more ("You can't shoot while defusing"),
+  and any hit that arrives less than 100 ms (150 ms − 50 ms slack) after the last moment the host saw that player's defuse running
+  ("You can't shoot right after defusing"). Throws are never refused. (gd-bomb-rules.js · bombActRefusal, noteDefuse, defuseEndedAgo)
+- Bots have no post-defuse delay: a bot never lets go of a defuse to fight, so its defuse only ends when the round ends or it dies.
 - Grenades while defusing: see 6.4.
 - Completion (10 s, or 5 s with a kit held at the start): CT win ("defuse"), defuser +$300 (to the bot if controlled), defuse stat +1. (arena-defuse.js · defuseTick)
 - A defuse that completes in the same tick as the timer wins for the CTs (up to ~50 ms of grace).
@@ -1598,7 +1607,7 @@ Damage at distance (no armor / kevlar):
 | Outcome | Each winner | Each loser | Extra |
 |---|---|---|---|
 | Bomb explodes | T $3,500 | CT loss bonus | planter got $300 at the plant |
-| Defused | CT $3,500 | T loss bonus + $800 | defuser +$300 |
+| Defused | CT $3,500 | T loss bonus + $600 | defuser +$300 |
 | CTs eliminated after the plant | T $3,250 | CT loss bonus | bomb never explodes |
 | Time out, not planted | CT $3,250 | dead Ts: loss bonus; living Ts: $0 | — |
 | Ts eliminated before the plant | CT $3,250 | T loss bonus | — |
@@ -1969,7 +1978,7 @@ Damage at distance (no armor / kevlar):
 - No armor repair price: a damaged vest with a helmet pays the full $1,000 (or $650 for the vest alone).
 - No selling of items from earlier rounds; no giving or dropping money; no buying for a teammate.
 - No money for assists, killing the bomb carrier or surviving.
-- No mp_starting_losses: the first loss pays $1,400, not CS2 competitive's $1,900.
+- No short-handed team bonus (CS2 competitive: cash_team_bonus_shorthanded 1000); its trigger is not in the data.
 - No player kick, ban, vote-kick, team-kill kick or AFK kick; no votes or timeouts besides the host's pause.
 - No coach slots, GOTV or spectator delay; no free camera or third-person spectating; spectators cannot watch anyone.
 - No mp_limitteams or mp_autoteambalance settings; no per-team cap beyond "one ahead"; no bot quota fill.
@@ -1996,10 +2005,10 @@ Damage at distance (no armor / kevlar):
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - Run speeds and scoped speeds are GD literals, not read from the CS2 table. The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
-- Scoping and the 0 ms fire delay after a defuse follow CS2 as it was before its October 2025 update (live CS2: 150 ms).
+- While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
-- Beep timing, the 1 s trip / warning sounds and the $300 plant and defuse awards are CS:GO values, unverified.
+- Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
 - Bots plant with no ground or C4-in-hand check and defuse with no look or sight test, from 32.5 HU instead of 62 HU.
 - The defuse sight test uses only map collision: smoke and players do not block it. Damage does not interrupt a defuse.
@@ -2012,6 +2021,8 @@ Damage at distance (no armor / kevlar):
 - Start-screen matches use sudden death at 12–12, not MR3 overtime. MR3 can set wallets to $10,000 above a lower cap.
 - The round-end gap, halftime and match-end timers are CS2's build defaults, read from SteamDatabase's mirror of Valve's files [WEB], not from a local cfg (the install has none).
 - CS2 may enter its halftime phase before the first overtime half too ("before every half of overtime"); GD keeps the plain 7 s gap and no side swap there.
+- Overtime blocks go on until one side wins a block. CS2 Premier's cfg sets mp_overtime_limit 1; what it does on a second tie is unconfirmed. Plain CS2 competitive has no overtime at all.
+- The loss streak going back to 1 at halftime and at each overtime half is GD's reading of mp_starting_losses; the cfg does not say when the streak resets.
 - Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
 - Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
 - Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),

@@ -6,10 +6,10 @@
 //  · Cee (CT, no kit: 10 s) defuses (b14 — the owner's list "What you can do while defusing", host-authoritative):
 //    a decoy's pin pulled before E throws mid-defuse (from 54 HU, aim raised to the horizon: holding an angle); Mouse1 alone pulls no pin, Mouse2 → Mouse1 → let go of Mouse2 →
 //    let go of Mouse1 throws a full smoke mid-defuse (the host's record: strength long), the defuse runs on; switching to
-//    the AWP mid-defuse, it scopes in, a held trigger fires nothing until E is let go and then fires at once; R reloads,
+//    the AWP mid-defuse, it scopes in, a held trigger fires nothing until E is let go and then fires 150 ms later (b15: live CS2); R reloads,
 //    C crouches (0.4× slower; the host's roster and Host's view show the crouched defuser), G drops the pistol, looking
 //    straight down with the bomb behind keeps it (360°), turning away cuts it with CS2's spark heard on both pages (the
-//    gains), looking back with E still held starts again; a trigger held while the defuse completes fires on completion.
+//    gains), looking back with E still held starts again; a trigger held while the defuse completes fires 150 ms after it (b15).
 //    Host sees CS2's defuse clips; both pages agree on the outcome. Frame sheet: scoped defuse, a throw mid-defuse, the
 //    look-away + spark.
 //   GD_MAPS_DIR=<maps> GD_ASSETS_DIR=<assets> node tests/browser/gd-plant-defuse-lan-e2e.mjs <repo-root> <out-dir>
@@ -120,7 +120,7 @@ await cee.mouse.up(); await cee.waitForTimeout(250); await snap(host, shots.thro
   check('Mouse2 pulls the pin mid-defuse (strength 0); Mouse1 added: towards medium; Mouse2 let go: no throw yet, full', r1?.state !== 'idle' && r1?.s === 0 && r2?.s > .2 && r2?.s <= .5 && r3?.state === 'held' && r3?.s >= .99, JSON.stringify({ r1, r2, r3 }));
   check('…let go of Mouse1: the host streams Cee\'s smoke at full strength, thrown while defusing; the defuse runs on', !!sm2 && sm2.strength === 'long' && sm2.defusing === 'cee' && await defBy() === 'cee', JSON.stringify({ sm2, def: await defBy() })); }
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(500); check('let go of E: the defuse stopped (progress lost, as CS2)', !(await R(host)).defuse);
-// 2c. the AWP: scope in while defusing; a held trigger fires the moment E is let go
+// 2c. the AWP: scope in while defusing; a held trigger fires 150 ms after E is let go (b15: live CS2's fire delay)
 w = await toSlot('Digit1', /sniper/); await cee.waitForTimeout(500); await lookBomb(true); await cee.waitForTimeout(300);
 await cee.keyboard.down('KeyE'); await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.defuse?.by === 'cee', null, { timeout: 5000 }).catch(() => {});
 await cee.waitForTimeout(300); await lookLevel(); await cee.waitForTimeout(200); await cee.mouse.down({ button: 'right' }); await cee.waitForTimeout(80); await cee.mouse.up({ button: 'right' }); await cee.waitForTimeout(400);
@@ -130,7 +130,7 @@ check('the AWP mid-defuse: scoped in (the owner\'s list), the defuse runs on, th
 check('…Mouse1 held mid-defuse: no shot (the client\'s count and the host\'s record unchanged)', sc2.shots === sc1.shots && hostShot1 === hostShot0, JSON.stringify({ sc1: sc1.shots, sc2: sc2.shots, hostShot0, hostShot1 }));
 await cee.evaluate(() => { globalThis.__rel = null; const P = __infra.lab.pistol, s0 = P.shots; addEventListener('keyup', e => { if (e.code !== 'KeyE') return; const t0 = performance.now(); const f = () => { if (P.shots !== s0) { __rel = { ms: performance.now() - t0, shots: P.shots - s0 }; return; } if (performance.now() - t0 < 3000) requestAnimationFrame(f); }; requestAnimationFrame(f); }, { once: true }); });
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(600); const rel = await cee.evaluate(() => __rel); await cee.mouse.up(); await cee.waitForTimeout(400); const hostShot2 = (await rosterPose(host, 'cee'))?.shot?.n ?? null;
-check('…let go of E with Mouse1 still held: the AWP fires at once (one shot, within a LAN round trip and a frame), the host records it', rel?.shots === 1 && rel.ms < 120 && hostShot2 !== hostShot1, JSON.stringify({ rel, hostShot1, hostShot2 }));
+check('…let go of E with Mouse1 still held: the AWP fires once, 150 ms after the defuse ends (live CS2; + a LAN round trip and a frame), the host records it', rel?.shots === 1 && rel.ms >= 150 && rel.ms < 300 && hostShot2 !== hostShot1, JSON.stringify({ rel, hostShot1, hostShot2 }));
 // 2d. reload, crouch, drop, look around — all while defusing
 await lookBomb(); await cee.waitForTimeout(400); await cee.keyboard.down('KeyE'); await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.defuse?.by === 'cee', null, { timeout: 5000 }).catch(() => {}); const dStart = (await R(host)).defuse?.start;
 const eyeS = await cee.evaluate(() => __infra.camera.position.y); await cee.keyboard.down('KeyC');
@@ -168,14 +168,14 @@ check('E still held, looking back at the bomb: the defuse starts again (from 0)'
   await lookBomb(); const back2 = await host.waitForFunction(st => { const d = __infra.lab.world.operations.game.combat.d.round.defuse; return d?.by === 'cee' && d.start > st; }, st0 || 0, { timeout: 4000 }).then(() => true, () => false);
   check('…E still held, looking back: the defuse starts again', back2, JSON.stringify((await R(host)).defuse)); }
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(500);
-// 2e. the held trigger fires the moment the defuse completes
+// 2e. the held trigger fires 150 ms after the defuse completes (b15)
 w = await toSlot('Digit1', /sniper/); await cee.waitForTimeout(300); await cee.waitForFunction(() => !__infra.lab.pistol.reloading, null, { timeout: 6000 }).catch(() => {});
 await lookBomb(); await cee.waitForTimeout(400); await cee.keyboard.down('KeyE'); await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.defuse?.by === 'cee', null, { timeout: 5000 }).catch(() => {});
 await cee.mouse.down({ button: 'right' }); await cee.waitForTimeout(80); await cee.mouse.up({ button: 'right' }); await cee.waitForTimeout(300); await cee.mouse.down();
 await cee.evaluate(() => { globalThis.__done = null; const P = __infra.lab.pistol, s0 = P.shots; let tOver = null; const f = () => { const ph = __infra.lab.world.operations.game.combat.d.round.phase; if (ph === 'over' && tOver === null) tOver = performance.now(); if (P.shots !== s0) { __done = { shots: P.shots - s0, ms: tOver === null ? null : performance.now() - tOver, before: tOver === null }; return; } requestAnimationFrame(f); }; requestAnimationFrame(f); });
 const done = await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.phase === 'over', null, { timeout: 14000 }).then(() => true, () => false); await cee.waitForTimeout(500);
 const dn = await cee.evaluate(() => __done); await cee.mouse.up(); await cee.keyboard.up('KeyE');
-check('Mouse1 held (AWP scoped) through to the end: no shot before, one shot the moment the defuse completes', dn?.shots === 1 && dn.before === false && dn.ms !== null && dn.ms < 60, JSON.stringify(dn));
+check('Mouse1 held (AWP scoped) through to the end: no shot before, one shot 150 ms after the defuse completes (live CS2)', dn?.shots === 1 && dn.before === false && dn.ms !== null && dn.ms >= 140 && dn.ms < 230, JSON.stringify(dn));
 const clipsSeen = await host.evaluate(() => __clips.slice()); check('Host sees CS2\'s defuse clips on Cee\'s agent (enter, the loop; crouched: the crouched loop)', clipsSeen.some(c => /^defuse\/enter/.test(c || '')) && clipsSeen.some(c => /^defuse\/loop/.test(c || '')) && clipsSeen.some(c => /crouch/.test(c || '')), JSON.stringify(clipsSeen));
 const sh = await R(host), sc = await R(cee);
 check('the defuse completes — both pages: CTs win by defuse', done && sh.winner === 'ct' && sh.reason === 'defuse' && sc.winner === 'ct' && sc.reason === 'defuse', JSON.stringify([sh.winner, sh.reason, sc.winner, sc.reason]));

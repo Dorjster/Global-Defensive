@@ -20,7 +20,7 @@ for (const map of defuseMaps) for (const diff of ['easy', 'normal', 'hard']) {
   const M = ARENA_MAPS[map], boxes = mapBoxes(M, ARENA.cx, ARENA.cz), [sw, sd] = M.size, bounds = { minX: ARENA.cx - sw / 2, maxX: ARENA.cx + sw / 2, minZ: ARENA.cz - sd / 2, maxZ: ARENA.cz + sd / 2 };
   let planted = 0, defused = 0, rounds = 0, lastN = 0, wallHits = 0, phase = '';
   const still = new Map(); let frozen = null;
-  for (let i = 0; i < 20 * 60 * 70 && !g.combat.d.matchOver; i++) { t += 50; arenaTick(g, [], .05, t); combatTick(g, t);
+  for (let i = 0; i < 20 * 60 * 120 && !g.combat.d.matchOver; i++) { t += 50; arenaTick(g, [], .05, t); combatTick(g, t);
     const d = g.combat.d; if (d.round.phase !== phase) { phase = d.round.phase; if (phase === 'planted') planted++; if (phase === 'over' && d.round.reason === 'defuse') defused++; }
     if (d.n !== lastN) { lastN = d.n; rounds++; still.clear(); }
     // A Terrorist with somewhere to go never stands still for 10 s (fighting, planting, arrived and the freeze excepted).
@@ -28,7 +28,8 @@ for (const map of defuseMaps) for (const diff of ['easy', 'normal', 'hard']) {
       if (!h || Math.hypot(b.x - h.x, b.z - h.z) > 6 || b.target || d.round.plant?.by === k || (b.path && b.pi >= b.path.length && Math.hypot(b.path[b.path.length - 1][0] - b.x, b.path[b.path.length - 1][1] - b.z) < 4)) still.set(k, { x: b.x, z: b.z, t }); else if (t - h.t > 10000 && !frozen) frozen = b.name + ' at ' + Math.round(b.x - ARENA.cx) + ',' + Math.round(b.z - ARENA.cz) + ' round ' + d.n; }
     if (i % 20 === 0) for (const b of g.arena.bots) if (!g.combat.down[b.name.toLowerCase()] && !(M.nav ? standsFree(M, b) : walkable(boxes, bounds, b.x, b.z, 1.2))) { wallHits++; if (process.env.WALLDBG && wallHits < 5) { const x = b.x - ARENA.cx, z = b.z - ARENA.cz, y = Number.isFinite(b.y) ? b.y : M.nav.floorAt(x, z); console.log('WALL', map, diff, b.name, x.toFixed(1), z.toFixed(1), 'y', y?.toFixed?.(1), [[0, 0], [.9, 0], [-.9, 0], [0, .9], [0, -.9]].map(([dx, dz]) => { const f = M.nav.floorAt(x + dx, z + dz, y); return Number.isFinite(f) ? (f - y).toFixed(1) : 'none'; }).join(' ')); } } }
   const d = g.combat.d; stats[map + ' ' + diff] = { rounds, score: d.score, planted, defused, kills: Object.values(g.combat.kills).reduce((a, b) => a + b, 0) };
-  ok(map + ' · ' + diff + ': the match ends (first to 13)', !!d.matchOver && Math.max(d.score.t, d.score.ct) === 13, JSON.stringify(d.score));
+  { const hi = Math.max(d.score.t, d.score.ct), lo = Math.min(d.score.t, d.score.ct), ob = hi > 13 ? Math.ceil((hi + lo - 24) / 6) : 0;   // (b15: the default rules play MR3 overtime at 12–12 — a block is won on 4 of its 6)
+    ok(map + ' · ' + diff + ': the match ends (first to 13, or an MR3 overtime block won)', !!d.matchOver && (hi === 13 && lo <= 11 || ob > 0 && lo >= 12 && hi === 12 + 3 * (ob - 1) + 4), JSON.stringify(d.score)); }
   ok(map + ' · ' + diff + ': nobody inside walls', wallHits === 0, wallHits);
   ok(map + ' · ' + diff + ': no Terrorist freezes on the way (10 s without moving, not fighting)', !frozen, frozen);
   ok(map + ' · ' + diff + ': kills and money', stats[map + ' ' + diff].kills > 20 && Object.values(d.money).every(m => m >= 0 && m <= 16000));
