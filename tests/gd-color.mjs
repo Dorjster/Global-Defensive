@@ -44,6 +44,7 @@ for (const id of Object.keys(COLOR_LOOKS)) { const p = applyLook({}, id), c = co
 ok('every non-default look changes the picture', Object.keys(COLOR_LOOKS).filter(id => id !== 'cs2').every(id => !isIdentity(colorOf(applyLook({}, id)))));
 ok('Vivid is more colourful', (() => { const o = adjustColor([.6, .4, .3], colorOf(applyLook({}, 'vivid'))); return o[0] - o[2] > .3; })());
 ok('Night-friendly lifts the darks', adjustColor([.08, .08, .08], colorOf(applyLook({}, 'night')))[1] > .1);
+ok('Night-friendly keeps the contrast and colour (no grey haze: review)', COLOR_LOOKS.night.contrast >= 1 && COLOR_LOOKS.night.saturation > 1 && (() => { const o = adjustColor([.6, .4, .3], colorOf(applyLook({}, 'night'))); return o[0] - o[2] > .3; })());
 ok('Reset (applyLook cs2) writes the defaults', (() => { const p = { colorGamma: 1.5, colorContrast: .8, colorSaturation: 1.8, colorTemp: -.3 }; applyLook(p, 'cs2'); return isIdentity(colorOf(p)); })());
 // uniforms
 setColor(D); ok('default: the shader code skipped (uCg.w 0)', COLOR_U.uCg.value[3] === 0);

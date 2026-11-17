@@ -26,7 +26,7 @@ export const COLOR_LOOKS = Object.freeze({
   vivid: Object.freeze({ name: 'Vivid', gamma: 1.05, contrast: 1.12, saturation: 1.6, temperature: 0 }),
   warm: Object.freeze({ name: 'Warm', gamma: 1.05, contrast: 1.05, saturation: 1.3, temperature: .5 }),
   cool: Object.freeze({ name: 'Cool', gamma: 1.05, contrast: 1.05, saturation: 1.2, temperature: -.5 }),
-  night: Object.freeze({ name: 'Night-friendly', gamma: 1.4, contrast: .95, saturation: 1.1, temperature: .1 }),
+  night: Object.freeze({ name: 'Night-friendly', gamma: 1.35, contrast: 1.1, saturation: 1.25, temperature: 0 }),   // (review: was gamma 1.4 / contrast .95 — the shadows came up grey and hazy; the contrast and colour now kept)
 });
 export const TEMP_GAIN = Object.freeze([.10, .02, -.12]);
 const LUMA = [.2126, .7152, .0722];

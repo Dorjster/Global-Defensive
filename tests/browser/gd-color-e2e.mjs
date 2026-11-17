@@ -66,7 +66,10 @@ for (const preset of presets) {
     ['colorTemp', 1, s => s.rb[1] > s.rb[0] + .05, 'warmer (red over blue)'],
     ['colorTemp', -1, s => s.rb[1] < s.rb[0] - .05, 'cooler (blue over red)']];
   R.sliders = {};
-  for (const [key, v, test, what] of cases) { const label = await setUI(key, v); await settle(); let i = await grab(); for (let k = 0; k < 6 && !(await p.evaluate(([x, y]) => __px[x].length === __px[y].length, [a0, i])); k++) { await settle(); i = await grab(); } const s = await stats(a0, i); R.sliders[key + '=' + v] = { label, ...s };
+  const same = (x, y) => p.evaluate(([x, y]) => __px[x].length === __px[y].length, [x, y]);
+  for (const [key, v, test, what] of cases) { let label = await setUI(key, v); await settle(); let i = await grab(); for (let k = 0; k < 6 && !(await same(a0, i)); k++) { await settle(); i = await grab(); }
+    /* (review: on a loaded computer the dynamic resolution can settle at another size for good — a fresh default picture at that size, then the slider again) */ for (let k = 0; k < 3 && !(await same(a0, i)); k++) { await setUI(key, key === 'colorTemp' ? 0 : 1); await settle(); a0 = await grab(); label = await setUI(key, v); await settle(); i = await grab(); }
+    const s = await stats(a0, i); R.sliders[key + '=' + v] = { label, ...s };
     check(`${preset}: ${key} ${v} (${label}) → ${what}`, test(s), JSON.stringify(s));
     await setUI(key, key === 'colorTemp' ? 0 : 1); }
   await settle(); let back = await grab(); for (let k = 0; k < 6 && !(await p.evaluate(([x, y]) => __px[x].length === __px[y].length, [a0, back])); k++) { await settle(); back = await grab(); } const sb = await stats(a0, back), flag = await p.evaluate(async () => (await import('/gd-color.js')).COLOR_U.uCg.value[3]);
