@@ -8,7 +8,8 @@ Graphics and audio mixing are left out, unless they change play
 
 **Units**
 - HU = Hammer units, the CS2 distance unit.
-- GD's own world unit ("u") is 16.5 cm: 1 u = 6.5 HU, 1 HU ≈ 0.154 u.
+- GD's own world unit ("u") is 16.5 cm and 1 HU is 2.54 cm (1 inch): 1 u = 16.5 / 2.54 ≈ 6.496 HU, 1 HU ≈ 0.154 u.
+  The map import and the mover use the same scale. (cs-mapbuild.js · U; arena-move.js · HU)
 - Times are in s or ms. Money is in $. Health and armor are in HP and points.
 - All match clocks are the LAN host's clock. The host ticks every 50 ms.
   Host-side times therefore have up to ~50 ms resolution.
@@ -462,11 +463,13 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
 
 Your movement runs only on your own computer (client-authoritative).
 The host never simulates it; it only gates speed and applies fall damage (3.13).
-Bots use a much simpler mover on the host (3.15).
+Bots use a much simpler mover on the host (3.16).
 
 ### 3.1 Clock and input
 
 - Movement runs in fixed ticks of 1/128 s at any frame rate. [GD rate; CS2 servers run 64 Hz with sub-tick] (arena-move.js · MOVE_HZ)
+  Measured against CS2's 64 Hz ticks split at each key's moment, GD's ticks give the same times within one CS2 tick
+  and the same stop distances within 2 % (every weapon in 3.2). (tests/gd-move-measure.mjs)
 - At most 8 ticks (62.5 ms) run per frame. A longer stall is dropped, not caught up,
   so below ~16 fps game time runs slower than real time. (arena-move.js · MAX_TICKS)
 - Sub-tick keys [CS2 behaviour]: each W/A/S/D/walk/duck change carries its own timestamp
@@ -494,15 +497,26 @@ Bots use a much simpler mover on the host (3.15).
   because its "alt mode" counts as scoped. (arena-move.js · maxSpeed; weapons.js · altMode)
 - Negev: × 0.5 (150 → 75 HU/s) while the trigger is held and it is firing
   (last shot within one cycle + 50 ms). All other guns × 1. [CS2 m_flAttackMovespeedFactor; duration GD] (arena-move.js · moveStep)
-- Typical results with no obstacles (knife unless noted): 0 to 95% of 250 in ≈ 0.45 s;
-  letting go at 250 stops you in ≈ 0.41 s over ≈ 39 HU;
-  an AK counter-strafe from 215 reaches the 34% accuracy line in ≈ 0.07 s and 0 in ≈ 0.11 s. (derived from moveStep)
+- Typical results with no obstacles, on the game's clock with sub-tick keys (each the mean over the key's moment in its tick):
+
+| Weapon (max HU/s) | 0 → 95 % | Let go: stop time / distance | Counter-strafe to 34 % / to 0 |
+|---|---|---|---|
+| Knife (250) | 0.44 s | 0.40 s / 36.9 HU | 0.07 s / 0.12 s |
+| USP-S (240) | 0.44 s | 0.39 s / 35.1 HU | 0.07 s / 0.12 s |
+| AK-47 (215) | 0.45 s | 0.38 s / 30.7 HU | 0.07 s / 0.12 s |
+| AWP (200) | 0.45 s | 0.36 s / 28.0 HU | 0.07 s / 0.11 s |
+| AWP scoped (100) | 0.73 s | 0.23 s / 10.3 HU | 0.06 s / 0.09 s |
+
+  CS2's rules stepped at 64 Hz give the same within a tick and 2 %. Before 1.9.2 a gun reached 95 % sooner than the knife
+  (AK 0.29 s, AWP 0.25 s, scoped AWP 0.09 s), so guns felt quicker than in CS2 (see 3.3). (tests/gd-move-measure.mjs --table)
 
 ### 3.3 Ground physics
 
 - Friction: each tick speed drops by max(speed, 80) × 5.2 × dt, never below 0. [CS2 sv_stopspeed 80, sv_friction 5.2] (arena-move.js · MOVE.friction)
-- Acceleration: add = min(5.5 × dt × max(250, wish speed), wish speed − speed along the wish).
-  The 250 floor means a crouch-walk starts as fast as a run. [CS2 sv_accelerate 5.5; scale CS:GO] (arena-move.js · accelerate)
+- Acceleration: add = min(5.5 × dt × max(250, wish speed) × min(1, weapon max / 250), wish speed − speed along the wish).
+  The weapon max is the run speed of the weapon in hand (scoped, or the R8's fan mode, when in force).
+  So every weapon takes the same ≈ 0.44 s to reach 95 % of its own max, and a crouch-walk or walk starts as fast as a run with the same weapon.
+  [CS2 sv_accelerate 5.5, sv_accelerate_use_weapon_speed 1 [WEB] (the build's convar list: the weapon in hand affects acceleration); the formula's form is GD's reading] (arena-move.js · accelScaleOf, accelerate)
 - A ground speed under 1 HU/s snaps to 0, so a "standing" throw carries none of the walk. [CS:GO] (arena-move.js · STOP_SNAP)
 - Tick order on the ground: friction → landing-stamina slow-down → acceleration → stop snap. (arena-move.js · moveStep)
 - While planting on a site or defusing: velocity set to 0 at once, no moving or jumping. The look stays free. (lab.js · frozen)
@@ -656,7 +670,21 @@ Bots use a much simpler mover on the host (3.15).
   Each move is a teleport for the host. [GD; CS2's sv_noclipspeed is not in the install] (arena-practice.js · fly)
 - A practice round's freeze time freezes you like the normal freeze. (arena-practice.js · frozen)
 
-### 3.15 Bots' movement (host-side)
+### 3.15 What you see: view, mouse and others
+
+- Field of view in a match: 73.74° up and down, which is CS2's 90° across a 4:3 screen (Hor+): 100.4° across at 16:10, 106.3° at 16:9.
+  It is the same on Retina screens (the drawing buffer keeps the window's shape).
+  A field of view you chose yourself in Settings replaces it (that slider is up and down, 60–100°). [CS2 default_fov 90 [WEB]] (lab.js · viewFov; gd-display.js · hfovOf)
+- Mouse: each count turns the view sensitivity × 0.022° (yaw and pitch); default sensitivity 1.25. Raw input: the pointer lock asks for unadjusted movement (no OS acceleration).
+  [CS2 sensitivity 1.25, m_yaw / m_pitch 0.022 [WEB]] (gd-display.js · lookStep, SENS_DEFAULT; lab.js · lock)
+- Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
+- Others are drawn from their poses on the sender's clock. Each pose is stamped with its frame's own moment (requestAnimationFrame time, 0.1 ms; the room keeps 0.1 ms),
+  and the moment drawn never runs more than 2 % faster than real time while it is within 100 ms of where it should be (slower: up to 35 %, while the delay grows).
+  Only when it has fallen further behind (after a stall: the delay easing down while the clock offset eases up) does it catch up faster, rising to 10 % at 250 ms behind (1.9.1's own rate), and it never jumps;
+  only a new clock (an offset over 250 ms off) or more than 1 s off is taken at once.
+  A running player is drawn at his own speed (within 3 % over 100 ms). Before 1.9.2 others could be drawn up to 14 % fast over 100 ms. [GD] (multiplayer.js · playOffset, pose ct; lan/room.mjs · /api/pose)
+
+### 3.16 Bots' movement (host-side)
 
 - Bots do not use the player mover. They step at fixed speeds, with no acceleration, friction, jumping, crouch or stamina:
   - patrol / path 26 u/s (≈ 169 HU/s);
@@ -956,7 +984,7 @@ Point-blank damage, one bullet or pellet, in HP (computed with hitDamage):
 Cycle = time between shots. No-fire = time from reload start before you can shoot (the reload length for magazine guns).
 Mag-in = when the new rounds count (from empty in brackets).
 Reserve: Bullets model (default) / Magazines model, in rounds.
-Run / scoped speed in HU/s (GD literals said to be CS2's m_flMaxSpeed). Walk = 0.52 ×, crouch = 0.34 × run.
+Run / scoped speed in HU/s: GD literals, checked equal to CS2's weapons.vdata m_flMaxSpeed [CS2] (tests/gd-move-measure.mjs). Walk = 0.52 ×, crouch = 0.34 × run.
 Recover = spray index wind-down in bullets per second [GD].
 
 | Gun | Mode | Cycle ms | RPM | Mag | Reserve B / M | No-fire ms | Mag-in ms | Deploy ms | Run | Scoped | Recover |
@@ -1901,6 +1929,7 @@ Damage at distance (no armor / kevlar):
 
 - Every match time is the host's clock; each page learns the offset, so computers whose clocks differ still agree. (host-clock.js)
 - Remote players are drawn in the past by clamp(50 ms + network lateness + their send interval, 100, 400) ms; motion is extrapolated at most 100 ms.
+  The delay and the clock offset ease together; the moment drawn runs at most 2 % fast, up to 10 % only while catching up after a stall (3.15). (multiplayer.js · playOffset)
   A jump over 80 u/s (≈ 520 HU/s) or a sample over 600 ms old snaps at once. (multiplayer.js · DELAY)
 
 ### 9.10 Communication
@@ -2000,7 +2029,10 @@ Damage at distance (no armor / kevlar):
 ### Differs from CS2 or unverified
 
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
-- Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick. Below ~16 fps the game runs slower than real time.
+- Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick (measured: same times within a CS2 tick, distances within 2 %). Below ~16 fps the game runs slower than real time.
+- Jumping and landing still use the pre-2026 stamina rules (sv_legacy_jump 1). CS2's January 2026 jump costs no stamina and slows a landing by "a simple function of landing time" that Valve has not published.
+- Ladder climb is 200 HU/s; the build's sv_ladder_scale_speed 0.78 ("scale top speed on ladders") is not applied until CS2 is measured.
+- The acceleration's weapon scale (3.3) is GD's reading of sv_accelerate_use_weapon_speed; it matches its documented effect.
 - Body radius against the map is ≈ 8.45 HU, not 16 HU. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
 - Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
 - Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
@@ -2014,7 +2046,7 @@ Damage at distance (no armor / kevlar):
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
 - The Zeus 30 s recharge is about 75% sure.
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
-- Run speeds and scoped speeds are GD literals, not read from the CS2 table. The legacy range field (used by bots and record-less hits) can differ from CS2's range.
+- The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
