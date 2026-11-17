@@ -16,7 +16,7 @@
 // Needs the CS2 maps imported into the app folder (GD_MAPS_DIR / GD_ASSETS_DIR: the app's own); skipped without them.
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-movefeel-lan'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
-const opt = Object.fromEntries(rest.map(a => a.includes('=') ? a.split('=') : ['map', a])), MAP = opt.map || 'mirage';
+const opt = Object.fromEntries(rest.map(a => a.includes('=') ? a.split('=') : ['map', a])), MAP = opt.map || 'mirage', GFX = opt.graphics || 'Medium';   // (graphics=Low|Medium|High: the preset both pages play on)
 const APP = path.join(os.homedir(), 'Library/Application Support/Global Defensive');
 const MAPS = process.env.GD_MAPS_DIR || path.join(APP, 'maps'), ASSETS = process.env.GD_ASSETS_DIR || path.join(APP, 'assets');
 if (!existsSync(path.join(MAPS, MAP + '.bsp')) && !existsSync(path.join(MAPS, MAP + '.vpk'))) { console.log('SKIP: no imported ' + MAP + ' map in ' + MAPS); process.exit(0); }
@@ -27,9 +27,9 @@ const base = await new Promise((r, j) => { const t = setTimeout(() => j(Error('n
 const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 500) : '')); }; const errs = [];
 async function open(who, viewport, dpr) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport, deviceScaleFactor: dpr })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
-  await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: 'Medium' })); }, who);
+  await p.addInitScript(n => { const [nm, GFX] = n.split('\n'); n = nm; localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: GFX })); }, [who, GFX].join('\n'));
   await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1200); return p; }
-const report = { map: MAP };
+const report = { map: MAP, graphics: GFX };
 try {
   const D = await open('Darja', { width: 1280, height: 720 }, 1), B = await open('Bob', { width: 1440, height: 900 }, 2);
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'defuse'); await D.selectOption('#ss-ar-map', MAP); await D.selectOption('#ss-ar-bots', '0');
@@ -104,8 +104,9 @@ try {
   report.host = { hPeak, gap, n: d.host.length };
   check(`M6 the host's poses of Bob (on their capture moments) run no faster than his max (${hPeak.toFixed(1)} HU/s over 150 ms, ≤ 105 %) and has him where he stopped (${gap.toFixed(2)} units)`, hPeak > .5 * mx && hPeak <= 1.05 * mx && gap < 2.5, JSON.stringify(report.host));
   const fps = await B.evaluate(() => new Promise(r => { let f = 0; const t0 = performance.now(); const loop = () => { f++; if (performance.now() - t0 < 2000) requestAnimationFrame(loop); else r(f * 1000 / (performance.now() - t0)); }; requestAnimationFrame(loop); }));
-  console.log(`INFO Bob's page (Medium, 1440×900 at DPR 2, headless) ${fps.toFixed(1)} fps`); report.fps = fps;
+  console.log(`INFO Bob's page (${GFX}, 1440×900 at DPR 2, headless) ${fps.toFixed(1)} fps`); report.fps = fps;
+  if (GFX !== 'High') check(`${GFX} holds 60 fps on Bob's page (${fps.toFixed(1)})`, fps >= 57, fps.toFixed(1));
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('the run finished', false, e.stack || e.message); }
-finally { writeFileSync(path.join(out, 'movefeel-lan-' + MAP + '.json'), JSON.stringify(report, null, 1)); for (const b of browsers) await b.close().catch(() => {}); server.kill(); }
+finally { writeFileSync(path.join(out, 'movefeel-lan-' + MAP + (GFX === 'Medium' ? '' : '-' + GFX) + '.json'), JSON.stringify(report, null, 1)); for (const b of browsers) await b.close().catch(() => {}); server.kill(); }
 console.log(`${ok}/${n} movement-feel LAN checks passed (${MAP})`); process.exit(ok === n ? 0 : 1);
