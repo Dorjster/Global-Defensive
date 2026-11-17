@@ -8,7 +8,7 @@
 //    "kill them first (triggering item drops, stats, etc.)"): best gun with its rounds, a grenade, the Zeus, the kit;
 //    a 3 s blip that comes back changes nothing; not in the warmup or a paused match; back in the same round: dead.
 //  · Deathmatch and Practice are unchanged: 60 s lifetime, 24 items, nothing drops on leaving.
-// A scripted two-round replay on the built-in Dust II (runs everywhere; the LAN/browser run is tests/browser/keepdrops-lan.mjs).
+// A scripted two-round replay on the built-in Dust II (runs everywhere; the LAN/browser run is tests/browser/gd-keepdrops-lan-e2e.mjs).
 //   node tests/gd-keepdrops.mjs
 import { startArena, arenaApply, arenaTick, GROUND_MS, GROUND_MAX, GROUND_MAX_DEFUSE, LEAVE_MS } from '../dist/arena-logic.js';
 import { DEFUSE } from '../dist/arena-defuse.js';
@@ -82,6 +82,33 @@ ok('constants: Defuse ceiling 48 (OURS), Deathmatch 24 / 60 s, a leaver dies aft
   // 6 · no leaver death in a paused match or in the warmup
   d.paused = { at: t }; const dee = P.splice(1, 1)[0]; tick(LEAVE_MS + 1000); ok('paused: Dee leaves for 4 s — not killed (a pause waits for a reconnect)', !isDown(g, 'Dee', t)); P.splice(1, 0, dee); tick(100); d.paused = null;
   d.round.phase = 'warmup'; P.splice(1, 1); tick(LEAVE_MS + 1000); ok('warmup: Dee leaves — not killed (everyone respawns there)', !isDown(g, 'Dee', t)); P.splice(1, 0, dee);
+}
+
+// ── Review edge cases: the C4 carrier leaving in the freeze, a spectator leaving, a leaver in the round-end gap, two at once ──
+{ const at2 = ([x, z]) => at([x, z]);
+  function setup(freezeS) { let t = 9e9; const g = { levels: {} }; startArena(g, { map: 'dust2', kind: 'defuse', bots: 0, freezeS }, t);
+    const P = ['A1', 'A2', 'A3', 'A4', 'Sp'].map(name => ({ name, pose: at2(M.t[0]) }));
+    const S = { g, P, get t() { return t; }, tick(ms) { for (let i = 0; i < ms / 50; i++) { t += 50; arenaTick(g, P, .05, t); } } };
+    S.tick(100); const d = g.combat.d, ph = d.round.phase; d.round.phase = 'warmup'; tryA(g, { type: 'team', team: 'spec' }, 'Sp', P, t); d.round.phase = ph;   // (a side change in a running round waits for the next one)
+    const T = P.filter(p => d.teams[p.name.toLowerCase()] === 't'), CT = P.filter(p => d.teams[p.name.toLowerCase()] === 'ct');
+    T.forEach((p, i) => p.pose = at2(M.t[i])); CT.forEach((p, i) => p.pose = at2(M.ct[i])); P[4].pose = at2(M.ct[3]);
+    for (const p of [...T, ...CT]) { const k = p.name.toLowerCase(); if (g.combat.down?.[k]) { delete g.combat.down[k]; g.combat.hp[k] = 100; } d.money[k] = 16000; }
+    g.combat.ground = []; d.bomb.carrier = null; S.T = T; S.CT = CT; return S; }
+  { const S = setup(15), { g, P } = S, d = g.combat.d; d.round.phase = 'freeze'; d.round.freezeUntil = S.t + 60000; d.round.buyUntil = S.t + 60000; d.round.endsAt = S.t + 1e6; S.tick(100);
+    const [t1, t2] = S.T; d.bomb.carrier = t1.name.toLowerCase(); P.splice(P.indexOf(t1), 1); S.tick(LEAVE_MS + 500);
+    ok('freeze: the C4 carrier leaves → dead ("disconnected"), the bomb to the other T, no C4 on the ground', isDown(g, t1.name, S.t) && g.combat.down[t1.name.toLowerCase()].weapon === 'disconnected' && d.bomb.carrier === t2.name.toLowerCase() && !items(g, 'c4').length, d.bomb.carrier + ' · ' + items(g, 'c4').length);
+    P.splice(P.findIndex(p => p.name === 'Sp'), 1); S.tick(LEAVE_MS + 500);
+    ok('a spectator leaves: not killed, no death counted', g.combat.down?.sp?.weapon === 'spectating' && !g.combat.deaths?.sp, JSON.stringify(g.combat.down?.sp)); }
+  { const S = setup(0), { g, P } = S, d = g.combat.d; d.round.phase = 'live'; d.round.endsAt = S.t + 1e7; d.round.buyUntil = S.t + 1e6; S.tick(100);
+    const c1 = S.CT[0]; tryA(g, { type: 'loadout', primary: 'm4' }, c1.name, P, S.t); const rid = d.round.id; d.round.endsAt = S.t + 100; S.tick(400);
+    P.splice(P.indexOf(c1), 1); S.tick(LEAVE_MS + 500); ok('a CT leaves in the round-end gap: he dies and his M4A4 drops', d.round.phase === 'over' && isDown(g, c1.name, S.t) && items(g, 'm4').length === 1, d.round.phase + ' · ' + items(g).map(x => x.item).join());
+    for (let i = 0; i < 60 && d.round.id === rid; i++) S.tick(500); S.tick(500);
+    ok('…the next round: the ground is empty (a spectator drops nothing either)', d.round.id !== rid && items(g).length === 0, JSON.stringify(items(g).map(x => [x.item, x.by])));
+    P.push(c1); S.tick(300); ok('…and he is alive when he comes back', !isDown(g, c1.name, S.t)); }
+  { const S = setup(0), { g, P } = S, d = g.combat.d; d.round.phase = 'live'; d.round.endsAt = S.t + 1e7; d.round.buyUntil = S.t + 1e6; S.tick(100);
+    const [t1] = S.T, [c1] = S.CT; tryA(g, { type: 'loadout', primary: 'ak' }, t1.name, P, S.t); tryA(g, { type: 'loadout', primary: 'm4' }, c1.name, P, S.t); d.bomb.carrier = t1.name.toLowerCase();
+    P.splice(P.indexOf(t1), 1); P.splice(P.indexOf(c1), 1); S.tick(LEAVE_MS + 500);
+    ok('two leave in the same tick (one with the C4): both dead, one C4 and both rifles on the ground, the round goes on', isDown(g, t1.name, S.t) && isDown(g, c1.name, S.t) && items(g, 'c4').length === 1 && items(g, 'ak').length === 1 && items(g, 'm4').length === 1 && !d.bomb.carrier && d.round.phase === 'live', items(g).map(x => x.item).join() + ' · ' + d.round.phase); }
 }
 
 // ── Deathmatch: unchanged (60 s lifetime, 24 items, a leaver drops nothing) ──

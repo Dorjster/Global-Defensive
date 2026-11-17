@@ -2,7 +2,7 @@
 // Three players: Host (T), Cee and Eve (CT); freeze 0; $16,000 to start; 120 s rounds (room for the 61 s wait, then the
 // round restart by time). What CS2 competitive does with items on the ground, host-enforced, seen on every page:
 //  · Cee and the host buy and drop pistols in their spawns (buying replaces the one in hand, which is tossed): the host keeps at most
-//    48 items (GD_MAX_DEFUSE, OURS — CS2's weapon_max_before_cleanup is 0); every page has them, as meshes;
+//    48 items (GROUND_MAX_DEFUSE, OURS — CS2's weapon_max_before_cleanup is 0); every page has them, as meshes;
 //  · Eve buys an M4A4, a flash, the Zeus and a kit, then closes her game: about 13 s later (the room's 10 s, then the
 //    host's 3 s) she is dead on every page ("disconnected", no killer) and her M4A4 (its rounds), flash, Zeus and kit
 //    lie where she stood — tossed as rigid bodies every page replays;

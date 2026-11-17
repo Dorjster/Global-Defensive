@@ -1646,7 +1646,7 @@ Damage at distance (no armor / kevlar):
 
 ### 8.5 Ground limits
 
-- Defuse: a dropped item lies until it is picked up or the round restarts. There is no lifetime and no count cap.
+- Defuse: a dropped item lies until it is picked up or the round restarts. CS2 has no lifetime and no count cap.
   [WEB weapon_auto_cleanup_time 0, weapon_max_before_cleanup 0: compiled defaults, not set by gamemode_competitive.cfg]
   GD keeps a ceiling of 48 items for low-end computers [GD]. A round's deaths leave about 25, so only a buy-and-drop spree reaches it.
   Beyond 48, the oldest item that is not the C4 or a kit is removed. (arena-logic.js · GROUND_MAX_DEFUSE)
