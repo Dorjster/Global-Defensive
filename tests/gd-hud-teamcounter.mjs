@@ -59,6 +59,13 @@ ok(/#gd-hud \.av \.dg \.g\{color:#8fff6f\}#gd-hud \.av \.dg \.t\{color:#fd3535\}
   d.round.half = true; d.round.nextAt = hostNow() + 21400; await tick(); ok(b.textContent.startsWith('HALFTIME\n0:2') && tm.className === 'timer next half', 'before a side swap: HALFTIME over the countdown', JSON.stringify(b.textContent)); delete d.round.half; }   // (the next tick: back to 'timer next' — a real change)
 // nothing written on a tick where nothing changed
 { await tick(); const w0 = writes; await tick(); await tick(); ok(writes === w0, 'unchanged ticks: no class written (avatars, skulls, tags, timer)', writes - w0); }
+// b15 bombtick: a T elimination win with the bomb still ticking — the bomb icon (pulsing by the time left) instead of the
+// countdown, until it goes off (r.boom); then the countdown again
+{ const b = Q.get('#gd-hud .timer b'), tm = Q.get('#gd-hud .timer'); d.round.reason = 'elim'; d.round.planted = { explodeAt: hostNow() + 5000, at: hostNow() - 35000 }; await tick();
+  ok(tm.className === 'timer planted f', 'round over, bomb still ticking (5 s left): the planted bomb icon, fast pulse', tm.className);
+  d.round.planted.explodeAt = hostNow() + 25000; await tick(); ok(tm.className === 'timer planted', '…25 s left: slow pulse', tm.className);
+  d.round.boom = { at: hostNow(), D: 700 }; await tick(); ok(tm.className === 'timer next' && /^0:[0-5][0-9]$/.test(b.textContent), 'gone off (r.boom): the next round\'s countdown again', tm.className + ' ' + b.textContent);
+  d.round.reason = 'defuse'; delete d.round.boom; await tick(); ok(tm.className === 'timer next', 'defused (same planted record): the countdown, no bomb icon', tm.className); delete d.round.planted; delete d.round.reason; }
 // the next freeze: the report of the round just played is still shown; live: gone
 d.n = 4; d.round = { id: 'm.4', phase: 'freeze', freezeUntil: hostNow() + 15000 }; await tick();
 ok(dg(CT[0]).className === 'dg on' && dg(CT[0]).querySelector('.g').textContent === '100 in 1' && ks(T[0]).className === 'ks', 'the next freeze: the damage still shown (sumN === d.n − 1); the new round\'s skulls start at none');

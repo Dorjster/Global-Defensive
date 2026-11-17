@@ -27,11 +27,12 @@
 //   the damage       the host's own numbers (gd-c4-blast.js c4Damage with weapons-data hitDamage: the map's bombradius,
 //                    3.5 × range, exp(−d² / 2σ²), kevlar .5 / .5, no wall test) at your body's centre (feet + 36 HU,
 //                    bodyDistHU) — what the host will take when the wave reaches you, if you stay
-//   when             the round's phase 'planted' with r.planted, you alive (or the player you watch); gone (the 0.3 s
-//                    fade) at the defuse, the blast or the round's end
+//   when             the bomb ticks (liveBomb: planted, or still ticking after the round's end — b15 bombtick), you alive
+//                    (or the player you watch); gone (the 0.3 s fade) at the defuse, the blast or the next round
 // COST: one distance, one exp and the armour rule per frame; the DOM is written only when the whole-HP values, the pulse
 // or the on state change (two transforms and a class).
 import { c4Blast, c4Damage, bodyDistHU } from './gd-c4-blast.js';
+import { liveBomb } from './gd-bomb-rules.js';   // (b15 bombtick: the bomb still ticking after the round's end too)
 import { hitDamage } from './weapons-data.js';
 
 export const PREVIEW = Object.freeze({ green: 'rgba(0, 255, 0, 0.603)', pulse: ['#ff8000a0', '#ff0000ff', '#ff8000a0'], pulseS: { Slow: .8, Medium: .5, Fast: .3 }, fadeS: .3, segS: 1, hiddenScaleY: 4, slowAbove: 20000, fastBelow: 10000 });
@@ -48,7 +49,7 @@ export function c4Preview(planted, mapId, x, fy, z, hp, armor, D = null) {
 // The game's state → the preview to show, or null (no planted bomb, the round over, nobody alive to show it for).
 // g: world.operations.game; who: the key whose HP / armour; at: { x, fy, z } their feet; now: host ms.
 export function previewFor(g, who, at, now, hpOf, armorOf) {
-  const r = g?.combat?.d?.round, P = r?.planted; if (!P || r.phase !== 'planted' || !at || !who || !Number.isFinite(at.x + at.fy + at.z)) return null;
+  const r = g?.combat?.d?.round, P = liveBomb(r); if (!P || !at || !who || !Number.isFinite(at.x + at.fy + at.z)) return null;
   const hp = hpOf(g, who); if (!(hp > 0)) return null;
   const v = c4Preview(P, g.arena?.map, at.x, at.fy, at.z, hp, armorOf(g, who)); v.pulse = pulseOf((+P.explodeAt || 0) - now); return v; }
 

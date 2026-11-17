@@ -66,6 +66,10 @@ G.combat.d.teams = { me: 't', mate: 't', foe: 'ct' }; G.combat.d.round = { id: '
   check('the planted bomb blinks: CS2\'s 0.65 s pulse, opacity 0.1 → 0.8', radar.bomb.planted && Math.min(...lit) < .2 && Math.max(...lit) > .75, lit.map(v => v.toFixed(2)).join(' '));
   const gl = []; for (let i = 0; i < 26; i++) { tick(25); gl.push(radar.bomb.glow?.s ?? 0); }
   check("…with CS2's red glow pulsing on it (PlantedBombAnimateRed: strength 1 → 3 → 1 every 0.65 s)", Math.min(...gl) < 1.3 && Math.max(...gl) > 2.7 && /^rgba\(\d+,[0-9],[0-9],/.test(radar.bomb.glow?.c || ''), gl.map(v => v.toFixed(1)).join(' ')); }
+// b15 bombtick: the round won by a T elimination with the bomb still ticking — it stays on the radar; gone once it blew
+{ const r = G.combat.d.round; r.phase = 'over'; r.reason = 'elim'; r.winner = 't'; tick(); tick(); check('round over (T elimination), the bomb still ticking: still on the radar', radar.bomb.planted === true);
+  r.boom = { at: Date.now(), D: 700 }; tick(); tick(); check('…gone off (r.boom): off the radar', radar.bomb.planted === false);
+  delete r.boom; r.reason = 'defuse'; r.winner = 'ct'; tick(); tick(); check('…a defused bomb after the round: off the radar', radar.bomb.planted === false); r.phase = 'planted'; delete r.reason; delete r.winner; }
 // ── the host's data reaches every computer in the existing combat frame ──
 // (v53 HUD fix: the REAL host state — arena-logic.js runs a Defuse round on Dust II, the carrier drops the bomb — sent as
 // the room sends it: lan/room.mjs gdFrame / broadcast('combat') is {...game.combat} as JSON; a guest merges it with

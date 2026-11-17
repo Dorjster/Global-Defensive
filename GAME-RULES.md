@@ -148,12 +148,15 @@ The code rates it "high confidence", except halftime (medium) and match-over del
   5. Round clock reaches 0 while still live (not planted) → CT win ("time").
 - A defuse that completes in the same host tick as the bomb timer wins for the CTs,
   because the defuse is checked first. (arena-defuse.js · defuseTick order)
-- If all CTs die after the plant, the round ends at once as a T elimination win and the bomb never explodes. (arena-defuse.js · defuseTick)
+- If all CTs die after the plant, the round ends at once as a T elimination win ($3,250), but the bomb keeps ticking
+  through the round-end phase and can still explode before the next round (see 7.4). [WEB] (arena-defuse.js · defuseTick)
 - A plant still in progress when the round clock reaches 0 loses the round on time. (arena-defuse.js · defuseTick)
 - A side with nobody on it never loses by elimination. A bot controlled by a player counts once. (arena-defuse.js · alive)
 - After the round ends, play goes on until the next round: shots still count and bots keep fighting.
   Bots stop only in the freeze, after the match ends, or while paused. (combat-logic.js · combatApply; arena-logic.js · arenaTick)
 - The next round starts 7 s after the round ends, or 22 s before a side swap. (arena-defuse.js · nextRoundAt)
+  If a bomb that went off is still sending its blast wave out at that moment, the next round waits until the wave has passed
+  its range: at most ≈ 1.1 s (Dust II). The countdown shown moves with it. [GD] (arena-defuse.js · nextRoundAt; gd-c4-blast.js · blastDoneAt)
 
 ### 1.5 Round start
 
@@ -199,20 +202,23 @@ The code rates it "high confidence", except halftime (medium) and match-over del
     - Sides swap after the 3rd round of each block (after round 27, 33…),
       again with $10,000, cleared gear and reset streaks. Scores swap with the sides.
     - A side wins block b on reaching win − 1 + 3(b − 1) + 4: 16 for block 1, 19 for block 2, and so on.
-- After the deciding round, the next match starts 12 s later on the host's chosen next map (or the same map),
+- After the deciding round, the next match starts 12 s later on the host's chosen next map (or the same map)
+  (a bomb blast still in progress then finishes first, as between rounds [GD]),
   as a full new match with start money. Sides are kept, including pending moves. Bots are rebalanced. (arena-logic.js · arenaTick, rematch)
 - The last 40 rounds are kept with winner, reason and score. (arena-defuse.js · end d.history)
 
 ### 1.8 Pause, restart and clock jumps
 
 - Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, bomb, plant, defuse, lobby, grenades).
+  This includes a bomb still ticking after the round has ended.
   On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
 - While paused: hits, throws, plant and defuse are refused, bots stop, grenades in flight are held,
   and your movement is frozen. Buying and loadout changes still work. (arena-defuse.js · defuseApply; lab.js · frozen)
 - Restart round (host only, not after the match is over): a new round without adding to the round count.
   Money, score and loss streaks stay. The gear of anyone who is down is cleared as at any round start. (arena-logic.js · 'restart-round', A.restarting)
 - If the host's clock jumps ahead with nothing running (sleep, a stall over 3 s),
-  every match timer moves forward by the gap, as if paused. No round ends or bomb blasts on waking. (arena-logic.js · shiftClock)
+  every match timer moves forward by the gap, as if paused. No round ends or bomb blasts on waking,
+  also for a bomb still ticking after the round has ended. (arena-logic.js · shiftClock)
 - A request tied to a round or match that has already ended (buy, loadout, refund, plant, defuse, takeover, throw,
   drop, pickup, use, break, hit…) is refused: "That round has ended" / "That match has ended". (arena-logic.js · EPOCH_BOUND, epochError)
 
@@ -1445,6 +1451,10 @@ The host flies every grenade. Clients fly copies with the same stepper.
 ### 7.3 Planted bomb
 
 - It explodes 40 s after the plant. A pause stops it. (arena-defuse.js · DEFUSE.bombMs)
+- It keeps its own timer when the round ends some other way while it is planted (all CTs dead: the T elimination win).
+  Its beeps, lights, the bomb icon in place of the round clock, the radar mark and the health-bar damage preview all go on
+  through the round-end phase until it explodes or the next round starts. Only a defuse or the blast stops it. [WEB]
+  (gd-bomb-rules.js · liveBomb; arena-ui.js · bombView; gd-hud.js · timer; gd-radar.js; gd-c4-preview.js · previewFor)
 - The round clock is replaced by a pulsing bomb icon: 0.8 s pulse above 20 s left, 0.5 s to 10 s, 0.3 s in the last 10 s.
   The time-out no longer applies. (gd-hud.js)
 - Beeps: one at the plant, then each next after max(0.15, 0.1 + 0.9 × time left / 40 s) s:
@@ -1458,7 +1468,16 @@ The host flies every grenade. Clients fly copies with the same stepper.
 
 - At the bomb timer, the round ends at once as a T win ("bomb"), even if every T is dead. (arena-defuse.js · defuseTick)
 - If all Ts die after the plant, the round goes on: the CTs must defuse or the bomb explodes.
-- If all CTs die after the plant, the round ends as a T elimination win ($3,250) and the bomb never explodes.
+- If all CTs die after the plant, the round ends at once as a T elimination win ($3,250) and the bomb keeps ticking. [WEB]
+  This holds for any round end while the bomb is planted and not defused. (arena-defuse.js · defuseTick)
+  - If its timer reaches 0 before the next round starts (7 s after the round end, or 22 s before a side swap),
+    it explodes with the full blast below: the same wave timing, map D / R, armor, and pushes on items and props.
+    After the deciding round it can still explode during the 12 s scoreboard. [WEB]
+  - Its victims (either side, the saving players too) are dead going into the next round:
+    they lose their gear like any death, and their death drops happen. [WEB] (arena-defuse.js · newRound)
+  - The kill gives no credit or money. The round's winner, reason, score and payout do not change. [WEB]
+  - If the next round starts first, the new round clears the bomb and nothing explodes. (arena-defuse.js · newRound)
+  - A pause or a host clock jump holds this timer too. (arena-logic.js · 'pause', shiftClock)
 
 Blast per map [CS2 info_map_parameters bombradius; range R = 3.5 × D, CS:GO SDK; σ = R/3]:
 
@@ -1947,7 +1966,6 @@ Damage at distance (no armor / kevlar):
 - Bots: never buy or carry armor or grenades, never throw, never crouch, jump or use ladders, take no fall damage, are never slowed when hit,
   ignore loadout slots, do not trace bullets (dice rolls by distance and skill, no wallbangs, shotgun pellets in one zone), and ignore radio commands.
 - No practice-mode bomb or bomb console command.
-- No bomb blast after a CT-elimination win: the round ends and the bomb never explodes.
 
 ### Differs from CS2 or unverified
 
@@ -1976,6 +1994,8 @@ Damage at distance (no armor / kevlar):
 - Bots plant with no ground or C4-in-hand check and defuse with no look or sight test, from 32.5 HU instead of 62 HU.
 - The defuse sight test uses only map collision: smoke and players do not block it. Damage does not interrupt a defuse.
 - A defuse that completes in the same tick as the timer wins (up to ~50 ms of grace for CTs).
+- A bomb still ticking after the round's end that explodes just before the next round holds that round for up to ≈ 1.1 s,
+  until its blast wave has passed. What CS2 does with a blast at the restart moment is not known. [GD]
 - Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
 - Dropped items do not stay on the ground between Defuse rounds (CS2 keeps them). A leaver drops only the C4 (after 3 s), not their guns.
 - Spectators are paid the loss bonus each round (side effect of the payout loop).

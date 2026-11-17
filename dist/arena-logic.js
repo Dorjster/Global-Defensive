@@ -30,7 +30,7 @@ import { inBuyZone as inBuyZoneAt } from './arena-maps.js';   // (b11 buy: the D
 import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
 import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy } from './arena-defuse.js';
 import { hurt, poseFeet } from './combat-logic.js';
-import { c4BlastTick } from './gd-c4-blast-host.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
+import { c4BlastTick } from './gd-c4-blast-host.js'; import { blastDoneAt } from './gd-c4-blast.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
 import { bombTouch, bombReady, bombReachable, inBombReset, noteHeld, lastHeld } from './gd-bomb-pickup.js';   // (b13 BOMB: CS2's touch box for the dropped C4; a bomb nobody can reach goes back to where a T last held it)
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
 import { KNIFE_IDS, STAR_KNIVES, knifeTitle } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)
@@ -889,7 +889,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   }
   // The match is over: after the scoreboard, a full new match — the host's next map or this one again (people keep their side).
   { const over = C.d?.matchOver || A.over; if (over) warmNext(game, over, now); }   // (the next map, built while the scoreboard shows)
-  if (C.d?.matchOver && now - C.d.matchOver.at > DEFUSE.matchOverMs) { rematch(game, players, now); return true; }
+  if (C.d?.matchOver && now - C.d.matchOver.at > DEFUSE.matchOverMs && !(C.d.round?.boom && now < blastDoneAt(C.d.round.boom))) { rematch(game, players, now); return true; }   // (b15 bombtick: a bomb that went off after the deciding round finishes its wave first)
   if (C.d?.round?.boom && c4BlastTick(game, players, now, { bodies: () => alive(game, players, '') })) changed = true;   // (b9: the C4's wave hurts each body as it arrives — after the round is won; gd-c4-blast-host.js)
   if (C.d) { if (defuseTick(game, players, now, { hurtAll: (x, z, y, dmg, R) => { for (const t of alive(game, players, '')) { const dd = Math.hypot(t.x - x, t.z - z); if (dd < R) hurt(game, 'C4', t.name, { id: 'c4', name: 'C4' }, Math.round(dmg * Math.pow(1 - dd / R, 1.4)), 'chest', now); } }, posOf: k => { const b = A.bots.find(b => key(b.name) === k); if (b) return b; const p = players.find(x => key(x.name) === k)?.pose; return p || null; }, los: losOf(game) })) changed = true; return changed; }   // (los: b14 defuse — the keep cone's line of sight)
   if (!A.over && now > A.endsAt) { const kills = C.kills || {}, top = Object.entries(kills).sort((a, b) => b[1] - a[1])[0]; A.over = { at: now, winner: top ? top[0] : null }; changed = true; }

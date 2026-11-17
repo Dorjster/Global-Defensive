@@ -14,8 +14,8 @@ import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from '.
 import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
 import { refillAll, recording, statOf, applyReserveNext } from './combat-logic.js';
 import { pipKind, markBits, addKill } from './gd-kill-kind.js';   // (the kill tally's kinds, r.kc: pure — no HUD module on the host)
-import { c4Boom } from './gd-c4-blast.js';
-import { feetOfPose, defuseView, DEFUSE_VIEW } from './gd-bomb-rules.js';   // (b14 defuse: CS2's look test — the start / keep cone, 62 HU, the line of sight)   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
+import { c4Boom, blastDoneAt } from './gd-c4-blast.js';
+import { feetOfPose, defuseView, DEFUSE_VIEW, liveBomb } from './gd-bomb-rules.js'; export { liveBomb };   // (b14 defuse: CS2's look test — the start / keep cone, 62 HU, the line of sight)   // (b13 plantdefuse: a crouched planter's / defuser's feet — CS2 forces the planter's duck)   // (b9: the bomb's blast record, r.boom)
 
 export const JOIN_GRACE_MS = 8000;
 // How far a planter / defuser may get from where the action started before the host cancels it. The start uses the pose
@@ -382,7 +382,14 @@ export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {
   // Someone on the Terrorist side always has the bomb during the freeze (e.g. the first players just joined).
   if (r.phase === 'freeze' && !d.bomb.carrier && !(game.combat.ground || []).some(it => it.item === 'c4')) { const ts = members(game, players).filter(x => d.teams[x.k] === 't');   /* (b13 GUN DROP: not while a dropped C4 lies on the ground — a bomb dropped in the freeze stays the one bomb) */ if (ts.length) { d.bomb.carrier = ts[Math.floor(Math.random() * ts.length)].k; changed = true; } }
   if (r.phase === 'warmup') { for (const [k, dn] of Object.entries(C.down || {})) if (d.teams[k] !== 'spec' && now - (dn.at || 0) > 3000 && dn.until > now) { const t = d.teams[k], at = freeSpot(game, players, t, k), b = game.arena.bots.find(x => key(x.name) === k); delete C.down[k]; C.hp[k] = MAX_HP; if (b) { b.x = at.x; b.z = at.z; b.y = spotY(map(game), at); } else C.spawnTo[k] = { at: now, x: at.x, z: at.z, ...(at.y !== undefined ? { y: at.y } : {}) }; changed = true; } return changed; }   // warmup: back after 3 s
-  if (d.matchOver) return false;   // the next match (same map or the host's next one) starts in arena-logic.js rematch: one full reset for every new match
+  // b15 bombtick (CS2): a round that ended with the bomb still ticking (all CTs dead after the plant: the T elimination win)
+  // leaves it ticking — its own 40 s, beeps and HUD through the round-end phase (liveBomb). Reaching 0 before the next round
+  // starts (or before the next match, after a deciding round) it goes off with its full blast: r.boom, the same wave
+  // (gd-c4-blast-host.js c4BlastTick: damage, kevlar, pushes on items and props) — the kills are the world's (no credit,
+  // no money), the round's result and payout stay; its victims are dead going into the next round (newRound: their gear
+  // lost, their death drops made). The next round waits for the wave to finish (nextRoundAt). Paused: not here (above).
+  { const lb = r.phase === 'over' ? liveBomb(r) : null; if (lb && now >= lb.explodeAt && lb.explodeAt < (d.matchOver ? d.matchOver.at + DEFUSE.matchOverMs : nextRoundAt(r))) { r.boom = c4Boom(game, lb, lb.explodeAt); if (!d.matchOver) r.nextAt = nextRoundAt(r); changed = true; } }
+  if (d.matchOver) return changed;   // the next match (same map or the host's next one) starts in arena-logic.js rematch: one full reset for every new match
   // Round 1 on a map just changed to waits for the people still loading it (a CS2 map file takes seconds to fetch and build;
   // lan/room.mjs marks them): the freeze keeps LOAD_TAIL_MS left while anyone loads — LOAD_WAIT_MS from the match's start
   // at most — so a slower computer never sits out round 1 and the last one in still has time to buy. (Our approximation
@@ -412,7 +419,8 @@ export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {
 export function halftimeNext(d) { const RU = d.rules || DEFAULT_RULES, half = RU.win - 1, reg = 2 * half, ot = RU.ot === 'mr3' && d.n >= reg ? d.n - reg : -1; return d.n === half || (ot > 0 && ot % 6 === 3); }
 // When the next round starts: CS2's round-end gap (mp_round_restart_delay), plus mp_halftime_duration before a side swap.
 // From overAt (shifted by a pause: arena-logic.js), so r.nextAt — what every computer's HUD counts down to — is only a copy.
-export const nextRoundAt = r => r.overAt + DEFUSE.overMs + (r.half ? DEFUSE.halftimeMs : 0);
+// (b15 bombtick: a blast still on its way holds the next round until its wave has passed — at most ≈ 1.1 s, dust2's range; GD)
+export const nextRoundAt = r => Math.max(r.overAt + DEFUSE.overMs + (r.half ? DEFUSE.halftimeMs : 0), r.boom ? blastDoneAt(r.boom) : 0);
 function end(game, winner, reason, now) {
   const C = game.combat, d = C.d, r = d.round; r.mvp = roundMvp(game, winner, reason);
   // The win panel's data (CS2): the MVP's stats this round, a star on the scoreboard, and everyone's damage report.

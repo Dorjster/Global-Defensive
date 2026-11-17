@@ -25,9 +25,12 @@ ok('preview damage = the host\'s c4Damage (with hitDamage) on 5 maps × 7 distan
 { let prev = 101, mono = true; for (let dHU = 0; dHU <= 2600; dHU += 100) { const p = at(dHU), v = c4Preview(bomb, 'dust2', p.x, p.fy, p.z, 100, null); if (v.dmg > prev) mono = false; prev = v.dmg; } ok('walking away: the red part only shrinks (to all green)', mono && prev === 0); }
 { const p = at(1600), up = { ...p, fy: p.fy + 300 * HU }, a = c4Preview(bomb, 'nuke', p.x, p.fy, p.z, 100, null), b = c4Preview(bomb, 'nuke', up.x, up.fy, up.z, 100, null); ok('3D distance (a floor above takes less: Nuke)', b.dmg < a.dmg, `${a.dmg} vs ${b.dmg}`); }
 // ── when it shows ──
-{ const g = (phase, planted = { ...bomb, explodeAt: 40000, at: 0 }) => ({ arena: { map: 'dust2' }, combat: { hp: { me: 100, dead: 0 }, armor: {}, down: {}, d: { round: { phase, planted } } } });
+{ const g = (phase, planted = { ...bomb, explodeAt: 40000, at: 0 }, more = {}) => ({ arena: { map: 'dust2' }, combat: { hp: { me: 100, dead: 0 }, armor: {}, down: {}, d: { round: { phase, planted, ...more } } } });
   const p = at(600); ok('planted: shown', !!previewFor(g('planted'), 'me', p, 1000, hpOf, armorOf));
-  ok('round over (blast / defuse / time): gone', previewFor(g('over'), 'me', p, 1000, hpOf, armorOf) === null);
+  ok('round over by a defuse: gone', previewFor(g('over', undefined, { reason: 'defuse' }), 'me', p, 1000, hpOf, armorOf) === null);
+  ok('round over, the bomb gone off (r.boom): gone', previewFor(g('over', undefined, { reason: 'bomb', boom: { at: 40000 } }), 'me', p, 41000, hpOf, armorOf) === null);
+  ok('b15 bombtick: round over by a T elimination win with the bomb still ticking: still shown', !!previewFor(g('over', undefined, { reason: 'elim' }), 'me', p, 1000, hpOf, armorOf));
+  ok('round over by time (nothing planted): gone', previewFor(g('over', null, { reason: 'time' }), 'me', p, 1000, hpOf, armorOf) === null);
   ok('live without a planted bomb: gone', previewFor(g('live', null), 'me', p, 1000, hpOf, armorOf) === null);
   ok('dead (hp 0): gone', previewFor(g('planted'), 'dead', p, 1000, hpOf, armorOf) === null);
   ok('no position: gone', previewFor(g('planted'), 'me', null, 1000, hpOf, armorOf) === null);
