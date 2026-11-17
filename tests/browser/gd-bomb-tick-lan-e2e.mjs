@@ -87,7 +87,10 @@ try {
   check('it goes off at its own 0 after the round\'s end: r.boom at explodeAt on both pages, the round still over', !!H2.boom && H2.boom.at === bomb.explodeAt && G2.boom?.at === H2.boom.at && H2.reason === 'elim' && H2.n === 1, JSON.stringify({ h: H2.boom, g: G2.boom, reason: H2.reason, n: H2.n }));
   check('…the host (on the bomb) dies to it: killed by the C4, the world', H2.down?.host?.wid === 'c4' && G2.down?.host?.wid === 'c4' && H2.feed.some(f => f.wid === 'c4' && f.world === 1 && f.target === 'Host'), JSON.stringify({ down: H2.down?.host, feed: H2.feed }));
   check('…no kill credited, no money moved; the score unchanged', JSON.stringify(H2.kills) === JSON.stringify(H1.kills) && H2.money.host === H1.money.host && H2.money.guest === H1.money.guest && H2.score.t === 1 && H2.score.ct === 0, JSON.stringify({ k: [H1.kills, H2.kills], m: [H1.money, H2.money], sc: H2.score }));
-  check('…his P250 dropped where he fell — on both pages', H2.ground.some(it => it.item === 'p250') && G2.ground.some(it => it.item === 'p250'), JSON.stringify({ h: H2.ground, g: G2.ground }));
+  // (the death drop is made on the room's next tick and then thrown by the wave; a loaded room's tick can lag by ~1 s, so wait for it)
+  for (const p of [host, guest]) await p.waitForFunction(() => (__infra.lab.world.operations.game.combat.ground || []).some(it => it.item === 'p250'), null, { timeout: 5000, polling: 100 }).catch(() => {});
+  const gr = [(await R(host)).ground, (await R(guest)).ground];
+  check('…his P250 dropped where he fell — on both pages', gr.every(g => g.some(it => it.item === 'p250')), JSON.stringify(gr));
   const hs = await host.evaluate(() => __bs.slice()), gs = await guest.evaluate(() => __bs.slice()); report.boomSounds = { host: hs.filter(e => /shock|expl/.test(e.id)), guest: gs.filter(e => /shock|expl/.test(e.id)) };
   check('both pages played the blast (CS2\'s c4.shockwave sounds on the tap)', report.boomSounds.host.length > 0 && report.boomSounds.guest.length > 0, JSON.stringify(report.boomSounds));
   const tc2 = { host: await timerCls(host), guest: await timerCls(guest) }; report.timerAfterBoom = tc2;
