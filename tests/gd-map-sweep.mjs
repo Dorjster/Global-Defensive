@@ -11,17 +11,17 @@
 //     the kind of lip Source's hull bevels slide past; arena-move.js corner()).
 // (CS2_RADAR: the radar folder, default ~/CS2-extract/export/radar.)
 // Anomalies are listed with their place (CS2's place names) and spot, and written to <out>/sweep-<map>.json.
-//   node tests/gd-map-sweep.mjs [--files user-maps] [--out dir] [map ids…]
+//   node tests/gd-map-sweep.mjs [--files <maps folder>] [--out dir] [map ids…]   (default: tests/lib/maps-dir.mjs's folder)
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { ARENA_MAPS, useMapFile, mapBoxes } from '../dist/arena-maps.js';
 import { FILE_MAP_IDS } from '../dist/cs-maps/themes.js';
 import { createMoveState, moveStep, blocked, groundAt, MOVE, HU } from '../dist/arena-move.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { MAXF, NONE } from '../dist/cs-columns.js';
-import os from 'node:os'; import { radarMask } from '../tools/maps/radar-mask.mjs';
+import { mapsDir } from './lib/maps-dir.mjs'; import os from 'node:os'; import { radarMask } from '../tools/maps/radar-mask.mjs';
 const RADARS = process.env.CS2_RADAR || os.homedir() + '/CS2-extract/export/radar';
 const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv.splice(i, 2)[1] : null; };
-const dir = opt('--files') || 'user-maps', out = opt('--out') || null, only = argv;
+const dir = opt('--files') || mapsDir() || 'user-maps', out = opt('--out') || null, only = argv;
 if (!existsSync(dir)) { console.log('SKIP: no map files in ' + dir); process.exit(0); }
 if (out) mkdirSync(out, { recursive: true });
 const dt = 1 / 64, cx = ARENA.cx, cz = ARENA.cz; let total = 0, bad = 0, knownN = 0;

@@ -1,6 +1,6 @@
 // Where this computer's converted CS2 maps are, for the tests that measure grenades on the real maps (v53 LINEUPS,
 // phase A): the repo's user-maps/ (git-ignored; tools/import-* fill it, or a link to another folder), else $GD_MAPS
-// (any folder of <id>.bsp), else the desktop app's data folder's maps/ (where the app's own CS2 import puts them —
+// (any folder of <id>.bsp), else $GD_MAPS_DIR (the folder lan/server.mjs is pointed at), else the desktop app's data folder's maps/ (where the app's own CS2 import puts them —
 // ~/Library/Application Support/Global Defensive/maps, %APPDATA%\Global Defensive\maps, ~/.config/Global Defensive/maps:
 // lan/room.mjs gdAppDir's folders). The old tests read user-maps/ only, which a player who imported through the app does
 // not have: they all SKIPPED quietly and the real maps were never measured. Now a test that finds none says so loudly.
@@ -17,7 +17,7 @@ const hasMaps = d => { if (!isDir(d)) return false; try { return readdirSync(d).
 export function appMapsDir() { const h = os.homedir(), N = 'Global Defensive';
   const app = process.env.GD_APP_DIR ? path.resolve(process.env.GD_APP_DIR) : process.platform === 'darwin' ? path.join(h, 'Library', 'Application Support', N) : process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(h, 'AppData', 'Roaming'), N) : path.join(process.env.XDG_CONFIG_HOME || path.join(h, '.config'), N);
   return path.join(app, 'maps'); }
-export function mapsDirs() { return [path.join(repo, 'user-maps'), process.env.GD_MAPS ? path.resolve(process.env.GD_MAPS) : null, appMapsDir()].filter(Boolean); }
+export function mapsDirs() { return [path.join(repo, 'user-maps'), process.env.GD_MAPS ? path.resolve(process.env.GD_MAPS) : null, process.env.GD_MAPS_DIR ? path.resolve(process.env.GD_MAPS_DIR) : null, appMapsDir()].filter(Boolean); }
 let found;
 export function mapsDir() { if (found !== undefined) return found; if (process.env.GD_MAPS === 'off') return found = null; found = mapsDirs().find(hasMaps) || null; return found; }
 export function mapFile(id) { const d = mapsDir(); if (!d) return null; const file = path.join(d, id + '.bsp'); if (!existsSync(file)) return null; const buf = readFileSync(file); return buf.subarray(0, 4).toString() === 'CS2M' ? { file, buf } : null; }

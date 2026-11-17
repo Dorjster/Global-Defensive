@@ -53,5 +53,9 @@ const open = async opts => { const lines = []; const room = await startRoom({ po
 // The app folder itself missing: the repo default stays (nothing is created there by the fallback).
 { const { room } = await open({ dataDir: path.join(tmp, 'd6'), userDirsBase: path.join(tmp, 'none'), appDataDir: path.join(tmp, 'no-app') });
   ok('no app folder: the repo default stays', room.mapsDir === path.join(tmp, 'none', 'user-maps'), room.mapsDir); await room.close(); }
+// The node tests' map finder (tests/lib/maps-dir.mjs: gd-map-sweep, gd-near-wall-shots, gd-nuke-vents …) reads GD_MAPS_DIR
+// too, before the app folder, so a test run pointed at the imported maps measures them without --files.
+{ const own = path.join(tmp, 'env-maps'); process.env.GD_MAPS_DIR = own; const { mapsDirs } = await import('./lib/maps-dir.mjs'); const L = mapsDirs();
+  ok('tests/lib/maps-dir.mjs lists GD_MAPS_DIR, before the app\'s folder', L.includes(own) && L.indexOf(own) < L.length - 1, L.join(' | ')); delete process.env.GD_MAPS_DIR; }
 console.log(`PASS: gd-room-dirs · ${n} checks: npm start falls back to the desktop app's maps/ and assets/ when the repo has none; repo, explicit and test rooms unchanged`);
 process.exit(0);

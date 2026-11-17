@@ -12,8 +12,9 @@
 //     movement, the lines CS2's sight triangles call clear are blocked under 2.5 %, hidden ones are not let through,
 //     pressed bodies stand a CS2-like distance off the walls, the audit's two repro shots pass, ladder climbers' shots
 //     leave their eye, impacts lie on CS2's triangles, and a grenade resting at a wall still sees the room.
-//   node tests/gd-near-wall-shots.mjs [--files user-maps] [map ids…]
+//   node tests/gd-near-wall-shots.mjs [--files <maps folder>] [map ids…]   (default: tests/lib/maps-dir.mjs's folder)
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { mapsDir } from './lib/maps-dir.mjs';
 import { buildNadeMesh } from '../tools/maps/nade-mesh.mjs';
 import { createNadeMesh } from '../dist/nade-mesh.js';
 import { ARENA_MAPS, useMapFile, mapBoxes, applyMapState, bodyInBox, bulletPath, segmentClear, rayBoxes, BulletPath } from '../dist/arena-maps.js';
@@ -27,7 +28,7 @@ import { ARENA } from '../dist/facility-layout.js';
 import { boxesNear } from '../dist/box-grid.js';
 let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 const HU = 2.54 / 16.5, near = (a, b, e) => Math.abs(a - b) <= e, f2 = v => (+v).toFixed(2);
-const argv = process.argv.slice(2), fi = argv.indexOf('--files'), dir = fi >= 0 ? argv.splice(fi, 2)[1] : 'user-maps', only = argv;
+const argv = process.argv.slice(2), fi = argv.indexOf('--files'), dir = fi >= 0 ? argv.splice(fi, 2)[1] : (mapsDir() || 'user-maps'), only = argv;   // (b15: no --files → the maps tests/lib/maps-dir.mjs finds: user-maps, $GD_MAPS, $GD_MAPS_DIR, the app's folder)
 
 // ——— CI: a synthetic CS2-style map ———
 // Solids as CS2 has them (closed boxes of triangles facing out), each with a padded collision box as the importer's grid
