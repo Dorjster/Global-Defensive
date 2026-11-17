@@ -1535,7 +1535,7 @@ Damage at distance (no armor / kevlar):
 - The host refuses any hit from a player who has been defusing 120 ms or more ("You can't shoot while defusing"),
   and any hit that arrives less than 100 ms (150 ms − 50 ms slack) after the last moment the host saw that player's defuse running
   ("You can't shoot right after defusing"). Throws are never refused. (gd-bomb-rules.js · bombActRefusal, noteDefuse, defuseEndedAgo)
-- A bot that ends a defuse also waits 150 ms before it acts or shoots again. (arena-logic.js · arenaTick bot loop, defuseEndedAgo)
+- Bots have no post-defuse delay: a bot never lets go of a defuse to fight, so its defuse only ends when the round ends or it dies.
 - Grenades while defusing: see 6.4.
 - Completion (10 s, or 5 s with a kit held at the start): CT win ("defuse"), defuser +$300 (to the bot if controlled), defuse stat +1. (arena-defuse.js · defuseTick)
 - A defuse that completes in the same tick as the timer wins for the CTs (up to ~50 ms of grace).
