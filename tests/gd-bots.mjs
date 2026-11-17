@@ -2,7 +2,7 @@
 // every match ends (first to 13), bombs get planted and defused, nobody walks into a wall or stays stuck,
 // money and kills add up, harder bots win more duels. Deterministic (seeded).
 import assert from 'node:assert/strict';
-import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
+import { startArena, arenaApply, arenaTick, botTryMove } from '../dist/arena-logic.js';
 import { combatTick } from '../dist/combat-logic.js';
 import { ARENA_MAPS, mapBoxes, walkable } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
@@ -38,5 +38,12 @@ for (const map of defuseMaps) for (const diff of ['easy', 'normal', 'hard']) {
 for (const map of defuseMaps) { const S = df => stats[map + ' ' + df];
   ok(map + ': bots plant the bomb (at least 4 times over the three difficulties)', ['easy', 'normal', 'hard'].reduce((a, df) => a + S(df).planted, 0) >= 4, JSON.stringify(['easy', 'normal', 'hard'].map(S)));
   ok(map + ': on every difficulty the Terrorists plant or win rounds', ['easy', 'normal', 'hard'].every(df => S(df).planted >= 2 || S(df).score.t >= 5), JSON.stringify(['easy', 'normal', 'hard'].map(S))); }
+// (b15 merge) A bot never steps down a ledge to a floor below the waypoint it walks to: on Inferno a step round a corner
+// took one into a 45 HU pit beside the route (-24, 118) that no route leaves. The same step with a waypoint down there is taken.
+{ const M = ARENA_MAPS.inferno, cx = ARENA.cx, cz = ARENA.cz, g = { map: M }, y0 = M.nav.floorAt(-24, 119.7, 40);
+  const bot = { x: cx - 24, z: cz + 119, y: y0, path: [[cx + 119.5, cz + 142.9, 27.7]], pi: 0 };
+  ok('a bot keeps off a pit beside its route (Inferno, a 45 HU drop)', !botTryMove(g, bot, cx - 24, cz + 117.7) && bot.y === y0 && M.nav.floorAt(-24, 117.7, 40) < y0 - 6, JSON.stringify(bot));
+  const low = { x: cx - 24, z: cz + 119, y: y0, path: [[cx - 24, cz + 117, 15.4]], pi: 0 };
+  ok('…and drops into it when its waypoint is down there', botTryMove(g, low, cx - 24, cz + 117.7) && low.y < y0 - 6, JSON.stringify(low)); }
 /* (defusing bots: next bot pass) */
 console.log('PASS: Global Defensive bots · ' + n + ' checks · ' + Object.entries(stats).map(([k, s]) => k + ' ' + s.score.t + '-' + s.score.ct + ' (' + s.planted + ' plants, ' + s.defused + ' defuses)').join(' · '));

@@ -142,7 +142,12 @@ function openDoorOnPath(g, bot, nx, nz) { const movers = g.map.movers, game = TI
     setDoor(st, m, id, { open: 1, side: awaySide(m, bot.x - ARENA.cx, bot.z - ARENA.cz), at: TICK.now }); st.v++; syncMapState(game); } }
 function tryMove(g, bot, nx, nz) { const nav = g.map.nav; if (!nav) { if (!walkable(g.boxes, g.bounds, nx, nz)) return false; bot.x = nx; bot.z = nz; return true; }
   openDoorOnPath(g, bot, nx, nz);
-  const y = nav.step(bot.x - ARENA.cx, bot.z - ARENA.cz, feetOf(g, bot), nx - ARENA.cx, nz - ARENA.cz); if (!Number.isFinite(y)) return false; bot.x = nx; bot.z = nz; bot.y = y; return true; }
+  const f0 = feetOf(g, bot), y = nav.step(bot.x - ARENA.cx, bot.z - ARENA.cz, f0, nx - ARENA.cx, nz - ARENA.cz); if (!Number.isFinite(y)) return false;
+  // (b15 merge: never jump down a ledge to a floor below the waypoint being walked to — bots cannot climb back. A step
+  // round a corner beside a route took one into a 45 HU pit on Inferno that no route leaves, stuck for the round.)
+  if (y < f0 - 3 && bot.path?.length) { const w = bot.path[Math.min(bot.pi || 0, bot.path.length - 1)]; if (w && Number.isFinite(w[2]) && w[2] > y + 3) return false; }
+  bot.x = nx; bot.z = nz; bot.y = y; return true; }
+export const botTryMove = tryMove;   // (tests: tests/gd-bots.mjs — the ledge rule)
 const standable = (g, x, z, nearY = Infinity) => g.map.nav ? Number.isFinite(g.map.nav.floorAt(x - ARENA.cx, z - ARENA.cz, nearY)) : walkable(g.boxes, g.bounds, x, z);
 // Can a (eye at ay) see b (eye at by)? Walls, levels and smoke block.
 // Smoke: with the target's feet (fy) and hull (cr) known, the players' rule (smokeHides: head, chest and legs, each line

@@ -699,6 +699,8 @@ Bots use a much simpler mover on the host (3.16).
   - strafing while fighting 14 u/s (≈ 91 HU/s), changing direction about every 0.7 s. (arena-logic.js · botStep)
 - On map-file maps bots walk the nav columns (up steps and stairs, down ledges). They try heading offsets of 0, ±0.5, ±1, ±1.5 rad
   (patrol 0, ±0.6, ±1.2) to steer round things, and open shut doors on their path. (arena-logic.js · tryMove, openDoorOnPath)
+  A bot never steps down more than 3 u (≈ 20 HU) at once to a floor more than 3 u below the waypoint it is walking to:
+  bots cannot jump back up, and a step round a corner once left one in a pit on Inferno that no route leaves. [GD] (arena-logic.js · tryMove)
 - Bots do not use the ladders. A defusing or planting bot holds still. With practice "bots stand", bots do not move. (arena-logic.js)
 
 ---
@@ -2079,8 +2081,6 @@ Damage at distance (no armor / kevlar):
   until its blast wave has passed. What CS2 does with a blast at the restart moment is not known. [GD]
 - Bomb sites come from nav place names plus the overview mask, not func_bomb_target.
 - Defuse keeps at most 48 items on the ground (CS2 has no cap). A leaver dies 3 s after the room drops them, not at once.
-- Spectators are paid the loss bonus each round (side effect of the payout loop).
-- Start-screen matches use sudden death at 12–12, not MR3 overtime. MR3 can set wallets to $10,000 above a lower cap.
 - The round-end gap, halftime and match-end timers are CS2's build defaults, read from SteamDatabase's mirror of Valve's files [WEB], not from a local cfg (the install has none).
 - CS2 may enter its halftime phase before the first overtime half too ("before every half of overtime"); GD keeps the plain 7 s gap and no side swap there.
 - Overtime blocks go on until one side wins a block. CS2 Premier's cfg sets mp_overtime_limit 1; what it does on a second tie is unconfirmed. Plain CS2 competitive has no overtime at all.
