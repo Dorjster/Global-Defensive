@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os'; import path from 'node:path';
 import { startRoom } from '../lan/room.mjs';
+// GD_MAPS_DIR / GD_ASSETS_DIR are an explicit choice (they win, as mapsDir / assetsDir do): the full npm test runs with them
+// set to the imported folders, so the fallback checks run without them and one check below sets them on purpose.
+delete process.env.GD_MAPS_DIR; delete process.env.GD_ASSETS_DIR;
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' + d : '')); };
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'gd-dirs-')), repo = path.join(tmp, 'repo'), app = path.join(tmp, 'app');
 // A "CS2M" map file: magic, header length at 8, the JSON header, one empty grid cell for the player and nade layers.
@@ -43,6 +46,10 @@ const open = async opts => { const lines = []; const room = await startRoom({ po
   ok('…and logs nothing about it', !lines.some(l => /^(Map files|Imported models):/.test(l)), lines.join(' | ')); await room.close(); }
 { const { room } = await open({ dataDir: path.join(tmp, 'd5'), userDirsBase: path.join(tmp, 'none'), appDataDir: false });
   ok('appDataDir: false turns the fallback off', room.mapsDir === path.join(tmp, 'none', 'user-maps'), room.mapsDir); await room.close(); }
+{ const own = path.join(tmp, 'env'); process.env.GD_MAPS_DIR = own + '/m'; process.env.GD_ASSETS_DIR = own + '/a';
+  const { room } = await open({ dataDir: path.join(tmp, 'd7'), userDirsBase: repo, appDataDir: app });
+  ok('GD_MAPS_DIR / GD_ASSETS_DIR win over the repo and app folders', room.mapsDir === own + '/m' && room.assetsDir === own + '/a', room.mapsDir + ' ' + room.assetsDir); await room.close();
+  delete process.env.GD_MAPS_DIR; delete process.env.GD_ASSETS_DIR; }
 // The app folder itself missing: the repo default stays (nothing is created there by the fallback).
 { const { room } = await open({ dataDir: path.join(tmp, 'd6'), userDirsBase: path.join(tmp, 'none'), appDataDir: path.join(tmp, 'no-app') });
   ok('no app folder: the repo default stays', room.mapsDir === path.join(tmp, 'none', 'user-maps'), room.mapsDir); await room.close(); }
