@@ -78,6 +78,14 @@ GD's times come out about 8 ms earlier. That is sampling, not physics: GD sample
 - Climbing ladders and wading into water while walking are quiet.
 - Footstep, landing and ladder sounds now follow what each player is really doing, checked by the host.
 
+### Nuke vents
+
+- You no longer get stuck in Nuke's vents: a small invisible ledge inside the vent is gone.
+- Running into the A-site vent drop no longer lands you on an invisible ledge.
+- In vents, doorways and narrow ways your body now has CS2's full width, so you stop where CS2 stops you.
+- You can't get trapped crouching under a vent's sloping roof any more.
+- Nuke's vents and grates now sound like metal vents and grates, as in CS2.
+
 ### Bots
 
 - Bots no longer step off a ledge into a spot they can't climb out of (one could get stuck in a pit on Inferno for the whole round).
@@ -103,6 +111,3 @@ The 1.9.2 runs are done once after all five stages (the owner's decision), so th
 | Low, 1.9.2 | not run yet | | | | | | | |
 | Medium, 1.9.2 | not run yet | | | | | | | |
 
-## Not in this stage
-
-- Nuke vents (item 7) is built on its own branch but is not merged yet: its review's full test run had not finished.
