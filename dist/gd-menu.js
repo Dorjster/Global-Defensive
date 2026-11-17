@@ -21,7 +21,8 @@ export function fpsOptionsHTML(p) {
 }
 export const fpsTitle = p => { const hz = displayHz() || +p.fpsHz || 0; return `Minimum ${FPS_MIN}. Your screen shows at most ${hz ? hz + ' Hz' : 'its refresh rate'}. Auto: your display's refresh, 120–240 FPS. Unlimited: one frame per refresh`; };
 import { musicKits, kitName, loadGdOverrides, DEFAULT_KIT } from './gd-sounds.js';
-import { freezeKitHTML } from './gd-settings-pages.js';   // (b12 freezemusic: Settings → Audio → Freeze time music)   // (Settings → Audio → Music kit: the kits this computer imported)
+import { freezeKitHTML, colorHTML as gdColorHTML, colorValueText as gdColorValue, COLOR_ROWS as GD_COLOR_ROWS } from './gd-settings-pages.js';
+import { applyLook as gdApplyLook, colorOf as gdColorOf, lookOf as gdLookOf, syncColorTargets as gdSyncColor, COLOR_KEYS as GD_COLOR_KEYS } from './gd-color.js';   // (b15 colour: Settings → Video → Colour)   // (b12 freezemusic: Settings → Audio → Freeze time music)   // (Settings → Audio → Music kit: the kits this computer imported)
 // Your music kit (CS2's, from your own install: tools/import-cs2-sounds.mjs --kits all): every kit imported, plus Random
 // (one per launch). The list comes with the room's import (loadGdOverrides, once); until it has, one redraw follows.
 let kitsAsked = false;
@@ -153,8 +154,10 @@ export function createCampaignUI(ctx) {
   }
   // (b12 menu) The background: CS2's picture of the last map played (or the map picked in the Play form), when imported.
   let artNow = '';
+  // (b15 colour) the player's colour on the pictures of the map outside the 3D view (the preview, this picture): at start and on every change
+  gdSyncColor(settings); addEventListener('infra-preferences', e => gdSyncColor(e?.detail || settings));
   function showArt(want = lastMenuMap()) { loadMenuArt().then(art => { const a = pickArt(art, want), S = $('start-screen'); if (!a || !S) return; const name = MAP_LIST.find(m => m.id === a.id)?.name || a.id; $('ss-mapname').textContent = name;
-    if (artNow === a.url) return; artNow = a.url; const el = S.querySelector('.ss-bg-art'), img = new Image(); img.decoding = 'async'; img.onload = () => { if (artNow !== a.url) return; el.style.backgroundImage = `url("${a.url}")`; S.classList.add('ss-art'); el.classList.remove('ss-art-in'); void el.offsetWidth; el.classList.add('ss-art-in'); }; img.src = a.url; }); }
+    if (artNow === a.url) return; artNow = a.url; const el = S.querySelector('.ss-bg-art'), img = new Image(); img.decoding = 'async'; img.onload = () => { if (artNow !== a.url) return; el.style.backgroundImage = `url("${a.url}")`; gdSyncColor(settings); S.classList.add('ss-art'); el.classList.remove('ss-art-in'); void el.offsetWidth; el.classList.add('ss-art-in'); }; img.src = a.url; }); }
   // CS2's LOADOUT screen (gd-loadout-view.js and the side portraits, loaded on first use — no start-up cost): full screen
   // over the start screen or the match's Esc menu; Esc / Back closes it (back to where it was opened). Changes save at once
   // (gd-loadout-store.js); in a match arena-ui.js sends them to the host and the buy menu shows them.
@@ -348,6 +351,8 @@ export function createCampaignUI(ctx) {
   $('campaign-panel').addEventListener('click', e => { const b = e.target.closest?.('[data-stab],[data-vadv]'); if (!b) return;
     if (b.dataset.stab) { setTab = gdTabOf(b.dataset.stab); capturing = null; render(); $('cp-body').scrollTop = 0; return; }
     if (b.dataset.vadv === 'reset') { gdResetAdvanced(settings); savePreferences(settings); render(); } });
+  // (b15 colour) a look, or Reset (every colour slider to its default): saved and shown at once
+  $('campaign-panel').addEventListener('click', e => { const b = e.target.closest?.('[data-clook]'); if (!b) return; gdApplyLook(settings, b.dataset.clook === 'reset' ? 'cs2' : b.dataset.clook); savePreferences(settings); render(); });
 
   // Controls screen state: which context is shown, the search text, and the action waiting for a key.
   let ctlCtx = 'arena', ctlFilter = '', capturing = null;
@@ -373,6 +378,7 @@ export function createCampaignUI(ctx) {
       video: () => `<h3>Video</h3><div class="set-grid gd-video">${gdDisplayRowsHTML(p, env)}
      <label>Brightness · ${Math.round((+p.brightness || 1) * 100)} %<input data-set="brightness" type="range" min="0.6" max="1.6" step="0.05" value="${+p.brightness || 1}"></label></div>
      ${gdFovNoteHTML(p, env)}
+     ${gdColorHTML(p, artNow)}
      <h3>Frame rate and graphics</h3><div class="set-grid gd-quality">
      <label title="${fpsTitle(p)}">Maximum FPS in game<select data-set="fpsCap">${fpsOptionsHTML(p)}</select></label>
      ${gdFpsTargetHTML(p, displayHz() || +p.fpsHz || 0)}
@@ -415,6 +421,11 @@ export function createCampaignUI(ctx) {
     return (pages[gdTabOf(setTab)] || pages.video)();
   }
 
+  // (b15 colour) a colour slider moved: its value and the look buttons updated in place (no redraw: the drag goes on), the
+  // picture changed by the save's infra-preferences event (graphics.js, the preview).
+  function colorRow(k, input) { const row = GD_COLOR_ROWS.find(r => GD_COLOR_KEYS[r[0]] === k); if (!row) return false; const c = gdColorOf(settings), look = gdLookOf(c), lab = input.closest('label');
+    if (lab?.firstChild?.nodeType === 3) lab.firstChild.textContent = row[1] + ' · ' + gdColorValue(row[0], c[row[0]]);
+    document.querySelectorAll('#campaign-panel [data-clook]').forEach(b => { if (b.dataset.clook !== 'reset') b.setAttribute('aria-pressed', String(b.dataset.clook === look)); }); const now = document.querySelector('#campaign-panel [data-clook-now]'); if (now) now.textContent = look === 'custom' ? 'Custom' : ''; return true; }
   function render() {
     if (!open) return; setTimeout(() => { if (document.getElementById('vc-in')) fillVoice(); });
     tab = 'settings';
@@ -423,7 +434,7 @@ export function createCampaignUI(ctx) {
     // Keep what the player opened or chose (sections, scroll) across the live refresh.
     const keep = {}; el.querySelectorAll?.('[data-key]').forEach(x => keep[x.dataset.key] = x.tagName === 'DETAILS' ? x.open : x.value); const scroll = el.scrollTop, same = el.dataset.tab === tab + ':' + gdTabOf(setTab);
     el.innerHTML = settingsView();
-    el.dataset.tab = tab + ':' + gdTabOf(setTab);
+    el.dataset.tab = tab + ':' + gdTabOf(setTab); gdSyncColor(settings);   // (b15 colour: the new preview picture under the filter)
     if (same) { el.querySelectorAll?.('[data-key]').forEach(x => { const v = keep[x.dataset.key]; if (v === undefined) return; if (x.tagName === 'DETAILS') x.open = v; else x.value = v; }); el.scrollTop = scroll; }
   }
   $('campaign-panel').addEventListener('click', e => { if (e.target.closest?.('[data-xh-reset]')) { saveCrosshair({ ...CROSSHAIR_DEFAULT }); render(); return; }
@@ -467,7 +478,7 @@ export function createCampaignUI(ctx) {
     if (a === 'import') { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = async () => { try { importBindings(await f.files[0].text()); notify('Controls imported'); } catch (err) { notify('Could not import: ' + err.message + ' · your current controls are kept'); } render(); }; f.click(); }
     render();
   });
-  $('campaign-panel').addEventListener('input', e => { if (e.target.id === 'ctl-search') { ctlFilter = e.target.value; const pos = e.target.selectionStart; render(); const el = $('ctl-search'); el?.focus(); el?.setSelectionRange(pos, pos); return; } const xk = e.target.dataset?.xh; if (xk) { const c = loadCrosshair(); c[xk] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; saveCrosshair(c); const pv = document.querySelector('#campaign-panel .xh-preview'); if (pv) pv.innerHTML = crosshairHTML(c); const lab = e.target.closest('label'); if (lab && e.target.type === 'range') lab.firstChild.textContent = lab.firstChild.textContent.replace(/· [\d.]+/, '· ' + e.target.value); return; } const k = e.target.dataset.set; if (!k) return; if (k === 'fpsCap') { const v = e.target.value; settings.fpsCapAuto = v === 'auto'; if (v !== 'auto') settings.fpsCap = fpsCapOf(+v); savePreferences(settings); render(); return; }   /* (b11 settings: a quality picked sets the advanced options back to Auto, as CS2's presets do; the FPS target is a number) */ if (k === 'gdPreset') { settings.gdPreset = e.target.value; gdResetAdvanced(settings); savePreferences(settings); render(); return; } if (k === 'gdFpsTarget') { settings.gdFpsTarget = +e.target.value; savePreferences(settings); render(); return; }   /* (Auto: savePreferences sets the display's cap) */ settings[k] = e.target.type === 'checkbox' ? e.target.checked : ['look', 'speed', 'fov', 'uiScale', 'resolutionScale', 'fpsCap', 'brightness', 'sunLight'].includes(k) ? +e.target.value : e.target.value; savePreferences(settings); if (k === 'fov' || k === 'brightness' || k === 'sunLight' || k === 'gdAspect' || ['shadows', 'glow', 'antialias', 'reflections', 'textures', 'filtering', 'detail'].includes(k)) render(); });
+  $('campaign-panel').addEventListener('input', e => { if (e.target.id === 'ctl-search') { ctlFilter = e.target.value; const pos = e.target.selectionStart; render(); const el = $('ctl-search'); el?.focus(); el?.setSelectionRange(pos, pos); return; } const xk = e.target.dataset?.xh; if (xk) { const c = loadCrosshair(); c[xk] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value; saveCrosshair(c); const pv = document.querySelector('#campaign-panel .xh-preview'); if (pv) pv.innerHTML = crosshairHTML(c); const lab = e.target.closest('label'); if (lab && e.target.type === 'range') lab.firstChild.textContent = lab.firstChild.textContent.replace(/· [\d.]+/, '· ' + e.target.value); return; } const k = e.target.dataset.set; if (!k) return; if (k === 'fpsCap') { const v = e.target.value; settings.fpsCapAuto = v === 'auto'; if (v !== 'auto') settings.fpsCap = fpsCapOf(+v); savePreferences(settings); render(); return; }   /* (b11 settings: a quality picked sets the advanced options back to Auto, as CS2's presets do; the FPS target is a number) */ if (k === 'gdPreset') { settings.gdPreset = e.target.value; gdResetAdvanced(settings); savePreferences(settings); render(); return; } if (k === 'gdFpsTarget') { settings.gdFpsTarget = +e.target.value; savePreferences(settings); render(); return; }   /* (Auto: savePreferences sets the display's cap) */ settings[k] = e.target.type === 'checkbox' ? e.target.checked : ['look', 'speed', 'fov', 'uiScale', 'resolutionScale', 'fpsCap', 'brightness', 'sunLight', 'colorGamma', 'colorContrast', 'colorSaturation', 'colorTemp'].includes(k) ? +e.target.value : e.target.value; savePreferences(settings); if (colorRow(k, e.target)) return; if (k === 'fov' || k === 'brightness' || k === 'sunLight' || k === 'gdAspect' || ['shadows', 'glow', 'antialias', 'reflections', 'textures', 'filtering', 'detail'].includes(k)) render(); });
   // A fresh copy saved elsewhere (the console's fps_max, Auto following a display change: player-preferences.js): lab's
   // Settings object — saved whole by this panel — takes its frame rate fields (app.js copies fpsCap only), and an open
   // Settings panel shows the new Auto value.
