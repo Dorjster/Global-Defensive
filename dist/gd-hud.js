@@ -295,9 +295,10 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   function timer(G) {
     const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = hostNow();
     // (round flow) between rounds: the countdown to the next round (r.nextAt: the host's round-end gap, plus the halftime
-    // pause before a side swap — then "HALFTIME" over it, r.half); no nextAt (an older host) or the match's end: 0:00.
-    const nx = r.phase === 'over' && Number.isFinite(r.nextAt) && !d.matchOver, half = nx && !!r.half;
-    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : r.phase === 'planted' && r.planted ? r.planted.explodeAt - now : nx ? r.nextAt - now : 0;
+    // pause before a side swap — then "HALFTIME" over it, r.half); the match's end: the countdown to the next match
+    // (d.matchOver.nextAt, CS2's mp_match_restart_delay — b15 roundtiming); no nextAt (an older host): 0:00.
+    const mo = d.matchOver, nxAt = r.phase !== 'over' ? NaN : mo ? mo.nextAt : r.nextAt, nx = Number.isFinite(nxAt), half = nx && !mo && !!r.half;
+    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : r.phase === 'planted' && r.planted ? r.planted.explodeAt - now : nx ? nxAt - now : 0;
     const t = r.phase === 'warmup' ? -1 : Math.max(0, Math.ceil(clock / 1000)), cls = r.phase === 'planted' ? (t > 20 ? 'timer planted' : t > 10 ? 'timer planted m' : 'timer planted f') : r.phase === 'live' && t <= 10 ? 'timer red' : half ? 'timer next half' : nx ? 'timer next' : 'timer';
     if (cls !== timerCls) { timerCls = cls; els.timer.className = cls; timerS = -2; }
     if (t !== timerS) { timerS = t; els.timerB.textContent = t < 0 ? 'WARMUP' : (half ? 'HALFTIME\n' : '') + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }

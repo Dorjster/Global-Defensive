@@ -87,17 +87,20 @@ Deathmatch and Practice are in section 9.
 
 ### 1.2 Timers
 
-The timer table is CS2's competitive config, quoted from memory.
-The code rates it "high confidence", except halftime (medium) and match-over delay (low). (arena-defuse.js · DEFUSE)
+The timer table is CS2's competitive mode. Freeze, buy, round and bomb time are lines of gamemode_competitive.cfg.
+The round-end, halftime and match-end timers are not in that cfg (nor in the _tmm or server_default cfg), so CS2 runs them
+at the build's compiled defaults. They were read from Valve's depot files and DumpSource2's convars.txt,
+as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js · DEFUSE)
+`node tools/check-cs2-rules.mjs --cfg <cfg folder> --convars <convars.txt>` compares them with GD.
 
 | Timer | Value | Note |
 |---|---|---|
 | Freeze time | 15 s | host may set 0–15 s; never longer than 15 s [CS2 mp_freezetime] |
 | Buy time | 20 s after the freeze ends | buying is allowed during the whole freeze too [CS2 mp_buytime] |
 | Round time | 115 s (rules: 60–300 s), counted from the end of the freeze | [CS2 mp_roundtime_defuse 1.92] |
-| Round-end delay | 7 s | [CS2 mp_round_restart_delay] |
-| Halftime pause | +15 s (so 22 s before the swap round) | medium confidence |
-| Match-over delay | 12 s | low confidence |
+| Round-end delay | 7 s | [WEB mp_round_restart_delay 7, build default; the cfg sets none] |
+| Halftime pause | +15 s (so 22 s before the swap round), also before each overtime side swap | [WEB mp_halftime_duration 15, build default; mp_halftime_pausetimer and mp_overtime_halftime_pausetimer 0, so never held] |
+| Match-over delay | 25 s | [WEB mp_match_restart_delay 25, build default] (was 12 s from memory) |
 | Bomb timer | 40 s | [CS2 mp_c4timer] |
 | Plant time | 3.2 s | |
 | Defuse time | 10 s, 5 s with a kit | |
@@ -151,9 +154,13 @@ The code rates it "high confidence", except halftime (medium) and match-over del
 - If all CTs die after the plant, the round ends at once as a T elimination win and the bomb never explodes. (arena-defuse.js · defuseTick)
 - A plant still in progress when the round clock reaches 0 loses the round on time. (arena-defuse.js · defuseTick)
 - A side with nobody on it never loses by elimination. A bot controlled by a player counts once. (arena-defuse.js · alive)
-- After the round ends, play goes on until the next round: shots still count and bots keep fighting.
-  Bots stop only in the freeze, after the match ends, or while paused. (combat-logic.js · combatApply; arena-logic.js · arenaTick)
-- The next round starts 7 s after the round ends, or 22 s before a side swap. (arena-defuse.js · nextRoundAt)
+- After the round ends, play goes on until the next round: you can move, shots still count and bots keep fighting.
+  Bots stop only in the freeze, after the match ends, or while paused. (combat-logic.js · combatApply; arena-logic.js · arenaTick; lab.js · frozen)
+- The round-end phase shows CS2's win panel with the MVP, plays the round-end music (or the MVP's anthem) and shows
+  your damage report under the enemy portraits. The win panel lasts until the next freeze; the damage report lasts until the next round goes live. (gd-round-panel.js; gd-sounds.js · createRoundSounds; gd-hud.js)
+- The next round starts 7 s after the round ends, or 22 s before a side swap (regulation's halftime and each overtime half). [WEB] (arena-defuse.js · nextRoundAt)
+  The round clock counts down to it, with HALFTIME over it before a side swap. (gd-hud.js · timer)
+- The start of an overtime block (no side swap) keeps the plain 7 s gap. [GD] (arena-defuse.js · halftimeNext)
 
 ### 1.5 Round start
 
@@ -199,13 +206,13 @@ The code rates it "high confidence", except halftime (medium) and match-over del
     - Sides swap after the 3rd round of each block (after round 27, 33…),
       again with $10,000, cleared gear and reset streaks. Scores swap with the sides.
     - A side wins block b on reaching win − 1 + 3(b − 1) + 4: 16 for block 1, 19 for block 2, and so on.
-- After the deciding round, the next match starts 12 s later on the host's chosen next map (or the same map),
-  as a full new match with start money. Sides are kept, including pending moves. Bots are rebalanced. (arena-logic.js · arenaTick, rematch)
+- After the deciding round, the next match starts 25 s later [WEB mp_match_restart_delay] on the host's chosen next map (or the same map),
+  as a full new match with start money. The round clock and the MATCH OVER banner count down to it. (arena-defuse.js · matchOverUntil, d.matchOver.nextAt; arena-logic.js · arenaTick) Sides are kept, including pending moves. Bots are rebalanced. (arena-logic.js · arenaTick, rematch)
 - The last 40 rounds are kept with winner, reason and score. (arena-defuse.js · end d.history)
 
 ### 1.8 Pause, restart and clock jumps
 
-- Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, bomb, plant, defuse, lobby, grenades).
+- Pause (host only, Defuse only): every clock stops (freeze, buy, round, round-end gap, halftime, the match-end countdown, bomb, plant, defuse, lobby, grenades).
   On resume every deadline moves later by the pause length. (arena-logic.js · arenaApply 'pause'; arena-nades.js · holdNades)
 - While paused: hits, throws, plant and defuse are refused, bots stop, grenades in flight are held,
   and your movement is frozen. Buying and loadout changes still work. (arena-defuse.js · defuseApply; lab.js · frozen)
@@ -1980,7 +1987,8 @@ Damage at distance (no armor / kevlar):
 - Dropped items do not stay on the ground between Defuse rounds (CS2 keeps them). A leaver drops only the C4 (after 3 s), not their guns.
 - Spectators are paid the loss bonus each round (side effect of the payout loop).
 - Start-screen matches use sudden death at 12–12, not MR3 overtime. MR3 can set wallets to $10,000 above a lower cap.
-- Halftime 15 s (medium confidence) and match-over 12 s (low confidence) are not confirmed from CS2's config.
+- The round-end gap, halftime and match-end timers are CS2's build defaults, read from SteamDatabase's mirror of Valve's files [WEB], not from a local cfg (the install has none).
+- CS2 may enter its halftime phase before the first overtime half too ("before every half of overtime"); GD keeps the plain 7 s gap and no side swap there.
 - Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
 - Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
 - Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),

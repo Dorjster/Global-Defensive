@@ -109,7 +109,7 @@ const spread = pts => { let m = Infinity; for (let i = 0; i < pts.length; i++) f
   arenaApply(g, { type: 'pause', on: false }, 'Host', P, t, H); ok('resumed: the countdown continues where it stopped', g.combat.d.round.freezeUntil === before + 10000, g.combat.d.round.freezeUntil - before);
   const n0 = g.combat.d.n; arenaApply(g, { type: 'restart-round' }, 'Host', P, t, H); ok('restart round: same round number, new freeze (0 s from the next round on: live at once)', g.combat.d.n === n0 && g.combat.d.round.phase === 'live');
   arenaApply(g, { type: 'move-spec', name: 'Gus' }, 'Host', P, t, H); ok('host moves a player to spectator', g.combat.d.teams.gus === 'spec');
-  arenaApply(g, { type: 'next-map', map: 'ancient' }, 'Host', P, t, H); g.combat.d.matchOver = { at: t - 20000, winner: 't' }; arenaTick(g, P, .05, t += 50);
+  arenaApply(g, { type: 'next-map', map: 'ancient' }, 'Host', P, t, H); g.combat.d.matchOver = { at: t - DEFUSE.matchOverMs - 1000, winner: 't' };   /* (past the match end's 25 s) */ arenaTick(g, P, .05, t += 50);
   ok('the next match starts on the scheduled map, sides kept', g.arena.map === 'ancient' && g.combat.d.teams.host !== undefined, g.arena.map); }
 
 // ── Match statistics (post-match report) from the host's own events ──

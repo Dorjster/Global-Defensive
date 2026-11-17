@@ -28,7 +28,7 @@ const bodyFloor = (g, B) => { const f = floorUnder(g.boxes, B.x, B.z, B.oy + .05
 import { USE_R, USE_OWN_MS, itemAt, useAim, useDir } from './gd-use.js';   // (b6 ITEMS: CS2's E pickup — the item aimed at, judged here)
 import { inBuyZone as inBuyZoneAt } from './arena-maps.js';   // (b11 buy: the Dropped Weapons strip's pickup — an item lying in your spawn)
 import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
-import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy } from './arena-defuse.js';
+import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy, matchOverUntil } from './arena-defuse.js';
 import { hurt, poseFeet } from './combat-logic.js';
 import { c4BlastTick } from './gd-c4-blast-host.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
 import { bombTouch, bombReady, bombReachable, inBombReset, noteHeld, lastHeld } from './gd-bomb-pickup.js';   // (b13 BOMB: CS2's touch box for the dropped C4; a bomb nobody can reach goes back to where a T last held it)
@@ -389,6 +389,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     if (!d) throw Error('Defuse matches only');
     if (a.type === 'pause') { const on = !!a.on; if (on === !!d.paused) return on ? 'Already paused' : 'Not paused'; if (on) { d.paused = { at: now }; return 'Match paused'; }
       const dt = now - d.paused.at, r = d.round; d.paused = null; if (r) { for (const f of ['freezeUntil', 'buyUntil', 'endsAt', 'overAt', 'nextAt']) if (Number.isFinite(r[f]) && r[f] < 4e15) r[f] += dt; if (r.planted) r.planted.explodeAt += dt; if (r.plant) r.plant.start += dt; if (r.defuse) r.defuse.start += dt; if (r.boom) r.boom.at += dt; }
+      if (d.matchOver) d.matchOver.nextAt = matchOverUntil(d.matchOver) + dt;   // (b15 roundtiming: the match's end holds too — the countdown to the next match stops)
       if (A.lobby && !A.lobby.started) A.lobby.until += dt; return 'Match resumed'; }
     if (a.type === 'restart-round') { if (d.matchOver) throw Error('The match is over'); A.restarting = true; newRound(game, players, now); return 'Round restarted'; }
     if (a.type === 'move-spec') { const k = key(a.name); if (!d.teams[k]) throw Error('No such player'); applyTeam(game, k, 'spec', players, now); return a.name + ' is now a spectator'; } }
@@ -889,7 +890,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   }
   // The match is over: after the scoreboard, a full new match — the host's next map or this one again (people keep their side).
   { const over = C.d?.matchOver || A.over; if (over) warmNext(game, over, now); }   // (the next map, built while the scoreboard shows)
-  if (C.d?.matchOver && now - C.d.matchOver.at > DEFUSE.matchOverMs) { rematch(game, players, now); return true; }
+  if (C.d?.matchOver && !C.d.paused && now >= matchOverUntil(C.d.matchOver)) { rematch(game, players, now); return true; }   // (b15 roundtiming: CS2's mp_match_restart_delay 25 s; held while paused)
   if (C.d?.round?.boom && c4BlastTick(game, players, now, { bodies: () => alive(game, players, '') })) changed = true;   // (b9: the C4's wave hurts each body as it arrives — after the round is won; gd-c4-blast-host.js)
   if (C.d) { if (defuseTick(game, players, now, { hurtAll: (x, z, y, dmg, R) => { for (const t of alive(game, players, '')) { const dd = Math.hypot(t.x - x, t.z - z); if (dd < R) hurt(game, 'C4', t.name, { id: 'c4', name: 'C4' }, Math.round(dmg * Math.pow(1 - dd / R, 1.4)), 'chest', now); } }, posOf: k => { const b = A.bots.find(b => key(b.name) === k); if (b) return b; const p = players.find(x => key(x.name) === k)?.pose; return p || null; }, los: losOf(game) })) changed = true; return changed; }   // (los: b14 defuse — the keep cone's line of sight)
   if (!A.over && now > A.endsAt) { const kills = C.kills || {}, top = Object.entries(kills).sort((a, b) => b[1] - a[1])[0]; A.over = { at: now, winner: top ? top[0] : null }; changed = true; }

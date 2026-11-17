@@ -56,7 +56,10 @@ ok(dg(T[0]).className === 'dg' && dg(T[1]).className === 'dg', 'no tag under you
 ok(/#gd-hud \.av \.dg \.g\{color:#8fff6f\}#gd-hud \.av \.dg \.t\{color:#fd3535\}/.test(src), 'colours: dealt #8fff6f, taken #fd3535 (CS2\'s hudmoney gain / loss)');
 // the timer between rounds: the next round's countdown
 { const b = Q.get('#gd-hud .timer b'), tm = Q.get('#gd-hud .timer'); ok(/^0:0[78]$/.test(b.textContent) && tm.className === 'timer next', 'the round clock counts down to the next round (r.nextAt): ' + b.textContent);
-  d.round.half = true; d.round.nextAt = hostNow() + 21400; await tick(); ok(b.textContent.startsWith('HALFTIME\n0:2') && tm.className === 'timer next half', 'before a side swap: HALFTIME over the countdown', JSON.stringify(b.textContent)); delete d.round.half; }   // (the next tick: back to 'timer next' — a real change)
+  d.round.half = true; d.round.nextAt = hostNow() + 21400; await tick(); ok(b.textContent.startsWith('HALFTIME\n0:2') && tm.className === 'timer next half', 'before a side swap: HALFTIME over the countdown', JSON.stringify(b.textContent)); delete d.round.half;
+  // (b15 roundtiming) the match's end: the countdown to the next match (d.matchOver.nextAt — CS2's mp_match_restart_delay 25 s), no HALFTIME
+  d.round.half = true; d.matchOver = { at: hostNow(), winner: 'ct', nextAt: hostNow() + 24400 }; await tick(); ok(b.textContent === '0:25' && tm.className === 'timer next', 'the match\'s end: the clock counts down to the next match (0:25), never HALFTIME', JSON.stringify([b.textContent, tm.className]));
+  delete d.matchOver.nextAt; await tick(); ok(b.textContent === '0:00' && tm.className === 'timer', 'an older host (no matchOver.nextAt): 0:00 as before', JSON.stringify([b.textContent, tm.className])); delete d.matchOver; delete d.round.half; }   // (the next tick: back to 'timer next' — a real change)
 // nothing written on a tick where nothing changed
 { await tick(); const w0 = writes; await tick(); await tick(); ok(writes === w0, 'unchanged ticks: no class written (avatars, skulls, tags, timer)', writes - w0); }
 // the next freeze: the report of the round just played is still shown; live: gone
