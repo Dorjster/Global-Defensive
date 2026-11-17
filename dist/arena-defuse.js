@@ -32,13 +32,19 @@ export function actMoved(rec, p, now) { const dc = Math.hypot(p.x - rec.x, p.z -
 // or feet more than DEFUSE_UP above it is another floor (a CT under or over the bomb used to defuse through it). 12 units
 // (≈ 78 HU), looser than the bots' 6, so a crouch or a low step beside the bomb never refuses.
 export const DEFUSE_UP = 12;
-// CS2's competitive timers (gamemode_competitive.cfg — tools/check-cs2-rules.mjs compares them with the user's own cfg):
+// CS2's competitive timers (gamemode_competitive.cfg — tools/check-cs2-rules.mjs compares them with the user's own cfg,
+// and with --convars the build's compiled defaults for what the cfg leaves out):
 // mp_freezetime 15 (the host's setting, at most 15: arena-logic TIMER_LIMITS), mp_buytime 20 from the freeze's end,
-// mp_roundtime_defuse 1.92 min (shown 1:55), mp_c4timer 40, mp_round_restart_delay 7 (overMs — was 6: a second short of
-// CS2's round-end gap), mp_halftime_duration 15 (halftimeMs: the side swap's pause, on top of the round-end gap — there
-// was none). From memory with high confidence except halftimeMs (medium) and matchOverMs (mp_match_restart_delay, low:
-// ours stays 12 until the user's cfg says otherwise).
-export const DEFUSE = { freezeMs: 15000, roundMs: 115000, buyMs: 20000, bombMs: 40000, plantMs: 3200, defuseMs: 10000, kitMs: 5000, overMs: 7000, halftimeMs: 15000, matchOverMs: 12000, half: 12, win: 13, start: 800, max: 16000, buyRadius: 45, bombRadius: 1750 * 2.54 / 16.5 };
+// mp_roundtime_defuse 1.92 min (shown 1:55), mp_c4timer 40 — the cfg's own lines. The round-end timers are not in the
+// competitive cfg (nor _tmm / server_default), so the build's compiled defaults apply (b15 roundtiming, [WEB]: Valve's
+// depot files and DumpSource2 convars.txt as mirrored by SteamDatabase, 2026-11): mp_round_restart_delay 7 (overMs: "Number
+// of seconds to delay before restarting a round after a win"; spec_replay_round_delay's help also names the "normal pause
+// between round_end and round_start events (7 seconds)" — casual's cfg alone sets 10), mp_halftime_duration 15 (halftimeMs:
+// "Target number of seconds that halftime lasts; shortened if team intros are active" — GD has no team intros — on top of
+// the round-end gap, before each side swap: regulation's and, mp_overtime_halftime_pausetimer 0, each overtime's; never an
+// indefinite pause, mp_halftime_pausetimer 0), mp_match_restart_delay 25 (matchOverMs: "Time (in seconds) until a match
+// restarts" — was 12 from memory).
+export const DEFUSE = { freezeMs: 15000, roundMs: 115000, buyMs: 20000, bombMs: 40000, plantMs: 3200, defuseMs: 10000, kitMs: 5000, overMs: 7000, halftimeMs: 15000, matchOverMs: 25000, half: 12, win: 13, start: 800, max: 16000, buyRadius: 45, bombRadius: 1750 * 2.54 / 16.5 };
 // v53 DETAILS — the planted bomb's beeps (drawn and heard on every computer from the host's explodeAt: arena-ui.js bombView).
 // What CS2's files hold (game_sounds_weapons.vsndevts): the beep is C4.PlantSound (+ its C4.PlantSoundB layer), and the
 // last 10 s have their own files, C4.PlantSound_10sec / C4.PlantSoundB_10sec, plus C4.10Seconds (arm_bomb, once) —
@@ -420,11 +426,13 @@ export function halftimeNext(d) { const RU = d.rules || DEFAULT_RULES, half = RU
 // When the next round starts: CS2's round-end gap (mp_round_restart_delay), plus mp_halftime_duration before a side swap.
 // From overAt (shifted by a pause: arena-logic.js), so r.nextAt — what every computer's HUD counts down to — is only a copy.
 // (b15 bombtick: a blast still on its way holds the next round until its wave has passed — at most ≈ 1.1 s, dust2's range; GD)
-// (b15 bombtick review: when the next match starts — the scoreboard's 12 s after the deciding round, plus the time paused
-// on it (d.matchOver.hold, arena-logic.js 'pause'): a pause holds the scoreboard as it holds the round-end gap, so a bomb
-// still ticking after the deciding round, held by the pause, can still go off before the next match. matchOver.at itself
-// stays (gd-report.js keys the match report on it). GD)
-export const matchOverEnd = d => d.matchOver.at + DEFUSE.matchOverMs + (d.matchOver.hold || 0);
+// The match's end → the next match (CS2's mp_match_restart_delay, matchOverMs): d.matchOver.nextAt (moved on by a pause);
+// a match that ended before nextAt existed (a saved room): its end + matchOverMs. (b15 roundtiming)
+// (b15 bombtick review: a pause holds the scoreboard as it holds the round-end gap, so a bomb still ticking after the
+// deciding round, held by the pause, can still go off before the next match; d.matchOver.hold counts the time paused.
+// matchOver.at itself stays — gd-report.js keys the match report on it. GD)
+export const matchOverUntil = mo => mo ? (Number.isFinite(mo.nextAt) ? mo.nextAt : mo.at + DEFUSE.matchOverMs) : Infinity;
+export const matchOverEnd = d => matchOverUntil(d.matchOver);
 export const nextRoundAt = r => Math.max(r.overAt + DEFUSE.overMs + (r.half ? DEFUSE.halftimeMs : 0), r.boom ? blastDoneAt(r.boom) : 0);
 function end(game, winner, reason, now) {
   const C = game.combat, d = C.d, r = d.round; r.mvp = roundMvp(game, winner, reason);
@@ -441,7 +449,8 @@ function end(game, winner, reason, now) {
   if (RU.ot === 'mr3' && played > reg) { const block = Math.ceil((played - reg) / 6), base = RU.win - 1 + 3 * (block - 1); if (d.score[winner] >= base + 4) d.matchOver = { at: now, winner }; }
   else if (d.score[winner] >= RU.win) d.matchOver = { at: now, winner };
   else if (RU.ot === 'draw' && played === reg && d.score.t === d.score.ct) d.matchOver = { at: now, winner: null, draw: true };
-  if (!d.matchOver) { if (halftimeNext(d)) r.half = true; r.nextAt = nextRoundAt(r); }   // (the HUD's countdown and its HALFTIME; a match's end has its own: matchOverMs)
+  if (d.matchOver) d.matchOver.nextAt = now + DEFUSE.matchOverMs;   // (b15 roundtiming: when the next match starts — every computer's countdown; a pause moves it on: arena-logic.js)
+  else { if (halftimeNext(d)) r.half = true; r.nextAt = nextRoundAt(r); }   // (the HUD's countdown and its HALFTIME)
 }
 
 // ── Bot takeover (CS2) ──────────────────────────────────────────────────────────────────────────────────────────────

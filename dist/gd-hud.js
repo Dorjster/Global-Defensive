@@ -293,12 +293,13 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   // The round timer, every frame (only its seconds are compared): CS2's .teamcounter_timer; planted: the bomb icon,
   // pulsing every 0.8 / 0.5 / 0.3 s (BombPlantedPulse__Slow / Medium / Fast — at the beep schedule's thirds).
   function timer(G) {
-    const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = hostNow();
+    const d = G.combat?.d, r = d?.round; if (!r || !tcOn) return; const now = Number.isFinite(d.paused?.at) ? d.paused.at : hostNow();   // (paused: every clock stands at the pause moment — the host moves each deadline on by the pause at resume; b15 roundtiming)
     // (round flow) between rounds: the countdown to the next round (r.nextAt: the host's round-end gap, plus the halftime
-    // pause before a side swap — then "HALFTIME" over it, r.half); no nextAt (an older host) or the match's end: 0:00.
+    // pause before a side swap — then "HALFTIME" over it, r.half); the match's end: the countdown to the next match
+    // (d.matchOver.nextAt, CS2's mp_match_restart_delay — b15 roundtiming); no nextAt (an older host): 0:00.
     // (b15 bombtick: a bomb still ticking after the round's end keeps the bomb icon until it goes off — liveBomb — then the countdown)
-    const lb = liveBomb(r), nx = !lb && r.phase === 'over' && Number.isFinite(r.nextAt) && !d.matchOver, half = nx && !!r.half;
-    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : lb ? lb.explodeAt - now : nx ? r.nextAt - now : 0;
+    const lb = liveBomb(r), mo = d.matchOver, nxAt = lb || r.phase !== 'over' ? NaN : mo ? mo.nextAt : r.nextAt, nx = Number.isFinite(nxAt), half = nx && !mo && !!r.half;
+    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : lb ? lb.explodeAt - now : nx ? nxAt - now : 0;
     const t = r.phase === 'warmup' ? -1 : Math.max(0, Math.ceil(clock / 1000)), cls = lb ? (t > 20 ? 'timer planted' : t > 10 ? 'timer planted m' : 'timer planted f') : r.phase === 'live' && t <= 10 ? 'timer red' : half ? 'timer next half' : nx ? 'timer next' : 'timer';
     if (cls !== timerCls) { timerCls = cls; els.timer.className = cls; timerS = -2; }
     if (t !== timerS) { timerS = t; els.timerB.textContent = t < 0 ? 'WARMUP' : (half ? 'HALFTIME\n' : '') + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }

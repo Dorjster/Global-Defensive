@@ -833,13 +833,15 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
   const msNow = () => g().combat?.ms || matchStats(g());
   const show = (html, cls, ms) => { const b = $('ar-banner'); if (b.className !== cls) b.className = cls; if (b.__v !== html || b.hidden) { b.__v = html; b.innerHTML = html; } if (b.hidden) b.hidden = false; bannerUntil = hostNow() + ms; };   // (the match-over banner is re-shown 5× a second: written once)
   function defuseHud() {
-    const d = D(), r = d.round, C = g().combat || {}, now = hostNow(); if (!r) return;   // (the round's clocks are the host's)
-    const clock = r.phase === 'freeze' ? r.freezeUntil - now : r.phase === 'live' ? r.endsAt - now : 0, t = Math.max(0, Math.ceil(clock / 1000));
-    const L = g().arena?.lobby, wl = r.phase === 'warmup' && L && !L.started ? Math.max(0, Math.ceil((L.until - now) / 1000)) : null;   // (warmup: its rounds have no clock — the lobby's countdown when there is one, never a frozen 0:00)
+    const d = D(), r = d.round, C = g().combat || {}, now = hostNow(), clk = Number.isFinite(d?.paused?.at) ? d.paused.at : now; if (!r) return;   // (the round's clocks are the host's)
+    // (b15 roundtiming: clk — paused, every clock shown stands at the pause moment; the host moves each deadline on at resume)
+    const clock = r.phase === 'freeze' ? r.freezeUntil - clk : r.phase === 'live' ? r.endsAt - clk : 0, t = Math.max(0, Math.ceil(clock / 1000));
+    const L = g().arena?.lobby, wl = r.phase === 'warmup' && L && !L.started ? Math.max(0, Math.ceil((L.until - clk) / 1000)) : null;   // (warmup: its rounds have no clock — the lobby's countdown when there is one, never a frozen 0:00)
     // (round flow) between rounds: the next round's countdown (r.nextAt, arena-defuse.js — the host's round-end gap, plus
     // mp_halftime_duration before a side swap) and HALFTIME (r.half); a host without nextAt: the old dash.
-    const nx = r.phase === 'over' && Number.isFinite(r.nextAt) && !d.matchOver ? Math.max(0, Math.ceil((r.nextAt - now) / 1000)) : null;
-    const mid = liveBomb(r) ? '<span style="color:#ff6060">💣</span>' : r.phase === 'over' ? (nx === null ? '<span>—</span>' : `<span>${r.half ? '<small>HALFTIME</small> ' : '<small>NEXT</small> '}${Math.floor(nx / 60)}:${String(nx % 60).padStart(2, '0')}</span>`) : r.phase === 'warmup' ? `<span><small>WARMUP</small>${wl !== null ? ' ' + Math.floor(wl / 60) + ':' + String(wl % 60).padStart(2, '0') : ''}</span>` : `<span>${r.phase === 'freeze' ? '<small>BUY</small> ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
+    // (b15 roundtiming) the match's end: the countdown to the next match (d.matchOver.nextAt, CS2's mp_match_restart_delay).
+    const nxAt = r.phase !== 'over' ? NaN : d.matchOver ? d.matchOver.nextAt : r.nextAt, nx = Number.isFinite(nxAt) ? Math.max(0, Math.ceil((nxAt - clk) / 1000)) : null;
+    const mid = liveBomb(r) ? '<span style="color:#ff6060">💣</span>' : r.phase === 'over' ? (nx === null ? '<span>—</span>' : `<span>${d.matchOver ? '<small>NEW MATCH</small> ' : r.half ? '<small>HALFTIME</small> ' : '<small>NEXT</small> '}${Math.floor(nx / 60)}:${String(nx % 60).padStart(2, '0')}</span>`) : r.phase === 'warmup' ? `<span><small>WARMUP</small>${wl !== null ? ' ' + Math.floor(wl / 60) + ':' + String(wl % 60).padStart(2, '0') : ''}</span>` : `<span>${r.phase === 'freeze' ? '<small>BUY</small> ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}</span>`;
     shown($('ar-top'), `<span class="t"><small>T</small> ${d.score.t}</span>${mid}<span class="ct">${d.score.ct} <small>CT</small></span>`);
     const tiles = team => names().filter(n => d.teams[key(n)] === team).map(n => `<i class="${isDownNow(n) ? 'dead' : ''}" title="${esc(n)}"></i>`).join('');
     shown($('ar-alive'), `<div class="t">${tiles('t')}</div><div class="ct">${tiles('ct')}</div>`);
@@ -854,7 +856,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     if (r.boom && r.boom.at !== boomSeen) { boomSeen = r.boom.at; c4Wave.start(r.boom); }   // (b15 bombtick: the blast when it comes — at the round's end (reason bomb) or later, a bomb still ticking after a T elimination win)
     (roundPanel ??= createRoundPanel($('ar-rp'))).update(d, C, msNow(), me());   // (CS2's win panel: shown at the round's end, gone at the next freeze; written only when it changes)
     gdRoundSounds(d, myTeam(), now);   // (CS2's round start radio for your team and the round-end music — win / loss / the MVP's anthem — once per round, on the host's round state and clock: gd-sounds.js)
-    if (d.matchOver) show(`MATCH OVER · ${!d.matchOver.winner ? 'DRAW' : d.matchOver.winner === 't' ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN'}<small>${d.score.t} – ${d.score.ct} · new match soon</small>`, 'over ' + (d.matchOver.winner || ''), 2000);   // (v53 HUD: 'over' — the one banner CS2's alert bar (gd-hud-alerts.js) leaves on screen)
+    if (d.matchOver) show(`MATCH OVER · ${!d.matchOver.winner ? 'DRAW' : d.matchOver.winner === 't' ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN'}<small>${d.score.t} – ${d.score.ct} · ${Number.isFinite(d.matchOver.nextAt) ? 'new match in ' + Math.max(0, Math.ceil((d.matchOver.nextAt - clk) / 1000)) + ' s' : 'new match soon'}</small>`, 'over ' + (d.matchOver.winner || ''), 2000);   // (v53 HUD: 'over' — the one banner CS2's alert bar (gd-hud-alerts.js) leaves on screen)
     if (now > bannerUntil) $('ar-banner').hidden = true;
     // (the plant / defuse bar: progBar, every frame — set here at 5 Hz it stepped ~6 % of a plant at a time)
     const feed = (C.feed || []).filter(f => now - f.at < 7000), fk = feed.map(f => f.at).join(), col = n => d.teams[key(n)] === 'ct' ? '#8fc4ff' : '#ffc36b';
