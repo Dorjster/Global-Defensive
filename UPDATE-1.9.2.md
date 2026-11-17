@@ -1,0 +1,108 @@
+# Global Defensive 1.9.2 (in progress)
+
+Created by **Darja**.
+
+1.9.2 brings Global Defensive closer to CS2, item by item from the CS2 parity list. This file grows with each stage.
+The game still reports version 1.9.1 until the release. Everyone in a LAN room needs 1.9.2: the network version is now
+`gd1-2`, so 1.9.1 players can't join a 1.9.2 room.
+
+## P0
+
+### The bomb after the round
+
+- The bomb no longer goes quiet when the last CT dies: it keeps ticking, beeping and showing on the HUD and radar after the round is won.
+- If it reaches zero before the next round starts, it explodes with its full blast. Anyone caught in it starts the next round dead and loses their gear.
+- A blast after the round ends gives no kill reward and does not change the round's result or anyone's money.
+- Pausing the match also pauses a bomb that is still ticking after the round.
+
+### Round and match timing
+
+- After the deciding round, the next match now starts after 25 s, as in CS2 (was 12 s). The round clock and the MATCH OVER banner count down to it.
+- The round end (7 s) and halftime (15 s more before a side swap) keep CS2's timing, and the clock now shows NEW MATCH, HALFTIME or NEXT over the countdown.
+- Pausing the match now also stops the countdown to the next match on every computer.
+
+### Economy and match rules
+
+- The team that loses the pistol round now gets $1,900, as in CS2; the same goes for the first loss of the second half and of each overtime half.
+- A win after a long losing streak now steps the loss bonus back, so the next loss pays $2,900 instead of $3,400.
+- When their bomb is defused, every Terrorist now gets CS2's +$600 bonus (it was $800).
+- Matches started from the start screen now go to MR3 overtime at 12–12 with $10,000 for everyone, instead of sudden death.
+- Spectators no longer collect loss-bonus money every round.
+- After you defuse, your gun fires 150 ms later, as in live CS2. You can still scope and keep your weapon raised while defusing.
+
+### Dropped items and leavers
+
+- A player who leaves or crashes mid-round now dies where they stood and drops their gun, grenade, Zeus and defuse kit, as in CS2.
+- Dropped weapons in Defuse no longer vanish after 60 seconds; they stay until the round ends, as in CS2.
+- Up to 48 items can lie on the ground in Defuse (was 24), so busy rounds no longer delete fresh death drops.
+- As in CS2, everything on the ground is still cleared at the start of each round.
+
+### Movement feel
+
+- Guns now speed you up as slowly as in CS2: the gun in your hand scales your acceleration. An AK used to reach full speed in 0.29 s; now it takes 0.445 s, the same as CS2. A scoped AWP takes 0.73 s instead of 0.09 s.
+- Other players on LAN are drawn at their real speed. A running player used to look up to 14 % faster than he was in short bursts.
+- Checked and already like CS2: field of view, mouse, eye height, walk, crouch, jump and stopping distances.
+
+
+| Weapon (max HU/s) | 0 → 95 % of max: 1.9.1 → 1.9.2 (CS2) | Stop from max, time / distance: 1.9.1 → 1.9.2 (CS2) | Counter-strafe to 34 %: 1.9.1 → 1.9.2 (CS2) |
+|---|---|---|---|
+| Knife (250) | 0.438 → 0.438 s (0.440) | 0.398 s / 36.9 HU → same (0.407 s / 36.7 HU) | 0.070 → 0.070 s (0.079) |
+| USP-S (240) | **0.383** → 0.438 s (0.442) | 0.391 s / 35.1 HU → same (0.399 / 35.0) | 0.070 → 0.070 s (0.079) |
+| AK-47 (215) | **0.289** → 0.445 s (0.444) | 0.375 s / 30.7 HU → same (0.380 / 30.6) | **0.063** → 0.070 s (0.079) |
+| M4A4 (225) | **0.320** → 0.445 s (0.444) | 0.383 s / 32.4 HU → same (0.388 / 32.3) | **0.063** → 0.070 s (0.079) |
+| AWP (200) | **0.250** → 0.445 s (0.454) | 0.359 s / 28.0 HU → same (0.366 / 28.0) | **0.063** → 0.070 s (0.079) |
+| AWP scoped (100) | **0.094** → 0.734 s (0.724) | 0.227 s / 10.3 HU → same (0.239 / 10.4) | **0.031** → 0.063 s (0.075) |
+| M249 (195) | **0.234** → 0.453 s (0.454) | 0.352 s / 27.1 HU → same (0.362 / 27.1) | **0.055** → 0.070 s (0.079) |
+
+| Other measurement | 1.9.1 | 1.9.2 | CS2 |
+|---|---|---|---|
+| Remote player drawn speed, peak over 100 ms (LAN, USP-S running at 240 HU/s) | **272.8 HU/s (114 %)** | 246.4 HU/s (103 %) | 240 (his own speed) |
+| The host's poses of him over 150 ms (sender clock) | n/a | 240.1 HU/s | 240 |
+| Walk, knife / AK | 130.0 / 111.8 | same | 130.0 / 111.8 |
+| Crouch, knife / AK | 85.0 / 73.1 | same | 85.0 / 73.1 |
+| Jump apex / air time | 57.00 HU / 0.758 s | same | 57.00 HU / 0.755 s |
+| Ladder climb | 200 HU/s | same | 200 (sv_ladder_scale_speed 0.78 unresolved) |
+| Eye height standing | 64.0626 HU | same | 64.0626 |
+| FOV 16:9 / 16:10 (Retina DPR 2) / 4:3 across | 106.26° / 100.39° / 90.00° | same | 106.26 / 100.39 / 90 |
+| Mouse | 1.25 × 0.022° per count, raw input | same | 1.25 × 0.022° |
+| Running knife jump: slowest after landing / back to 99 % | 137 HU/s / 0.57 s | same | not published (Jan 2026 jump) |
+
+All times on the game's clock agree with CS2's 64 Hz rule within one CS2 tick (15.6 ms). Stop distances agree within 2 %.
+GD's times come out about 8 ms earlier. That is sampling, not physics: GD samples every 7.8 ms and CS2 every 15.6 ms.
+
+### Silent walking
+
+- Walking with Shift is now completely silent for everyone: no stray footsteps on stairs, ramps or in water.
+- Walking down stairs or ramps no longer makes landing sounds for other players.
+- Pressing Shift while running goes quiet right away.
+- Climbing ladders and wading into water while walking are quiet.
+- Footstep, landing and ladder sounds now follow what each player is really doing, checked by the host.
+
+### Bots
+
+- Bots no longer step off a ledge into a spot they can't climb out of (one could get stuck in a pit on Inferno for the whole round).
+
+## Extras
+
+### Settings → Video → Colour
+
+- New Settings → Video → Colour: set Gamma, Contrast, Saturation and Colour temperature to your taste, with a live preview.
+- One-click looks: CS2 default, Vivid, Warm, Cool and Night-friendly, plus Reset.
+- Only the game world changes. HUD, radar and menus keep their colours, and your choice is saved on your computer and never sent to the room.
+- Free on every preset: the colour is part of the existing final pass, and the default picture is exactly as before.
+
+## Frame rate
+
+gd-perf-stress, 1470×956 at DPR 2, 40 s fight with 10 players, freeze 0, imported CS2 maps. Cells are fps / frames over 33 ms.
+The 1.9.2 runs are done once after all five stages (the owner's decision), so that row is still empty.
+
+| | Dust II | Mirage | Inferno | Nuke | Overpass | Ancient | Anubis | Cache |
+|---|---|---|---|---|---|---|---|---|
+| Low, 1.9.1 | 60 / 1 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 |
+| Medium, 1.9.1 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 | 60 / 0 |
+| Low, 1.9.2 | not run yet | | | | | | | |
+| Medium, 1.9.2 | not run yet | | | | | | | |
+
+## Not in this stage
+
+- Nuke vents (item 7) is built on its own branch but is not merged yet: its review's full test run had not finished.
