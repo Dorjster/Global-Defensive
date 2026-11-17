@@ -29,6 +29,7 @@ import { bombSelf, plantPose, PLANT_DONE_MS } from './gd-bomb-anim.js';
 import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b15: live CS2's 150 ms — a held trigger fires 150 ms after the defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
 import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
+import { modulesFor, refreshModules } from './gd-vm-modules.js';   // (ITEM 9: CS2's StatTrak counter and name tag on the first-person weapon)
 import { live } from './live-settings.js';
 // The view model's own field of view (vertical degrees; 0: the world's). v53 GUNS G1: in Global Defensive CS2's
 // viewmodel_fov preset (weapons-data VM_FOV, 4:3 horizontal → vertical: 60 → 46.8°) for every view, a CS2 set or our
@@ -105,7 +106,7 @@ export const sounds = { draw: (at, id) => { const w = weaponById(id); if (w?.kin
 const PIVOT = new THREE.Vector3(), pivR = new THREE.Quaternion(), pivE = new THREE.Euler(), pivA = new THREE.Vector3(), pivB = new THREE.Vector3();
 // Viewmodel lag: k (radians of lag per radian a second of turn), max (radians), K / D (the spring: stiffness, damping — critical).
 const SWAY = { k: .012, max: .035, K: 90, D: 2 * Math.sqrt(90) };
-export function createWeapons({ scene, camera, effects, arsenal, targets, report, canFire, onShot = () => {}, skinOf = () => null, blind = () => 0, aim = () => ({ pitch: 0, yaw: 0 }), boxes = () => [], move = () => ({ speed: 0, max: 1, onGround: true, landedAgo: 9 }), throwNade = () => {}, moveSpeed = () => 0, host = () => null, autoRescope = () => true, planting = () => false, practiceAmmo = () => false, practiceMag = () => false /* (v53 S2: GD practice, sv_infinite_ammo 1 — the magazine never empties) */, zeusCharge = () => 1 /* (v53 ZEUS: your Zeus's recharge 0…1 from the host's loadout.zeusReady and clock — lab.js; 1 full) */, reserveMode = () => undefined /* (v53 RESERVE: GD's host reserve model, 'bullets' | 'mags'; else the default) */, team = () => null, knifeSkin = () => null, skinRev = () => 0, glovesOf = () => null, tied = () => false /* (b14 defuse: your E held at the bomb before the host's defuse is yours — lab.js handsTied) */ }) {
+export function createWeapons({ scene, camera, effects, arsenal, targets, report, canFire, onShot = () => {}, skinOf = () => null, blind = () => 0, aim = () => ({ pitch: 0, yaw: 0 }), boxes = () => [], move = () => ({ speed: 0, max: 1, onGround: true, landedAgo: 9 }), throwNade = () => {}, moveSpeed = () => 0, host = () => null, autoRescope = () => true, planting = () => false, practiceAmmo = () => false, practiceMag = () => false /* (v53 S2: GD practice, sv_infinite_ammo 1 — the magazine never empties) */, zeusCharge = () => 1 /* (v53 ZEUS: your Zeus's recharge 0…1 from the host's loadout.zeusReady and clock — lab.js; 1 full) */, reserveMode = () => undefined /* (v53 RESERVE: GD's host reserve model, 'bullets' | 'mags'; else the default) */, team = () => null, knifeSkin = () => null, skinRev = () => 0, glovesOf = () => null, tied = () => false, skinMine = () => true /* (ITEM 9: the weapon in hand is your own — its StatTrak counts, else ERROR!: lab.js, skins.js skinOwner) */ /* (b14 defuse: your E held at the bomb before the host's defuse is yours — lab.js handsTied) */ }) {
   let current = null, view = null, lastShot = 0, kick = 0, heldLeft = false, reloadUntil = 0, reloadId = null, lastDry = 0;
   // Shot and reload numbers start somewhere random each session, so a host that saw an older session re-syncs.
   let shots = 1e6 + Math.floor(Math.random() * 4e8), reloads = 1000 + Math.floor(Math.random() * 1e6);
@@ -151,7 +152,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   const left = id => (ammo.get(id) || fullAmmo(id, reserveMode()) || [0, 0]);
   const reloading = () => now() < reloadUntil;
   loadSounds();
-  let skinSeen = null, skinAt = 0; let fp = null, swayYaw = null, swayPitch = 0, swX = 0, swY = 0, swVx = 0, swVy = 0;   // (viewmodel lag: the last look, the lag and its rate)
+  let skinSeen = null, skinAt = 0, vmMods = null; let fp = null, swayYaw = null, swayPitch = 0, swX = 0, swY = 0, swVx = 0, swVy = 0;   // (viewmodel lag: the last look, the lag and its rate)
   // CS2's own clip sounds (fp-sounds.js) for what you hold: the clip playing (draw, reload, inspect, a swing, a pin,
   // a throw, a bolt) and its set ('ak', 'butterfly'…); without them the old sounds play.
   const clipSnd = createClipChannel(); let fpSet = null, chanKind = '';
@@ -198,11 +199,11 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   function setView(id, draw = false) {
     if (view) { view.removeFromParent(); view = null; } if (plainM) { unskinObject(plainM); plainM = null; }
     if (draw && id) { drawAt = now(); drawMs = DRAW_MS[id]; }
-    fp = null; clipSnd.stop(); chanKind = ''; fpSet = null; pendingInspect = false; if (!id) return; if (id === 'knife') knifeSeen = knifeSkin();   // (b6, D6: the knife shown now — update would else swap it again on the next frame without its draw)
+    fp = null; vmMods = null; clipSnd.stop(); chanKind = ''; fpSet = null; pendingInspect = false; if (!id) return; if (id === 'knife') knifeSeen = knifeSkin();   // (b6, D6: the knife shown now — update would else swap it again on the next frame without its draw)
     const want = knifeFor(id, team(), knifeSkin(), true); wantFP(want); const kf = want !== id && want !== knifeFor(id, team()) && !hasFP(want) ? knifeFor(id, team()) : want, f = fpFor(id, kf);
     const dn = draw && f?.drawPick ? f.drawPick() : 'draw';   // (v53 KNIVES final: the Skeleton's / Nomad's rare draw 1 in 9 — fp-view.js drawPick; its sounds at its own length)
     promoteFP(carriedSets(kf)); fpSet = kf; if (draw && !clipStart(dn, dn === 'draw' ? DRAW_MS[id] : 0)) sounds.draw(null, id);   // (CS2's draw: its own sounds at its own moments)
-    skinRevSeen = skinRev(); skinAt = now(); if (f?.weaponMats) { skinSeen = skinOf(id); applySkin(f.weaponMats, skinSeen, ownTint(kf)); }   /* (your skin on it: skins.js, skin-render.js) */
+    skinRevSeen = skinRev(); skinAt = now(); if (f?.weaponMats) { skinSeen = skinOf(id); applySkin(f.weaponMats, skinSeen, ownTint(kf)); vmMods = modulesFor(f, live.vmTier); refreshModules(vmMods, skinSeen, skinMine(id)); }   /* (ITEM 9: the StatTrak module and name plate at CS2's attachments — gd-vm-modules.js; before onTop below, so they draw with the arms) */   /* (your skin on it: skins.js, skin-render.js) */
     /* (a chosen knife: the side's default until its own CS2 set is in) */ if (f) { fp = f; view = new THREE.Group(); view.userData.base = [0, 0, 0]; view.add(f.root); glovesSeen = glovesOf(); gloveVSeen = gloveVersion(); f.hold(id, { draw, drawMs: DRAW_MS[id], model: kf, team: team(), gloves: glovesSeen, drawClip: dn }); onTop(view); sideView(view); if (!camera.parent) scene.add(camera); return; }
     const [x, y, z, sc] = VIEW[id] || VIEW.pistol; const m = weaponModel(knifeFor(id, team()), sc); for (const [ax, r] of VIEW_ROT[id] || VIEW_ROT[weaponById(id)?.model] || []) m.rotateOnWorldAxis(AXES[ax], r);
     skinSeen = skinOf(id); plainM = m; if (skinSeen) skinObject(m, skinSeen);   // (your skin on the plain view too: shared painted copies, released when it goes)
@@ -435,7 +436,11 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // (v53 INSPECT) CS2's: F re-pressed starts it over with a new roll of its variants; a press CS2 ignores (a
     // WPN_BLOCK_INSPECT window, a clip that may not be cut) leaves the inspect playing as it was — before, it laid the
     // procedural tilt over the clip and cut its sounds 2.4 s later. A CS2 set with its windows may inspect while drawing.
-    inspect(src = 'F') { return inspectPress(src); },   // (b6: src 'F' the key, 'R' a full-magazine R — reload)
+    inspect(src = 'F') { return inspectPress(src); },
+    // (ITEM 9) E (use) and G (drop) end an inspect at once, as the owner's CS2 list says (fire, scope, reload, switch, drop,
+    // use); moving, crouching and jumping never do. The arms go back to idle with the item's own end blend.
+    cancelInspect() { if (!inspecting && !pendingInspect) return false; if (inspecting?.clip) fp?.cancelInspect?.({ exit: true }); else fp?.cancelPending?.(); inspecting = null; pendingInspect = false; loopSnd.stop(); fp?.twirl?.(0); return true; },
+    get vmModules() { return vmMods; },   // (tests: the StatTrak / name tag on the weapon in hand)   // (b6: src 'F' the key, 'R' a full-magazine R — reload)
     // F held / let go (lab.js keydown / keyup, blur): CS2 loops a held inspect (fp-view.js inspectHold).
     inspectHeld(on) { inspectKey = !!on; fp?.inspectHold?.(inspectKey); },   // (v53 KNIVES: the inspect CS2 picked — lookat02's own sounds)   // (clip: the arms' own inspect animation plays)
     get bombAct() { return defusing ? 'defuse' : wasPlanting ? 'plant' : null; }, get viewShown() { return !!view && view.visible !== false; },   /* (b5 anim: your plant / defuse as your own third-person body shows it — lab.js thirdPerson state act; tests) */ get inspecting() { return !!inspecting; },
@@ -481,7 +486,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       { const k = Math.exp(-dt * RECOIL.kickBack); shake.pitch *= k; shake.yaw *= k; }
       clipSnd.step(aNow); loopSnd.step(aNow); if (chanKind.startsWith('inspect') && !inspecting) { clipSnd.stop(); chanKind = ''; } if (!inspecting) loopSnd.stop();   // (v53 INSPECT: inspect2 / inspect3 / inspectdraw's sounds end with it too — only 'inspect' did)
       if (fp?.setGloves && fp.root.parent === view) { const gl = glovesOf(), gv = gloveVersion(); if (gl !== glovesSeen || gv !== gloveVSeen) { glovesSeen = gl; gloveVSeen = gv; fp.setGloves(gl, team()); } }   // (your gloves: a pick (the record's identity changes only then) or glove files arriving — two comparisons a frame otherwise)
-      if (current && (fp?.weaponMats || plainM)) { const r = skinRev(); if (r !== skinRevSeen || now() - skinAt > 1000) { skinRevSeen = r; skinAt = now(); const sk = skinOf(current.id); if (sk !== skinSeen) { skinSeen = sk; if (fp?.weaponMats) applySkin(fp.weaponMats, sk, ownTint(fpSet)); else skinObject(plainM, sk); } } }   // (the room's skins changed (srev): re-applied at once; else a 1 s look — records keep their identity between changes)   // (an inspect broken off by any action: quiet)
+      if (current && (fp?.weaponMats || plainM)) { const r = skinRev(); if (r !== skinRevSeen || now() - skinAt > 1000) { skinRevSeen = r; skinAt = now(); const sk = skinOf(current.id); if (sk !== skinSeen) { skinSeen = sk; if (fp?.weaponMats) applySkin(fp.weaponMats, sk, ownTint(fpSet)); else skinObject(plainM, sk); } refreshModules(vmMods, sk, skinMine(current.id)); }   /* (ITEM 9: a kill counted, a name tag or StatTrak changed, the owner changed — repainted only then) */ }   // (the room's skins changed (srev): re-applied at once; else a 1 s look — records keep their identity between changes)   // (an inspect broken off by any action: quiet)
       if (!current) { punch.pitch = punch.yaw = 0; A.t = now(); return; }
       if (reloadId && current.id !== reloadId) { catchUp(now()); stopReload(); }   // switched away: before the magazine is seated nothing changed
       if (shell && reloadId) seatShells(now());
