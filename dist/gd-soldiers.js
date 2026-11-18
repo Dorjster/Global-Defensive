@@ -40,6 +40,7 @@ export function makeSoldier(p, team) {
       if (!s.dead && fall < .05 && P && s.act !== 'plant' && s.act !== 'defuse' && flinchOf(p?.name, FL, a.g)) { flinchTurn(P.torso, FL, FT, 1, 1); flinchTurn(P.head, FL, FH); } },   // (2d: after the avatar's pose — it sets the torso and head afresh each update, so nothing builds up; the head is the torso's child: its own share on top)
     setWeapon(id, knife = null) { const w = id ? weaponById(id) : null; a.setWeapon(knifeFor(id || 'cannon', team, knife), w?.kind === 'knife' ? KNIFE_HOLD : w?.kind === 'pistol' ? PISTOL_HOLD : null); },   // (knife: the one this player chose, drawn when its model is in; the hold: CS2's convention, below)
     setSkin(sk) { a.setSkin(sk); },
+    setWeaponMode(wm) { a.setWeaponMode?.(wm); },   // (1.9.2 stage 2 gap fix: the silencer on / off — avatar.js)
     get ragdoll() { return rag; },   // (its rig: the tests)
     get torso() { return P?.torso || null; },   // (v53 C4: the bomb carried on the back hangs here — gd-c4-back.js)
     dispose() { stopRagdoll(rag); a.dispose(); },

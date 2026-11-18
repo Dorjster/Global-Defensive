@@ -9,6 +9,7 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { decodeJpeg, anisotropy } from './texture-quality.js';
 import { prepareModel, prepareLike } from './skin-render.js';
 import { KNIFE_SKIN_IDS, knifeTitle } from './gd-knives.js';   // (v53 KNIVES)
+import { isSilencerGun } from './gd-weapon-modes.js';   // (1.9.2 stage 2 gap fix: the USP-S / M4A1-S silencer on or off in other players' hands and on the floor)
 
 // Surface textures, drawn once at start (256 px, a few KB of GPU memory each): brushed steel, blued metal with
 // wear on the edges, stippled polymer, walnut grain. Each also drives roughness, so light catches the grain.
@@ -271,6 +272,7 @@ async function loadReal(id, src = { file: n => REAL_DIR + n, fit: REAL_FIT[id] |
     const [map, normalMap, orm] = await Promise.all([tex(pt.name, 'base', true), tex(pt.name, 'normal'), tex(pt.name, 'orm')]);
     const glass = id === 'molotov' && pt.name === 'bottle', mat = new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: orm, metalnessMap: orm, metalness: orm ? 1 : fit.vmdl ? .3 : 0, roughness: orm ? 1 : fit.vmdl ? .5 : 1,   /* (b6 ITEMS: CS2's own file with no ORM picture — world_missing.py's: the first-person set's own material values, build_set.py cs2_weapon, so the gun on the floor has the sheen of the one in your hands) */ transparent: glass, opacity: glass ? .55 : 1, envMapIntensity: .9 });
     mat.userData.shared = true; geo.userData.shared = true; const m = new THREE.Mesh(geo, mat); m.castShadow = true; inner.add(m);
+    if (SILENCER_SPLIT[id] && head.parts.length === 1) { const sp = splitSilencer(geo, SILENCER_SPLIT[id]); if (sp) { m.geometry = sp.body; const sm = new THREE.Mesh(sp.sil, mat); sm.name = 'gd_silencer'; sm.castShadow = true; inner.add(sm); } }   // (1.9.2 stage 2 gap fix: CS2's silencer its own mesh, hidden when it is off — SILENCER_SPLIT)
     // The default knives' blade mask (CS2's star knives carry theirs in vertex colours; these files none, so a skin
     // painted their handles wherever the texture was grey — 29 % of the CT's, 54 % of the T's): the files stand blade
     // up, so the blade is everything 1 cm past the guard (fit.at). Read only by a skin (skin-render.js skinMask).
@@ -314,7 +316,7 @@ async function loadQ(id) {
 // Parts added to a gun: suppressor at the muzzle, scope on top, a box magazine under (game units, the gun's frame).
 function decorate(g, V, mz, len, top, bottom) {
   const cyl = (r, l) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 18).rotateX(Math.PI / 2), decoMat); m.geometry.userData.shared = true; return m; };
-  if (V.suppressor) { const [l, r] = V.suppressor, c = cyl(r, l); c.position.copy(mz).add(new THREE.Vector3(0, 0, -l / 2 + .02)); g.add(c); }
+  if (V.suppressor) { const [l, r] = V.suppressor, c = cyl(r, l); c.position.copy(mz).add(new THREE.Vector3(0, 0, -l / 2 + .02)); c.name = 'gd_silencer'; g.add(c); }   /* (named: a stand-in USP-S / M4A1-S hides it too when the silencer is off — gunMode) */
   if (V.scope) { const t = cyl(.08, len * .26); t.position.set(0, top + .1, mz.z + len * .55); g.add(t); for (const dz of [-.12, .12]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.05, .12, .05), decoMat); m.geometry.userData.shared = true; m.position.set(0, top + .02, mz.z + len * .55 + dz); g.add(m); } }
   if (V.handle) { const h = new THREE.Mesh(new THREE.BoxGeometry(.05, .1, len * .55), decoMat); h.geometry.userData.shared = true; h.position.set(0, top + .07, mz.z + len * .55); g.add(h); for (const dz of [-len * .24, len * .24]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.05, .08, .06), decoMat); m.geometry.userData.shared = true; m.position.set(0, top + .02, mz.z + len * .55 + dz); g.add(m); } }   // FAMAS carry handle
   if (V.rail) { const r = new THREE.Mesh(new THREE.BoxGeometry(.06, .03, len * .5), decoMat); r.geometry.userData.shared = true; r.position.set(0, top + .015, mz.z + len * .5); g.add(r); }
@@ -390,6 +392,41 @@ export function registerModel(id, g) { prepareModel(g, { model: id, uv: 'cs2', t
 // P2000, Dual Berettas, R8, Zeus, MAG-7, Sawed-Off, SCAR-20, G3SG1; world_missing.py's Galil, SG 553, SSG 08, MAC-10, UMP-45,
 // P90, MP5-SD, XM1014, Nova, M249) carries CS2's HD UV0, V flipped as the zips' are: CS2's finish fits it as in your
 // hands (it drew the finish's built-in stand-in on the floor and in other hands). Known by the manifest's 'from'.
+// 1.9.2 stage 2 gap fix (ITEM 10): CS2's USP-S and M4A1-S world models are one mesh, the silencer weighted to its own
+// 'silencer' bone (weapons/models/usp_silencer/weapon_pist_usp_silencer.vmdl, …/m4a1_silencer/weapon_rif_m4a1_silencer.vmdl,
+// body_hd) — the part CS2 hides when the silencer is off. The imported models (the zips' and world_bin.py's are CS2's
+// body_hd, same frame) carry no bones, so the silencer's triangles are found again by a rule tools/cs2-fp/silencer_split.mjs
+// reads from CS2's own export: a triangle whose centre lies in `box` (file cm) and whose UV centre is not one of the
+// 128 x 128 `keep` cells (cells other triangles in that box use; none holds both) [CS2-derived]. On CS2's mesh the rule
+// is exact; on the owner's imported files it takes 2648 of 18918 (USP-S: all agree) and 2118 of 45376 (M4A1-S: 4 differ,
+// 150 ambiguous double faces). n: CS2's own count — a model the rule does not fit (off by more than 3 %) is left whole.
+export const SILENCER_SPLIT = {
+  usps: { n: 2648, box: [[-2.04,8.22,-46.45],[2.13,12.24,-25.46]], keep: [11580,11581,11582,11583,11584,11585,11586,11587,11588,11589,11590,11591,11592,11593,11708,11709,11710,11711,11712,11713,11714,11715,11716,11717,11718,11719,11720,11721,11836,11837,11838,11839,11840,11841,11842,11843,11844,11845,11846,11847,11848,11849,11964,11965,11966,11967,11968,11969,11970,11971,11972,11973,11974,11975,11976,11977,12092,12093,12094,12095,12096,12097,12098,12099,12100,12101,12102,12103,12104,12105,12220,12221,12222,12223,12224,12225,12226,12227,12228,12229,12230,12231,12232,12233] },
+  m4s: { n: 2116, box: [[-2.13,9.67,-83.66],[2.18,14.14,-63.39]], keep: [4261,4262,4263,4264,4265,4266,4267,4268,4269,4270,4271,4272,4273,4274,4275,4276,4277,4278,4279,4280,4281,4282,4283,4284,4285,4286,4556,4560,4562,4565,4684,4685,4686,4688,4689,4690,4691,4693,4887,4888,4889,4890,4891,4892,4893,4894,4895,4896,5016,5018,5020,5021,5022,5023,5024,5148,5149,5150,5151,5152,5272,5273,5274,5276,5277,5278,5279,5280,5400,5401,5402,5403,5404,5405,5406,5407,5408,5528,5529,5530,5532,5533,5534,5535,5536,5660,5661,5662,5663,5664,5784,5785,5786,5788,5789,5790,5791,5792,5912,5913,5914,5915,5916,5917,5918,5919,5920,6040,6041,6042,6043,6044,6045,6046,6047,6048,6172,6173,6174,6175,6176,6296,6298,6300,6301,6302,6303,6304,6423,6424,6425,6426,6427,6428,6429,6430,6431,6432,7246,7247,7502,7503,7758,7759,9308,9310,9311,9436,9438,9439,9469,9470,9564,9566,9567,9692,9694,9695,9725,9726,9981,9982,11678,11679,11806,11807,12560,12561,12562,12689,13051,13177,13178,13179,13180,13181,13304,13305,13309,13412,13413,13432,13437,13540,13541,13560,13561,13565,13590,13591,13689,13690,13692,13693,13718,13819,13846,13945,13946,13947,13948,13974,14072,14073,14076,14077,14102,14200,14201,14205,14328,14329,14332,14333,14456,14457,14458,14459,14460,14461,14561,14562,14585,14586,14587,14588,14688,14689,14690,14777,14896,14898,14900,14901,14902,14903,14905,14910,14911,14912,15038,15040,15133,15134,15135,15261,15262,15263,15725,15728,15730,15733,15853,15854,15856,15857,15858,15860,15861] },
+};
+const SIL_GRID = 128, SIL_KEEP = new WeakMap();
+// Splits an unindexed model part into { body, sil, n, front } (front: the bare barrel's end, file cm — the muzzle with the
+// silencer off), or null when the rule does not fit this model.
+export function splitSilencer(geo, S) {
+  const P = geo.attributes.position?.array, N = geo.attributes.normal?.array, U = geo.attributes.uv?.array; if (!P || !U || geo.index) return null;
+  let keep = SIL_KEEP.get(S); if (!keep) SIL_KEEP.set(S, keep = new Set(S.keep));
+  const [lo, hi] = S.box, T = P.length / 9, isSil = new Uint8Array(T); let n = 0;
+  for (let t = 0; t < T; t++) { const o = t * 9, x = (P[o] + P[o + 3] + P[o + 6]) / 3, y = (P[o + 1] + P[o + 4] + P[o + 7]) / 3, z = (P[o + 2] + P[o + 5] + P[o + 8]) / 3; if (x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || z < lo[2] || z > hi[2]) continue;
+    const q = t * 6, u = (U[q] + U[q + 2] + U[q + 4]) / 3, v = (U[q + 1] + U[q + 3] + U[q + 5]) / 3, c = Math.min(SIL_GRID - 1, Math.max(0, Math.floor(v * SIL_GRID))) * SIL_GRID + Math.min(SIL_GRID - 1, Math.max(0, Math.floor(u * SIL_GRID)));
+    if (!keep.has(c)) { isSil[t] = 1; n++; } }
+  if (!n || Math.abs(n - S.n) > S.n * .03) return null;
+  const part = (want, cnt) => { const p = new Float32Array(cnt * 9), nn = N ? new Float32Array(cnt * 9) : null, uu = new Float32Array(cnt * 6); let k = 0; for (let t = 0; t < T; t++) { if (isSil[t] !== want) continue; p.set(P.subarray(t * 9, t * 9 + 9), k * 9); if (nn) nn.set(N.subarray(t * 9, t * 9 + 9), k * 9); uu.set(U.subarray(t * 6, t * 6 + 6), k * 6); k++; }
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(p, 3)); if (nn) gg.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uu, 2)); gg.userData.shared = true; return gg; };
+  const body = part(0, T - n), sil = part(1, n), bp = body.attributes.position.array; let zMin = Infinity; for (let i = 2; i < bp.length; i += 3) if (bp[i] < zMin) zMin = bp[i];
+  let fx = 0, fy = 0, fn = 0; for (let i = 0; i < bp.length; i += 3) if (bp[i + 2] < zMin + 1) { fx += bp[i]; fy += bp[i + 1]; fn++; }
+  return { body, sil, n, front: [fx / fn, fy / fn, zMin] };
+}
+// The silencer shown or hidden on a model weaponModel made (other players' guns: cs2-agents / avatar setWeaponMode; a
+// gun on the floor: arena-ui) — wm, the gun's mode as the host has it (gd-weapon-modes: 1 on, 0 off). false: nothing to hide.
+const SIL_PARTS = new WeakMap();
+export function gunMode(root, id, wm) { const l = root && SIL_PARTS.get(root); if (!l || !isSilencerGun(id)) return false; const on = wm !== 0; for (const m of l) m.visible = on; return true; }
+export const silencerParts = root => SIL_PARTS.get(root) || null;
+const withSil = (id, g) => { if (isSilencerGun(id)) { const l = []; g.traverse(o => { if (o.name === 'gd_silencer') l.push(o); }); if (l.length) SIL_PARTS.set(g, l); } return g; };
 const CS2_VMDL = new Set(); export const isVmdl = entry => /^CS2:/.test(entry?.from || '');
 export const worldUv = id => fromFile.has(id) && (CS2_UV.has(id) || CS2_VMDL.has(id)) ? 'cs2flip' : null;
 const CS2_UV = new Set(['ak', 'm4', 'm4s', 'sniper', 'deagle', 'usps', 'famas', 'mp7', 'mp9', 'bizon', 'cz75', 'fiveseven', 'p250', 'negev']), NO_SKIN = new Set(['he', 'flash', 'smoke', 'molotov', 'decoy', 'incendiary', 'c4', 'kit']);
@@ -439,7 +476,7 @@ function variantModel(id, scale) {
   if (V.tint) g.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => tintMaterial(m, V.tint, V.chrome)) : tintMaterial(o.material, V.tint, V.chrome); });   // (a variant of a variant: parts with several materials)
   const mz = new THREE.Vector3(...(MUZZLE[V.base] || [0, 0, -1])), box = new THREE.Box3().setFromObject(src), len = box.max.z - box.min.z;
   const cyl = (r, l) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 18).rotateX(Math.PI / 2), decoMat);
-  if (V.suppressor) { const [l, r] = V.suppressor, c = cyl(r, l); c.position.copy(mz).add(new THREE.Vector3(0, 0, -l / 2 + .02)); g.add(c); }
+  if (V.suppressor) { const [l, r] = V.suppressor, c = cyl(r, l); c.position.copy(mz).add(new THREE.Vector3(0, 0, -l / 2 + .02)); c.name = 'gd_silencer'; g.add(c); }   /* (named: a stand-in USP-S / M4A1-S hides it too when the silencer is off — gunMode) */
   if (V.scope) { const t = cyl(.075, len * .32); t.position.set(mz.x, box.max.y + .07, mz.z + len * .62); g.add(t); for (const dz of [-.12, .12]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.05, .1, .05), decoMat); m.position.set(mz.x, box.max.y + .01, mz.z + len * .62 + dz); g.add(m); } }
   if (V.handle) { const h = new THREE.Mesh(new THREE.BoxGeometry(.05, .1, len * .55), decoMat); h.geometry.userData.shared = true; h.position.set(0, top + .07, mz.z + len * .55); g.add(h); for (const dz of [-len * .24, len * .24]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.05, .08, .06), decoMat); m.geometry.userData.shared = true; m.position.set(0, top + .02, mz.z + len * .55 + dz); g.add(m); } }   // FAMAS carry handle
   if (V.rail) { const r = new THREE.Mesh(new THREE.BoxGeometry(.06, .03, len * .5), decoMat); r.geometry.userData.shared = true; r.position.set(0, top + .015, mz.z + len * .5); g.add(r); }
@@ -452,8 +489,8 @@ function variantModel(id, scale) {
   const wrap = new THREE.Group(); g.scale.multiplyScalar(s); wrap.add(g); wrap.userData.muzzle = mz.clone().multiplyScalar(s).add(new THREE.Vector3(0, 0, V.suppressor ? -V.suppressor[0] * s : 0)).toArray(); wrap.scale.setScalar(scale); return wrap;
 }
 export function weaponModel(id, scale = 1) {
-  if (real.has(id)) { const g = real.get(id).clone(); g.scale.setScalar(scale); return g; }
-  if (VARIANTS[id] && real.has(VARIANTS[id].base)) { const v = variantModel(id, scale); if (v) { if (!MUZZLE_SET.has(id)) { MUZZLE[id] = v.userData.muzzle; MUZZLE_SET.add(id); } return v; } }
+  if (real.has(id)) { const g = real.get(id).clone(); g.scale.setScalar(scale); return withSil(id, g); }
+  if (VARIANTS[id] && real.has(VARIANTS[id].base)) { const v = variantModel(id, scale); if (v) { if (!MUZZLE_SET.has(id)) { MUZZLE[id] = v.userData.muzzle; MUZZLE_SET.add(id); } return withSil(id, v); } }
   if (['he', 'flash', 'smoke', 'decoy', 'molotov', 'incendiary'].includes(id)) { if (!cache.has(id)) { const t = new THREE.Group(); t.add(new THREE.Mesh(new THREE.SphereGeometry(.28, 12, 10), M.black)); t.traverse(o => { if (o.geometry) o.geometry.userData.shared = true; }); cache.set(id, t); } const g = cache.get(id).clone(); g.scale.setScalar(scale); return g; }   // until the real grenade models are in
   if (id === 'kit') { if (!cache.has(id)) { const t = new THREE.Group(), pouch = new THREE.Mesh(new THREE.BoxGeometry(10 * CM, 4 * CM, 24 * CM), M.tan), clip = new THREE.Mesh(new THREE.BoxGeometry(10.6 * CM, 4.4 * CM, 3 * CM), M.black); pouch.position.y = 2 * CM; clip.position.set(0, 2 * CM, -6 * CM); t.add(pouch, clip); t.traverse(o => { if (o.geometry) o.geometry.userData.shared = true; }); cache.set(id, t); } const g = cache.get(id).clone(); g.scale.setScalar(scale); return g; }   // (b11 KIT: the defuse kit without CS2's model imported — a plain pouch of its size, 24 × 10 × 4 cm; two boxes)
   if (id === 'cannon' || !['pistol', 'deagle', 'smg', 'shotgun', 'ak', 'm4', 'sniper', 'lmg', 'knife', 'karambit'].includes(id)) return pistolModel(scale);

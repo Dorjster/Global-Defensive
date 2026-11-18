@@ -1120,6 +1120,16 @@ Recover = spray index wind-down in bullets per second [GD].
   on its clock and sends its own mode back to everyone (pose shot.wm, combat.wm). Hits are traced in the host's mode (4.10).
   The mode stays with the gun: dropped, it lies with it; picked up, the new holder has it; a bought gun and the pistol after a death
   start in the default mode. (combat-logic.js · poseMode, shotMode, weaponMode; arena-logic.js · dropFrom, pickup, buy; lan/room.mjs · /api/pose)
+- What others see of a silencer (1.9.2 stage 2): another player's USP-S / M4A1-S, and one lying on the floor, is drawn without its silencer
+  when the host has it off, with it when on (the pose's shot.wm; a dropped gun's ground item wm). CS2's world model weights the silencer to its own
+  'silencer' bone, the part CS2 hides; GD's imported model has no bones, so the same triangles are split off at load by a rule read from CS2's model
+  (a box and the UV cells of the gun's body there: 2648 of 18918 triangles on the USP-S, 2116 of 45372 on the M4A1-S) [CS2-derived: tools/cs2-fp/silencer_split.mjs].
+  A model the rule does not fit is drawn whole, as before. The stand-in models' silencer cylinders hide the same way.
+  The HUD's weapon slot, the kill feed and the death panel show CS2's usp_silencer_off / m4a1_silencer_off icons for a gun whose silencer is off
+  (the slot: the host's mode; the feed and the death panel: the mode of the killing shot, stamped by the host as wm 0) [CS2: panorama/images/icons/equipment;
+  CS2's player_death names that weapon usp_silencer_off / m4a1_silencer_off]. An older icon import without them shows the gun's own icon.
+  (weapon-models.js · SILENCER_SPLIT, splitSilencer, gunMode; cs2-agents.js / avatar.js · setWeaponMode; multiplayer.js; arena-ui.js · ground, kfGun;
+  gd-hud.js · slotIcon; combat-logic.js · feed / down wm; tools/import-cs2-killfeed.mjs · usps_off, m4s_off)
 - Dual Berettas: one 30-round magazine, one 120 ms cadence; the "dual" flag does nothing. (weapons-data.js · WEAPONS elite)
 - R8 primary: holding the trigger pulls the hammer; the shot leaves 234 ms after the press [CS:GO code value]. Letting go earlier fires nothing.
   Cycle 500 ms; a held trigger keeps cocking and firing. (weapons-data.js · REVOLVER.prepMs)
@@ -2225,7 +2235,8 @@ Damage at distance (no armor / kevlar):
 - Weapon modes (1.9.2): the 3-round burst count, "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB];
   the silencer switch's fire lock ends at the clip's WPN_SILENCER_* event [GD reading]; the first-person sets carry no attach / detach clip,
   so the gun dips while the silencer is screwed on or off and the silencer appears or vanishes on the gun at the mode change [GD].
-  Others still see the silencer on a third-person USP-S / M4A1-S (the world models are one mesh), and the HUD keeps the silencer-on icon.
+  Other players' and dropped guns hide CS2's silencer triangles (split from the bone-less imported model by a CS2-derived rule; on the owner's M4A1-S file 4 of
+  45376 triangles differ from CS2's bone weights). The silencer pops on or off at the host's mode change; CS2's third-person attach / detach clip is not played. [GD]
   CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.

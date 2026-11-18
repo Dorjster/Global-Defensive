@@ -43,12 +43,14 @@ try {
   check('no shot during the detach', await D.evaluate(s => __infra.lab.pistol.shots === s, s0));
   await D.waitForTimeout(2600);
   check('the host\'s mode reaches Bob: combat.wm.darja.m4s 0 and Darja\'s pose shot.wm 0', await B.evaluate(() => { const g = __infra.lab.world.operations.game, d = (__infra.lab.lan.players || []).find(p => /darja/i.test(p.name)); return g.combat?.wm?.darja?.m4s === 0 && d?.pose?.shot?.wm === 0; }));
+  { const silSeen = () => B.evaluate(() => { const m = [...(__infra.lab.lan.models?.values?.() || [])].find(x => /darja/i.test(x.name || '')), g = m?.cs?.gunModel; if (!g) return 'no third-person gun'; let s = null; g.traverse(o => { if (o.name === 'gd_silencer') s = o; }); return s ? (s.visible ? 'on' : 'off') + ' wm ' + m.cs.weaponMode : 'no silencer mesh'; }); /* (stage 2 gap fix: weapon-models.js SILENCER_SPLIT, cs2-agents setWeaponMode) */ const v = await silSeen(); check('Bob sees Darja\'s M4A1-S without its silencer (third person: CS2\'s silencer triangles hidden)', v === 'off wm 0', v); }
   t0 = await bnow(); await D.evaluate(() => { const P = __infra.lab.pistol; P.button(0, true); P.button(0, false); }); await D.waitForTimeout(800);
   check('her shot with the silencer off: Bob hears CS2\'s Weapon_M4A1.Single (gun.m4s_off.fire), not the silenced one', await heard(/^gun\.m4s_off\.fire$/, t0) >= 1 && await heard(/^gun\.m4s\.fire$/, t0) === 0, JSON.stringify(await B.evaluate(() => __heard.slice(-3))));
   await D.screenshot({ path: path.join(out_dir, 'darja-m4s-off.png') });
   await D.evaluate(() => { const P = __infra.lab.pistol; P.button(2, true); P.button(2, false); }); await D.waitForTimeout(3700);
   t0 = await bnow(); await D.evaluate(() => { const P = __infra.lab.pistol; P.button(0, true); P.button(0, false); }); await D.waitForTimeout(800);
   check('attached again: the silenced shot', await heard(/^gun\.m4s\.fire$/, t0) >= 1 && await D.evaluate(() => __infra.lab.pistol.weaponMode === 1));
+  { const silSeen = () => B.evaluate(() => { const m = [...(__infra.lab.lan.models?.values?.() || [])].find(x => /darja/i.test(x.name || '')), g = m?.cs?.gunModel; if (!g) return 'no third-person gun'; let s = null; g.traverse(o => { if (o.name === 'gd_silencer') s = o; }); return s ? (s.visible ? 'on' : 'off') + ' wm ' + m.cs.weaponMode : 'no silencer mesh'; }); /* (stage 2 gap fix: weapon-models.js SILENCER_SPLIT, cs2-agents setWeaponMode) */ const v = await silSeen(); check('…and with it again once attached', v === 'on wm 1', v); }
   // (review) The detach broken off by drawing the Glock 0.5 s in: 4 s later the M4A1-S still has its silencer on, on Darja's page and the host's.
   await D.evaluate(() => { const P = __infra.lab.pistol; P.button(2, true); P.button(2, false); }); await D.waitForTimeout(500);
   await D.evaluate(() => __infra.lab.pistol.equip('pistol')); await D.waitForTimeout(4000); await D.evaluate(() => __infra.lab.pistol.equip('m4s')); await D.waitForTimeout(1500);
