@@ -63,7 +63,7 @@ ok('Sport Gloves first, then CS2\'s order', GLOVE_TYPE_ORDER[0] === 'sporty' && 
   const v = JSON.stringify(arenaView(g)); ok('the arena frame carries no gloves (only the catalogue\'s hash: gloveCat)', !/cs2g:|"gloves"/.test(v) && JSON.parse(v).gloveCat === gloveCatalogHash());
   takeSkinDelta(A()); arenaTick(g, P, .05, 1e9 + 3e7); r.phase = 'freeze'; arenaApply(g, { type: 'skin', weapon: 'gloves', skin: { finish: 'cs2g:sporty_test_a', wear: .123456 } }, 'Ann', P, 1e9 + 3e7); const d = takeSkinDelta(A()), dj = JSON.stringify(d);
   ok('a pick\'s skins message: one slot, small (≤ 90 bytes for a player)', d && Object.keys(d.set).length === 1 && JSON.stringify(d.set.ann) === '{"gloves":{"finish":"cs2g:sporty_test_a","wear":0.123456}}' && dj.length <= 90, dj + ' (' + dj.length + ' B)');
-  ok('NET_PROTOCOL gd1-4 (Global Defensive 1.9.2: the movement bits and the weapon modes in the pose; the gloves changed no message format)', NET_PROTOCOL === 'gd1-4');
+  ok('NET_PROTOCOL gd1-4 (Global Defensive 1.9.2: the movement bits, the weapon modes and the animation state in the pose; fire on water; the gloves changed no message format)', NET_PROTOCOL === 'gd1-4');
   // The page's merge: gloves a slot like any other; a reconnect's full table brings them back.
   const G = { mode: 'arena', arena: { match: 'm1' } }, R = { skins: 0, skinsTable: null };
   ok('merged from the full table (a join or reconnect)', mergeSkins(G, fullSkins(A()), R) && G.arena.skins.ann.gloves.finish === 'cs2g:sporty_test_a' && G.arena.skins.bo.gloves.finish === 'cs2g:sporty_test_b');

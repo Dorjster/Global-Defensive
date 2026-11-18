@@ -99,9 +99,9 @@ check('hit group → damage zone: 1 head, 2 chest, 3 stomach, 4/5 arms → chest
 // side, the knives and the pitch move capsules. Then the moment: lag-comp rewinds the target's pitch and item.
 { const lab = src('dist/lab.js'), wp = src('dist/weapons.js'), mp = src('dist/multiplayer.js');
   const st = /function shootTargets\(\)\{[\s\S]*?return out;\}/.exec(lab)?.[0] || '';
-  check('lab.js shootTargets builds the guest\'s body with bodyFor(g, name, the pose\'s weapon, the pitch multiplayer.js draws it with) and the drawn turn; weapons.js, traceRemote pass held / side / pitch',
+  check('lab.js shootTargets builds the guest\'s body with bodyFor(g, name, the pose\'s weapon, the pitch multiplayer.js draws it with) and the drawn turn; weapons.js, traceRemote pass held / side / pitch (and, 1.9.2 ITEM 14, the animation state as drawn)',
     st.includes('turn:m.g.rotation.y') && st.includes('bodyFor(g,p.name,p.pose?.weapon,Number.isFinite(m.ipitch)?m.ipitch:+p.pose?.shot?.pitch,out[out.length-1])') && mp.includes('pitch:Number.isFinite(m.ipitch)?m.ipitch:m.csPitch') && mp.includes('m.csPitch=+p.pose.shot?.pitch||0')
-    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,!!tg.crouched,0,null,tg.held,tg.side,tg.pitch)') && !/rayBody\(ex,ey,ez/.test(lab));
+    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch, tgt.an)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,!!tg.crouched,0,null,tg.held,tg.side,tg.pitch,tg.an)') && st.includes('an:m.an?.on?{...m.an}:null') && !/rayBody\(ex,ey,ez/.test(lab));
   const cl = src('dist/combat-logic.js');
   check('combat-logic traceShot builds the target\'s body with bodyFor(game, who, the rewound item / pitch, else the live pose\'s)', cl.includes('bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB)')); }
 const { traceShot, poseFeet } = await import('../dist/combat-logic.js');
@@ -152,7 +152,7 @@ const root = new URL('..', import.meta.url).pathname, assets = path.join(root, '
 const file = man?.models?.agents && man?.models?.hitboxes?.file && path.join(assets, man.models.hitboxes.file);
 if (!file || !existsSync(file)) { console.log(`SKIP (CS2 hit boxes): none imported on this computer (tools/import-cs2-sleeves.mjs) · ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); }
 const J = JSON.parse(readFileSync(file, 'utf8'));
-if (J.version !== 2) { check('the imported file is version 2 (per-item holds and the pitch: re-run tools/import-cs2-sleeves.mjs --hitboxes-only)', false, 'version ' + J.version); process.exit(1); }
+if (J.version !== 2 && J.version !== 3) { check('the imported file is version 2 or 3 (per-item holds and the pitch; 3: the moving body too — re-run tools/import-cs2-sleeves.mjs --hitboxes-only)', false, 'version ' + J.version); process.exit(1); }
 check('the file installs', useHitboxes(J) === true, H.hitboxInfo()?.count + ' capsules, ' + H.hitboxInfo()?.poses + ' holds (both sides)');
 const raw = J.raw.ct.boxes;
 check('the set: 19 capsules (m_nShapeType 2), hit groups 1–8 each present, every box on its own bone; the T agent\'s set the same', raw.length === 19 && raw.every(b => b.shape === 2) && [1, 2, 3, 4, 5, 6, 7, 8].every(g => raw.some(b => b.group === g)) && new Set(raw.map(b => b.bone)).size === 19 && JSON.stringify(J.raw.t.boxes) === JSON.stringify(raw), raw.map(b => b.name + ':' + b.group).join(' '));

@@ -9,6 +9,7 @@
 //  · Bots: added and removed by any player; they walk between spawn points, need real line of sight (map walls),
 //    react after a short delay, miss more at range and reload. They hit through the same damage rules as players.
 import { ARENA } from './facility-layout.js';
+import { gaitOf, cycleRate, wrapPhase, gaWire } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: bots' animation state)
 import { ARENA_MAPS, mapBoxes, walkable, lineOfSight, segmentClear, spawnSlots, floorAt, applyMapState, mapMeta, bulletPath, BulletPath } from './arena-maps.js';
 import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullAmmoFor, reserveModeOf, cleanReserveMode, RESERVE_MODES, reserveFor, seatAmmo, defaultPistol, ARMOR, NADE_SLOT, nadeRefusal, nadeSideRefusal } from './weapons-data.js';
 import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
@@ -110,9 +111,10 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // gd1-3: Global Defensive 1.9.2 stage 2 (ITEM 10) — the pose's shot.wm (the burst / silencer mode of the gun in hand, the
 // host's word back) and combat.wm (every player's modes); a stage-1 (gd1-2) test build would ignore them and shoot in the
 // wrong mode, so it is told apart. One value for the stage.
-// gd1-4: Global Defensive 1.9.2 stage 4 (ITEM 13 water) — no flame lights on water and a fire grenade bursting in water
-// fizzles (arena-nades.js infernoFlames / nadesTick, g.wf): every computer works a fire's flames out itself, so a gd1-3
-// page would draw flames on water the host never burns. One value for the stage.
+// gd1-4: Global Defensive 1.9.2 stage 4, one value for the stage. ITEM 13 (water): no flame lights on water and a fire grenade
+// bursting in water fizzles (arena-nades.js infernoFlames / nadesTick, g.wf): every computer works a fire's flames out itself,
+// so a gd1-3 page would draw flames on water the host never burns. ITEM 14: the pose's `ga` (the body's animation state: cycle
+// phase, velocity, legs' yaw — gd-agent-anim.js): everyone draws it and the host poses the hit capsules by it; a gd1-3 page sends none.
 export const NET_PROTOCOL = 'gd1-4';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
@@ -1013,9 +1015,19 @@ const wp = (g, i) => { const [x, z] = g.map.spawns[i]; return [ARENA.cx + x, ARE
 // players' poses arrive, and a later stamp on a position that hadn't moved made bots stop and lurch on everyone's screen)
 // (bot takeover: a controlled bot — and one that died controlled, for the rest of the round — is not in it: its body is its
 // controller's, drawn, heard and hit as that player)
+// (1.9.2 ITEM 14) A bot's animation state, as a player's page makes its own (gd-agent-anim.js): its velocity from its own
+// steps between two ticks (botAt: one update a tick, however often the roster goes out), the cycle at the planted foot's
+// pace, legs under the look. Kept beside the bot (a WeakMap: nothing added to the game state or its saves).
+const BOT_GAIT = new WeakMap(), BOT_GO = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
+function botGait(b, at) {
+  let s = BOT_GAIT.get(b); if (!s) BOT_GAIT.set(b, s = { at, x: b.x, z: b.z, gp: 0, vx: 0, vz: 0 });
+  if (at !== s.at) { const dt = (at - s.at) / 1000; if (dt > 0 && dt < 1) { s.vx = (b.x - s.x) / dt; s.vz = (b.z - s.z) / dt; if (Math.hypot(s.vx, s.vz) > 60) s.vx = s.vz = 0;   // (a respawn's jump is no run)
+      s.gp = wrapPhase(s.gp + dt * cycleRate(gaitOf(s.vx, s.vz, b.yaw || 0, BOT_GO), false)); } else s.vx = s.vz = 0; s.at = at; s.x = b.x; s.z = b.z; }
+  return gaWire({ gp: s.gp, vx: s.vx, vz: s.vz, ly: 0 });
+}
 export function botRoster(game) {
   return (game.mode === 'arena' && game.arena?.bots || []).map((b, i) => b.ctl || b.ctlGone ? null : ({ id: b.id, name: b.name, role: 'bot', bot: true, color: [0xff879e, 0xe2e779, 0x7ca1ff, 0xc5a27d][i % 4], slot: -1,
-    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 } } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
+    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 }, ga: botGait(b, game.arena.botAt || 0) } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
 }
 // The player whose gun a bot carries (picked up from the ground), or null: a bot's own guns take no skin.
 const botOwn = b => b.own && b.own.w === b.weapon ? b.own.k : null;

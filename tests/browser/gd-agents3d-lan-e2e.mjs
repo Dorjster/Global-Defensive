@@ -1,0 +1,74 @@
+// 1.9.2 ITEM 14 — agents in 3D over LAN (two muted browsers on a CS2 map with the imported agents; Practice, no bots,
+// freeze time 0): Darja hosts, Bob joins and stands in front of her. On Darja's screen Bob is drawn with the animation state
+// his own page sends (walk / run: the phase going round at his speed), his legs stay planted when he turns on the spot, he
+// is in the air in a jump, a shot at his drawn ankle while he strafes is a leg hit on the host, his shots leave his drawn
+// gun's muzzle, and his agent's level of detail follows the distance. Screenshots: legs-yaw.jpg, lod-*.jpg.
+// UNRUN when written (the owner runs every LAN browser e2e once after stage 5).
+//   GD_ASSETS_DIR=<assets> GD_MAPS_DIR=<maps> node tests/browser/gd-agents3d-lan-e2e.mjs <repo-root> <out-dir> [map=mirage]
+import { chromium } from 'playwright-core'; import { spawn, execFileSync } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+const [root = '.', out = path.join(os.tmpdir(), 'gd-agents3d-lan-e2e'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
+const opt = Object.fromEntries(rest.map(a => a.split('='))), MAP = opt.map || 'mirage', TAG = opt.tag || 'after', KIND = opt.kind || 'practice';
+const ASSETS = process.env.GD_ASSETS_DIR || path.join(root, 'user-assets'), MAPS = process.env.GD_MAPS_DIR || path.join(root, 'user-maps');
+if (!existsSync(path.join(ASSETS, 'manifest.json')) || !existsSync(path.join(MAPS, MAP + '.bsp'))) { console.log('SKIP: no CS2 agents / map imported on this computer'); process.exit(0); }
+const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDA3D1', HOST_KEY: 'k', GD_ASSETS_DIR: ASSETS, GD_MAPS_DIR: MAPS, CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gad-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
+process.on('exit', () => { try { server.kill(); } catch {} });
+let serr = ''; server.stderr.on('data', d => { serr += d; });
+const base = await new Promise((r, j) => { const t = setTimeout(() => j(Error('no server: ' + serr.slice(-300))), 120000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); r('http://127.0.0.1:' + m[1]); } }); });
+const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
+let ok = 0, n = 0; const report = { tag: TAG, map: MAP, checks: [], draws: {} }, check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); report.checks.push({ name, ok: !!c, d: String(d) }); }; const errs = [];
+async function open(who) { const bw = await launch(); browsers.push(bw); const ctx = await bw.newContext({ viewport: { width: 1280, height: 800 } }), p = await ctx.newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('console', m => { if (/^menu /.test(m.text())) console.log(who + ': ' + m.text()); }); p.on('dialog', d => d.accept());
+  if (opt.beforeAgents) await p.route(/\/cs2-agents\.js(\?|$)/, r => r.fulfill({ contentType: 'text/javascript', body: readFileSync(opt.beforeAgents, 'utf8') }));   // (the build before b12)
+  if (opt.beforeAssets) await p.route(/\/user-assets\/agents\/cs2_(ct|t)\.glb/, r => { const f = /cs2_(ct|t)\.glb/.exec(r.request().url())[0]; r.fulfill({ contentType: 'model/gltf-binary', body: readFileSync(path.join(opt.beforeAssets, f)) }); });
+  await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
+  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1200); return p; }
+const inMatch = p => p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 300000 });
+const settle = async p => { if (await p.evaluate(() => { const e = document.getElementById('start-screen'); return !!e && !e.hidden; })) await p.keyboard.press('Escape'); await p.evaluate(() => { document.querySelector('#ar-buy [data-act="close"]')?.click(); __infra.lab.campaignUI?.close?.(); __infra.lab.arenaUI?.buy?.(false); __infra.lab.enter(); }); };
+
+
+// Darja's copy of Bob's agent: its animation state, level of detail, the drawn left ankle and gun muzzle (world)
+const probe = p => p.evaluate(async () => { const THREE = await import('/three.module.js'), m = [...__infra.lab.lan.models.values()].find(m => /bob/i.test(m.name || m.pname || '')), a = m?.cs; if (!a?.g) return { missing: true };
+  a.g.updateMatrixWorld(true); const ank = a.g.getObjectByName('ankle_L')?.getWorldPosition(new THREE.Vector3()), mz = new THREE.Vector3(), hasMz = !!a.muzzleAt?.(mz), cam = __infra.camera.position;
+  return { an: m.an ? { ...m.an } : null, lod: a.lod, levels: a.lodLevels, ankle: ank?.toArray(), muzzle: hasMz ? mz.toArray() : null, far: Math.hypot(m.g.position.x - cam.x, m.g.position.z - cam.z), clip: a.clip }; });
+try {
+  const D = await open('Darja'), B = await open('Bob');
+  await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400);
+  await D.waitForFunction(([m, k]) => [...document.querySelectorAll('#ss-ar-kind option')].length && (document.getElementById('ss-ar-kind').value = k, document.getElementById('ss-ar-kind').dispatchEvent(new Event('change', { bubbles: true })), [...document.querySelectorAll('#ss-ar-map option')].some(o => o.value === m)), [MAP, KIND], { timeout: 60000, polling: 500 });
+  await D.evaluate(([map, kind]) => { for (const [id, v] of [['ss-ar-kind', kind], ['ss-ar-map', map], ['ss-ar-bots', '0']]) { const e = document.getElementById(id); e.value = [...e.options].find(o => o.value === v)?.value ?? [...e.options].find(o => o.value.includes(v))?.value ?? v; e.dispatchEvent(new Event('change', { bubbles: true })); } }, [MAP, KIND]);
+  await D.evaluate(() => { const f = document.getElementById('ss-ar-freeze'); if (f) { if (f.tagName === 'SELECT') { const o = [...f.options].find(o => +o.value === 0); if (o) f.value = o.value; } else f.value = '0'; f.dispatchEvent(new Event('change', { bubbles: true })); } });   // (freeze time 0)
+  await D.evaluate(() => document.getElementById('ss-ar-host').click()); await inMatch(D);
+  const code = await D.evaluate(() => __infra.lab.lan.roomCode);
+  await B.evaluate(() => document.querySelector('[data-start=join]').click()); await B.waitForSelector('#ss-code'); await B.fill('#ss-jname', 'Bob'); await B.fill('#ss-code', code); await B.evaluate(() => document.getElementById('ss-join').click());
+  await inMatch(B); await B.waitForTimeout(3000); for (const P of [D, B]) await settle(P); await D.waitForTimeout(1500);
+  const info = await D.evaluate(() => { let tris = 0, file = false; __infra.scene.traverse(o => { if (o.userData?.cs2Render) file = true; if (o.isMesh && o.geometry?.index) tris += o.geometry.index.count / 3; }); return { file, tris: Math.round(tris) }; });
+  check(`${MAP}: the CS2 map file and its look are in use`, info.file && info.tris > 1e6, JSON.stringify(info));
+  await B.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }).catch(e => ({ error: e.message })), { type: 'loadout', primary: 'ak', secondary: 'deagle' }); await B.waitForTimeout(1500);
+  // Bob 14 units in front of Darja, side on (his left toward her), Darja looking at his knees
+  const e0 = await D.evaluate(() => { const c = __infra.camera.position; return [c.x, c.y, c.z]; }), bx = e0[0] + 14, bz = e0[2];
+  const placeBob = async (dx = 14) => { await B.evaluate(([x, y, z]) => __infra.lab.look(x, z, x, y, z - 9, y), [e0[0] + dx, e0[1], bz]); await D.evaluate(([x, y, z, ex]) => __infra.lab.look(ex[0], ex[2], x, y - 5, z, ex[1]), [e0[0] + dx, e0[1], bz, e0]); };
+  await placeBob(); await D.waitForTimeout(2000); for (let i = 0; i < 60 && (await probe(D)).missing; i++) await D.waitForTimeout(2000);
+  // 1. Walking (Shift + W) then running (W): Darja draws Bob with the state Bob's page sends — the phase moving, the velocity his
+  const walk = async (shift, ms) => { if (shift) await B.keyboard.down('Shift'); await B.keyboard.down('KeyW'); const t0 = Date.now(), rows = []; while (Date.now() - t0 < ms) { rows.push(await probe(D)); await D.waitForTimeout(60); } await B.keyboard.up('KeyW'); if (shift) await B.keyboard.up('Shift'); return rows; };
+  for (const [name, shift, hu] of [['walk', true, 130], ['run', false, 250]]) { await placeBob(); await D.waitForTimeout(800); const rows = (await walk(shift, 1600)).filter(r => r.an?.on), sp = rows.map(r => Math.hypot(r.an.vx, r.an.vz) / (2.54 / 16.5)), ph = new Set(rows.map(r => Math.round(r.an.gp * 20)));
+    check(`${name}: Darja draws Bob with his own animation state (on, the phase going round, his speed ≈ ${hu} HU/s)`, rows.length > 10 && ph.size > 6 && Math.max(...sp) > hu * .8 && Math.max(...sp) < hu * 1.15, `${rows.length} frames, ${ph.size} phases, top ${Math.max(...sp).toFixed(0)} HU/s`); }
+  // 2. Turning on the spot: the legs stay (ly ≈ −the turn, up to 45°)
+  await placeBob(); await D.waitForTimeout(1200); await B.mouse.move(640, 400); await B.evaluate(() => { const l = __infra.lab; l.look?.(l.camera?.position.x, l.camera?.position.z, 0, 0, 0, 0); }).catch(() => {});
+  await B.evaluate(() => { const r = __infra.lab.rotation || __infra.camera.rotation; r.y += .4; }); await D.waitForTimeout(800); const turned = await probe(D);
+  check('turning 0.4 rad on the spot: Bob\'s legs stay planted on Darja\'s screen (the legs\' yaw ≈ −0.4, CS2\'s aim yaw layer)', turned.an?.on && Math.abs(turned.an.ly + .4) < .1, JSON.stringify(turned.an));
+  await D.screenshot({ path: path.join(out, 'legs-yaw.jpg'), type: 'jpeg', quality: 85 });
+  // 3. A jump: in the air on Darja's screen (the mover bits), back on the ground after
+  await B.keyboard.press('Space'); await D.waitForTimeout(250); const air = await probe(D); await D.waitForTimeout(1200); const land = await probe(D);
+  check('a jump: Darja sees Bob in the air (in-air pose), then on the ground', air.an?.air === true && land.an?.air === false, `${air.an?.air} ${land.an?.air}`);
+  // 4. Hit boxes on the drawn legs: Darja aims at Bob's drawn left ankle while he runs across; the host's verdict is a leg hit
+  await placeBob(); await D.waitForTimeout(1000); await B.keyboard.down('KeyD'); await D.waitForTimeout(600); const pr = await probe(D);
+  const hit = await D.evaluate(async ([ax, ay, az]) => { const c = __infra.camera.position; __infra.lab.look(c.x, c.z, ax, ay, az, c.y); await new Promise(r => setTimeout(r, 30)); const P = __infra.lab.pistol; if (P.current?.id !== 'ak') P.equip('ak'); await new Promise(r => setTimeout(r, 1300)); const r = await new Promise(res => { const was = __infra.lab.lan.onCombatResult; __infra.lab.lan.onCombatResult = x => { res(x); if (was) was(x); }; P.fire?.(); setTimeout(() => res(null), 1500); }); return r; }, pr.ankle || [0, 0, 0]);
+  await B.keyboard.up('KeyD'); check('a shot at Bob\'s drawn ankle while he strafes is a leg hit on the host (the capsules follow the animated legs)', !!hit && /leg/.test(JSON.stringify(hit)), JSON.stringify(hit)?.slice(0, 200));
+  // 5. The muzzle: Bob fires; Darja's shot origin for it is his drawn gun's muzzle
+  await placeBob(); await D.waitForTimeout(1200); const before = await probe(D); const o = await D.evaluate(() => new Promise(res => { const fx = __infra.lab.pistolFx || __infra.lab.lan.pistolFx, was = fx?.shoot; if (!fx) return res(null); fx.shoot = function (origin, ...r) { fx.shoot = was; res(origin.toArray()); return was.call(this, origin, ...r); }; setTimeout(() => res(null), 3000); }));
+  await B.evaluate(() => __infra.lab.pistol.fire?.()); const at = await o; check('Bob\'s shot leaves his drawn gun\'s muzzle on Darja\'s screen (within 0.5 units)', !!at && !!before.muzzle && Math.hypot(at[0] - before.muzzle[0], at[1] - before.muzzle[1], at[2] - before.muzzle[2]) < .5, JSON.stringify({ at, mz: before.muzzle }));
+  // 6. Levels of detail: Bob at 8, 40 and 120 units (1.3 m, 6.6 m, 20 m …): 0, then 1 beyond 12 m, 2 beyond 30 m (Medium)
+  const lods = []; for (const d of [8, 90, 220]) { await placeBob(d); await D.waitForTimeout(1500); const q = await probe(D); lods.push([Math.round(q.far), q.lod, q.levels]); await D.screenshot({ path: path.join(out, `lod-${d}.jpg`), type: 'jpeg', quality: 85 }); }
+  check('levels of detail by distance on Darja\'s screen: the full mesh near, LOD1 past 12 m, LOD2 past 30 m', lods[0][1] === 0 && lods[1][1] === 1 && lods[2][1] === 2 && lods[0][2] === 3, JSON.stringify(lods));
+  check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
+} catch (e) { check('ran to the end', false, e.stack); }
+finally { writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1)); for (const b of browsers) await b.close().catch(() => {}); server.kill(); }
+console.log(`${ok === n ? 'PASS' : 'FAIL'}: agents in 3D over LAN · ${ok}/${n}`); process.exit(ok === n ? 0 : 1);
