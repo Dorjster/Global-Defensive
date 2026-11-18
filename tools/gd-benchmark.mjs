@@ -1,0 +1,188 @@
+// Global Defensive benchmark (ITEM 20, b15): one command that prints the average fps and the 1 % lows per map and saves a JSON.
+//
+//   node tools/gd-benchmark.mjs                      (npm run bench) — Dust II, Mirage, Inferno at Medium, 1920×1080
+//   node tools/gd-benchmark.mjs preset=Low maps=dust2 secs=40 view=1920x1080@1 throttle=4 out=bench.json
+//
+// What it does, per map: starts the game's own LAN server (lan/server.mjs, your imported CS2 maps and assets from the desktop
+// app's folder), opens Chrome / Edge MUTED, starts Practice on the map with 10 bots that fight (you in god mode, infinite
+// grenades), then flies a FIXED camera path: four stations (T spawn, bomb site A, bomb site B, CT spawn), at each one a full
+// slow turn (secs / 4 seconds) while two smokes and a molotov are thrown around the station from the station itself. The first
+// `warm` seconds at the first station are not measured (shaders, buffers). Measured: every frame the game drew (the display
+// clock between drawn frames) → average fps (frames / time), 1 % low (the frame rate of the slowest 1 % of frames, averaged:
+// 1000 / mean of the slowest 1 % frame times), 0.1 % low, p50 / p99 frame time, frames over 33 ms, draw calls, triangles, the
+// render scale the dynamic resolution chose, and the main thread's own ms per frame (update / render / rest).
+// Target (GD-CS2-PARITY-PROMPT ITEM 20): Medium ≥ 60 fps average and ≥ 45 fps 1 % low on an M1 8 GB and an Intel UHD 620 laptop.
+// A 60 Hz display caps the average at 60 (the game paces itself to the refresh): "≥ 60" is read as ≥ 59.5.
+//
+// Options (key=value):
+//   maps=dust2,mirage,inferno  preset=Medium (Very Low | Low | Medium | High | Ultra)  view=1920x1080@1 (CSS width x height @ scale)
+//   secs=48 (measured seconds per map)  warm=8  bots=10  throttle=1 (Chrome CPU slow-down ×N: weak-CPU emulation)
+//   dynres=<auto|on|off> (the Dynamic resolution setting; default: the game's default for the preset)
+//   unlimited=1 (no vsync, no fps cap: how far past 60 the computer can go)   headless=0
+//   chrome=<path to chrome/edge/chromium>   (or the CHROME env)   assets=<dir> mapsdir=<dir> (default: the desktop app's folder)
+//   out=<file.json> (default gd-benchmark-<date>.json in the current folder)   profile=1 (a JS CPU profile: top functions by self time)
+//   game=<dir> (another checkout of the game to measure — e.g. the version before a change)
+//   shots=<dir> (a screenshot per station: check the path looks right)   census=1 (one frame's objects, render calls, matrix walk)
+//   init=<file.js> (a script run in the page before the game starts: A/B switches)
+//   eval=<file.js> (an expression evaluated in the page after the warm-up, printed: your own probe)
+import { chromium } from 'playwright-core'; import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+
+const SELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const O = Object.fromEntries(process.argv.slice(2).map(a => { const i = a.indexOf('='); return i > 0 ? [a.slice(0, i), a.slice(i + 1)] : [a, '1']; }));
+const ROOT = O.game ? path.resolve(O.game) : SELF;   // (game=<another checkout>: measure that version's game with this tool — before / after)
+const MAPS = (O.maps || 'dust2,mirage,inferno').split(',').filter(Boolean), PRESET = O.preset || 'Medium', SECS = Math.max(8, +(O.secs || 48)), WARM = Math.max(2, +(O.warm || 8));
+const BOTS = Math.max(0, Math.min(11, +(O.bots ?? 10))), THROTTLE = Math.max(1, +(O.throttle || 1)), UNLIMITED = O.unlimited === '1', PROFILE = O.profile === '1';
+const [, VW, VH, VS] = (/^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(O.view || '1920x1080@1') || [0, 1920, 1080, 1]).map(Number);
+const OUT = path.resolve(O.out || `gd-benchmark-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`);
+
+// ── pure helpers (tests/gd-benchmark.mjs) ──
+// Frame-time statistics from the drawn frames' intervals (ms): average fps over the whole time, the 1 % and 0.1 % lows.
+export function benchStats(ms) {
+  const n = ms.length; if (!n) return { frames: 0, avgFps: 0, low1: 0, low01: 0, p50: 0, p99: 0, max: 0, over33: 0 };
+  const s = Float64Array.from(ms).sort(), total = s.reduce((a, b) => a + b, 0);
+  const lowOf = f => { const k = Math.max(1, Math.round(n * f)); let t = 0; for (let i = n - k; i < n; i++) t += s[i]; return +(1000 / (t / k)).toFixed(1); };
+  const at = q => +s[Math.min(n - 1, Math.floor(n * q))].toFixed(2);
+  return { frames: n, avgFps: +(1000 * n / total).toFixed(1), low1: lowOf(.01), low01: lowOf(.001), p50: at(.5), p99: at(.99), max: +s[n - 1].toFixed(1), over33: ms.filter(x => x > 33.4).length };
+}
+// The verdict for ITEM 20's target (a 60 Hz display's 59.9x counts as 60).
+export const TARGET = Object.freeze({ avg: 59.5, low1: 45 });
+export const passes = st => st.avgFps >= TARGET.avg && st.low1 >= TARGET.low1;
+// The camera path: stations (x, z in game units) → for time t (s) since the path started, the station index and the yaw.
+// Each station is held secsPer seconds and turned through a full circle (starting facing the map's middle), then the next.
+export function pathAt(t, stations, secsPer) { const n = stations.length, i = Math.floor(t / secsPer) % n, f = (t % secsPer) / secsPer; return { i, yaw: stations[i].yaw0 + f * Math.PI * 2 }; }
+// The desktop app's data folder (Electron userData for "Global Defensive") on this OS.
+export function appDataDir(platform = process.platform, env = process.env, home = os.homedir()) {
+  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Global Defensive');
+  if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Global Defensive');
+  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'Global Defensive');
+}
+export function browserCandidates(platform = process.platform, env = process.env) {
+  if (platform === 'darwin') return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Chromium.app/Contents/MacOS/Chromium'];
+  if (platform === 'win32') { const pf = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean); return pf.flatMap(d => [path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]); }
+  return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'];
+}
+
+async function main() {
+  const exe = O.chrome || process.env.CHROME || browserCandidates().find(p => existsSync(p));
+  if (!exe) { console.error('No Chrome / Edge found: pass chrome=<path to the browser>'); process.exit(2); }
+  const data = appDataDir(), assets = O.assets || process.env.GD_ASSETS_DIR || path.join(data, 'assets'), mapsDir = O.mapsdir || process.env.GD_MAPS_DIR || path.join(data, 'maps');
+  const sh = (c, a) => { try { return execFileSync(c, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  const machine = { os: `${os.type()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model || '', cores: os.cpus().length, memGB: +(os.totalmem() / 2 ** 30).toFixed(1), power: process.platform === 'darwin' ? sh('pmset', ['-g', 'batt']).split('\n')[1]?.trim() || '' : '', browser: exe, node: process.version, when: new Date().toISOString() };
+  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
+  console.log('machine', JSON.stringify(machine)); console.log('settings', JSON.stringify(settings));
+  if (!existsSync(mapsDir)) console.log('WARNING: no imported maps folder (' + mapsDir + '): the built-in maps are measured, not the CS2 ones');
+
+  const env = { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'BENCH1', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdb-')), 's.json'), ...(existsSync(assets) ? { GD_ASSETS_DIR: assets } : {}), ...(existsSync(mapsDir) ? { GD_MAPS_DIR: mapsDir } : {}) };
+  const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] }); let slog = '';
+  server.stdout.on('data', d => { slog = (slog + d).slice(-20000); }); server.stderr.on('data', d => { slog = (slog + d).slice(-20000); });
+  const kill = () => { try { server.kill(); } catch {} }; process.on('exit', kill);
+  const base = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('server did not start:\n' + slog)), 60000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); res('http://127.0.0.1:' + m[1]); } }); });
+  const angle = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
+  const b = await chromium.launch({ executablePath: exe, headless: O.headless === '1', args: ['--mute-audio', ...angle, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', ...(UNLIMITED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
+  const results = [];
+  try { for (const map of MAPS) results.push(await runMap(b, base, map)); }
+  finally { await b.close().catch(() => {}); kill(); }
+  const report = { tool: 'gd-benchmark', target: TARGET, machine, settings, results, pass: results.length > 0 && results.every(r => r.ok && passes(r.stats)) };
+  writeFileSync(OUT, JSON.stringify(report, null, 1));
+  console.log('\n map       avg fps   1% low   0.1% low   p99 ms   >33ms   draws   scale   verdict');
+  for (const r of results) { const s = r.stats; console.log(' ' + r.map.padEnd(9) + String(s.avgFps).padStart(8) + String(s.low1).padStart(9) + String(s.low01).padStart(11) + String(s.p99).padStart(9) + String(s.over33).padStart(8) + String(r.draws?.avg ?? '').padStart(8) + String(r.ratio?.min ?? '').padStart(8) + '   ' + (!r.ok ? 'ERROR ' + r.error : passes(s) ? 'PASS' : 'FAIL') + (r.cs2 ? '' : ' (not a CS2 map file)')); }
+  console.log(`\n${report.pass ? 'PASS' : 'FAIL'}: target ≥ ${TARGET.avg} fps average and ≥ ${TARGET.low1} fps 1 % low on every map · saved ${OUT}`);
+  process.exitCode = report.pass ? 0 : 1;
+}
+
+async function runMap(b, base, map) {
+  const p = await b.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: VS }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+  try {
+    await p.addInitScript(([preset, dynres, unl]) => { try { localStorage.setItem('infra-name', 'Bench'); localStorage.setItem('infra-face-name', 'Bench'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: preset === 'Very Low' ? 'Low' : preset, gdPreset: preset, ...(dynres ? { dynRes: dynres } : {}), ...(unl ? { fpsCap: 0 } : {}) })); } catch {} }, [PRESET, O.dynres || null, UNLIMITED]);
+    if (O.init) await p.addInitScript({ content: readFileSync(path.resolve(O.init), 'utf8') });   // (init=<file.js>: run in the page before the game — A/B switches)
+    await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1000);
+    await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
+    await p.selectOption('#ss-ar-kind', 'practice'); await p.waitForTimeout(300);
+    const options = await p.evaluate(() => [...document.querySelectorAll('#ss-ar-map option')].map(o => o.value));
+    if (!options.includes(map)) throw new Error('map not available: ' + map + ' (have ' + options.join(', ') + ')');
+    await p.selectOption('#ss-ar-map', map);
+    await p.evaluate(n => { const s = document.getElementById('ss-ar-bots'); if (![...s.options].some(o => o.value === String(n))) { const o = document.createElement('option'); o.textContent = String(n); s.append(o); } s.value = String(n); const f = document.getElementById('ss-pr-bots'); if (f) f.value = 'fight'; }, BOTS);
+    const t0 = Date.now(); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
+    await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z) && __infra.lab.world.operations.game.arena?.practice, null, { timeout: 600000 });
+    const loadMs = Date.now() - t0;
+    const act = a => p.evaluate(a => Promise.resolve(__infra.lab.lan.act({ type: 'arena', action: a })).then(r => r?.error ? 'ERR ' + r.error : 'ok').catch(e => 'ERR ' + e), a);
+    await act({ type: 'practice', settings: { bots: 'fight', nades: true } }); await act({ type: 'practice-god', on: true });
+    for (const k of ['smoke', 'molotov']) await act({ type: 'buy-nade', kind: k });
+    await p.evaluate(() => { __infra.lab.campaignUI?.close?.(); __infra.lab.arenaUI?.buy?.(false); __infra.lab.enter(); });
+    // the stations, from the map itself: T spawn, site A, site B, CT spawn (each turned through a full circle)
+    const info = await p.evaluate(async () => {
+      const M = await import('/arena-maps.js'), F = await import('/facility-layout.js'), I = __infra, L = I.lab, g = L.world.operations.game, def = M.ARENA_MAPS[g.arena.map], A = F.ARENA;
+      const mid = pts => { const v = pts.filter(q => q && Number.isFinite(+q[0]) && Number.isFinite(+q[1])); return v.length ? [v.reduce((a, q) => a + +q[0], 0) / v.length, v.reduce((a, q) => a + +q[1], 0) / v.length] : null; };
+      const siteC = s => !s ? null : Array.isArray(s) ? (typeof s[0] === 'number' && typeof s[1] === 'number' ? [s[0], s[1]] : mid(s.map(q => Array.isArray(q) ? q : null))) : Number.isFinite(s.x) ? [s.x, s.z] : null;   // (a site is [x, z, radius] — arena-maps.js);
+      const sites = def?.sites || {}, keys = Object.keys(sites).sort();
+      const raw = [['T spawn', mid(def?.t || [])], ...keys.slice(0, 2).map(k => ['site ' + k, siteC(sites[k])]), ['CT spawn', mid(def?.ct || [])]].filter(x => x[1]);
+      const all = raw.map(x => x[1]), c = mid(all) || [0, 0];
+      const st = raw.map(([name, [x, z]]) => ({ name, x: A.cx + x, z: A.cz + z, yaw0: Math.atan2(c[0] - x, c[1] - z) }));
+      const gl = I.renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info');
+      return { stations: st, siteKeys: keys, siteSample: JSON.stringify(sites[keys[0]] ?? null).slice(0, 120), cs2: !!L.arenaScene?.boxes?.nadeMesh, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), ratio: I.renderer.getPixelRatio(), preset: I.gdPreset?.label || null };
+    });
+    if (info.stations.length < 2) throw new Error('no camera path for ' + map + ' (spawns/sites missing): ' + JSON.stringify(info).slice(0, 300));
+    console.log(`\n${map}: loaded in ${(loadMs / 1000).toFixed(1)} s · CS2 map file ${info.cs2} · GPU ${info.gpu} · stations ${info.stations.map(s => s.name).join(' → ')} · site sample ${info.siteSample}`);
+    const cdp = await p.context().newCDPSession(p); if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+    const per = SECS / info.stations.length;
+    // the meter + the camera path, in the page: the path is applied after the game's update, right before its render
+    await p.evaluate(([stations, per]) => {
+      const I = __infra, L = I.lab, r = I.renderer, cam = I.camera, B = globalThis.__B = { on: false, path: false, t0: 0, ms: [], upd: [], rend: [], calls: [], tris: [], ratio: [], station: -1, events: [], stations };
+      const pathAt = (t) => { const n = stations.length, i = Math.floor(t / per) % n, f = (t % per) / per; return { i, yaw: stations[i].yaw0 + f * Math.PI * 2 }; };
+      for (const s of stations) { L.look(s.x, s.z, s.x, 0, s.z + 50); s.y = cam.position.y; }   // (each station's eye: on its floor — lab.look)
+      const before = L.beforeRender;
+      L.beforeRender = function () { if (B.path) { const t = (performance.now() - B.p0) / 1000, { i, yaw } = pathAt(t), s = stations[i]; if (i !== B.station) { B.station = i; B.events.push([Math.round(performance.now() - B.p0), i]); L.look(s.x, s.z, s.x, 0, s.z + 50); } cam.position.set(s.x, s.y, s.z); cam.lookAt(s.x + Math.sin(yaw) * 50, s.y - 4, s.z + Math.cos(yaw) * 50); }   /* (you are moved to the station once — lab.look — then only the camera turns: lab.look every frame would ask for the pointer lock every frame) */ return before?.apply(this, arguments); };
+      const upd = L.update; let tu = 0; L.update = function () { const t = performance.now(); try { return upd.apply(this, arguments); } finally { tu = performance.now() - t; } };
+      const g = I.gfx, f = g.render; let last = 0;
+      g.render = function () { const t = performance.now(); f.apply(this, arguments); const te = performance.now(); if (!B.on) { last = 0; return; } const now = document.timeline.currentTime ?? t; if (last) { B.ms.push(now - last); B.upd.push(tu); B.rend.push(te - t); B.calls.push(r.info.render.calls); B.tris.push(r.info.render.triangles); B.ratio.push(r.getPixelRatio()); } last = now; };
+      B.start = () => { B.ms = []; B.upd = []; B.rend = []; B.calls = []; B.tris = []; B.ratio = []; B.on = true; B.t0 = performance.now(); };
+    }, [info.stations, per]);
+    const throwAt = i => p.evaluate(async ([s, i]) => { const L = __infra.lab, cam = __infra.camera, out = [];
+      const act = a => Promise.resolve(L.lan.act({ type: 'arena', action: a })).then(r => r?.error || 'ok').catch(e => String(e));
+      for (const [kind, off, str] of [['smoke', .5, 'long'], ['smoke', 2.6, 'short'], ['molotov', 4.4, 'short']]) { const a = s.yaw0 + off; out.push(kind + ':' + await act({ type: 'throw', kind, x: s.x, y: cam.position.y, z: s.z, dx: Math.sin(a) * .9, dy: .25, dz: Math.cos(a) * .9, strength: str })); }
+      return out.join(' '); }, [info.stations[i], i]);
+    // warm-up at the first station (not measured), then the measured path
+    await p.evaluate(() => { const B = __B; B.p0 = performance.now(); B.path = true; });
+    console.log('  throws ' + await throwAt(0)); await p.waitForTimeout(WARM * 1000);
+    if (O.eval) console.log('  eval ' + JSON.stringify(await p.evaluate(readFileSync(path.resolve(O.eval), 'utf8')).catch(e => 'ERR ' + e.message)));   // (eval=<file.js>: an expression evaluated in the page after the warm-up — a probe of your own)
+    if (O.census === '1') console.log('  census ' + JSON.stringify(await census(p), null, 0));
+    if (PROFILE) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
+    await p.evaluate(() => { const B = __B; B.p0 = performance.now(); B.station = -1; B.start(); });
+    const shots = O.shots ? path.resolve(O.shots) : null; if (shots) mkdirSync(shots, { recursive: true });
+    for (let i = 0; i < info.stations.length; i++) { const tStart = Date.now(); if (i) console.log('  throws ' + await throwAt(i)); if (shots) { await p.waitForTimeout(per * 250); await p.screenshot({ path: path.join(shots, `${map}-${i}.jpg`), type: 'jpeg', quality: 60 }); } await p.waitForTimeout(Math.max(0, per * 1000 - (Date.now() - tStart))); }
+    let profile = null; if (PROFILE) { const { profile: pr } = await cdp.send('Profiler.stop'); profile = topFunctions(pr); }
+    const B = await p.evaluate(() => { const B = __B; B.on = false; B.path = false; return { ms: B.ms, upd: B.upd, rend: B.rend, calls: B.calls, tris: B.tris, ratio: B.ratio, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null, nades: (__infra.lab.world.operations.game.combat?.nades || []).length }; });
+    if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2) : null, med = a => a.length ? +Float64Array.from(a).sort()[a.length >> 1].toFixed(2) : null;
+    const stats = benchStats(B.ms);
+    const r = { map, ok: true, cs2: info.cs2, gpu: info.gpu, loadMs, stations: info.stations.map(s => s.name), stats, pass: passes(stats), draws: { avg: Math.round(avg(B.calls) || 0), max: Math.max(0, ...B.calls) }, tris: { avg: Math.round(avg(B.tris) || 0) }, ratio: { start: info.ratio, min: B.ratio.length ? +Math.min(...B.ratio).toFixed(2) : null, avg: avg(B.ratio) }, mainMs: { update: med(B.upd), render: med(B.rend), updateAvg: avg(B.upd), renderAvg: avg(B.rend) }, heapMB: B.heapMB, nadesLive: B.nades, errors: errs.slice(0, 5), ...(profile ? { profile } : {}) };
+    console.log(`  ${map}: ${stats.avgFps} fps avg · 1% low ${stats.low1} · 0.1% low ${stats.low01} · p50 ${stats.p50} / p99 ${stats.p99} ms · >33 ms ${stats.over33} · draws ${r.draws.avg} · tris ${r.tris.avg} · scale ${r.ratio.min}–${info.ratio} · main thread update ${r.mainMs.update} / render ${r.mainMs.render} ms`);
+    if (profile) for (const f of profile.slice(0, 25)) console.log(`    ${String(f.pct).padStart(5)} %  ${f.ms.toFixed(0).padStart(6)} ms  ${f.fn}  ${f.src}`);
+    return r;
+  } catch (e) { console.log(`  ${map}: ERROR ${e.message.split('\n')[0]}`); return { map, ok: false, error: e.message.split('\n')[0], stats: benchStats([]), errors: errs.slice(0, 5) }; }
+  finally { await p.close().catch(() => {}); }
+}
+// census=1: one frame's objects — per top-level group (all / visible / meshes / skinned / matrixAutoUpdate), the render calls
+// of a frame (scene, camera, ms) and the updateMatrixWorld calls by group (where three.js's per-frame walk goes).
+async function census(p) {
+  return p.evaluate(() => new Promise(done => {
+    const I = __infra, scene = I.scene, r = I.renderer, THREE_O = Object.getPrototypeOf(Object.getPrototypeOf(scene)), top = o => { let q = o, path = []; while (q && q.parent && q.parent !== scene) { path.unshift(q.name || q.type); q = q.parent; } return (q?.name || q?.type || '?') + (path.length > 1 ? '/' + path[0] : ''); };
+    const groups = {}; scene.traverse(o => { const k = top(o), g = groups[k] ??= { all: 0, vis: 0, mesh: 0, skinned: 0, bones: 0, auto: 0, inst: 0 }; g.all++; if (o.isMesh) g.mesh++; if (o.isSkinnedMesh) g.skinned++; if (o.isBone) g.bones++; if (o.matrixAutoUpdate) g.auto++; if (o.isInstancedMesh) g.inst++; });
+    scene.traverseVisible(o => { groups[top(o)].vis++; });
+    const umw = {}, renders = []; let on = false; const P = THREE_O.updateMatrixWorld, R = r.render;
+    THREE_O.updateMatrixWorld = function (f) { if (on) { const k = top(this); umw[k] = (umw[k] || 0) + 1; } return P.call(this, f); };
+    r.render = function (sc, cam) { if (!on) return R.apply(this, arguments); const t = performance.now(); R.apply(this, arguments); let n = 0; sc.traverseVisible(() => n++); renders.push({ scene: sc.name || sc.type, kids: sc.children.length, visible: n, cam: cam?.type, ms: +(performance.now() - t).toFixed(2), calls: r.info.render.calls }); };
+    requestAnimationFrame(() => { on = true; requestAnimationFrame(() => { on = false; THREE_O.updateMatrixWorld = P; r.render = R;
+      const sorted = Object.entries(groups).sort((a, b) => b[1].all - a[1].all).slice(0, 25);
+      done({ objects: Object.values(groups).reduce((a, g) => a + g.all, 0), groups: Object.fromEntries(sorted), umw: Object.fromEntries(Object.entries(umw).sort((a, b) => b[1] - a[1]).slice(0, 20)), renders }); }); });
+  }));
+}
+// A CPU profile's functions by self time (ms, % of the profile).
+export function topFunctions(pr) {
+  const self = new Map(), byId = new Map(pr.nodes.map(n => [n.id, n])), dt = pr.timeDeltas || [], total = dt.reduce((a, b) => a + b, 0) / 1000;
+  for (let i = 0; i < pr.samples.length; i++) { const n = byId.get(pr.samples[i]); if (!n) continue; const c = n.callFrame, k = (c.functionName || '(anon)') + '|' + String(c.url || '').replace(/^.*\//, '').replace(/\?.*$/, '') + ':' + c.lineNumber + ':' + c.columnNumber; self.set(k, (self.get(k) || 0) + (dt[i] || 0) / 1000); }
+  return [...self].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([k, ms]) => { const [fn, src] = k.split('|'); return { fn, src, ms: +ms.toFixed(1), pct: +(100 * ms / Math.max(1, total)).toFixed(1) }; });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(e => { console.error(e); process.exit(2); });

@@ -15,7 +15,7 @@ export const tabOf = id => SETTINGS_TABS.some(t => t[0] === id) ? id : 'video';
 export const tabsHTML = cur => SETTINGS_TABS.map(([id, t]) => `<button type="button" data-stab="${id}" aria-pressed="${tabOf(cur) === id}">${t}</button>`).join('');
 // The per-effect options under Advanced video: 'auto' follows the graphics quality. Picking a quality sets them all back to
 // it, as CS2's preset does (settings_video.vxml: a preset row with "Custom" when a value differs).
-export const ADVANCED_KEYS = Object.freeze(['shadows', 'glow', 'antialias', 'textures', 'filtering', 'detail']);
+export const ADVANCED_KEYS = Object.freeze(['shadows', 'glow', 'antialias', 'textures', 'filtering', 'detail', 'dynRes']);   // (b15 ITEM 20: dynRes, the Dynamic resolution — gd-preset.js dynResOn)
 export const REFLECT_AUTO = 'auto';
 export const isCustom = p => ADVANCED_KEYS.some(k => p?.[k] !== undefined && String(p[k]) !== 'auto') || (p?.reflections !== undefined && p.reflections !== 'auto');
 export function resetAdvanced(p) { for (const k of ADVANCED_KEYS) if (p[k] !== undefined) p[k] = 'auto'; if (p.reflections !== undefined) p.reflections = 'auto'; return p; }
