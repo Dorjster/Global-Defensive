@@ -2103,7 +2103,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   requestAnimationFrame is tied to the refresh in Chrome and in the desktop app alike. (gd-vsync.js; frame-gate.js · createFrameGate)
 - VSync Off (desktop app only; applies after a restart, which Settings offers): the app starts Chromium with --disable-gpu-vsync and
   --disable-frame-rate-limit, and Maximum FPS in game alone caps the frames, on a fixed schedule (fps_max 0: no limit). Screen tearing is possible.
-  A browser always runs with VSync on (the option is disabled there). (desktop/main.mjs · switchesFor; frame-gate.js · free run)
+  Under a limit the next frame is drawn from a timer right after the last one (an empty rAF tick would make Chromium wait for the display),
+  unless a frame keeps the main thread over 0.8 of the limit's slot (back under 0.6): then frames run as fast as they finish, as with fps_max 0. [GD]
+  A browser always runs with VSync on (the option is disabled there). (desktop/main.mjs · switchesFor; frame-gate.js · free run, ahead; app.js · rafSleep)
 - With VSync off the dynamic resolution still aims at the display's refresh at most (it never blurs the picture to draw frames the screen
   cannot show) and Auto graphics' FPS target may go above the refresh. [GD] (frame-gate.js · interval; gd-auto-quality.js · effectiveTarget)
 - Performance overlay (F9, Settings, or console cl_showfps 1 — CS2's fps meter cvar, default 0 [WEB convars.txt]): fps, frame time

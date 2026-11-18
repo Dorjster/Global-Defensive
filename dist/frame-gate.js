@@ -35,7 +35,7 @@
 // long (setTimeout) and draws from the timer (rafSleep / rafWake): measured 120.3 fps on a bare page, 84–92 in a Low match (GPU-bound).
 export const FREE_GAP = 2, FREE_SEEN = 4;
 export function createFrameGate(size = 32) {
-  const gaps = new Float32Array(size), short = new Uint8Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false, sAt = 0, shortN = 0, free = false, forced = false, disp = 1000 / 60;
+  const gaps = new Float32Array(size), short = new Uint8Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false, sAt = 0, shortN = 0, free = false, forced = false, disp = 1000 / 60, busyMode = false;
   function tick(now) {
     if (last) { const d = now - last, sh = d >= 0 && d < FREE_GAP ? 1 : 0; shortN += sh - short[sAt]; short[sAt] = sh; sAt = (sAt + 1) % size; if (shortN >= FREE_SEEN) free = true;
       if (!free && d > 2 && d < 100) { gaps[at] = d; at = (at + 1) % size; if (n < size) n++; } }   // (a hidden tab's or a stall's gap is no refresh)
@@ -64,7 +64,16 @@ export function createFrameGate(size = 32) {
     },
     // VSync off: ms until the next frame under `cap` is due (app.js sleeps that long instead of spinning rAF); 0 otherwise
     wait(now, cap) { return free && cap > 0 && Number.isFinite(cap) ? Math.max(0, next - .5 - now) : 0; },
-    reset() { n = at = last = next = sAt = shortN = 0; short.fill(0); vsync = 1000 / 60; seeded = false; free = forced; if (free) vsync = disp; }
+    // VSync off, right after a frame is drawn under `cap`: ms to sleep before drawing the next one from a timer (app.js rafSleep), or 0 =
+    // keep the rAF already asked for. Review fix (1.9.2 ITEM 19): a rAF tick that draws nothing tells Chromium the frame had no damage,
+    // and its next begin frame then waits for the display — so even one skipped tick a frame (draw, rAF 4 ms later, too early, sleep,
+    // draw) cost ~13 ms every other frame: fps_max 120 drew 92–100 fps on Low where fps_max 0 drew 200+ (p95 22 ms). Sleeping straight
+    // after the drawn frame, with no rAF tick in between, drew 114 (p95 13 ms). busy: the main thread's ms a frame (app.js cpuSmoothed;
+    // WebGL calls waiting on a busy GPU count too). Over 0.8 of a slot (back under 0.6) the frames cannot keep the cap anyway: 0, so the
+    // rAF's own back-pressure paces them as with fps_max 0 — a timer draw on a busy GPU only stalls the main thread. (Not judged on the
+    // drawn spacing: the empty ticks themselves make that slow.)
+    ahead(now, cap, busy = 0) { if (!free || !(cap > 0) || !Number.isFinite(cap)) return 0; const I = 1000 / cap; if (busy > I * .8) busyMode = true; else if (busy < I * .6) busyMode = false; return busyMode ? 0 : Math.max(0, next - .5 - now); },
+    reset() { busyMode = false; n = at = last = next = sAt = shortN = 0; short.fill(0); vsync = 1000 / 60; seeded = false; free = forced; if (free) vsync = disp; }
   };
 }
 // Thresholds for the dynamic resolution's frame-time test (app.js scaleResolution, Global Defensive) from the frame interval

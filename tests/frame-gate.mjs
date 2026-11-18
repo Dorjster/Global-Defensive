@@ -229,4 +229,25 @@ for (const hz of [60, 144, 360]) { const g = createFrameGate(); run(hz, 0, 3, g,
 // free run with the sleep (the tick arrives ~1 ms before due, then spins at 0.2 ms): still the cap
 { const g = createFrameGate(); g.setFree(true); const drawn = []; let t = 0; while (t < 10000) { if (g.due(t, 120)) { drawn.push(t); t += 3; } else { const w = g.wait(t, 120); t += w > 1.5 ? w - 1 + .3 : .2; } }
   check('VSync off with the sleep: fps_max 120 → 120 fps, a handful of ticks a frame (not thousands)', Math.abs(drawn.length / 10 - 120) <= 1.5, (drawn.length / 10).toFixed(1) + ' fps'); }
+// Review fix (1.9.2 ITEM 19): Chromium with VSync off — a rAF tick that draws nothing (no damage) makes the next begin frame wait for the
+// display's tick (measured: fps_max 120 on Low drew 92–100 fps with one empty tick a frame, 200+ unlimited). Model: after a drawn frame
+// app.js asks gate.ahead(); > 0.5 ms → the next frame is drawn from a timer then (no rAF tick between); else the rAF comes when the frame
+// is done (cost); a rAF tick that is not due sleeps (wait) and its begin frame is "empty": the next rAF comes a display period (60 Hz) later at the earliest.
+function chromeFree(cap, cost, secs = 10) {
+  const g = createFrameGate(); g.setFree(true); g.display(60); const drawn = []; let t = 0, empty = 0, penalty = 0;
+  while (t < secs * 1000) {
+    const c = typeof cost === 'function' ? cost(t) : cost;
+    if (g.due(t, cap)) { drawn.push(t); const ms = g.ahead(t, cap, c); if (ms > .5) t = Math.max(t + ms, t + c); else t = Math.max(t + c, penalty); continue; }
+    empty++; const w = g.wait(t, cap); penalty = t + 1000 / 60; t = w > .5 ? t + w : t + .3;
+  }
+  return { fps: drawn.length / secs, empty, drawn };
+}
+{ const r = chromeFree(120, 4); check('VSync off (Chromium model), fps_max 120, 4 ms frames: ahead() draws every frame from its timer — 120 fps, no empty rAF ticks', Math.abs(r.fps - 120) <= 1.5 && r.empty <= 2, `${r.fps.toFixed(1)} fps · ${r.empty} empty`); }
+for (const cap of [144, 240]) { const r = chromeFree(cap, 2); check(`VSync off (Chromium model), fps_max ${cap}, 2 ms frames → ${cap} fps`, Math.abs(r.fps - cap) <= cap * .015 + .5, r.fps.toFixed(1) + ' fps'); }
+{ const r = chromeFree(120, 10); const g = createFrameGate(); g.setFree(true); g.due(0, 120);
+  check('VSync off, fps_max 120 but 10 ms frames (busy main thread): ahead() 0 — paced by rAF as fps_max 0 would be (100 fps), never a timer draw on a busy GPU', Math.abs(r.fps - 100) <= 3 && g.ahead(0, 120, 10) === 0, r.fps.toFixed(1) + ' fps'); }
+{ const g = createFrameGate(); g.setFree(true); g.due(0, 120); const a = g.ahead(1, 120, 3), b = g.ahead(1, 120, 7), c = g.ahead(1, 120, 6), d = g.ahead(1, 120, 4.9), e = g.ahead(1, 120, 3);
+  check('ahead() hysteresis: busy over 0.8 of the slot → 0 until it is back under 0.6 (fps_max 120: 6.7 / 5 ms)', a > 6 && b === 0 && c === 0 && d > 6 && e > 6, [a, b, c, d, e].map(x => x.toFixed(2)).join(' ')); }
+{ const g = createFrameGate(); g.due(0, 120); g.due(16.7, 120); const h = createFrameGate(); h.setFree(true); check('ahead(): 0 with VSync on, with no cap and with an Infinity cap', g.ahead(16.7, 120) === 0 && h.ahead(0, 0) === 0 && h.ahead(0, Infinity) === 0); }
+{ const r = chromeFree(120, t => t < 5000 ? 12 : 3); const late = r.drawn.filter(x => x > 6000).length / 4; check('VSync off: GPU-bound (12 ms) then light (3 ms) frames — back to the timer and 120 fps once frames are quick', Math.abs(late - 120) <= 2, late.toFixed(1) + ' fps after the change'); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);
