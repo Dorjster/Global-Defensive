@@ -79,6 +79,18 @@ ok(CL.DM_FREE_ARMOR === 2, 'deathmatch: mp_free_armor 2 (vest + helmet)');
   let t = now; while (CL.isDown(g, 'Sam', t) && t < now + 10000) { t += 50; CL.combatTick(g, t); }
   ok(!CL.isDown(g, 'Sam', t) && CL.armorOf(g, 'Sam').kevlar === 100 && CL.armorOf(g, 'Sam').helmet === true, `the respawn (${((t - now) / 1000).toFixed(2)} s): a vest and a helmet again, at once`);
   AL.arenaTick(g, players, .05, t + 50); ok(CL.armorOf(g, 'Sam').kevlar === 100, 'and not given twice'); }
+// (review) a bot's respawn, the next match (rematch: freshMatch clears the per-life marks) and a late joiner each get a full set
+{ const g = { levels: {} }; let now = 3.5e9; AL.startArena(g, { map: 'yard', bots: 2 }, now); const bot = g.arena.bots[0], b2 = g.arena.bots[1];
+  const players = [{ id: 'p1', name: 'Sam', pose: { x: bot.x + 30, y: 9.7, z: bot.z, yaw: 0 } }]; AL.arenaTick(g, players, .05, now += 50);
+  now = Math.max(now, ...Object.values(g.combat.safe || {})) + 1; const bk = bot.name.trim().toLowerCase(); g.combat.armor[bk] = { kevlar: 0, helmet: false }; g.combat.hp[bk] = 1;
+  ok(CL.applyHit(g, 'Sam', bot.name, W.weaponById('ak'), 'chest', 100, 1, now).down, 'the bot is down with its armor shot away');
+  let t = now; while (CL.isDown(g, bot.name, t) && t < now + 10000) { t += 50; CL.combatTick(g, t); AL.arenaTick(g, players, .05, t); }
+  ok(CL.armorOf(g, bot.name).kevlar === 100 && CL.armorOf(g, bot.name).helmet === true, 'the bot respawns with a vest and a helmet');
+  const m0 = g.arena.match; g.combat.armor.sam = { kevlar: 0, helmet: false }; g.combat.armor[b2.name.trim().toLowerCase()] = { kevlar: 10, helmet: false }; g.arena.endsAt = t;
+  for (let i = 0; i < 400 && g.arena.match === m0; i++) { t += 50; CL.combatTick(g, t); AL.arenaTick(g, players, .05, t); }
+  ok(g.arena.match !== m0, 'the match ended and the next one began');
+  AL.arenaTick(g, players, .05, t += 50); ok(CL.armorOf(g, 'Sam').kevlar === 100 && CL.armorOf(g, 'Sam').helmet && CL.armorOf(g, b2.name).kevlar === 100, 'next match: everyone starts with a full set again');
+  players.push({ id: 'p2', name: 'Lee', pose: null }); AL.arenaTick(g, players, .05, t += 50); ok(CL.armorOf(g, 'Lee').kevlar === 100 && CL.armorOf(g, 'Lee').helmet, 'a late joiner: a full set'); }
 // not Defuse (mp_free_armor 0) and not Practice
 { const g = { levels: {} }; AL.startArena(g, { map: 'dust2', kind: 'defuse', bots: 0 }, 4e9); ok(!CL.freeArmorMode(g) || g.arena.kind !== 'dm', 'Defuse: no free armor');
   const players = [{ id: 'p1', name: 'Sam', pose: null }]; ok(CL.spawnArmor(g, 'Sam') === false, 'Defuse: spawnArmor gives nothing'); }
