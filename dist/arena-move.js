@@ -82,11 +82,13 @@ const NG = [], NB = [], NC = [];   // nearby boxes (box-grid.js), one list per q
 // s.duck: how far down (0–1; the eye follows it); s.ducked: the hull is the crouched one; s.lift: the feet tucked up by
 // a duck in the air; s.landSpeed: the last landing's speed (HU/s); s.dy: how far this tick's duck moved the feet (not
 // motion: moveTicks keeps it out of the drawn path); s.wall (wnx, wnz, wc): a staircase wall being slid along (wallHit).
-export function createMoveState(y = 0) { return { vx: 0, vz: 0, vy: 0, y, onGround: true, stamina: 0, ducked: false, duck: 0, duckSpeed: DUCK.speed, duckRate: DUCK.speed, lift: 0, landed: 0, landSpeed: 0, velMod: 1, jumpHeld: false, duckHeld: false, dy: 0, acc: 0, wall: 0, wnx: 0, wnz: 0, wc: 0 }; }
+export function createMoveState(y = 0) { return { vx: 0, vz: 0, vy: 0, y, onGround: true, stamina: 0, ducked: false, duck: 0, duckSpeed: DUCK.speed, duckRate: DUCK.speed, lift: 0, landed: 0, landSpeed: 0, velMod: 1, tagWait: 0, tagTo: 1, jumpHeld: false, duckHeld: false, dy: 0, acc: 0, wall: 0, wnx: 0, wnz: 0, wc: 0 }; }
 // Tagging (CS: m_flVelocityModifier): a hit slows you to half your speed at once; it comes back at 0.4 a second (full
 // again 1.25 s after a hit) — running across a sightline under fire is slow.
 export const TAG = { hit: .5, recover: .4 };
-export function tag(s, to = TAG.hit) { s.velMod = Math.min(s.velMod ?? 1, to); }
+// wait (s): 1.9.2 ITEM 23 — CS2 slows you 2 ticks after the damage (combat-logic.js TAG_DELAY_MS, tagWait): the slow is
+// held in s.tagTo until s.tagWait has run down in moveStep (two hits inside it: the lower one; the wait is not reset).
+export function tag(s, to = TAG.hit, wait = 0) { if (wait > 0) { s.tagTo = Math.min(s.tagTo ?? 1, to); s.tagWait = Math.max(s.tagWait || 0, wait); return; } s.velMod = Math.min(s.velMod ?? 1, to); }
 
 const EPS = 1e-6;   // heights are converted from HU: a riser of exactly 18 HU is a step, never a wall or a drop
 const radiusOf = boxes => Number.isFinite(boxes?.bodyRadius) ? boxes.bodyRadius : MOVE.radius;
@@ -361,6 +363,7 @@ function stepOnce(s, input, world, dt) {
   if (input.firing && wishspeed) wishspeed *= weaponById(input.weapon)?.atkMove ?? 1;   // (v53 GUNS: CS2's m_flAttackMovespeedFactor while the trigger is held and the gun fires — only the Negev's 0.5: 150 → 75 HU/s; how long CS2 keeps it after a shot is not in the files)
   wishspeed *= Math.min(input.walk ? MOVE.walk : 1, 1 + (MOVE.duck - 1) * (s.onGround ? s.duck || 0 : 0));   // crouching (as far down as you are) or walking: the slower
   if (swim) wishspeed *= SWIM.speed;   // (WaterMove: wishspeed × sv_water_slow_amount 0.9 — CS2; b15 water)
+  if (s.tagWait > 0) { s.tagWait -= dt; if (s.tagWait <= 1e-9) { s.tagWait = 0; const to = s.tagTo ?? 1; s.tagTo = 1; s.velMod = Math.min(s.velMod ?? 1, to); } }   // (1.9.2 ITEM 23: a held slow lands — tag)
   if ((s.velMod ?? 1) < 1) { s.velMod = Math.min(1, s.velMod + TAG.recover * dt); wishspeed *= s.velMod; if (s.onGround) { const top = maxSpeed(input.weapon, input.scoped) * s.velMod, sp = Math.hypot(s.vx, s.vz); if (sp > top) { s.vx *= top / sp; s.vz *= top / sp; } } }   // tagged: slower, and no faster than that on the ground
   // Jumping: a fresh press only (CS2's sv_autobunnyhopping 0: holding the key never jumps again).
   const held = !!input.jump, press = input.jumpPress === undefined ? held && !s.jumpHeld : !!input.jumpPress; s.jumpHeld = held;

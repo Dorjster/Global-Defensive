@@ -19,9 +19,9 @@ void WEAPONS; void RESPAWN_MS; void isDown;
   r = combatApply(g4, { type: 'hit', target: 'p2', weapon: 'ak', head: true }, 'Sam', players, 'p1', 4000); assert(r.down, 'a confirmed head shot from any gun kills'); assert.equal(r.dmg, MAX_HP - d30, 'the HP that was left');
   assert.throws(() => combatApply(g4, { type: 'hit', target: 'p1', weapon: 'pistol' }, 'Darja', players, 'p2', 4500), /knocked out/);
   assert.equal(g4.combat.kills.sam, 1); assert.equal(g4.combat.feed[0].target, 'Darja');
-  assert(combatTick(g4, 4000 + g4.arena.respawnMs)); assert.equal(hpOf(g4, 'Darja'), MAX_HP); assert.equal(g4.combat.respawns.darja, 1);
+  assert(combatTick(g4, 4000 + g4.arena.respawnMs)); assert.equal(hpOf(g4, 'Darja'), MAX_HP); assert.equal(g4.combat.respawns.darja, 1); assert.deepEqual(g4.combat.armor?.darja, { kevlar: 100, helmet: true }, 'deathmatch respawn: a vest and a helmet (CS2 mp_free_armor 2, 1.9.2 ITEM 23)');
   r = combatApply(g4, { type: 'hit', target: 'p1', weapon: 'pistol' }, 'Darja', players, 'p2', 20000); assert.equal(r.hp, MAX_HP - damageFor(weaponById('pistol'), 'chest', 30), "Darja's pistol works");
-  arenaApply(g4, { type: 'loadout', primary: 'shotgun' }, 'Sam');
+  arenaApply(g4, { type: 'loadout', primary: 'shotgun' }, 'Sam'); delete g4.combat.armor.darja;   // (bare pellets below: the free armor taken off)
   r = combatApply(g4, { type: 'hit', target: 'p2', weapon: 'shotgun', pellets: 2 }, 'Sam', [{ ...players[0], pose: { x: 0, y: 9.7, z: 70 } }, players[1]], 'p1', 30000); assert.equal(r.hp, MAX_HP - damageFor(weaponById('shotgun'), 'chest', 10) * 2, 'two pellets'); }
 // CS2 damage model: falloff with range differs by gun; hit groups; the host uses the real distance.
 { const ak = weaponById('ak'), dg = weaponById('deagle'), nv = weaponById('shotgun');

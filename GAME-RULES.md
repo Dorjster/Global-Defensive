@@ -582,7 +582,8 @@ Bots use a much simpler mover on the host (3.16).
 - You stand only with room for a 72 HU hull (map and players). Under a low ceiling you stay down. (arena-move.js · roomToStand)
 - Crouch boost: standing up lifts anyone on your head (up to 4 deep) if the map gives them room; otherwise you stay crouched. [CS2 behaviour] (arena-move.js · liftRoom)
 - Crouch is hold by default (C or Ctrl), or toggle in settings. Holding crouch through a respawn still crouches. (lab.js · crouched)
-- Eye height over the feet: standing 64.0626 HU [CS2, measured with getpos], crouched 46.045 HU [CS:GO VEC_DUCK_VIEW, unverified],
+- Eye height over the feet: standing 64.0626 HU [CS2, measured with getpos], crouched 46.045 HU [CS:GO VEC_DUCK_VIEW; checked in 1.9.2 ITEM 23:
+  not in the CS2 install (no vdata or cvar holds it, the binaries are not in it); CS2's measured standing 64.0626 is CS:GO's VEC_VIEW exactly, so the crouched one is kept],
   linear in between. The host's shot origin uses the same values. (arena-move.js · EYE_GD, eyeAt; weapons-data.js · EYE)
 - The host clamps a pose's eye-over-feet to 3–15 u (≈ 19.5–97.5 HU). (lan/room.mjs)
 
@@ -671,7 +672,8 @@ Bots use a much simpler mover on the host (3.16).
 ### 3.11 Fall damage
 
 - A landing faster than 580 HU/s does round((v − 580) × 100 / 444) HP, reaching 100 at 1024 HU/s.
-  [CS:GO PLAYER_MAX_SAFE_FALL_SPEED / FATAL_FALL_SPEED, unverified for CS2] (arena-move.js · FALL, fallDamage)
+  [CS:GO PLAYER_MAX_SAFE_FALL_SPEED / FATAL_FALL_SPEED; not in CS2's files (1.9.2 ITEM 23). CS2's sv_falldamage_scale is 1, so nothing scales it [WEB-depot convars.txt]]
+  (arena-move.js · FALL, fallDamage)
 - Drops: up to ≈ 210 HU is safe; 300 HU → 25; 400 → 50; 500 → 71; 600 → 90; ≈ 655 HU → 100. (derived)
 - Landing speed is the downward speed at contact. Ladders and step-downs never count. (arena-move.js · moveStep)
 - Your client reports hard landings; the host applies the damage.
@@ -687,7 +689,13 @@ Bots use a much simpler mover on the host (3.16).
 - How much depends on the attacker's weapon [CS2 m_flFlinchVelocityModifierLarge / Small; the rule is CS:GO's, unverified for CS2]:
   the first hit at full speed (velMod ≥ 0.999) sets velMod to Large;
   a hit while still slowed sets min(velMod, velMod × Small). (combat-logic.js · flinchTag, hitTag)
-- Per-weapon values are in 5.2. Every SMG has 0/0 in the files, so GD uses a 0.5 fallback. [GD] (combat-logic.js · TAG_FALLBACK)
+- Per-weapon values are in 5.2; all 35 match weapons.vdata (prefabs resolved; checked again in 1.9.2 ITEM 23). [CS2]
+  Every SMG's own prefab sets 0.0 / 0.0 (overriding the shared smg prefab's 0.53 / 0.3), so GD keeps its 0.5 fallback:
+  how CS2 reads a 0 is in its code, not its files. [GD] (combat-logic.js · TAG_FALLBACK)
+- CS2's mp_tagging_scale is 1 (no change to these values). [WEB-depot convars.txt]
+- The slow lands 2 CS2 ticks (31.25 ms) after the host's hit, not at once: sv_predictable_damage_tag_ticks 2
+  [WEB-depot convars.txt; Valve's 8/14/2024 release notes: "slightly delayed tagging effects"]. Your page holds it until
+  31.25 ms after the hit's host time (at once if the news came later than that). Fall damage and fire slow at once. (combat-logic.js · TAG_DELAY_MS, tagWait; arena-move.js · tag)
 - Knife 0.3 / 0.3. HE 0.3 / 0.1. The C4 blast uses the HE values. (combat-logic.js · FLINCH_KNIFE, FLINCH_HE, hitMarks)
 - Fall damage uses the default 0.5. (lab.js · onHurt; arena-move.js · TAG.hit)
 - Fire: a Molotov burn does not slow (1); an Incendiary burn slows to 0.8. [CS2] (arena-nades.js · FIRE_FLINCH)
@@ -763,7 +771,10 @@ Bots use a much simpler mover on the host (3.16).
 - When kevlar reaches 0, the helmet is lost too. (combat-logic.js · applyHit)
 - Defuse: survivors keep armor into the next round; the dead lose it.
   Halftime, each MR3 overtime block start and each overtime side swap wipe everyone's armor. (arena-defuse.js · newRound)
-- Deathmatch: nothing clears or refills armor at death or respawn, so bought armor carries over between lives. (combat-logic.js · combatTick)
+- Deathmatch: every spawn (your first life and each respawn) gives a full vest and a helmet, players and bots alike [WEB-depot
+  gamemode_deathmatch.cfg mp_free_armor 2]. Once per life: a vest shot away is not topped up until you respawn (the B menu still refills it, free).
+  Not in Defuse (mp_free_armor 0) or Practice. (combat-logic.js · spawnArmor, freeArmorMode; arena-logic.js · arenaTick)
+- A hit that does no damage (spawn protection, god mode, a body already down) wears no armor either. (combat-logic.js · armorSafe)
 - Bots never buy armor. (arena-defuse.js · botBuy)
 
 ### 4.3 Bullet damage
@@ -780,13 +791,14 @@ Bots use a much simpler mover on the host (3.16).
 | Stomach (and pelvis) | 1.25 | kevlar |
 | Legs (and ankles) | 0.75 | never |
 
-- Arms and neck count as chest (× 1, armored). That is CS:GO's rule, not verified for CS2. (gd-hitboxes.js · GROUP_ZONE)
+- Arms and neck count as chest (× 1, armored). CS:GO's rule; CS2's install has the hit groups on the models but not the armor rule
+  (code). Public CS2 damage tools agree arms are armored [WEB]; the neck is unconfirmed. Kept in 1.9.2 ITEM 23. (gd-hitboxes.js · GROUP_ZONE)
 - Covered hit (ap = armor ratio / 2) [CS2 m_flArmorRatio]: (weapons-data.js · hitDamage)
   - HP damage = raw × ap;
   - armor lost = (raw − HP damage) × 0.5;
   - if armor lost > kevlar: armor lost = kevlar and HP damage = raw − 2 × kevlar.
 - Rounding: HP damage = max(1, floor). Armor lost rounds up (4.05 → 5).
-  The armor rounding is GD's reading of CS2 (±1 armor per hit). (weapons-data.js · hitDamage)
+  The armor rounding is GD's reading of CS2 (±1 armor per hit); not in CS2's files, kept in 1.9.2 ITEM 23. (weapons-data.js · hitDamage)
 - Uncovered hits (legs, head without helmet, anything at 0 kevlar) take max(1, floor(raw)) and cost no armor.
 - Every hit does at least 1 HP. (weapons-data.js · hitDamage)
 - There is no "a head shot always kills" rule. A head shot kills only if its damage does
@@ -865,6 +877,8 @@ Full rules are in sections 6 and 7.
 ### 4.8 Aim punch from being hit
 
 - Each hit kicks your view and bullets up by min(4°, damage × 0.06° × (0.15 if you have any kevlar)). [GD approximation] (weapons-data.js · FLINCH, flinchPunch)
+  CS2 has a scale for it, mp_flinch_punch_scale 3 ("Scalar for first person view punch when getting hit") [WEB-depot convars.txt],
+  but the base formula is in its code, not its files, so GD's approximation stays (checked in 1.9.2 ITEM 23).
 - "Armored" means any kevlar at all, not the part hit. Total flinch is capped at 2 × punch + 1°. The camera shows 45% of it. (weapons.js · flinch)
 - It decays exponentially 8/s + linearly 18°/s, always (the spray punch's decay constants, 5.6; it has no velocity). A burn tick never gives aim punch. (weapons-data.js · RECOIL_DECAY; lab.js · onHurt)
 - It runs on the victim's computer only. The third-person flinch is cosmetic. (gd-flinch.js)
@@ -1363,7 +1377,7 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - $200, kill reward $100, one per player ("You already have a Zeus x27"), slot 3 (press 3 with the knife out). (weapons-data.js · ZEUS)
 - 500 damage, armor ratio 2: armor takes nothing and is not worn, so any hit kills. Range 120 HU; nothing past it.
   Penetration 0: no wallbangs. Host range gate: reach × 1.15 + 4 u. (weapons-data.js · CS2.zeus; combat-logic.js · combatApply)
-- One charge. After firing it stays with you and recharges 30 s later on the host's clock (about 75% sure of 30 s).
+- One charge. After firing it stays with you and recharges 30 s later on the host's clock [WEB-depot mp_taser_recharge_time 30, "Determines recharge time for taser"; competitive sets nothing else].
   It recharges only for a living holder. A dry click never restarts the timer. Not charged: a "not ready" sound instead of a shot. (weapons-data.js · rechargeMs; combat-logic.js · combatTick)
 - A Zeus spent up to 2000 ms before its hit arrives still counts for that hit. (combat-logic.js · ZEUS_HIT_MS)
 - It can be dropped with its charge or remaining recharge time. A fired Zeus cannot be refunded. (arena-logic.js · drop, refund)
@@ -1938,7 +1952,7 @@ Damage at distance (no armor / kevlar):
 - Everyone against everyone: no teams, money, rounds or bomb. (arena-logic.js)
 - 10-minute match. Most kills wins (a tie goes to the first in the kill table). The result shows 12 s, then a new match on the next map (or the same). (arena-logic.js · DM_MS)
 - Everything is free from the B menu, anytime, anywhere, while alive: any guns, armor, grenades (carry limits apply) and the Zeus. (arena-logic.js · arenaApply)
-- Respawn 2.5 s after death with full HP and your loadout refilled; nothing drops. Armor is not reset. (combat-logic.js · respawnMs)
+- Respawn 2.5 s after death with full HP, your loadout refilled, and a full vest and a helmet (CS2 mp_free_armor 2; 4.2); nothing drops. (combat-logic.js · respawnMs, spawnArmor)
 - Respawn spot: of the map's spawns (plus spots 6.5 u and 13 u around each), the one farthest from everyone alive and from spawns given in the last 4 s; random if nobody else is there. (arena-logic.js · bestSpot)
 - Spawn protection 2 s, ended by your first shot; bots too. (combat-logic.js · SPAWN_SAFE_MS)
 - No team voice, radio or pings; no name tags. (gd-radio-host.js; lab.js · setLabelRule)
@@ -2251,10 +2265,10 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Mouse wheel: CS2's defaults are wheel up invprev and wheel down invnext; GD keeps wheel down on Jump (its own default since 1.x), so the next weapon starts unbound. [GD] (input.js · ACTIONS)
 - The acceleration's weapon scale (3.3) is GD's reading of sv_accelerate_use_weapon_speed; it matches its documented effect.
 - Body radius against the map is ≈ 8.45 HU, not 16 HU, except in hull zones (vents, doorways, narrow ways: 3.5), where it is CS2's 16 HU hull against the real collision sampled every 8 HU (±4 HU). The hull everywhere was measured (1.9.2, 8 maps): the cost fits (≤ 1.9 µs a tick), but the 8 HU sampling then blocks a Nuke vent-mouth jump, a Nuke ladder, Inferno's wooden door and adds 2 Dust II edge snags, so it stays in the zones (3.5). The map file's triangles have no player clips, so no exact hull trace. Player collision uses axis-aligned square hulls. Wall sliding is a little off on walls 10–15° off the grid.
-- Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's, unverified. The 9 HU crouch-jump tuck is an approximation.
-- Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
-- Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5. Tagging and aim punch run only on the victim's computer.
-- Aim punch from being hit (0.06°/HP, × 0.15 with any armor, 4° cap) and the 4° view-punch cap are GD's approximations.
+- Crouch-spam and duck timing are CS:GO SDK values. Crouched eye height 46.045 HU is CS:GO's (not in CS2's files; 1.9.2 ITEM 23 kept it). The 9 HU crouch-jump tuck is an approximation.
+- Fall damage (580 / 1024 HU/s) is CS:GO's (not in CS2's files; CS2's sv_falldamage_scale 1); armor does not reduce it.
+- Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5 (CS2's own handling of a 0 is in its code). Tagging and aim punch run only on the victim's computer.
+- Aim punch from being hit (0.06°/HP, × 0.15 with any armor, 4° cap) and the 4° view-punch cap are GD's approximations (CS2 has only mp_flinch_punch_scale 3 in its files).
 - Spray patterns are made from CS2's weapons.vdata recoil fields, but the table and decay rules around them (random stream, 55 % blend,
   4-shot suppression, decay 8/s + 18°/s, velocity 4.5/s, scale 2) are the Source SDK's and CS:GO's [WEB]: CS2's binaries are not in the install.
   Measured result: sprays within 4 % of CS2's measured sizes (5.6). The yaw sign is the Source one (a positive table angle kicks right), and it gives the
@@ -2263,10 +2277,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - 45 % recoil tracking and the 0.055 view punch are CS:GO values; CS2 has no such cvars and the install cannot show the values.
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
-- Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule.
+- Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule (arms: public CS2 tools agree; neck: unconfirmed).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
-- The Zeus 30 s recharge is about 75% sure.
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
@@ -2286,8 +2299,8 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   45376 triangles differ from CS2's bone weights). The silencer pops on or off at the host's mode change; CS2's third-person attach / detach clip is not played. [GD]
   CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
-- The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
-- Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
+- The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2 (the radar is engine code; no file or cvar in the install says, 1.9.2 ITEM 23).
+- Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified (not in CS2's files or cvars, 1.9.2 ITEM 23). The $300 plant and defuse awards are confirmed (cash_player_bomb_planted / _defused 300).
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
 - Bots plant with no ground or C4-in-hand check and defuse with no look or sight test, from 32.5 HU instead of 62 HU.
 - The defuse sight test uses only map collision: smoke and players do not block it. Damage does not interrupt a defuse.
@@ -2323,6 +2336,5 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Anyone, not just the host, can add or remove bots and change Practice settings.
 - Each bot's skill comes from its creation order; the difficulty table's skill value is unused.
 - The desktop LAN list labels a Practice room "Deathmatch".
-- Deathmatch never resets armor at death, so bought armor carries over.
 - In the lobby warmup, guns and knives do no damage, but grenades and falls do.
 - Unused code: the "one head shot kills" path, the friendly-fire headshot cap, the old linear C4 damage (1750 HU), the ladder look-down constant, and the movement spread multiplier.

@@ -14,7 +14,7 @@ import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullA
 import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
 import { cleanSkinNote, skinTitle, skinKeyOf, skinKindOf, putSkin, stageSkin, flushSkins, ownerIn, setOwner, catalogHash, gloveTitle, gloveCatalogHash, knifeLacks, finishName } from './skins.js';
 import { modeOf, modeDefault } from './gd-weapon-modes.js';
-import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, setWeaponMode, settledMode } from './combat-logic.js';   // (setWeaponMode / settledMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
+import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, setWeaponMode, settledMode, spawnArmor, freeArmorMode } from './combat-logic.js';   // (setWeaponMode / settledMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight, floorUnder } from './arena-nades.js';
@@ -845,6 +845,9 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
   for (const [k, at] of Object.entries(C.respawnedAt || {})) { if (C.spawnTo[k]?.at === at) continue; const p = players.find(x => key(x.name) === k); if (!p) continue; const s = bestSpot(game, occupied(game, players, p.name, now)); C.spawnTo[k] = { at, x: s.x, z: s.z }; changed = true; }
   // Deathmatch: a player seen for the first time gets a spot of their own too (not the client's guess).
   if (!C.d) for (const p of players) { const k = key(p.name); if (p.bot || stillLoading(game, p) || C.spawnTo[k]) continue; const s = bestSpot(game, occupied(game, players, p.name, now)); C.spawnTo[k] = { at: now, x: s.x, z: s.z }; (C.safe ??= {})[k] = now + SPAWN_SAFE_MS; changed = true; }
+  // 1.9.2 ITEM 23: CS2 deathmatch's mp_free_armor 2 — every life starts with a full vest and a helmet (players and bots;
+  // a respawn gets it in combatTick, this covers a first life: a joiner, a new match, a new bot). combat-logic.js spawnArmor
+  if (freeArmorMode(game)) { for (const p of players) if (spawnArmor(game, p.name)) changed = true; for (const b of A.bots) if (spawnArmor(game, b.name)) changed = true; }
   // Defuse: the dead drop their best gun (with its rounds) and the bomb where they fell; it leaves their hands, so
   // nothing is duplicated. Deathmatch: you respawn with your loadout, nothing drops.
   A.deathDrops ??= {};
