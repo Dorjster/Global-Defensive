@@ -56,6 +56,8 @@ for (const [p, nm] of [[dee, 'Dee'], [cee, 'Cee'], [eve, 'Eve']]) { await p.eval
 // sides in the lobby (applied at once there; with freeze 0 a pick after the start waits for the next round)
 for (const [p, k, side] of [[host, 'host', 't'], [cee, 'cee', 'ct'], [eve, 'eve', 'ct'], [dee, 'dee', 't']]) for (let i = 0; i < 20 && (await G(host))?.teams?.[k] !== side; i++) { const r = await act(p, { type: 'team', team: side }); if (i === 19) console.log('  (team ' + k + ': ' + JSON.stringify(r) + ')'); await host.waitForTimeout(700); }
 await act(host, { type: 'settings', freeze: 0 });
+// (a side picked once the round is live waits for the next round — "You join the Terrorists next round": a new match seats every pick at once)
+{ const T = (await G(host))?.teams || {}; if (T.host !== 't' || T.cee !== 'ct' || T.eve !== 'ct' || T.dee !== 't') { await act(host, { type: 'restart' }); await host.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 30000 }).catch(() => {}); console.log('  (sides seated by a new match: ' + JSON.stringify((await G(host))?.teams) + ')'); } }
 const closeMenus = () => Promise.all(Object.values(pages).map(p => p.evaluate(() => { if (!document.getElementById('ar-team').hidden) __infra.lab.arenaUI.teamMenu(false); })));
 // the dropper's own bomb: not back before 1 s, back after (standing on it). Run first on each map: it is also the map's
 // first drop, which loads the dropped C4's model and sound on every page (a page that stalls then keeps posting its old
