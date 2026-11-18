@@ -475,6 +475,31 @@ export function tileMesh(mesh, tiles) {
   return T.map(t => { const tg = new THREE.BufferGeometry(); for (const k in g.attributes) tg.setAttribute(k, g.attributes[k]); tg.setIndex(ia); tg.setDrawRange(t.start, t.count); tg.boundingBox = t.box; tg.boundingSphere = t.box.getBoundingSphere(new THREE.Sphere()); tg.userData.shared = true;
     const m = new THREE.Mesh(tg, mesh.material); m.matrixAutoUpdate = false; m.matrix.copy(mesh.matrix); m.castShadow = mesh.castShadow; m.receiveShadow = mesh.receiveShadow; m.renderOrder = mesh.renderOrder; m.layers.mask = mesh.layers.mask; Object.assign(m.userData, mesh.userData, { tile: true }); return m; });
 }
+// b15 ITEM 20 (Medium = 60 fps on weak hardware): the tiles of one mesh drawn as ONE draw. Measured (tools/gd-benchmark.mjs
+// census, Dust II, Medium, 1920×1080): ~520 of a frame's ~600 scene draws were the map's tiles — 9 objects a material, each
+// its own walk, cull, sort entry, uniform refresh, VAO bind and draw; three.js's per-draw work was ~35 % of the main thread at
+// CPU ×4. Here the tiles of a mesh stay ONE object (one geometry, one VAO, the shared sorted index): culled whole by its
+// bounds, then just before it is drawn (onBeforeRender, per camera) its draw range is set to the span from the first to the
+// last tile the camera's frustum touches. The tiles are in rows (tileIndex), so the span is the visible tiles plus at most
+// the ones between them — the same triangles as the tiles drew, sometimes a few more off-screen ones (the vertex stage
+// only: clipped, no pixels), never the whole mesh when only a corner is in view. The picture is the same. [GD]
+const SPAN_F = new THREE.Frustum(), SPAN_M = new THREE.Matrix4(); let spanCam = null, spanFrame = -1;
+export function tileSpan(T) {
+  if (!T?.length) return null; const g0 = T[0].geometry, g = new THREE.BufferGeometry(); for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); g.setIndex(g0.index);
+  const ts = T.map(t => ({ start: t.geometry.drawRange.start, count: t.geometry.drawRange.count, box: t.geometry.boundingBox, wbox: new THREE.Box3() })).sort((a, b) => a.start - b.start);
+  const bb = new THREE.Box3(); for (const t of ts) bb.union(t.box); g.boundingBox = bb; g.boundingSphere = bb.getBoundingSphere(new THREE.Sphere()); g.userData.shared = true;
+  const first = ts[0].start, last = ts[ts.length - 1].start + ts[ts.length - 1].count; g.setDrawRange(first, last - first);
+  const m = new THREE.Mesh(g, T[0].material), src = T[0]; m.matrixAutoUpdate = false; m.matrix.copy(src.matrix); m.castShadow = src.castShadow; m.receiveShadow = src.receiveShadow; m.renderOrder = src.renderOrder; m.layers.mask = src.layers.mask; Object.assign(m.userData, src.userData, { tile: true, span: ts.length });
+  const at = new Float32Array(16).fill(NaN);
+  m.onBeforeRender = (renderer, scene, camera, geo) => {
+    const E = m.matrixWorld.elements; let moved = false; for (let i = 0; i < 16; i++) if (at[i] !== E[i]) { moved = true; break; }
+    if (moved) { at.set(E); for (const t of ts) t.wbox.copy(t.box).applyMatrix4(m.matrixWorld); }
+    const fr = renderer.info.render.frame; if (camera !== spanCam || fr !== spanFrame) { spanCam = camera; spanFrame = fr; SPAN_F.setFromProjectionMatrix(SPAN_M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+    let a = -1, b = -1; for (let i = 0; i < ts.length; i++) if (SPAN_F.intersectsBox(ts[i].wbox)) { if (a < 0) a = i; b = i; }
+    if (a < 0) geo.drawRange.count = 0; else { geo.drawRange.start = ts[a].start; geo.drawRange.count = ts[b].start + ts[b].count - ts[a].start; }
+  };
+  return m;
+}
 export const __prepareLook = (id, gltf, light) => prepare(id, gltf, light);   // (tests: a look prepared from a made-up scene, no renderer)
 function prepare(id, gltf, light, key = '') {
   if (kept) dispose(kept); const textures = new Set(), meshes = [], still = [], root = new THREE.Group(), r = globalThis.__infra?.renderer, an = anisotropy();
@@ -661,8 +686,8 @@ function prepare(id, gltf, light, key = '') {
     const keepM = meshes.filter(m => !merged.has(m)), keepS = still.filter(m => !merged.has(m)); meshes.length = 0; meshes.push(...keepM, ...made); still.length = 0; still.push(...keepS, ...made.filter(m => !m.layers.isEnabled(CASTER_LAYER)));
     // (GD 1.1: the fixed opaque world — merged or single — in squares for the frustum: tileMesh; the casters take the tiles)
     const nT = gdPresetNow().tiles | 0; let tiled = 0, tileN = 0;
-    if (nT >= 2) for (let i = 0; i < still.length; i++) { const m = still[i]; if (m.material.transparent || m.userData.noMerge || !(m.material.onBeforeCompile === bakedLM || m.material.onBeforeCompile === bakedVL) || m.parent !== root) continue; const T = tileMesh(m, nT); if (!T) continue;
-      m.removeFromParent(); for (const t of T) root.add(t); meshes.splice(meshes.indexOf(m), 1, ...T); still.splice(i, 1, ...T); i += T.length - 1; tiled++; tileN += T.length; }   // (the source's index is left to the collector: its attributes are the tiles')
+    if (nT >= 2) for (let i = 0; i < still.length; i++) { const m = still[i]; if (m.material.transparent || m.userData.noMerge || !(m.material.onBeforeCompile === bakedLM || m.material.onBeforeCompile === bakedVL) || m.parent !== root) continue; let T = tileMesh(m, nT); if (!T) continue; if (!globalThis.GD_PERF_AB?.noTileSpan) T = [tileSpan(T)];   /* (b15 ITEM 20: one draw a mesh — tileSpan; GD_PERF_AB.noTileSpan: the old tiles, for A/B runs) */
+      m.removeFromParent(); for (const t of T) root.add(t); meshes.splice(meshes.indexOf(m), 1, ...T); still.splice(i, 1, ...T); i += T.length - 1; tiled++; tileN += T[0].userData.span || T.length; }   // (the source's index is left to the collector: its attributes are the tiles')
     root.userData.merged.tiles = [tiled, tileN];
   }
   root.userData.nm = { on: nmOn, maps: nmN, dir: !!BAKED.uLmDir.value && nmOn };   // (GD 1.1 Phase 2: tests, the F9 overlay)
