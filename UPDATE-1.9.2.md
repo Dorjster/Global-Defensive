@@ -4,7 +4,7 @@ Created by **Darja**.
 
 1.9.2 brings Global Defensive closer to CS2, item by item from the CS2 parity list. This file grows with each stage.
 The game still reports version 1.9.1 until the release. Everyone in a LAN room needs 1.9.2: the network version is now
-`gd1-3`, so 1.9.1 players can't join a 1.9.2 room.
+`gd1-4`, so 1.9.1 players (and earlier 1.9.2 test builds) can't join a 1.9.2 room.
 
 ## P0
 
@@ -211,6 +211,61 @@ gd-perf-stress, 1470×956 at DPR 2, 40 s fight with 10 players, 3 smokes and 2 f
 as in 1.9.1's heat-soaked runs.
 
 The 1.9.2 row is the state after stage 3 (stages 1–3 merged). The full pass on all stages is done once after stage 5.
+
+## P1 Graphics, models and skins
+
+Map graphics (item 12: the maps' own materials, lightmaps, reflections and texture formats) was skipped by the owner's choice,
+to keep the frame rate cheap. The maps look exactly as in 1.9.1. Everything below has a Low path that costs almost nothing,
+and nothing here makes Medium slower.
+
+### Water
+
+- Waist-deep water now slows you to CS2's 90 % (was 80 %).
+- Molotovs and Incendiaries fizzle when they burst in water, and fire no longer spreads onto water, as in CS2.
+- Swimming in deeper water plays CS2's swim sounds, and the world sounds muffled when your view goes under water.
+- Jumping or falling into water splashes louder the harder you land.
+- On High and Ultra, water now refracts what lies beneath it. Low and Medium keep the plain water they had.
+
+### Player models
+
+- Other players' legs now match how fast they really move: no more sliding feet when walking or running.
+- When other players turn on the spot, their feet stay planted while their upper body follows their aim.
+- Other players now jump, land and climb ladders with CS2's own animations.
+- Hitboxes follow the animated body: a shot at a running player's legs hits where you see the legs.
+- Shots, muzzle flashes and tracers from other players come out of their gun's muzzle.
+- Player models use lighter versions at a distance, so crowded fights cost less to draw.
+
+### Weapons
+
+- Every gun now uses CS2's own metal, roughness and normal maps, in your hands and in other players' hands.
+- The Glock-18 and P250 no longer look flat, and a Glock on the ground or in another player's hands is CS2's own model.
+- The R8 Revolver no longer shows a scrambled texture.
+- Spent shell casings are CS2's casing models instead of small boxes.
+- Guns far away are drawn with less detail (sooner on Low), so big fights cost less to draw.
+- New console command: `viewmodel_fov 54–68` sets the field of view of your own gun.
+
+### Icons
+
+- Every weapon icon (buy menu, Dropped Weapons, Loadout, kill feed, death panel, HUD) now uses CS2's own icons from your imported CS2 files.
+- The Terrorists' default knife shows CS2's T knife icon in the kill feed and the HUD.
+- The scoreboard has CS2's status column: an icon for dead players, the bomb carrier and defuse kits, in place of emoji.
+- The Loadout screen shows default weapons with CS2's icons.
+
+### Bodies (ragdolls)
+
+- Bodies fall with CS2's own push: every gun knocks a body as hard as in CS2. An AWP or a close shotgun blast throws it furthest, and a headshot snaps the head back.
+- HE grenades and the C4 push bodies already lying on the ground, and two grenades going off together both push them. The C4 moves them when its blast wave reaches them.
+- Bodies slide and settle with CS2's friction and come to rest without jitter, never inside walls or floors.
+- Up to 20 bodies stay on screen, as in CS2; the oldest disappears first.
+- Low and Very Low use a cheaper ragdoll solver.
+
+### Skins for every gun (not in this build yet)
+
+Skins for the AUG and the Zeus x27 (item 16) are built and reviewed but wait for an owner decision: CS2's imported finishes ignore
+the pattern seed, so two players with the same finish and different seeds look the same. They are not merged yet.
+
+The new looks were checked in single-player screenshots with the imported CS2 files. The LAN checks with two players and the
+frame-rate pass for these items are done once, after the last stage.
 
 ## Extras
 

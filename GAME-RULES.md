@@ -2153,7 +2153,8 @@ Damage at distance (no armor / kevlar):
 - Host identity: a secret key known only to a page on the room's own computer. Only one host may be connected. (lan/room.mjs · hostKey)
 - Names are made unique by adding " 2", " 3"… (lan/room.mjs · uniqueName)
 - Joining under a name already in the room replaces that seat if its stream is closed or it has been quiet over 3 s. A guest can never take the host's seat. (lan/room.mjs · /api/join)
-- Page and host must run the same protocol version; another version is told to reload. (arena-logic.js · NET_PROTOCOL)
+- Page and host must run the same protocol version; another version is told to reload. 1.9.2 is `gd1-4` (stage 2's weapon modes;
+  stage 4's fire on water and the pose's animation state `ga`); 1.9.1 was `gd1-1`. [GD] (arena-logic.js · NET_PROTOCOL)
 - A seat is freed by Leave, by 30 s with no request, or by a closed stream not back within 10 s. Pages rejoin by themselves every 2.5 s. (lan/room.mjs; multiplayer.js)
 - A guest loads the host's map file once (22–56 MB per CS2 map), then from cache. Until it reports the same file loaded, it is "loading":
   not spawned, not shootable, not counted alive, never given the bomb, not reached by grenades. (lan/room.mjs · /api/arena-ready)
