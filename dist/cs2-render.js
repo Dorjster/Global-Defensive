@@ -368,7 +368,7 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // one pass with no extra target: the ripples as a few travelling waves (and on Medium and up two octaves of noise), the
 // reflection as the map's sky colours, the water's body as CS2's fog / decay colours seen through at a fixed opacity that
 // rises to opaque with the Fresnel term (what lies under shallow water stays visible — a dropped gun on the bed). No screen
-// reflection, refraction distortion, caustics or edge foam (CS2's need depth or extra passes).
+// reflection, caustics or edge foam (CS2's need depth or extra passes); refraction on High only (b15 water, below).
 // FILES (materials/*.vmat, the owner's install): anubis_water_canal / _coast: g_vWaterFogColor (0.196 0.369 0.400) /
 // (0.212 0.298 0.357), g_flReflectionAmount 0.9, g_flRefractionAmount 0.8, g_flNormalUvScale 800, g_flBumpStrength 4;
 // hr_aztec_water_shallow: g_vWaterFogColor (0.592 0.490 0.349), g_vWaterDecayColor (0.380 0.502 0.231),
@@ -382,16 +382,35 @@ const WATER_LOOK = {
   nuke_water: { fog: [.427, .737, .894], decay: [.439, .878, .957], r0: .02, spec: 300, alpha: .55, wave: .8, refl: .6 },
 };
 export const waterLook = name => WATER_LOOK[String(name || '').replace(/__nolm$/, '').replace(/\.\d+$/, '')] || WATER_LOOK.anubis_water_canal;
-const WATER_U = { uTime: { value: 0 }, uDetail: { value: 1 }, uSkyH: { value: new THREE.Color(.62, .7, .78) }, uSkyZ: { value: new THREE.Color(.36, .5, .7) } };
+const WATER_U = { uTime: { value: 0 }, uDetail: { value: 1 }, uSkyH: { value: new THREE.Color(.62, .7, .78) }, uSkyZ: { value: new THREE.Color(.36, .5, .7) }, uRefr: { value: null }, uRefrOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const WATER_T0 = performance.now();
-function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER_T0) / 1000; const b = gdPresetNow?.()?.base; WATER_U.uDetail.value = b === 'Low' || b === 'Very Low' ? 0 : 1;
+// b15 water (ITEM 13) — the three paths: Low / Very Low the planar surface (four travelling waves, the sky's Fresnel
+// reflection, the sun's glint; no noise); Medium adds two octaves of ripple noise (the same single pass: never slower than
+// before); High / Ultra add REFRACTION (CS2's csgo_water refraction layer, r_csgo_water_refraction [WEB-depot]): once a frame,
+// at the first water drawn, the scene drawn so far (every opaque thing: the bed, a gun lying in it, a body wading) is copied
+// out of the composer's buffer (one copyTexSubImage2D — no extra scene pass, no depth) and the water samples it through its
+// ripple normal, tinted by the water's decay colour, under its own surface colour. Only into the composer's full-size,
+// single-sample buffer (Ultra's MSAA buffer can't be copied from: there the High look stays the Medium one); never on a map
+// without water (no water drawn, no copy). Cost (OURS): one full-buffer copy a frame on High while water is on screen.
+let refrTex = null, refrFrame = -1, refrTarget = null; const REFR_SIZE = new THREE.Vector2();
+export const waterRefractionOn = () => WATER_U.uRefrOn.value > .5;   // (tests)
+export const _waterFrame = (r, scene) => waterFrame(r, scene);   // (tests: the water meshes' onBeforeRender)
+function waterRefraction(r, b) { const t = r.getRenderTarget?.(), f = r.info?.render?.frame ?? -1;
+  if (!(b === 'High' || b === 'Ultra') || !t || t.samples > 0 || !r.copyFramebufferToTexture) { WATER_U.uRefrOn.value = 0; return; }
+  if (f === refrFrame && t === refrTarget) return;   // (this frame's copy is made: the other water meshes share it)
+  r.getDrawingBufferSize(REFR_SIZE); if (t.width !== REFR_SIZE.x || t.height !== REFR_SIZE.y) { WATER_U.uRefrOn.value = 0; return; }   // (a probe's or a small pass's target: never)
+  const type = t.texture?.type ?? THREE.UnsignedByteType;
+  if (!refrTex || refrTex.image.width !== t.width || refrTex.image.height !== t.height || refrTex.type !== type) { refrTex?.dispose(); refrTex = new THREE.FramebufferTexture(t.width, t.height); refrTex.type = type; refrTex.minFilter = refrTex.magFilter = THREE.LinearFilter; refrTex.generateMipmaps = false; }
+  try { r.copyFramebufferToTexture(refrTex); } catch { WATER_U.uRefrOn.value = 0; return; }
+  refrFrame = f; refrTarget = t; WATER_U.uRefr.value = refrTex; WATER_U.uRes.value.set(t.width, t.height); WATER_U.uRefrOn.value = 1; }
+function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER_T0) / 1000; const b = gdPresetNow?.()?.base; WATER_U.uDetail.value = b === 'Low' || b === 'Very Low' ? 0 : 1; waterRefraction(r, b);
   const L = scene?.userData?.outdoor; if (L?.horizon !== undefined) { WATER_U.uSkyH.value.set(L.horizon); WATER_U.uSkyZ.value.set(L.zenith ?? L.horizon).multiply(ZEN); } }
 const ZEN = new THREE.Color(.8, .88, 1);
 export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
   const m = new THREE.ShaderMaterial({ name, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
     uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl } },
     vertexShader: 'varying vec3 vW;\nvoid main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; varying vec3 vW;\n'
+    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
       + 'float h2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\n'
       + 'vec2 ng( vec2 p ) { vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f ), du = 6.0 * f * ( 1.0 - f ); float a = h2( i ), b = h2( i + vec2( 1.0, 0.0 ) ), c = h2( i + vec2( 0.0, 1.0 ) ), d = h2( i + vec2( 1.0, 1.0 ) );\n'
       + '  return du * vec2( ( b - a ) + ( a - b - c + d ) * u.y, ( c - a ) + ( a - b - c + d ) * u.x ); }\n'
@@ -410,7 +429,12 @@ export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => n
       + '  vec3 body = mix( uDecay, uFog, clamp( 1.0 - c, 0.0, 1.0 ) ) * ( 0.55 + 0.45 * clamp( uSunDir.y, 0.0, 1.0 ) );\n'
       + '  float sp = pow( max( dot( R, normalize( uSunDir ) ), 0.0 ), uSpec ) * 4.0;\n'
       + '  vec3 col = mix( body, sky * 0.85, F * uRefl ) + uSun * sp * 0.25 * uRefl; float a = clamp( mix( uAlpha, 1.0, F * uRefl ) + sp * 0.2, 0.0, 1.0 );\n'
-      + '  gl_FragColor = vec4( gdFreeze( col ), a );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
+      // (High: refraction — the scene behind, bent by the ripples (less far off), seen through the water's own colour at
+      // most of its opacity; the result is opaque: it already holds what lies behind)
+      + '  if ( uRefrOn > 0.5 ) { vec2 suv = gl_FragCoord.xy / uRes, off = N.xz * ( 0.05 / ( 1.0 + length( cameraPosition - vW ) * 0.08 ) );\n'
+      + '    vec3 under = texture2D( uRefr, clamp( suv + off, vec2( 0.002 ), vec2( 0.998 ) ) ).rgb, tint = uDecay / max( max( uDecay.r, uDecay.g ), max( uDecay.b, 0.001 ) );\n'
+      + '    gl_FragColor = vec4( mix( under * mix( vec3( 1.0 ), tint, 0.35 ), gdFreeze( col ), clamp( a * 0.8, 0.0, 1.0 ) ), 1.0 ); }\n'
+      + '  else gl_FragColor = vec4( gdFreeze( col ), a );\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
   return m; }
 export function cs2NmOf(s, map) { const n = s?.normalMap?.isTexture && map && s.normalMap.channel === map.channel ? s.normalMap : null;
   return { n, ns: s?.normalScale?.isVector2 ? s.normalScale.clone() : new THREE.Vector2(1, -1), rough: Number.isFinite(s?.roughness) ? Math.max(0, Math.min(1, s.roughness)) : 1 }; }

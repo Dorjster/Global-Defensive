@@ -360,7 +360,7 @@ function stepOnce(s, input, world, dt) {
   let wishspeed = wl > 1e-6 ? maxSpeed(input.weapon, input.scoped) : 0;
   if (input.firing && wishspeed) wishspeed *= weaponById(input.weapon)?.atkMove ?? 1;   // (v53 GUNS: CS2's m_flAttackMovespeedFactor while the trigger is held and the gun fires — only the Negev's 0.5: 150 → 75 HU/s; how long CS2 keeps it after a shot is not in the files)
   wishspeed *= Math.min(input.walk ? MOVE.walk : 1, 1 + (MOVE.duck - 1) * (s.onGround ? s.duck || 0 : 0));   // crouching (as far down as you are) or walking: the slower
-  if (swim) wishspeed *= SWIM.speed;   // (WaterMove: wishspeed × 0.8)
+  if (swim) wishspeed *= SWIM.speed;   // (WaterMove: wishspeed × sv_water_slow_amount 0.9 — CS2; b15 water)
   if ((s.velMod ?? 1) < 1) { s.velMod = Math.min(1, s.velMod + TAG.recover * dt); wishspeed *= s.velMod; if (s.onGround) { const top = maxSpeed(input.weapon, input.scoped) * s.velMod, sp = Math.hypot(s.vx, s.vz); if (sp > top) { s.vx *= top / sp; s.vz *= top / sp; } } }   // tagged: slower, and no faster than that on the ground
   // Jumping: a fresh press only (CS2's sv_autobunnyhopping 0: holding the key never jumps again).
   const held = !!input.jump, press = input.jumpPress === undefined ? held && !s.jumpHeld : !!input.jumpPress; s.jumpHeld = held;

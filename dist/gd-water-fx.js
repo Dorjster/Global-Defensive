@@ -9,7 +9,8 @@
 // Sizes and lives: OURS, fitted by eye to CS2's (a step's ring ~ 30 HU across over 0.6 s; a landing's 70 HU, droplets to
 // ~40 HU high; a bullet's a narrow column ~ 60 HU high).
 import * as THREE from './three.module.js';
-import { waterCross, waterDepth, surfaceOver, HU } from './gd-water.js';
+import { waterCross, waterDepth, surfaceOver, HU, waterLevel, swimDue, splashGain, eyeUnder, UNDERWATER } from './gd-water.js';
+import { underwater } from './spatial-audio.js';   // (b15 water: the underwater muffle)
 import { gdPlay } from './gd-sounds.js';
 import { gdPresetNow } from './gd-preset.js';
 const RINGS = 64, DROPS = 256, G = 800 * HU;   // (droplets fall at sv_gravity)
@@ -86,6 +87,18 @@ export function nadeWater(x, y, z, speed = 300) { const W = water(); let s = sur
 // explosion_child_water_splash*.vpcf, explosion_hegrenade_water_small_splashes).
 export function waterBlast(x, y, z) { const W = water(), s = surfaceOver(W, x, y - 2 * HU, z); if (!(s >= y - 2 * HU) || s - y > 60 * HU) return false;
   ring(x, s, z, 110 * HU, 1.4); ring(x, s, z, 70 * HU, 1.1, .15); burst(x, s, z, 60, 140 * HU, 70 * HU); say('nade.he.water', x, s, z); return true; }
+// ── b15 water (ITEM 13) ──
+// Swimming (anyone's, each frame while in the arena): waist deep or more and moving, CS2's Player.Swim every second
+// (gd-water.js swimDue — quiet while walking) with a wide ring round the body. st: the swimmer's own state object
+// (your move state, a remote player's record); height: the body's (standing 72 HU, crouched 54); speed: horizontal,
+// game units / s. A cell lookup a frame when dry (waterLevel); nothing made.
+export function waterSwim(st, dt, x, feet, z, height, speed, quiet, src = null) { const W = water(); if (!W) { st.swimOn = false; return false; }
+  if (!swimDue(st, dt, waterLevel(W, x, feet, z, height), speed, quiet)) return false;
+  const s = surfaceOver(W, x, feet + .02, z); ring(x, s, z, 26 * HU, .9); ring(x, s, z, 16 * HU, .7, .15); say('water.swim', x, s, z, src); return true; }
+// Your eye under a surface (the camera each frame): the world muffled (spatial-audio.js underwater, gd-water.js UNDERWATER).
+export const eyeWater = (x, y, z) => underwater(eyeUnder(water(), x, y, z), UNDERWATER.hz, UNDERWATER.db, UNDERWATER.attack);
+// A landing's sound level in water by its speed (HU/s): lab.js / multiplayer.js pass it as the landing's gain.
+export const landSplashGain = splashGain;
 // Is (x, feet, z) in water — a quick test for the callers (gd-water.js waterDepth).
 export const feetWet = (x, feet, z) => waterDepth(water(), x, feet, z) > 0;
 // (tests) the pools' cursors and whether they are built

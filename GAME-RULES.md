@@ -647,16 +647,26 @@ Bots use a much simpler mover on the host (3.16).
 ### 3.10 Water
 
 - Water exists only where CS2 maps have func_water: Ancient (95 volumes), Anubis (402), Inferno (13, the fountain), Nuke (24). [CS2] (cs-maps/cs2-water.js)
+  Dust II, Mirage, Cache and Overpass have none: no func_water in their entities and no "water" surface in their physics. Overpass' canal is
+  CS2's "wet", "wet_mud" and "mud" ground, and its and Mirage's puddles are urban_puddle01a / puddle_sheet_001 render meshes with no collision. [CS2, b15 scan of the install]
 - Water level [CS:GO SDK CheckWater]: 1 = feet (surface ≥ 1 HU above the feet);
   2 = waist (surface ≥ half the hull: 36 HU standing, 27 crouched); 3 = eyes (surface ≥ hull − 8 HU).
   Feet up to 16 HU below a volume's bottom still count as in it. [GD] (gd-water.js · waterLevel, BED_SLACK)
 - Wading (level 1) changes nothing in movement. (arena-move.js · moveStep)
-- Level ≥ 2, not on a ladder: wish speed × 0.8, also when standing on the bed. [CS:GO SDK] (gd-water.js · SWIM.speed)
+- Level ≥ 2, not on a ladder: wish speed × sv_water_slow_amount 0.9 (was 0.8), also when standing on the bed. [WEB-depot, CS2 cvar] (gd-water.js · SWIM.speed)
 - Swimming (level ≥ 2, off the ground, not on a ladder): friction 1/s, acceleration 10 with no air cap, no gravity;
   vertical speed eases to +100 HU/s with jump held, else to −60 HU/s (sinking). [CS:GO SDK] (gd-water.js · SWIM)
-- On the bed, normal ground rules apply (with the × 0.8) and you can jump. (arena-move.js · moveStep)
+- On the bed, normal ground rules apply (with the × 0.9) and you can jump. (arena-move.js · moveStep)
 - Landing with your feet in water costs no fall damage; checked on the client and the host. [CS:GO SDK] (arena-move.js · landWet, fallCheck)
-- Level 3 (eyes under) has no effect: no drowning or breath.
+- Level 3 (eyes under) has no effect: no drowning or breath. On CS2's maps no reachable water is eye deep: the walkable floors inside
+  the volumes lie at most 25 HU (Ancient) and 31 HU (Anubis) under the surface, against a 46 HU crouched eye; CS2 has no drowning cvar,
+  only the old Player.DrownStart event. So no drowning, as in CS2 on these maps. [CS2 install; awpy nav areas] (tests/gd-water-item13.mjs)
+  A crouched body is waist deep (level 2) in Anubis' deepest water (31 > 27 HU), so it swims there.
+- The water's look: Low and Very Low draw a planar surface (four travelling waves, the sky's Fresnel reflection, the sun's glint).
+  Medium adds two octaves of ripple noise in the same single pass. High and Ultra add refraction: once a frame, at the first water drawn,
+  the scene drawn so far is copied from the composer's buffer (one framebuffer copy, no extra scene pass) and the water samples it
+  bent by its ripples and tinted by its decay colour. Not with Ultra's multisampled buffer: there it looks as on Medium.
+  [GD; CS2 r_csgo_water_refraction — WEB-depot] (cs2-render.js · cs2WaterMaterial, waterRefraction)
 
 ### 3.11 Fall damage
 
@@ -1571,7 +1581,10 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - Smoke puts fire out: a smoke popping in the fire puts out every flame within ≈ 57 HU across and 39 HU up;
   then every 200 ms each flame under dense smoke goes out; flames due within 300 ms inside smoke, or whose parent is out, never light.
   An out fire never re-lights. (arena-nades.js · smotherFlames)
-- Water does not put fire out.
+- A flame never lights on water: a spreading flame whose floor is under a water surface is skipped and the slot looks elsewhere.
+  A Molotov or Incendiary that bursts in water fizzles. No fire; CS2's Molotov.Extinguish and a splash (g.wf). High over water it is still an air burst.
+  Every computer works out a fire's flames the same way (NET_PROTOCOL gd1-4). [CS2] (arena-nades.js · infernoFlames, nadesTick; gd-water.js · onWater)
+- Water does not put out a fire already burning on dry ground next to it.
 - Bots avoid lit fire on their floor. (arena-logic.js · danger)
 
 ### 6.13 Decoy
@@ -2179,7 +2192,16 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   snapped down, never in the air) is never a landing. [GD 1.9.2] (arena-move.js · moveStep; multiplayer.js)
   Others hear a landing when the host's count moves on by 1–8; a count that starts again (a rejoin) is none. [GD] (gd-step-state.js · landedSince)
 - Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s, not while walking (Shift). [GD] (lab.js; gd-step-state.js · ladderAudible)
-- Water has its own step, wade and splash sounds. Going into or out of water splashes, except while walking or ducked. [GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove)
+- Water has its own step, wade and splash sounds. Going into or out of water splashes, except while walking or ducked; a walk in water is silent.
+  A landing in water always splashes (land.water / land.wade, Water.PlayerEnter when not walking or ducked), as loud as it hit:
+  0.4 at a step-off, rising to full at 500 HU/s. [WEB: CS2's shift-walk in water is meant to be silent (a 2024 bug report) and its silent
+  drops into water were fixed; the gain curve GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove; gd-water.js · splashGain)
+- Swimming (waist deep or more, level ≥ 2, moving over 40 HU/s): CS2's Player.Swim (water_wade_01…06, volume 0.55, heard to 620 HU) at once,
+  then once a second, never sooner after the last stroke (a stalled frame or a flicker at the waist line does not restart it); silent while walking (Shift). [CS2 sound; the 1 s cadence, the speed floor and the rest GD: CS2's swim cadence is not in its files] (gd-water.js · swimDue, SWIM_SND; gd-water-fx.js · waterSwim)
+- With your eye under a water surface the world sounds muffled: a low-pass at 700 Hz and −6 dB, eased in over 50 ms.
+  CS2's Player.AmbientUnderWater is at volume 0 and its underwater dsp is not in the files. [GD] (spatial-audio.js · underwater; gd-water.js · UNDERWATER)
+- Bullets into water: CS2's splash and Water.BulletImpact where the bullet meets the surface; no decal on water (CS2's "water" impact has no
+  impactDecalName). The bullet goes on to the bed, which takes its impact. Grenades (BaseEntity.EnterWater) and dropped items (Physics.WaterSplash) splash too. [CS2] (gd-water-fx.js)
 - Walls muffle sounds: up to −24 dB and a low-pass down to 500 Hz, by the thickness crossed (one 26 HU concrete wall ≈ −9.6 dB). (gd-sounds.js)
 - Suppressed guns (USP-S and M4A1-S with the silencer on, MP5-SD) have no distant sound layer. With the silencer off the USP-S plays Weapon_USP.Single
   (CS2 gives it no distant layer either) and the M4A1-S Weapon_M4A1.Single with Weapon_M4A1.SingleDistant [CS2]. Everyone hears the host's mode. (gd-sounds.js · gun.usps_off / gun.m4s_off; multiplayer.js)
@@ -2198,7 +2220,7 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 
 - No Casual, Wingman, Arms Race or Retakes mode; no map rotation beyond the host's single "next match map".
 - No radial weapon menu (CS2 cl_quickinventory_lastinv: a tap selects the last weapon); Q and the wheel do that job.
-- No healing of any kind, no drowning, no environmental damage besides falls, fire and the bomb.
+- No healing of any kind, no environmental damage besides falls, fire and the bomb. No drowning: as in CS2, no reachable water on its maps is eye deep (3.10).
 - No flash assists; no CS2 scoreboard score column.
 - No collateral penetration through players: a bullet stops at the first body.
 - No surf, no slippery surfaces, no moving platforms for players, no soft push-apart between players.
@@ -2288,14 +2310,13 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   VSync On by default is GD's choice (CS2's default is not in the install); no fps_max_ui (CS2's menu limit, default 0) — GD's menus have their own
   10 / 60 fps governor; no NVIDIA Reflex / AMD Anti-Lag; a browser cannot turn VSync off. The overlay's "GPU tail" is GD's estimate where timer queries are missing. [GD]
 - Movement sounds (1.9.2): the host's state check (190 HU/s, 0.4 s, 1.5 s) is GD's own; a client can still hide its sounds by staying under it
-  (a walk bit at up to 190 HU/s). Ladder silence while walking and quiet water entries while walking are GD's choice.
+  (a walk bit at up to 190 HU/s). Ladder silence while walking is GD's choice. Ducked water entries are quiet by GD's choice; the swim sound's cadence and speed floor, the landing splash's gain and the underwater muffle are GD's.
   A walk pushed diagonally into a wall slides along it at up to ≈ 184 HU/s (130 × √2) in GD's movement; CS2's speed there is unmeasured.
   Bots make no landing sounds.
 - Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),
   the flash fall-off exponent 1.4, the 4.87 s maximum and the decoy pop (5 HP / 64 HU) are GD's own.
 - Human flash blindness is cosmetic (a white screen; you can still shoot) and computed from your camera; only bots are prevented from shooting.
 - Smoke covers 30% more ground area than CS2's on purpose (164 HU radius against 144 HU) and is 30% taller; its volume, spill, bullet tunnels and light constant are tuned by eye.
-- Water does not put out fire or stop a Molotov from bursting.
 - HE damage to breakables has no line-of-sight check; doors never take damage.
 - A grenade release 7.6–13.4 ticks before a jump is a ground throw (CS2 builds it mid-jump). The ground part of the 109 ms throw delay ignores friction (up to ~2 HU off).
 - Railings and grenade-excluded meshes pass grenades only on maps re-imported with CS2 collision data.
