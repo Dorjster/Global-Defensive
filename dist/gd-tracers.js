@@ -32,6 +32,7 @@ export const TRACER_FREQ = Object.freeze({
   shotgun: 1, xm1014: 1, mag7: 1, sawedoff: 1,                                                  // (nova · xm1014 · mag7 · sawedoff)
   galil: 3, famas: 3, ak: 3, m4: 3, m4s: 0, sg553: 3, aug: 3,                                  // (galilar · famas [3, 3] · ak47 · m4a1 · m4a1_silencer [3, 0]: silencer on 0 · sg556 [3, 3] · aug [3, 3])
   ssg08: 1, sniper: 1, scar20: 1, g3sg1: 1, lmg: 1, negev: 1,                                  // (ssg08 · awp · scar20 · g3sg1 · m249 · negev)
+  usps_off: 1, m4s_off: 3,                                                                       // (1.9.2 ITEM 10: the silencer off — the vdata pair's first value, gd-weapon-modes fxId)
 });
 export const TRACER_MODES = ['cs2', 'every'];
 export const tracerFreq = id => TRACER_FREQ[id] ?? 1;   // (a gun not in the table: every shot)

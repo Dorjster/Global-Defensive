@@ -20,14 +20,15 @@
 // shots and reloads, its numbers are taken (new round, pickup, purchase…).
 import * as THREE from './three.module.js';
 import { audioCtx, outAt } from './spatial-audio.js';
-import { vmVfov, REVOLVER } from './weapons-data.js';   // (v53 GUNS G1; v53 GUNS8: the R8's hammer)
+import { vmVfov, REVOLVER, HU } from './weapons-data.js';   // (v53 GUNS G1; v53 GUNS8: the R8's hammer)
 import { bestPick, seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
 import { bombSelf, plantPose, PLANT_DONE_MS } from './gd-bomb-anim.js';
 import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b15: live CS2's 150 ms — a held trigger fires 150 ms after the defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
-import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
+import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';
+import { modeOf, modeDefault, cleanMode, isSilencerGun, isBurstGun, BURST, SILENCER, WEAPON_MODES, switchMs, silencerSounds, sprayK, quietShot, fxId, MODE_HINT } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer)   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
 import { live } from './live-settings.js';
 // The view model's own field of view (vertical degrees; 0: the world's). v53 GUNS G1: in Global Defensive CS2's
@@ -54,7 +55,9 @@ export const R_INSPECT_KINDS = new Set(['pistol', 'smg', 'rifle', 'sniper', 'sho
 export const DRAW_MS = new Proxy({}, { get: (o, id) => o[id] ?? weaponById(id)?.deployMs ?? DRAW_BY_KIND[weaponById(id)?.kind] ?? 600 });
 const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const LOUD = { taser: [.5, 1], pistol: [.5, 1], smg: [.32, 1.3], shotgun: [.75, .62], rifle: [.5, 1], sniper: [.85, .7], lmg: [.45, .9] };
-export const shotFx = (wpn) => { const [volume, pitch] = LOUD[wpn.kind] || LOUD.pistol; return { id: wpn.id, volume: wpn.suppressed ? volume * .4 : volume, pitch, flashSize: wpn.suppressed ? .35 : wpn.kind === 'pistol' ? 1.1 : wpn.kind === 'shotgun' || wpn.kind === 'lmg' ? 1.8 : 1.5 }; };
+// alt: the gun's mode (1.9.2 ITEM 10, gd-weapon-modes.js) — a USP-S or M4A1-S with the silencer off is loud, flashes and
+// sounds as '<id>_off' (fxId); none given: the gun's default (the silencer on).
+export const shotFx = (wpn, alt = modeDefault(wpn?.id)) => { const [volume, pitch] = LOUD[wpn.kind] || LOUD.pistol, q = quietShot(wpn, alt); return { id: fxId(wpn, alt), volume: q ? volume * .4 : volume, pitch, flashSize: q ? .35 : wpn.kind === 'pistol' ? 1.1 : wpn.kind === 'shotgun' || wpn.kind === 'lmg' ? 1.8 : 1.5 }; };
 const D2R = Math.PI / 180;
 // Direction for an aim (pitch up, yaw as the lab's rotation.y): the camera's −Z through a YXZ euler.
 const E = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -105,6 +108,9 @@ export const sounds = { draw: (at, id) => { const w = weaponById(id); if (w?.kin
 const PIVOT = new THREE.Vector3(), pivR = new THREE.Quaternion(), pivE = new THREE.Euler(), pivA = new THREE.Vector3(), pivB = new THREE.Vector3();
 // Viewmodel lag: k (radians of lag per radian a second of turn), max (radians), K / D (the spring: stiffness, damping — critical).
 const SWAY = { k: .012, max: .035, K: 90, D: 2 * Math.sqrt(90) };
+// (1.9.2 ITEM 10) The guns with a second mode, and how long after your own toggle the host's word is not taken back (its
+// pose there and the combat state back: well under a second on a LAN).
+const MODE_IDS = Object.keys(WEAPON_MODES), MODE_ADOPT_MS = 2000;
 export function createWeapons({ scene, camera, effects, arsenal, targets, report, canFire, onShot = () => {}, skinOf = () => null, blind = () => 0, aim = () => ({ pitch: 0, yaw: 0 }), boxes = () => [], move = () => ({ speed: 0, max: 1, onGround: true, landedAgo: 9 }), throwNade = () => {}, moveSpeed = () => 0, host = () => null, autoRescope = () => true, planting = () => false, practiceAmmo = () => false, practiceMag = () => false /* (v53 S2: GD practice, sv_infinite_ammo 1 — the magazine never empties) */, zeusCharge = () => 1 /* (v53 ZEUS: your Zeus's recharge 0…1 from the host's loadout.zeusReady and clock — lab.js; 1 full) */, reserveMode = () => undefined /* (v53 RESERVE: GD's host reserve model, 'bullets' | 'mags'; else the default) */, team = () => null, knifeSkin = () => null, skinRev = () => 0, glovesOf = () => null, tied = () => false /* (b14 defuse: your E held at the bomb before the host's defuse is yours — lab.js handsTied) */ }) {
   let current = null, view = null, lastShot = 0, kick = 0, heldLeft = false, reloadUntil = 0, reloadId = null, lastDry = 0;
   // Shot and reload numbers start somewhere random each session, so a host that saw an older session re-syncs.
@@ -123,6 +129,27 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // held, fanning the hammer (its second mode: no wait, altRateMs, the mode's spread — sent as the shot's sc flag).
   let hammer = 0, fanHeld = false, altMode = false;   // (altMode: the R8's secondary mode, from a fanned shot until a primary one or a switch — v53 GUNS8 final)
   // Let go before the shot: the hammer goes forward again — the prepare layer and its clip sounds still to come stop.
+  // (1.9.2 ITEM 10, gd-weapon-modes.js) CS2's second modes, right click: the Glock-18's and FAMAS's burst, the USP-S's and
+  // M4A1-S's silencer. modes: the mode asked for each gun you carry (0 / 1; none: its default — the pose sends it, the host
+  // takes it: combat-logic poseMode); modeAt: your last toggle (the host's word is taken back only well after it, sync);
+  // sw: a silencer switch running { id, from, to, start, done (the mode changes: WPN_SILENCER_ATTACH / _DETACH — no shot
+  // before), end (the clip's end), snd (its sounds [ms, event]), si }; burstQ: the rounds a burst still owes { id, left, at }.
+  const modes = new Map(); let modeAt = -1e9, sw = null, burstQ = null, lastToggle = -1e9;
+  const modeNow = id => modes.has(id) ? modes.get(id) : modeDefault(id);
+  const altNow = () => current && modeOf(current.id) ? (sw && sw.id === current.id && now() < sw.done ? sw.from : modeNow(current.id)) : 0;
+  const autoNow = () => !!current?.auto && !(isBurstGun(current.id) && altNow());   // (CS2: a burst is one per click — the FAMAS in burst mode is not automatic)
+  // A silencer switch broken off before its mode changed (another weapon drawn, death, a new round): nothing changed —
+  // the gun keeps the mode it had (the host takes the step back as a cancel: combat-logic takeMode).
+  const cancelSwitch = () => { if (sw && now() < sw.done) modes.set(sw.id, sw.from); sw = null; };
+  const hint = t => { try { dispatchEvent(new CustomEvent('gd-weapon-hint', { detail: t })); } catch {} };
+  function toggleMode(t) {
+    const id = current.id, M = modeOf(id);
+    if (M.kind === 'burst') { if (burstQ || t - lastToggle < 300) return false;   // (CS:GO's m_flNextSecondaryAttack 0.3 s after a toggle, as remembered: WEB)
+      const v = modeNow(id) ? 0 : 1; modes.set(id, v); modeAt = now(); lastToggle = t; if (gdOn()) gdPlay('gun.mode.switch'); hint(MODE_HINT.burst[v]); return true; }
+    if ((sw && t < sw.done) || reloading() || t < drawAt + drawMs || busy() || !canFire()) return false;   // (one switch at a time — the next once the last one's mode has changed; none while reloading or drawing)
+    const from = modeNow(id), to = from ? 0 : 1, S = SILENCER[id]; modes.set(id, to); modeAt = now();
+    sw = { id, from, to, start: t, done: t + switchMs(id, to), end: t + S.clipMs, snd: silencerSounds(id, to), si: 0, pre: A.nextAt /* the cycle before the switch: what a cancelled switch leaves on the gun */ };
+    A.nextAt = Math.max(A.nextAt, sw.done); wantShot = false; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); return true; }
   const letHammerGo = () => { if (hammer) { fp?.unprepare?.(); if (chanKind === 'prepare') { clipSnd.stop(); chanKind = ''; } } hammer = 0; };
   const readMove = () => { const m = move() || {}; MV.speed = +m.speed || 0; MV.max = m.max > 0 ? m.max : 1; MV.onGround = m.onGround !== false; MV.vy = +m.vy || 0; MV.ladder = !!m.ladder; MV.ducked = !!m.ducked; MV.landedAgo = Number.isFinite(m.landedAgo) ? m.landedAgo : 9; MV.landSpeed = +m.landSpeed || 0; return MV; };
   // Scoped accuracy once the zoom has settled (CS2 m_flZoomTime of the level); a gun without a scope: its own.
@@ -131,7 +158,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // (Scoping in: the unscoped floor isn't carried into the scope — the zoom time gates it instead; what is left of the
   // shots' fire penalty still is. Our reading of CS2: an AWP re-scoped after its bolt is accurate again, not 0.5 s later.)
   let lastZs = false;
-  function advance(t) { const dt = (t - A.t) / 1000; if (!(dt > 0)) return; const w = current, zs = scopedMode(), a = isFirearm(w) ? accOf(w, zs) : null;
+  function advance(t) { const dt = (t - A.t) / 1000; if (!(dt > 0)) return; const w = current, zs = scopedMode() || !!altNow(), a = isFirearm(w) ? accOf(w, zs) : null;
     if (zs !== lastZs) { if (zs && a && w.acc) { const f0 = accFloor(w.acc, MV.ducked, MV.ladder), f1 = accFloor(a, MV.ducked, MV.ladder); A.pen = Math.max(f1, A.pen - Math.max(0, f0 - f1)); } lastZs = zs; }
     if (a) { accuracyDecay(A, a, dt, MV.ducked, MV.ladder); const rest = (t - A.lastShot - restAfterMs(w)) / 1000; if (rest > 0) recoilRest(A, w, Math.min(dt, rest)); }
     flinchRest(A, dt); A.t = t; }
@@ -233,13 +260,13 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // cyc — each weapon's own next-attack time (ms, page clock), kept while holstered as CS2 keeps it on the weapon: a
   // switch never shortens an AWP's / SSG's bolt (or any cycle); the draw (deploy) gates on top of it.
   let prevWeapon = null, lastInv = null, holstered = null; const cyc = new Map();
-  function equip(id) { if (reloadId && weaponById(id)?.id !== reloadId) catchUp(now()); const was = current?.id; { const wk = weaponById(was)?.kind; if (id && was && id !== was) { lastInv = was; if (wk !== 'nade' && wk !== 'bomb') prevWeapon = was; } else if (id && !was && holstered && holstered !== id) lastInv = holstered; if (!id && was) holstered = was; } if (was && id !== was) cyc.set(was, A.nextAt); current = id ? weaponById(id) : null; if (current?.id !== was) { setView(current?.id, true); inspecting = null; fp?.twirl?.(0); scope = 0; resetAim(); if (current) A.nextAt = cyc.get(current.id) ?? 0; rescope = null; stopReload(); knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; } heldLeft = false; wantShot = false; fanHeld = false; return current; }   // (v53 GUNS8: fanHeld — no fan carried over a switch)
+  function equip(id) { if (reloadId && weaponById(id)?.id !== reloadId) catchUp(now()); const was = current?.id; { const wk = weaponById(was)?.kind; if (id && was && id !== was) { lastInv = was; if (wk !== 'nade' && wk !== 'bomb') prevWeapon = was; } else if (id && !was && holstered && holstered !== id) lastInv = holstered; if (!id && was) holstered = was; } if (was && id !== was) cyc.set(was, sw && sw.id === was && now() < sw.done ? sw.pre : A.nextAt); /* stage 2 merge: a silencer switch broken off by this draw leaves no wait on the gun, only its own cycle */ current = id ? weaponById(id) : null; if (current?.id !== was) { cancelSwitch(); burstQ = null; setView(current?.id, true); inspecting = null; fp?.twirl?.(0); scope = 0; resetAim(); if (current) A.nextAt = cyc.get(current.id) ?? 0; rescope = null; stopReload(); knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; } heldLeft = false; wantShot = false; fanHeld = false; return current; }   // (v53 GUNS8: fanHeld — no fan carried over a switch)
   function cycle() { const own = arsenal(); if (!own.length) return null; const i = current ? own.indexOf(current.id) : -1; return equip(i + 1 < own.length ? own[i + 1] : null); }
   // R: reload (time per gun). Rounds move from the reserve at the end; never more than the reserve has.
   // (v53 INSPECT: R with a full magazine, no reserve, a knife or anything that cannot reload does nothing — the inspect
   // playing goes on with its sounds; it used to be cut before these checks. A reload that starts ends it.)
   function reload(e) {   // (e: the key's event — lab.js; game code's own calls pass none and never inspect)
-    if (!fire_() || reloading()) return false; const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return !!(e && R_INSPECTS_WHEN_FULL && !e.repeat && R_INSPECT_KINDS.has(current.kind)) && inspectPress('R');   // (b6 R2: as F)
+    if (!fire_() || reloading() || (sw && now() < sw.done)) return false;   /* (1.9.2 ITEM 10: not while the silencer goes on or off) */ const id = current.id, [mag, res] = left(id); if (mag >= current.mag || res <= 0) return !!(e && R_INSPECTS_WHEN_FULL && !e.repeat && R_INSPECT_KINDS.has(current.kind)) && inspectPress('R');   // (b6 R2: as F)
     inspecting = null; pendingInspect = false; fp?.cancelPending?.();   // (R1: a reload cuts the inspect — fp-view 0.2 s Linear — and any latch or pending press)
     const t0 = now(), cs2Shells = current.shellMs && current.shellIntroMs != null, n = Math.min(current.mag - mag, res);
     reloadMs = !current.shellMs ? current.reloadMs : cs2Shells ? current.shellIntroMs + n * current.shellMs + current.shellOutroMs : current.reloadStartMs + n * current.shellMs;
@@ -254,7 +281,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // Inspect (F, or R where it inspects): fp-view.js decides as CS2's inspects graph (its inspect: > 0 a new inspect or a
   // restart — ms long; -1 the loop latch, nothing to start: the inspect, its sounds and its end go on; 0 refused, or held
   // as pending — its sounds start when it fires, update). A set without CS2 clips: the procedural look, as before.
-  function inspectPress(src = 'F') {
+  function inspectPress(src = 'F') { if (sw && now() < sw.done) return false;   /* (1.9.2 ITEM 10: the silencer's switch plays) */
     if (!current || busy() || (current.kind === 'bomb' && planting()) || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
     fp?.inspectHold?.(inspectKey); const r = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.(src) || 0 : 0;
     if (r < 0) return true;   // (F2: latched)
@@ -363,26 +390,31 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   function cancelNade() { if (nade.state === 'thrown') return; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; }
   // A shot at moment t (ms; the trigger's own time — update() passes when a held trigger's next shot was due, so the
   // cadence and the aim state don't depend on the frame rate).
-  function fire(t = now()) {
-    if (!current || !canFire() || t < drawAt + drawMs || t < fireHoldUntil || busy()) return false;   // (no shot while defusing — SDK ProcessPrimaryAttack; a held trigger fires the first frame after: update, wantShot — b14 defuse)
+  function fire(t = now(), burstRound = false) {   // (burstRound: a burst's 2nd / 3rd round — 1.9.2 ITEM 10: update fires it at its moment)
+    if (!current || !canFire() || t < drawAt + drawMs || t < fireHoldUntil || busy()) return false;
+    if (sw && sw.id === current.id && t < sw.done) return false;   // (1.9.2 ITEM 10: the silencer going on or off — no shot until the clip's WPN_SILENCER_* moment)   // (no shot while defusing — SDK ProcessPrimaryAttack; a held trigger fires the first frame after: update, wantShot — b14 defuse)
     if (current.kind === 'knife') return !reloading() && attack('light');
     if (current.kind === 'bomb' || current.kind === 'nade') return false;   // planting: lab → arena-ui.plant · grenades: nadeButton
-    if (t < A.nextAt) return false;
+    if (!burstRound && t < A.nextAt) return false;
     const id = current.id, [mag, res] = left(id);
     if (reloading()) { if (!(shell && mag > 0 && t >= shell.start + current.reloadStartMs)) return false; stopReload(); }   // a shotgun with shells in: the click fires (CS2), ending the reload
+    if (burstRound && (mag <= 0 || reloading())) { burstQ = null; return false; }   // (a burst stops when the magazine runs dry: no click for its missing rounds)
     if (mag <= 0) { if (now() - lastDry > 250) { lastDry = now(); if (current.kind === 'taser' && gdOn()) gdPlay('gun.zeus.notready'); else sounds.dry(null, current.id); } if (res > 0) reload(); return false; }   // (v53 ZEUS: the Zeus recharging — CS2's Weapon_Taser.ChargeNotReady, its zap and empty click)
     const alt = !!current.revolver && fanHeld && !heldLeft;   // (v53 GUNS8: the R8 — primary waits for its hammer, REVOLVER.prepMs from the press; the fan fires at once)
     if (current.revolver && !alt) { if (!hammer) { hammer = t; A.nextAt = Math.max(A.nextAt, t + REVOLVER.prepMs); fp?.prepare?.(); clipStart('prepare'); return false; } if (t < hammer + REVOLVER.prepMs) return false; }
     hammer = 0; if (current.revolver) altMode = alt;   // (v53 GUNS8 final: CS2's weapon mode — the last attack's; movement's m_flMaxSpeed[mode])
-    advance(t); inspecting = null; pendingInspect = false; A.nextAt = nextFireAt(A.nextAt, t, alt ? current.altRateMs : current.rateMs); A.lastShot = lastShot = t; shots++; kick = 1; lastFired = id;
+    const mode = altNow(), burst = isBurstGun(id) && mode ? BURST[id] : null;   // (1.9.2 ITEM 10: the gun's mode for this shot — its stats, spray, sound and flash)
+    if (burst && !burstRound) burstQ = burst.n > 1 ? { id, left: burst.n - 1, at: t + burst.gapMs } : null; else if (burstRound && burstQ) { burstQ.left--; burstQ.at = t + burst.gapMs; if (burstQ.left <= 0) burstQ = null; }
+    advance(t); inspecting = null; pendingInspect = false; if (!burstRound) A.nextAt = nextFireAt(A.nextAt, t, alt ? current.altRateMs : burst ? burst.cycleMs : current.rateMs); A.lastShot = lastShot = t; shots++; kick = 1; lastFired = id;   // (a burst: CS2's m_flCycleTimeWhenInBurstMode from its first round)
     // CS2's inaccuracy now (penalty + movement), its visual view punch, then the ray: from the eye along the raw look +
     // the aim punch (spray + flinch) + the shot's seeded offset — the host recomputes exactly this (combat-logic.js).
-    const zs = alt || scopedMode(), acc = accOf(current, zs), ia = inacc = inaccuracyOf(acc, A, MV);   // (alt: the R8's fan — its second mode, as a scope's)
+    const zs = alt || scopedMode() || !!mode, acc = accOf(current, zs), ia = inacc = inaccuracyOf(acc, A, MV);   // (alt: the R8's fan — its second mode, as a scope's; mode: 1.9.2 ITEM 10 — the burst, the silencer on)
     viewKick(current, shots, zs, KICK); shake.pitch += KICK.pitch * D2R; shake.yaw += KICK.yaw * D2R; ammo.set(id, [practiceMag() ? mag : mag - 1, res]); fp?.fire(!practiceMag() && mag - 1 <= 0, alt);   // (v53 GUNS: the last round — CS2's shoot_empty, the slide locked: fp-view.js)
     const a = aim(), o = camera.getWorldPosition(origin), m = MV, puP = A.aimP + A.flP, puY = A.aimY + A.flY, reach = current.reach ?? current.range;
     shotBase(a.pitch, a.yaw, puP, puY, B3); base.set(B3[0], B3[1], B3[2]); const np = shotOffsets(current, shots, ia, acc.spread, OFFS), dirs = [];
     for (let k = 0; k < np; k++) { offsetDir(B3, OFFS[2 * k], OFFS[2 * k + 1], D3); dirs.push(new THREE.Vector3(D3[0], D3[1], D3[2])); }
     view?.updateMatrixWorld(); muzzle.set(...(MUZZLE[id] || MUZZLE.pistol)); if (fp && view) fp.muzzle(muzzle); else if (view) muzzle.applyMatrix4(view.matrixWorld); else muzzle.copy(o);
+    if (isSilencerGun(id) && !mode) muzzle.addScaledVector(base, -SILENCER[id].muzzleHU * HU);   // (1.9.2 ITEM 10: the silencer off — the flash at the barrel's end, CS2's m_vecMuzzlePos0, not Pos1)
     const bx = boxes(), hits = new Map(), ends = []; let broke = null;   // (doors and breakables a bullet hit: map files' movers)
     for (const d of dirs) {
       // Through crates and thin walls (wallbang) as far as the gun's penetration allows; then the floor or the first solid wall.
@@ -401,16 +433,16 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     shotRec = { n: shots, pitch: a.pitch, yaw: a.yaw, pu: [puP, puY], ia, sc: zs ? 1 : 0, o: [Math.round(o.x * 1e3) / 1e3, Math.round(o.y * 1e3) / 1e3, Math.round(o.z * 1e3) / 1e3] };   // (o: v53 DETAILS — the eye it left from: others trace its impacts from there)   // (the pose carries the newest: others draw its tracers — shotDirs)
     if (broke) dispatchEvent(new CustomEvent('gd-break', { detail: { boxes: [...broke], dmg: (current.dmg || 20) * dirs.length } }));   // glass and vents it hit: lab.js tells the room
     gdOwnShot(id, ia, practiceMag() ? mag : mag - 1, current.mag);   // (v53 GUNS8: G10 / G11 — read by the shot sound below)
-    effects.shootAt ? effects.shootAt(muzzle, ends, { ...shotFx(current), n: shots }) : effects.shoot(muzzle, base.clone(), { ...shotFx(current), dirs, n: shots });   // (n: which shots draw a tracer — CS2's frequency, gd-tracers.js)
+    effects.shootAt ? effects.shootAt(muzzle, ends, { ...shotFx(current, mode), n: shots }) : effects.shoot(muzzle, base.clone(), { ...shotFx(current, mode), dirs, n: shots });   // (1.9.2 ITEM 10: the mode's sound, flash and tracers)   // (n: which shots draw a tracer — CS2's frequency, gd-tracers.js)
     const how = { noscope: !!current.zoom && !(scope > 0), air: !m.onGround, blind: blind() > .5 };   // for the kill feed (CS2 marks)
     // Each body hit: the shot's whole record (the host traces it again itself: eye, raw look, aim punch, inaccuracy,
     // shot number; ft the trigger's moment on this page's clock) — zone and pellets only as hints.
     for (const [target, h] of hits) report({ type: 'hit', target, seen: h.seen, weapon: id, pellets: h.pellets, zones: h.zones, zone: h.zone, head: h.zone === 'head', n: shots, ft: Math.round(t), eye: [o.x, o.y, o.z], look: [a.pitch, a.yaw], pu: [puP, puY], ia, sc: zs ? 1 : 0, ...how });
-    A.pen += acc.fire; recoilShot(A, current);   // (after the shot, as CS: the first shot from rest has only the floor)
+    A.pen += acc.fire; recoilShot(A, current, sprayK(current, mode));   // (1.9.2 ITEM 10: the mode's spray size)   // (after the shot, as CS: the first shot from rest has only the floor)
     // Bolt-action rifles: the scope drops at once for the bolt; it comes back after the bolt if Auto re-scope is on (Settings).
     if (current.mode === 'pump') clipStart('fire');   // (a pump gun's pump after the shot, as CS2's clip has it)
     if (current.mode === 'bolt') { if (scope) rescope = { id, level: scope, at: now() + current.rateMs * .9, manual: false }; scope = 0; if (!clipStart('fire')) setTimeout(() => current?.id === id && sounds.bolt(null, id), current.rateMs * .4); }
-    if (mag - 1 <= 0 && res > 0 && !current.auto) setTimeout(() => { if (current?.id === id && left(id)[0] === 0) reload(); }, current.rateMs);
+    if (mag - 1 <= 0 && res > 0 && !autoNow()) setTimeout(() => { if (current?.id === id && left(id)[0] === 0) reload(); }, current.rateMs);
     // (v53 ZEUS, batch 4b) A fired Zeus stays in your hand: CS2 recharges it (the host's 30 s), its on-gun meter counting up
     // (fp-view setCharge, update below). Before, it switched away after shoot1_taser's 0.4 s and left the loadout.
     return true;
@@ -426,12 +458,14 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     get inaccuracy() { return inacc; }, get aimState() { return A; }, get lastFired() { return lastFired; },
     // (v53 GUNS) Firing: the trigger held and the gun firing (its last shot within one cycle, +50 ms of frame slack) —
     // lab.js AM_IN.firing, arena-move's CS2 m_flAttackMovespeedFactor (the Negev's 0.5 'while firing').
-    get altMode() { return altMode; },   // (v53 GUNS8 final: the R8 in its secondary mode — lab.js moves at m_flMaxSpeed[1], 220, else [0], 180)
+    get altMode() { return altMode; },
+    // (1.9.2 ITEM 10) The gun in hand's second mode (1: the burst / the silencer on), a silencer switch running, a burst's rounds to come.
+    get weaponMode() { return current && modeOf(current.id) ? modeNow(current.id) : 0; }, get switching() { return sw ? { id: sw.id, to: sw.to, done: sw.done, end: sw.end } : null; }, get burstLeft() { return burstQ ? burstQ.left : 0; }, modeOf: id => modeNow(id),   // (v53 GUNS8 final: the R8 in its secondary mode — lab.js moves at m_flMaxSpeed[1], 220, else [0], 180)
     get firing() { return heldLeft && !!current && isFirearm(current) && now() - A.lastShot <= current.rateMs + 50; },
     // The pose's shot record (lab.js → room → other players' tracers, the host's ammo): numbers, the newest shot's look,
     // punch and inaccuracy, and which gun fired the last shot (w) and reloaded last (rw) — the host charges those (SHOOT-13).
     // (pitch stays the live look pitch — flash facing, the spectator camera, smoke tunnels read it; sp / yaw: the newest shot's look)
-    poseShot(pitch, yaw) { const s = shotRec; return { k: knifeN, ka: lastKnife.kind === 'heavy' ? 1 : 0, kr: lastKnife.res ? 1 : 0,   /* (b12 knife: swings numbered, the newest one's attack and whether it met anything — others: its whoosh only on a miss, the swing drawn) */ n: shots, r: reloads, rs: reloadStarts, pitch, sp: s ? s.pitch : pitch, yaw: s ? s.yaw : yaw, pu: s ? s.pu : [0, 0], ia: s ? s.ia : 0, sc: s ? s.sc : 0, o: s ? s.o : undefined, w: lastFired, rw: lastReloaded }; },
+    poseShot(pitch, yaw) { const s = shotRec; return { k: knifeN, ka: lastKnife.kind === 'heavy' ? 1 : 0, kr: lastKnife.res ? 1 : 0,   /* (b12 knife: swings numbered, the newest one's attack and whether it met anything — others: its whoosh only on a miss, the swing drawn) */ n: shots, r: reloads, rs: reloadStarts, pitch, sp: s ? s.pitch : pitch, yaw: s ? s.yaw : yaw, pu: s ? s.pu : [0, 0], ia: s ? s.ia : 0, sc: s ? s.sc : 0, o: s ? s.o : undefined, w: lastFired, rw: lastReloaded, wm: current && modeOf(current.id) ? modeNow(current.id) : undefined }; },   /* (wm: 1.9.2 ITEM 10 — the mode asked for the gun in hand; the host stamps a switch when it sees it) */
     // Being shot (lab.js onHurt): an aim punch up, smaller on armor (weapons-data flinchPunch); it decays on its own.
     flinch(dmg, armored = false) { const p = flinchPunch(dmg, armored); if (p > 0) { A.flP = Math.min(A.flP + p, 2 * p + 1); shake.pitch += p * RECOIL.view * D2R; } return p; },
     // Let go of the trigger (focus or the mouse lost, a menu, a chorded release): an automatic gun stops at once.
@@ -462,6 +496,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (btn === 2 && on && busy() && (current.revolver || current.kind === 'knife')) return;   // (b14 defuse: scoping works while defusing — the owner's list, SDK; the R8's fan stays refused — SDK ProcessSecondaryAttack's revolver branch; the knife's stab too — OURS, the host refuses a defuser's hits)
       if (btn === 2 && !on) fanHeld = false;   // (v53 GUNS8: any right release ends the R8's fan, whatever is in hand)
       if (btn === 2 && current.revolver) { fanHeld = on; if (on && !heldLeft) { readMove(); const ct = clickAt(at); advance(ct); fire(ct); } return; }   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
+      if (btn === 2 && on && modeOf(current.id)) { toggleMode(clickAt(at)); return; }   // (1.9.2 ITEM 10: the Glock-18 / FAMAS burst, the USP-S / M4A1-S silencer)   // (v53 GUNS8: the R8's secondary — fan the hammer, held fires on: m_bIsFullAuto)
       if (btn === 2 && on) { if (current.kind === 'knife') { if (canFire()) attack('heavy'); return; } if (current.zoom && !reloading() && now() - drawAt >= drawMs) {   // (b15 ITEM 8: no zoom while the weapon is drawn — the deploy holds the secondary attack too)
         // During the bolt: right click cancels an automatic re-scope, or asks for one (manual) when it is off. (b15 ITEM 8: this weapon's own cycle — A.nextAt, kept over a switch — not the last shot of any gun)
         if (current.mode === 'bolt' && now() < A.nextAt) { if (rescope) rescope = null; else rescope = { id: current.id, level: 1, at: A.nextAt - current.rateMs * .1, manual: true }; return; }
@@ -471,13 +506,14 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // Death, respawn, new round: no scope, no spray, no half-done throws or reloads. Leaving the window, losing the
     // mouse or opening a menu (lab.js blur / pointerlockchange / panelOpen call this too) also lets go of the trigger.
     cancelUtility() { cancelNade(); heldLeft = false; wantShot = false; }, get rescope() { return rescope; },
-    reset() { cyc.clear(); rescope = null; scope = 0; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
+    reset() { cancelSwitch(); burstQ = null; cyc.clear(); rescope = null; scope = 0; inspecting = null; pendingInspect = false; fp?.cancelPending?.(); resetAim(); A.flP = A.flY = 0; punch.pitch = punch.yaw = 0; stopReload(); heldLeft = false; knife = null; nade = { state: 'idle', buttons: new Set(), primedAt: 0, both: false }; },
     unscope() { scope = 0; },
     hideView(hidden) { if (view) view.visible = !hidden;
       // Spectating borrowed this CS2 set (spectate-view.js: the sets are shared objects) — shown again: held again for your weapon, skin and side.
       if (!hidden && fp?.root && view && fp.root.parent !== view && current) setView(current.id); },
     // Take the host's ammo when it has seen exactly our shots and reloads (and no reload is running on either side).
-    sync() { const h = host(); if (!h?.shots || reloading() || h.shots.pending) return false; if (h.shots.n !== shots || h.shots.r !== reloads) return false; let changed = false;
+    sync() { const h = host(); if (h && !sw && now() - modeAt > MODE_ADOPT_MS) for (const id of MODE_IDS) { const hv = cleanMode(id, h.wm?.[id]); if (hv !== modeNow(id) && arsenal().includes(id)) modes.set(id, hv); }   // (1.9.2 ITEM 10: the host's mode — a gun picked up with its silencer off, a new one bought — unless you just toggled)
+      if (!h?.shots || reloading() || h.shots.pending) return false; if (h.shots.n !== shots || h.shots.r !== reloads) return false; let changed = false;
       for (const [id, a] of Object.entries(h.ammo || {})) { const mine = ammo.get(id); if (!mine || mine[0] !== a[0] || mine[1] !== a[1]) { if (id === 'zeus' && mine && mine[0] <= 0 && a[0] > 0 && gdOn()) gdPlay('gun.zeus.ready'); ammo.set(id, [a[0], a[1]]); changed = true; } } return changed; },   // (v53 ZEUS: its charge back from the host — CS2's Weapon_Taser.ChargeReady + its zap, localplayeronly)
     // Picked up / bought / new round: take these rounds now (the host's numbers follow).
     setAmmo(id, a) { if (a) ammo.set(id, [a[0], a[1]]); else ammo.delete(id); },
@@ -491,16 +527,21 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       if (fp?.setGloves && fp.root.parent === view) { const gl = glovesOf(), gv = gloveVersion(); if (gl !== glovesSeen || gv !== gloveVSeen) { glovesSeen = gl; gloveVSeen = gv; fp.setGloves(gl, team()); } }   // (your gloves: a pick (the record's identity changes only then) or glove files arriving — two comparisons a frame otherwise)
       if (current && (fp?.weaponMats || plainM)) { const r = skinRev(); if (r !== skinRevSeen || now() - skinAt > 1000) { skinRevSeen = r; skinAt = now(); const sk = skinOf(current.id); if (sk !== skinSeen) { skinSeen = sk; if (fp?.weaponMats) applySkin(fp.weaponMats, sk, ownTint(fpSet)); else skinObject(plainM, sk); } } }   // (the room's skins changed (srev): re-applied at once; else a 1 s look — records keep their identity between changes)   // (an inspect broken off by any action: quiet)
       if (!current) { punch.pitch = punch.yaw = 0; A.t = now(); return; }
+      // (1.9.2 ITEM 10) A silencer switch: its clip's first-person sounds at their frames (CS2's ClientOnly events), the
+      // silencer on the gun shown from the moment the mode changes, the switch over at the clip's end.
+      if (sw) { if (sw.id !== current.id) cancelSwitch(); else { const e = now() - sw.start; while (sw.si < sw.snd.length && e >= sw.snd[sw.si][0]) { if (gdOn()) gdPlay('sil.' + sw.snd[sw.si][1]); sw.si++; } if (now() >= sw.end) sw = null; } }
+      if (fp?.setSilencer && isSilencerGun(current.id)) fp.setSilencer(!!altNow());
       if (reloadId && current.id !== reloadId) { catchUp(now()); stopReload(); }   // switched away: before the magazine is seated nothing changed
       if (shell && reloadId) seatShells(now());
       else { if (reloadId && !magIn && now() >= magInAt) seatMag(); if (reloadId && !reloading()) finishReload(); }
       // CS2 aim: a jump adds m_flInaccuracyJumpInitial to the penalty, a landing m_flInaccuracyLand × the landing speed
       // (HU/s); then every shot the trigger owes up to now, each at its own moment (a long frame fires them all, at most 4).
-      const T = now(), gun = isFirearm(current), m = readMove(), a0 = gun ? accOf(current, scopedMode()) : null;
+      const T = now(), gun = isFirearm(current), m = readMove(), a0 = gun ? accOf(current, scopedMode() || !!altNow()) : null;
       if (a0) { if (wasGround && !m.onGround && !m.ladder && m.vy > 0) A.pen = Math.max(A.pen, a0.stand) + a0.jumpInit; if (m.landedAgo < lastLandAgo - 1e-3 && m.landedAgo < .2) A.pen = Math.max(A.pen, a0.stand) + a0.land * m.landSpeed; }
       wasGround = m.onGround || m.ladder; lastLandAgo = m.landedAgo;
-      if (gun && (heldLeft || (fanHeld && current.revolver)) && (current.auto || wantShot)) for (let k = 0; k < 4; k++) { const due = Math.max(A.nextAt, drawAt + drawMs, fireHoldUntil, A.t); if (due > T) break; advance(due); if (!fire(due)) break; if (!current.auto) { wantShot = false; break; } }
-      advance(T); inacc = gun ? inaccuracyOf(accOf(current, scopedMode()), A, MV) : 0;
+      if (burstQ && current.id !== burstQ.id) burstQ = null; for (let k = 0; burstQ && k < 3; k++) { const due = Math.max(burstQ.at, A.t); if (due > T) break; advance(due); if (!fire(due, true)) { burstQ = null; break; } }   // (1.9.2 ITEM 10: a burst's other rounds at their own moments — held or not, as CS2)
+      if (gun && (heldLeft || (fanHeld && current.revolver)) && (autoNow() || wantShot)) for (let k = 0; k < 4; k++) { const due = Math.max(A.nextAt, drawAt + drawMs, fireHoldUntil, A.t); if (due > T) break; advance(due); if (!fire(due)) break; if (!autoNow()) { wantShot = false; break; } }
+      advance(T); inacc = gun ? inaccuracyOf(accOf(current, scopedMode() || !!altNow()), A, MV) : 0;
       if (fp?.setEmpty && current) { const am = isFirearm(current) ? ammo.get(current.id) : null; fp.setEmpty(!!am && am[0] === 0 && !practiceMag()); }   // (v53 GUNS: an empty magazine held open — CS2's idle_slide_back; no allocation: the stored pair)
       if (fp?.setCharge && current.kind === 'taser') { const am = ammo.get(current.id), full = !am || am[0] > 0 || practiceMag(); fp.setCharge(full ? 1 : zeusCharge(), full); }   // (v53 ZEUS: CS2's chargemeter — $ent_ammo ready, else $taser_charge; fp-view writes the material only on a change)
       if (fp && view?.visible) fp.update(vdt, moveSpeed());   // (b6: the view model's own dt — lab.js: real time up to 0.25 s, so the arms never run in slow motion below 20 fps)
@@ -528,6 +569,10 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       // Grenade held: raised back over the shoulder (long) or low (short) while the pin is out.
       let ny = 0, nz = 0, nr = 0; const N = nade.state; if (current.kind === 'nade' && !fp?.authored && (N === 'priming' || N === 'held')) { const s = this.nade?.strength; ny = s === 'short' ? -.12 : .05; nz = s === 'short' ? -.04 : .1; nr = s === 'short' ? .12 : -.18; }
       // Knife idle: a slow breathing sway (the packs' idle clip barely moves a one-handed fist).
+      // (1.9.2 ITEM 10) The silencer's switch: CS2 plays its silencer_attach / _detach clip; the first-person sets carry no
+      // such clip, so the gun dips down and turns while the hands work and is back up by the moment the mode changes (ours).
+      if (sw && sw.id === current.id) { const D = Math.max(.6, (sw.done - sw.start) / 1000), t = (now() - sw.start) / 1000, ss = v => v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v), e = ss(t / .35) * (1 - ss((t - (D - .45)) / .45));
+        ky -= e * .1; kz += e * .05; rx -= e * .35; rz += e * .3; ry -= e * .12; }
       idleT += dt; if (current.kind === 'knife' && !knife && !fp?.authored) { kx += Math.sin(idleT * 1.1) * .006; ky += Math.sin(idleT * 2.2) * .004; rz += Math.sin(idleT * 1.1) * .02; }
       // Inspect: raise and turn the hand to show the weapon's side, hold, turn back; the karambit spins round the ring.
       if (inspecting?.clip && fp && fp.inspectLoops > loopsSeen) { loopsSeen = fp.inspectLoops; inspecting.ms += fp.inspectLoopS * 1000; clipSnd.stop(); loopFrom(fp.inspectClip || 'inspect', fp.clipTime, fp.inspectLoopAt); }   // (v53 INSPECT: F held went round the loop — longer, its sounds from the mark)

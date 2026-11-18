@@ -20,7 +20,7 @@
 // sounds to CS2's own set.
 // COST: one node set, built once; a frame compares the phase, the round number and the warmup second — DOM written only
 // when the message changes (text from a fixed table; the warmup clock a string once a second).
-export const SHOW_MS = 3000;
+export const SHOW_MS = 3000, HINT_MS = 2000;
 export const ALERT_TEXT = Object.freeze({ planted: 'The bomb has been planted', plantedSub: '%s1 seconds till detonation', defused: 'The bomb has been defused', draw: 'Round Draw', matchPoint: 'MATCH POINT', lastHalf: 'LAST ROUND OF FIRST HALF', final: 'FINAL ROUND', start: 'MATCH START' });
 export const ALERTS_CSS = `
 #gd-alert{position:fixed;left:calc(var(--gd-view-left,0px) + var(--gd-view-w,100vw) / 2 - 150 * var(--gd-u,1px));top:calc(var(--gd-view-top,0px) + 120 * var(--gd-u,1px));width:calc(300 * var(--gd-u,1px));z-index:40;pointer-events:none;border-radius:3px;transform:scaleX(0);transition:transform .25s ease-in;overflow:hidden}
@@ -56,18 +56,25 @@ export function createHudAlerts({ doc = globalThis.document } = {}) {
   if (!doc.getElementById('gd-alert-css')) { const st = doc.createElement('style'); st.id = 'gd-alert-css'; st.textContent = ALERTS_CSS; (doc.head || doc.body).append(st); }
   const el = doc.createElement('div'); el.id = 'gd-alert'; el.innerHTML = '<i class="bg"></i><i class="wh"></i><i class="sd l"></i><i class="sd r"></i><b></b>'; doc.body.append(el);
   const tx = el.querySelector('b'); let prev, until = 0, on = false, cur = '', wsec = -1, round = null;
+  // (1.9.2 ITEM 10) A weapon hint — CS2's "Switched to burst-fire mode" / "Switched to semi-automatic" (weapons.js: the
+  // 'gd-weapon-hint' event) — in the same bar for HINT_MS whenever no round alert holds it (ours: CS2 prints it as its hint
+  // text; the bar is the one centre message GD draws).
+  let hint = '', hintUntil = 0, hintShown = false; const pnow = () => globalThis.performance?.now?.() ?? Date.now();
+  globalThis.addEventListener?.('gd-weapon-hint', e => { if (typeof e?.detail === 'string' && e.detail) { hint = e.detail.slice(0, 80); hintUntil = pnow() + HINT_MS; } });
+  const hintStep = () => { if (hintUntil > pnow()) { show(hint); hintShown = true; } else if (hintShown) { hintShown = false; hide(); } };
   const show = t => { if (t !== cur) { cur = t; tx.textContent = t; } if (!on) { on = true; el.className = 'on'; } };
   const hide = () => { if (on) { on = false; el.className = ''; } };
   return {
     get text() { return on ? cur : ''; },
     // Every frame: on = a Defuse match is on screen; G = the game; now = the host's clock (ms).
     update(onScreen, G, now) {
-      const d = onScreen ? G?.combat?.d : null, r = d?.round; if (!r) { hide(); prev = undefined; return; }
+      const d = onScreen ? G?.combat?.d : null, r = d?.round; if (!r) { if (onScreen && hintUntil > pnow()) hintStep(); else { hintShown = false; hide(); } prev = undefined; return; }
       if (r.phase === 'warmup') { const L = G.arena?.lobby, s = L && !L.started && L.until ? Math.max(0, Math.ceil((L.until - now) / 1000)) : -1;   // (the lobby's countdown, as arena-ui.js: none — just WARMUP)
         if (s !== wsec || !on) { wsec = s; show(s < 0 ? 'WARMUP' : 'WARMUP ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')); } prev = r.phase; until = 0; return; }
       wsec = -1;
       if (r !== round || r.phase !== prev) { round = r; const k = alertFor(prev, d); prev = r.phase; if (k) { show(alertText(k, d)); until = now + SHOW_MS; } else if (!until) hide(); }
       if (until && now > until) { until = 0; hide(); }
+      if (!until) hintStep();
     },
   };
 }

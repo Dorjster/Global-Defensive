@@ -69,14 +69,17 @@ const BRASS = 0xc89a46;
 // shell: {…} | null, family } — cached per gun (made once, not per shot).
 let DATA = null; const CACHE = new Map();
 export function setData(d) { DATA = d && d.muzzle ? d : null; CACHE.clear(); }
+// (1.9.2 ITEM 10) A silencer gun fired with the silencer off (gd-weapon-modes fxId '<id>_off') flashes as its prefab's own
+// muzzle_flash_effect, not the _alt silenced one: the M4A1-S as the M4A4's assault-rifle flash, the USP-S as the Glock's pistol one.
+export const FX_ALIAS = Object.freeze({ m4s_off: 'm4', usps_off: 'pistol' });
 export function fxOf(id) {
-  let o = CACHE.get(id); if (o) return o; const fam = REF.guns[id] || 'pistol';
+  let o = CACHE.get(id); if (o) return o; const key = id; id = FX_ALIAS[id] || id; const fam = REF.guns[id] || 'pistol';
   let flash = REF.muzzle[fam], flash3 = REF.muzzle[REF.guns3[id] || fam] || flash, shell = REF.shell[REF.shellOf[fam]] || null;
   const g = DATA?.guns?.[id], eff = n => n && Array.isArray(DATA.muzzle[n]) && DATA.muzzle[n].length ? DATA.muzzle[n] : null;
   if (g) { flash = eff(g.muzzle) || flash; flash3 = eff(g.muzzle3) || (g.muzzle3 === undefined ? flash : flash3); }   // (an import made before muzzle3 existed: its first-person one)
   if (g && 'shell' in g) { const s = g.shell && DATA.shell?.[g.shell]; shell = s ? { ...s, len: REF.shell[REF.shellOf[fam]]?.len || 1 } : shell; }
   if (fam === 'taser') shell = null;   // (v53 ZEUS: the Zeus ejects nothing, whatever an import says)
-  o = { flash, flash3, shell, family: fam }; CACHE.set(id, o); return o; }
+  o = { flash, flash3, shell, family: fam }; CACHE.set(key, o); return o; }
 
 // Our own pictures (the fallback atlas, 2 cells): a soft round glow and a four-pointed cross.
 function ownAtlas() {

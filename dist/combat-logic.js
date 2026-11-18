@@ -20,6 +20,7 @@ import { smokeBlocks } from './arena-nades.js';
 import { KNIFE_IDS } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)   /* kill-feed mark: shot through smoke (only used at call time: no load-order issue) */
 import { checkKnifeFx, pushKnifeFx } from './gd-knife-fx.js';   // (b12 knife: a knife's hit on the world — the record everyone draws)
 import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js';
+import { modeOf, modeDefault, cleanMode, switchMs, minSpanMs, isSilencerGun, sprayKMax, MODE_SWITCH_SLACK_MS, MODE_LATE_MS } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer — the host's mode)
 import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: a defuser fires nothing — CS2)   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
 
 const key = name => String(name || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
@@ -36,6 +37,9 @@ const DARJA = n => /^darja$/.test(key(n));
 // primary shot also waits for the hammer (REVOLVER.prepMs) after the shorter of the two cycles (the shot before may
 // have been a fan), so a 'primary' shot at the fan's rate is refused.
 const r8Cycle = (w, fan) => fan ? w.altRateMs ?? w.rateMs : Math.min(w.rateMs, w.altRateMs ?? Infinity) + REVOLVER.prepMs;
+// (1.9.2 ITEM 10) The shortest time k rounds may follow one (ms): k cycles, or in burst mode CS2's burst cadence
+// (gd-weapon-modes burstSpanMs); a mode switched since the round before: the shorter of the two.
+const modeSpan = (game, name, w, k, alt, since) => { if (!modeOf(w.id)) return k * w.rateMs; const sw = lastSwitch(game, name), a = minSpanMs(w, k, alt); return sw && sw.id === w.id && sw.at >= since ? Math.min(a, minSpanMs(w, k, !alt)) : a; };
 export const teamPistol = (game, name) => { const k = key(name), team = game?.combat?.d?.teams?.[k] || null, sl = game?.arena?.slots?.[k]; return !sl && team === 'ct' && game?.arena?.s0?.[k] || defaultPistol(team, sl); };   // (v53 GUNS8: the CT's loadout slot s0 — USP-S or P2000; the host reads arena.slots, a page arenaView's s0)
 export function arenaArsenalOf(game, name) { const l = game.arena?.loadout?.[key(name)] || {}; return [l.primary, l.secondary === undefined ? teamPistol(game, name) : l.secondary, (DARJA(name) && !(KNIFE_IDS.includes(game.arena?.knives?.[key(name)]) && game.arena.knives[key(name)] !== 'karambit'))   /* (v53 KNIVES: Darja's karambit unless she picked another knife — any of gd-knives.js's) */ || game.arena?.knives?.[key(name)] === 'karambit' ? 'karambit' : 'knife', l.zeus ? 'zeus' : null,   /* (v53 GUNS8: the Zeus x27 after the knife — CS2's slot 3, position 1) */   /* (Darja's karambit; or one she equipped on you) */ ...(Array.isArray(l.nades) && l.nades.length ? NADE_ORDER.filter(id => l.nades.includes(id)) : []), game.combat?.d?.bomb?.carrier === key(name) ? 'c4' : null].filter(Boolean); }
 export const ownedWeapons = (game, name) => game.mode === 'arena' ? withSpent(game, name, arenaArsenalOf(game, name)) : [];
@@ -131,6 +135,61 @@ export function poseAmmo(game, name, shot, weapon, now = Date.now()) {
   if (own.includes(sw)) takeShots(game, name, shot.n, sw, false, true, now); if (own.includes(rw)) takeReload(game, name, shot.r, rw, rNow);
   return before !== snap();
 }
+
+// ── Weapon modes (1.9.2 ITEM 10: CS2's burst fire and detachable silencer, gd-weapon-modes.js) ──────────────────────────
+// The host's word: game.combat.wm[player][gun] = 0 | 1 (only the four guns with modes; absent = the gun's default — the
+// silencer on, no burst). It goes to everyone with the combat state (their pages draw and hear it) and in the pose
+// (lan/room.mjs: shot.wm, set here from the host's state). A client asks for a mode in its pose (shot.wm: the mode of the
+// gun in its hands); the host takes it when it sees it (takeMode) and stamps the switch on its own clock (host-only, the
+// SWITCH map). A hit is judged in the host's mode (shotMode): a silencer gun fires in its new mode only once CS2's clip has
+// reached WPN_SILENCER_ATTACH / _DETACH since the switch (switchMs, less MODE_SWITCH_SLACK_MS) — "Still attaching the
+// silencer" before; a hit fired in the old mode just before the switch (overtaken by the pose) counts in the old mode for
+// MODE_LATE_MS; a hit claiming a mode the host never saw asked for is the switch itself, stamped then. The mode stays with
+// the gun: dropped, it lies with it (ground item wm) and comes back on a pickup; a buy brings the default (arena-logic).
+export const weaponMode = (game, name, id) => modeOf(id) ? cleanMode(id, game?.combat?.wm?.[key(name)]?.[id]) : 0;
+export function setWeaponMode(game, name, id, v) { if (!modeOf(id)) return false; const C = state(game), k = key(name), want = cleanMode(id, v), was = weaponMode(game, name, id);
+  if (want === modeDefault(id)) { if (C.wm?.[k]) { delete C.wm[k][id]; if (!Object.keys(C.wm[k]).length) delete C.wm[k]; } } else ((C.wm ??= {})[k] ??= {})[id] = want; return want !== was; }
+const SWITCH = new WeakMap(), switchesOf = c => { let s = SWITCH.get(c); if (!s) SWITCH.set(c, s = {}); return s; };
+// A switch asked for (v: 0 | 1): taken and stamped when it changes the mode. Returns true on a change.
+export function takeMode(game, name, id, v, now = Date.now()) { if (!modeOf(id) || (v !== 0 && v !== 1)) return false; const cur = weaponMode(game, name, id); if (v === cur) return false;
+  const S = switchesOf(state(game)), k = key(name), sw = S[k], mine = !!sw && sw.id === id, ms = switchMs(id, cur);
+  // (review) A switch the host broke off when the gun left the hand (poseMode: cut) that the shooter saw finish — the
+  // two clocks a pose apart at the moment: back to its new mode with no second wait.
+  if (mine && sw.cancelled && v === sw.to && sw.cut - sw.at >= switchMs(id, v) - MODE_SWITCH_SLACK_MS) { setWeaponMode(game, name, id, v); S[k] = { id, from: cur, to: v, at: -Infinity }; return true; }
+  const undo = mine && !sw.cancelled && sw.to === cur && sw.from === v && (now - sw.at < ms || (sw.cut !== undefined && sw.cut - sw.at < ms + MODE_SWITCH_SLACK_MS));   // (a silencer switch broken off before its moment — weapons.js cancelSwitch: nothing changed, no wait; or the gun put away just before it, the shooter's clock behind the host's)
+  setWeaponMode(game, name, id, v); S[k] = { id, from: cur, to: v, at: undo ? -Infinity : now }; return true; }
+// The pose stream (lan/room.mjs): the mode of the gun in hand as the client asks; afterwards shot.wm is the host's (what
+// everyone else sees). Returns true when the mode changed.
+export function poseMode(game, name, shot, weapon, now = Date.now()) {
+  if (!shot || typeof shot !== 'object') return false; const cut = cutSwitch(game, name, weapon, now); if (!modeOf(weapon) || game?.mode !== 'arena' || !ownedWeapons(game, name).includes(weapon)) { delete shot.wm; return cut; }
+  const ch = !isDown(game, name, now) && takeMode(game, name, weapon, shot.wm, now); shot.wm = weaponMode(game, name, weapon); return ch || cut; }
+// (review) Another weapon in hand while a silencer switch runs: the switch is broken off as the shooter's weapons.js does
+// (cancelSwitch — "drawing another weapon before that moment cancels the switch"): the gun keeps its old mode. Before,
+// the host kept the new one and the shooter took it back 2 s later (sync), so a quick swap took the silencer off in
+// about 0.5 s of the 3.3 s clip. The moment is kept (cut) for a pose that shows the shooter saw the clip end first. Never
+// once a hit in the new mode was taken (fired: the shooter's switch was over — its weapons.js fires no sooner).
+function cutSwitch(game, name, weapon, now) { const S = switchesOf(state(game)), k = key(name), sw = S[k];
+  if (!sw || sw.id === weapon || sw.cut !== undefined || sw.fired || !isSilencerGun(sw.id) || !(sw.at > -Infinity) || now - sw.at >= switchMs(sw.id, sw.to) + MODE_SWITCH_SLACK_MS) return false;
+  sw.cut = now; if (now - sw.at >= switchMs(sw.id, sw.to) || weaponMode(game, name, sw.id) !== sw.to) return false;
+  setWeaponMode(game, name, sw.id, sw.from); sw.cancelled = true; return true; }
+// The mode a hit was fired in ({ alt }) or why it is refused ({ no }). claimed: the hit's sc flag.
+export function shotMode(game, name, id, claimed, now = Date.now()) {
+  const c = claimed ? 1 : 0; if (!modeOf(id)) return { alt: c }; const cur = weaponMode(game, name, id), S = switchesOf(state(game)), k = key(name), sw = S[k], mine = sw && sw.id === id;
+  const busy = to => { const w = S[k]; return isSilencerGun(id) && !!w && w.id === id && w.to === to && now - w.at < switchMs(id, to) - MODE_SWITCH_SLACK_MS; };
+  const no = to => (to ? 'Still attaching the silencer' : 'Still detaching the silencer');
+  if (c === cur) { if (busy(cur)) return { no: no(cur) }; if (mine && sw.to === cur) sw.fired = true; return { alt: cur }; }   // (fired: a hit taken in the switch's new mode — the shooter's clip has reached its moment, so a weapon drawn after it breaks nothing off: cutSwitch)
+  if (mine && !sw.cancelled && sw.from === c && now - sw.at < MODE_LATE_MS) return { alt: c };   // (fired before the switch the host has already taken)
+  // (review) A silencer gun's hit never switches it: its switch is 3.3 s long and the pose asks for it at once, so the
+  // host has it long before a shot in the new mode. A hit claiming the other mode is judged in the host's (a hit held up
+  // past MODE_LATE_MS used to flip the host's mode back and stamp a new switch: the next hits refused for 2.7 s).
+  if (isSilencerGun(id)) return busy(cur) ? { no: no(cur) } : { alt: cur };
+  takeMode(game, name, id, c, now); return busy(c) ? { no: no(c) } : { alt: c }; }
+// (review) The mode a gun has if it leaves the hand now (a drop, a death): a silencer switch still short of its moment
+// (and with no hit taken in its new mode) never happened — the old mode, as cutSwitch / the shooter's cancelSwitch.
+export function settledMode(game, name, id, now = Date.now()) { const cur = weaponMode(game, name, id), sw = switchesOf(state(game))[key(name)];
+  return sw && sw.id === id && sw.to === cur && !sw.fired && !sw.cancelled && isSilencerGun(id) && now - sw.at < switchMs(id, cur) ? sw.from : cur; }
+// The switch the host stamped last for this player (tests, the fire-rate gate).
+export const lastSwitch = (game, name) => switchesOf(state(game))[key(name)] || null;
 
 // ── Damage ──────────────────────────────────────────────────────────────────────────────────────────────────
 // Damage one player (or bot) with a weapon hit: armor and the head-shot rule apply (weapons-data.js hitDamage).
@@ -315,6 +374,8 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
     return out;
   }
   if (!isFirearm(wpn)) throw Error('Not a gun');
+  // (1.9.2 ITEM 10) A gun with modes fires in the host's mode — never the client's word alone: the hit's sc becomes it.
+  if (modeOf(wpn.id)) { const m = a.sc === undefined || a.sc === null ? { alt: weaponMode(game, name, wpn.id) } : shotMode(game, name, wpn.id, a.sc, now); if (m.no) throw Error(m.no); a.sc = m.alt; }   // (no sc at all — an older caller: the host's mode, never a switch)
   // Once per shot and body: the same shot number on the same target again (a resent, replayed or duplicated request)
   // never adds damage (SHOOT-12; the room refuses it before this too). A number far past the last one of a numbering
   // session (game clients number from 1e6 up, weapons.js) is no resync here (a forged jump would skip the ammo): refused.
@@ -330,7 +391,9 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   // numbering session on the same clock: a reloaded page or a rejoin starts a new random numbering and a fresh page
   // clock (weapons.js) — measured against the old one, every hit was 'Too fast' (or never gated) for the rest of the match.
   const ft = Number.isFinite(+a.ft) && a.ft !== null ? +a.ft : null, p0 = sd.last[me], prev = p0 && Math.abs(shotN - p0.n) <= 500 && !(ft !== null && p0.ft !== null && ft < p0.ft - 5000) ? p0 : null;
-  if (Number.isFinite(shotN)) { if (prev && prev.wid === wpn.id && shotN > prev.n) { const gap = ft !== null && prev.ft !== null ? ft - prev.ft : now - prev.at, need = (shotN - prev.n) * (wpn.revolver ? r8Cycle(wpn, !!a.sc) : wpn.rateMs) * (ft !== null && prev.ft !== null ? .8 : .5) - 25;   /* (v53 GUNS8: the R8 — r8Cycle below) */ if (gap < need) throw Error('Too fast for the ' + wpn.name); } }
+  if (Number.isFinite(shotN)) { if (prev && prev.wid === wpn.id && shotN > prev.n) { const gap = ft !== null && prev.ft !== null ? ft - prev.ft : now - prev.at, need = (wpn.revolver ? (shotN - prev.n) * r8Cycle(wpn, !!a.sc) : modeSpan(game, name, wpn, shotN - prev.n, !!a.sc, prev.at)) * (ft !== null && prev.ft !== null ? .8 : .5) - 25;   /* (1.9.2 ITEM 10: a burst's rounds 50 / 75 ms apart — modeSpan) */   /* (v53 GUNS8: the R8 — r8Cycle below) */ if (gap < need) throw Error('Too fast for the ' + wpn.name); }
+    // (1.9.2 ITEM 10) A burst gun: also against its last few rounds — 3 rounds 50 ms apart, then the next only after the burst's cycle.
+    if (modeOf(wpn.id) && ft !== null) for (const q of sd.hist?.[me] || []) if (q !== prev && q.wid === wpn.id && q.ft !== null && shotN > q.n && shotN - q.n <= 500 && !(ft < q.ft - 5000)) { if (ft - q.ft < modeSpan(game, name, wpn, shotN - q.n, !!a.sc, q.at) * .8 - 25) throw Error('Too fast for the ' + wpn.name); } }
   else { const lk = me + ':' + wpn.id; if (now - (c.last[lk] || 0) < wpn.rateMs * .6) throw Error('Too fast for the ' + wpn.name); c.last[lk] = now; }
   // Range: a shot with its record, CS2's m_flRange (reach: 8192 HU for rifles); a hit without one keeps the old rules.
   const reach = Array.isArray(a.eye) ? wpn.reach ?? wpn.range : wpn.range;
@@ -352,7 +415,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
     for (const z of ['head', 'chest', 'stomach', 'legs']) for (let i = Math.max(0, Math.floor(+zs[z] || 0)); i > 0 && hits.length < (wpn.pellets || 1); i--) hits.push({ zone: z, f: through });
     if (!hits.length) hits.push({ zone, f: through }); res = pelletDamage(wpn, hits, dist, armorOf(game, target.name));
   }
-  if (Number.isFinite(shotN)) { const seen = sd.seen[me]; seen.push(hk); if (seen.length > 96) seen.shift(); if (!prev || shotN > prev.n) sd.last[me] = { n: shotN, ft, at: now, wid: wpn.id }; }
+  if (Number.isFinite(shotN)) { const seen = sd.seen[me]; seen.push(hk); if (seen.length > 96) seen.shift(); if (!prev || shotN > prev.n) { sd.last[me] = { n: shotN, ft, at: now, wid: wpn.id }; if (modeOf(wpn.id)) { const H = (sd.hist ??= {})[me] ??= []; H.push(sd.last[me]); if (H.length > 4) H.shift(); } } }   // (hist: 1.9.2 ITEM 10 — a burst gun's last rounds, for the burst's cadence)
   // Damage is computed here from the real distance and what the bullet went through, never trusted from the shooter.
   // Kill-feed marks: wallbang and through smoke are the host's own findings; no-scope, airborne and blind come from the shooter.
   const eyeA = from ? (from.y ?? 9.7) : 0, eyeB = to ? (to.y ?? 9.7) - 1.5 : 0, how = { wallbang: through < 1, smoke: !!(from && to && smokeBlocks(game, from.x, eyeA, from.z, to.x, eyeB, to.z, now)), noscope: !!a.noscope && !!wpn.zoom, air: !!a.air, blind: !!a.blind, far: Math.round(dist * .165) };
@@ -377,7 +440,7 @@ const SIDE = new WeakMap(), sideOf = c => { let s = SIDE.get(c); if (!s) SIDE.se
 // facing (a flick between them faces anywhere along the turn). Approximations, ours.
 export const SHOT_TOL = { eye: 4, look: 1.2, pad: .35, run: .06, lead: 200 };
 // The biggest aim punch a gun's spray reaches (°), plus the flinch's.
-const PUNCH = new Map(), punchMax = w => { let m = PUNCH.get(w.id); if (!m) { m = { p: 0, y: 0 }; for (const [p, y] of w.pattern || []) { m.p = Math.max(m.p, p); m.y = Math.max(m.y, Math.abs(y)); } PUNCH.set(w.id, m); } return m; };
+const PUNCH = new Map(), punchMax = w => { let m = PUNCH.get(w.id); if (!m) { m = { p: 0, y: 0 }; for (const [p, y] of w.pattern || []) { m.p = Math.max(m.p, p); m.y = Math.max(m.y, Math.abs(y)); } const sk = sprayKMax(w); m.p *= sk; m.y *= sk; PUNCH.set(w.id, m); } return m; };   // (1.9.2 ITEM 10: the bigger spray of a gun's two modes — sprayKMax)
 // The least inaccuracy the host is sure of: the gun's lower floor (standing or crouched: the pose's crouch may lag), and —
 // only when its poses show it clearly — running (over 85 % of the gun's speed) or a fast rise / fall (over 300 HU/s,
 // faster than stairs), each counted at 30 % (poses are coarse). The speed is lag-comp vel(): the slower of the windows

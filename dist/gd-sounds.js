@@ -17,7 +17,8 @@ import { REF } from './gd-sounds-ref.js';
 import { loadPreferences } from './player-preferences.js';   // (musicKit: your music kit — Settings → Audio)
 import { NADE_VO_CONCEPTS } from './gd-nade-vo.js';   // (CS2's grenade-throw voice lines: the talker concepts, in the import's order)
 import { RADIO_VO_CONCEPTS, BOT_VO_CONCEPTS } from './gd-radio.js';   // (CS2's radio commands + chat wheel, and the bots' chatter: the talker concepts, in the import's order)
-import { RELOAD_REF, RELOAD_SND } from './gd-reload-ref.js';   // (v53 RELOAD: CS2's reload sound events, the silent reload)
+import { RELOAD_REF, RELOAD_SND } from './gd-reload-ref.js';
+import { SILENCER_EVENTS, isSilencerGun } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: the silencer's switch sounds, its unsilenced shots)   // (v53 RELOAD: CS2's reload sound events, the silent reload)
 export const HU = HU_UNITS;
 const take = (n, k = FX[n] || 1) => Array.from({ length: k }, (_, i) => `fx-${n}-${i}`), steps = s => [0, 1, 2, 3, 4].map(i => `step-${s}-${i}`);
 const reloadClass = id => { const w = WEAPONS.find(x => x.id === id), k = w?.kind; return ['pistol', 'deagle', 'usps', 'p250', 'fiveseven', 'cz75', 'tec9', 'p2000', 'elite', 'revolver'].includes(id) ? 'pistol' : ['shotgun', 'xm1014', 'sawedoff', 'mag7'].includes(id) ? 'pump' : ['ssg08', 'sniper'].includes(id) ? 'bolt' : k === 'lmg' ? 'lmg' : k === 'smg' ? 'smg' : 'rifle'; };
@@ -68,6 +69,16 @@ for (const w of WEAPONS.filter(isFirearm)) { const g = w.id, P = 'Weapon_' + CS2
   E(`gun.${g}.draw`, H + '.Draw', take('draw'), { clip: 'draw', pv: .7 });
   E(`gun.${g}.inspect`, null, [], { clip: 'inspect' });
   if (ACTION_EV[g]) E(`gun.${g}.action`, P + ACTION_EV[g], [`reload-${cls}-2`], { clip: 'fire', pv: .9 }); }
+// 1.9.2 ITEM 10 — the silencer guns fired with the silencer off (gd-weapon-modes fxId: '<id>_off') — CS2's
+// WEAPON_SOUND_SINGLE of weapon_usp_silencer / weapon_m4a1_silencer: Weapon_USP.Single (no distant child: its
+// soundevent_01 is "") and Weapon_M4A1.Single with Weapon_M4A1.SingleDistant; the switch's own first-person sounds
+// (gd-weapon-modes SILENCER_SND: the silencer_attach / _detach clips' ClientOnly events, yours alone) and the burst
+// toggle (Weapon.AutoSemiAutoSwitch, Foley — ours: CS2's code picks it, the file only has it), yours alone too.
+E('gun.usps_off.fire', 'Weapon_USP.Single', ['shot-pistol', 'shot-pistol-b', 'shot-pistol-c'], { mix: 'gun', pr: 2, far: null, wet: 1 });
+E('gun.m4s_off.fire', 'Weapon_M4A1.Single', ['shot-m4', 'shot-m4-b', 'shot-m4-c'], { mix: 'gun', pr: 2, far: 'gun.m4s_off.far', wet: 1 });
+E('gun.m4s_off.far', 'Weapon_M4A1.SingleDistant', ['shot-m4-far'], { mix: 'far', pr: 1, layer: 1 });
+for (const ev of SILENCER_EVENTS) E('sil.' + ev, ev, [], { cat: 'own', pr: 1 });
+E('gun.mode.switch', 'Weapon.AutoSemiAutoSwitch', take('scope'), { cat: 'own', pr: 1, pv: .35, prate: 1.5 });
 E('gun.dry.rifle', 'Default.ClipEmpty_Rifle', take('dry'), { pv: .7 }); E('gun.dry.pistol', 'Default.ClipEmpty_Pistol', take('dry'), { pv: .7 });
 E('gun.scope', 'Weapon_AWP.Zoom', take('scope'), { pv: .5, prate: 1.2 });
 // ── v53 GUNS8 (G9–G11 and the Zeus x27) ──
@@ -777,7 +788,7 @@ const prewarmNames = () => { const names = []; for (const id in RES) if (PREWARM
 export const gdPrewarmed = () => new Set(prewarmNames());
 export function gdPrewarm() { const names = prewarmNames();   /* (the two sides' grenade lines only — a few dozen short takes, not every imported voice's) */ wantKit(KIT_EARLY); for (const g of GD_ONLY_GUNS) names.push('shot-' + g, 'shot-' + g + '-b', 'shot-' + g + '-c', 'shot-' + g + '-far');   /* (v53 GUNS8: Global Defensive's own guns' shipped shots — sound-bank leaves them out of the other modes' start) */ try { reverb(ctx ??= audioCtx()); } catch {} gdSynthWarm(); return want(names); }   // (the shared reverb built now, at the match's load: steps send to it from the first one — never its impulse made mid-round)
 const gunsWanted = new Set();
-export function gdWantGun(id) { if (!id || gunsWanted.has(id)) return; gunsWanted.add(id); loadGdOverrides().then(() => { const n = []; for (const k of ['fire', 'far', 'reload', 'action']) if (RES[`gun.${id}.${k}`]) n.push(...RES[`gun.${id}.${k}`].files); want(n); }); }
+export function gdWantGun(id) { if (!id || gunsWanted.has(id)) return; gunsWanted.add(id); loadGdOverrides().then(() => { const n = []; for (const g of isSilencerGun(id) ? [id, id + '_off'] : [id]) for (const k of ['fire', 'far', 'reload', 'action']) if (RES[`gun.${g}.${k}`]) n.push(...RES[`gun.${g}.${k}`].files);   /* (1.9.2 ITEM 10: a silencer gun's unsilenced shot and its switch sounds too) */ if (isSilencerGun(id)) for (const ev of SILENCER_EVENTS) if (RES['sil.' + ev]) n.push(...RES['sil.' + ev].files); want(n); }); }
 // A flash (GD-AUD-10): CS2's ring (or the caller's tone) on the Effects bus after the duck, and the world dulled.
 export function gdFlashed(amount, secs) { duck(amount, secs); return gdPlay('nade.flash.ring', { ring: true, gain: Math.min(1, amount), key: null }); }
 export { sameSource };
