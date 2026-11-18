@@ -267,6 +267,37 @@ the pattern seed, so two players with the same finish and different seeds look t
 The new looks were checked in single-player screenshots with the imported CS2 files. The LAN checks with two players and the
 frame-rate pass for these items are done once, after the last stage.
 
+## P2 Checked against CS2
+
+### Listed values (ITEM 23)
+
+Each value on the owner's list, checked against CS2. "Install" is the local CS2 (weapons.vdata, items, models);
+"depot" is Valve's own shipped cfg / convar dump as mirrored by SteamDatabase GameTracking-CS2 (exact Valve files,
+tagged [WEB-depot] in GAME-RULES.md). The CS2 install has no game binaries, so rules that live only in Valve's code
+cannot be read from it; those keep GD's value with its tag.
+
+| Value | GD before | CS2 | Source | Result |
+|---|---|---|---|---|
+| Crouched eye height | 46.045 HU | not in any file | install has no vdata / cvar for it; CS2's measured standing eye 64.0626 = CS:GO's VEC_VIEW | **kept** [CS:GO] |
+| Fall damage | 580 / 1024 HU/s, (v − 580) × 100 / 444 | `sv_falldamage_scale 1`; thresholds not in any file | depot convars.txt | **kept** [CS:GO]; scale confirmed 1 |
+| Tagging, per weapon | weapons.vdata Large / Small | same 35 values | install weapons.vdata (prefabs resolved) | **confirmed** [CS2] |
+| Tagging, SMGs | 0.5 fallback | each SMG prefab sets 0.0 / 0.0 (the shared smg prefab: 0.53 / 0.3) | install weapons.vdata | **kept** [GD] (how CS2 reads a 0 is in code) |
+| Tagging scale | none | `mp_tagging_scale 1` | depot convars.txt | **confirmed** (no change) |
+| Tagging delay | at once | 2 ticks after the damage (`sv_predictable_damage_tag_ticks 2`) | depot convars.txt; Valve release notes 8/14/2024 | **fixed**: 31.25 ms after the hit |
+| Aim punch from hits | 0.06°/HP, × 0.15 armored, 4° cap | `mp_flinch_punch_scale 3`; formula not in any file | depot convars.txt | **kept** [GD] |
+| Arm / neck armor | armored, × 1 | arms armored (public CS2 damage tools); neck not documented | [WEB] | **kept** |
+| Armor rounding | HP floored, armor lost rounded up | not in any file | — | **kept** [GD] |
+| Zeus recharge | 30 s ("75 % sure") | `mp_taser_recharge_time 30` | depot convars.txt | **confirmed** 30 s |
+| C4 beeps | max(0.15, 0.1 + 0.9 × left / 40) s | not in any file | — | **kept** [CS:GO] |
+| Plant / defuse award | $300 / $300 | `cash_player_bomb_planted 300`, `cash_player_bomb_defused 300` | depot gamemode_competitive.cfg | **confirmed** |
+| Planted C4 on CT radar | always shown | engine code; no cvar or file | — | **kept** (spotted rule off) |
+| Deathmatch armor on respawn | none given; bought armor carried over | full vest + helmet every spawn (`mp_free_armor 2`) | depot gamemode_deathmatch.cfg | **fixed** |
+
+- Deathmatch: every spawn now comes with a full vest and a helmet, as in CS2. A vest shot away is refilled at your next respawn (or free from the B menu).
+- Being shot slows you a moment later (about 1/32 s), as in CS2, instead of at the same instant.
+- Shots at a player under spawn protection no longer wear down their armor.
+- The Zeus recharge (30 s) and the $300 plant and defuse awards are now confirmed from CS2's own settings.
+
 ## Extras
 
 ### Settings → Video → Colour

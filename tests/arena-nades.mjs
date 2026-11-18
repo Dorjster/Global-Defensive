@@ -42,6 +42,7 @@ tickAll(players, 18200); assert(clearView(g, [], cx - 30, cz, cx + 30, cz), 'smo
 // Molotov: fire where it lands; Dee standing in it burns; it goes out after 7 s.
 players = [P('Ann', cx - 90, cz), P('Dee', cx - 20, cz)];   // Ann well clear of her own fire
 tickAll(players, 2100);   // Dee just joined: past her deathmatch spawn protection
+if (g.combat.armor) delete g.combat.armor.dee;   // (bare: the burn's own numbers — deathmatch's free spawn armor (1.9.2 ITEM 23) taken off)
 arenaApply(g, { type: 'throw', kind: 'molotov', x: cx - 20, y: 9.7, z: cz, dx: 0, dy: -1, dz: 0, strength: 'short' }, 'Ann', players, t); tickAll(players, 600);
 const fire = g.combat.nades.find(n => n.kind === 'molotov'); assert.equal(fire?.phase, 'fire'); const hp0 = hpOf(g, 'Dee'); tickAll(players, 1000); const hp1 = hpOf(g, 'Dee'); assert(hp1 <= hp0 - 12 && hp1 > hp0 - 40, 'CS2: the burn ramps up (1, 2, 3 … a hit): ' + hp0 + ' → ' + hp1);
 tickAll(players, 1000); assert(hp1 - hpOf(g, 'Dee') >= 36, 'then 40 HP a second (8 a hit): ' + hp1 + ' → ' + hpOf(g, 'Dee'));

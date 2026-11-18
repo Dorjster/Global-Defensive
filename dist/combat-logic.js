@@ -51,6 +51,15 @@ export const combatOn = game => game.mode === 'arena';
 // Deathmatch spawn protection: no damage for this long after a (re)spawn, or until you fire (our own value; you could be
 // shot while still choosing a gun at your spawn).
 export const SPAWN_SAFE_MS = 2000;
+// 1.9.2 ITEM 23: CS2's deathmatch gives every spawn a full vest and a helmet (gamemode_deathmatch.cfg mp_free_armor 2:
+// "kevlar (1+) and/or helmet (2+) are given automatically" [WEB-depot, SteamDatabase GameTracking-CS2]) — the first life
+// and every respawn. Not Defuse (mp_free_armor 0) and not GD's Practice (its armor is free from the B menu). life: the
+// spawn it was given for (respawns count), so a vest shot away is never topped up mid-life. Returns true when it gave.
+export const DM_FREE_ARMOR = 2;
+export const freeArmorMode = game => game?.mode === 'arena' && !!game.arena && game.arena.kind === 'dm' && !game.arena.practice && !game.combat?.d;
+export function spawnArmor(game, name) { const C = game?.combat; if (!C || !freeArmorMode(game)) return false; const k = key(name);
+  if (C.down?.[k]) return false; const life = C.respawns?.[k] || 0, L = C.armedLife ??= {}; if (L[k] === life) return false; L[k] = life;
+  (C.armor ??= {})[k] = { kevlar: 100, helmet: DM_FREE_ARMOR >= 2 }; return true; }
 const respawnMs = game => game.mode === 'arena' ? (game.arena?.kind === 'defuse' ? 4e15 : game.arena?.respawnMs ?? 2500) : RESPAWN_MS;
 
 // ── Ammo ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -191,11 +200,14 @@ export function settledMode(game, name, id, now = Date.now()) { const cur = weap
 // The switch the host stamped last for this player (tests, the fire-rate gate).
 export const lastSwitch = (game, name) => switchesOf(state(game))[key(name)] || null;
 
+// 1.9.2 ITEM 23: a hit that hurt() refuses (deathmatch spawn protection, practice god mode, a body already down) wears no
+// armor either — with deathmatch's free vest on every spawn, a protected spawn was losing armor to shots that did nothing.
+const armorSafe = (game, tk, now) => { const C = game.combat; return (!C?.d && (C?.safe?.[tk] || 0) > now) || !!(game.mode === 'arena' && game.arena?.practice?.god?.[tk]) || !!(C?.down?.[tk] && C.down[tk].until > now); };
 // ── Damage ──────────────────────────────────────────────────────────────────────────────────────────────────
 // Damage one player (or bot) with a weapon hit: armor and the head-shot rule apply (weapons-data.js hitDamage).
 export function applyHit(game, shooter, targetName, wpn, zone, dist, pellets = 1, now = Date.now(), base = null, how = null) {
   const C = state(game), tk = key(targetName), arm = C.armor?.[tk] || null, r = hitDamage(wpn, zone, dist, pellets, arm, base), helm = zone === 'head' && !!arm?.helmet && arm.kevlar > 0, kev = (arm?.kevlar || 0) > 0;
-  if (arm && r.armor) { arm.kevlar = Math.max(0, arm.kevlar - r.armor); if (!arm.kevlar) arm.helmet = false; }
+  if (arm && r.armor && !armorSafe(game, tk, now)) { arm.kevlar = Math.max(0, arm.kevlar - r.armor); if (!arm.kevlar) arm.helmet = false; }
   return hitMarks(game, hurt(game, shooter, targetName, wpn, r.hp, zone, now, r.headKill, how), shooter, helm, wpn, kev, tk, now);
 }
 // (v53 S3) Who hit (sk: the shooter's key) and whether the bullet met a helmet (hm: the victim wore one as it struck the
@@ -291,10 +303,16 @@ export function flinchTag(cur, fl) { const v = Number.isFinite(cur) ? cur : 1, L
 // date on every call, so an HE read with a bullet is not read again later). seen: the caller's small memory (i, hx).
 // Nothing allocated.
 export const HIT_FRESH = 1500;
-export function hitTag(game, me, cur, seen, now = NaN) { const C = game?.combat, k = key(me), L = C?.bl, fresh = t => !Number.isFinite(now) || !(now - t > HIT_FRESH); let rec = null, v = cur, any = false;
+// 1.9.2 ITEM 23: CS2 slows you sv_predictable_damage_tag_ticks (2) ticks after the damage, not at once (Valve's 8/14/2024
+// release notes: "slightly delayed tagging effects to reduce cases where players appeared to teleport"; default 2 in
+// the build's convars.txt [WEB-depot]): 2 ticks of CS2's 64 = 31.25 ms after the host's hit (seen.at, set below).
+// tagWait(seen, now): the seconds still to wait (0 when the news came late enough already).
+export const TAG_DELAY_TICKS = 2, TAG_DELAY_MS = TAG_DELAY_TICKS * 1000 / 64;
+export const tagWait = (seen, now) => { const at = +seen?.at; return Number.isFinite(at) && Number.isFinite(now) ? Math.max(0, Math.min(TAG_DELAY_MS, at + TAG_DELAY_MS - now)) / 1000 : 0; };
+export function hitTag(game, me, cur, seen, now = NaN) { const C = game?.combat, k = key(me), L = C?.bl, fresh = t => !Number.isFinite(now) || !(now - t > HIT_FRESH); let rec = null, v = cur, any = false; seen.at = NaN;   /* (seen.at: the newest hit read this call — tagWait) */
   if (L) for (let j = L.length - 1; j >= 0; j--) { const r = L[j]; if (r && r.v === k && !(+r.i <= (seen.i ?? -Infinity))) { rec = r; break; } }
-  if (rec) { seen.i = +rec.i; if (fresh(+rec.at)) { const w = weaponById(rec.w); v = flinchTag(v, rec.w === 'he' ? FLINCH_HE : w?.kind === 'knife' ? FLINCH_KNIFE : w?.flinch); any = true; } }
-  const hx = +(C?.hx?.[k]) || 0; if (hx > (seen.hx ?? 0)) { seen.hx = hx; if (fresh(hx)) { v = flinchTag(v, FLINCH_HE); any = true; } }
+  if (rec) { seen.i = +rec.i; if (fresh(+rec.at)) { seen.at = +rec.at; const w = weaponById(rec.w); v = flinchTag(v, rec.w === 'he' ? FLINCH_HE : w?.kind === 'knife' ? FLINCH_KNIFE : w?.flinch); any = true; } }
+  const hx = +(C?.hx?.[k]) || 0; if (hx > (seen.hx ?? 0)) { seen.hx = hx; if (fresh(hx)) { seen.at = any ? Math.max(seen.at, hx) : hx; v = flinchTag(v, FLINCH_HE); any = true; } }
   return any ? v : null; }
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 export function bleed(game, victim, res, px, py, pz, dx, dy, dz, now = Date.now(), knife = false) {
@@ -419,7 +437,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   // Damage is computed here from the real distance and what the bullet went through, never trusted from the shooter.
   // Kill-feed marks: wallbang and through smoke are the host's own findings; no-scope, airborne and blind come from the shooter.
   const eyeA = from ? (from.y ?? 9.7) : 0, eyeB = to ? (to.y ?? 9.7) - 1.5 : 0, how = { wallbang: through < 1, smoke: !!(from && to && smokeBlocks(game, from.x, eyeA, from.z, to.x, eyeB, to.z, now)), noscope: !!a.noscope && !!wpn.zoom, air: !!a.air, blind: !!a.blind, far: Math.round(dist * .165) }; if (isSilencerGun(wpn.id) && a.sc === 0) how.wm = 0;   /* (1.9.2 stage 2 gap fix: a USP-S / M4A1-S hit with the silencer off — the feed shows CS2's _off icon, as its player_death weapon usp_silencer_off) */
-  const arm = c.armor?.[tk], helm = !!arm?.helmet && arm.kevlar > 0, kev0 = (arm?.kevlar || 0) > 0; if (arm && res.armor) { arm.kevlar = Math.max(0, arm.kevlar - res.armor); if (!arm.kevlar) arm.helmet = false; }
+  const arm = c.armor?.[tk], helm = !!arm?.helmet && arm.kevlar > 0, kev0 = (arm?.kevlar || 0) > 0; if (arm && res.armor && !armorSafe(game, tk, now)) { arm.kevlar = Math.max(0, arm.kevlar - res.armor); if (!arm.kevlar) arm.helmet = false; }
   const out = hitMarks(game, hurt(game, name, target.name, wpn, res.hp, res.zone, now, false, how), name, helm, wpn, kev0, tk, now);
   if (wound) bleed(game, target.name, out, wound.at[0], wound.at[1], wound.at[2], wound.dir[0], wound.dir[1], wound.dir[2], now);
   else if (from && to) bleedFrom(game, target.name, out, from.x, from.y ?? EYE, from.z, to, now);
@@ -490,7 +508,7 @@ export function combatTick(game, now = Date.now()) {
   // (v53 ZEUS, batch 4b) A Zeus whose 30 s have passed on the host's clock gets its charge back (the pages take the
   // magazine at their next sync — weapons.js plays CS2's ChargeReady then). Only for a living holder who still has it.
   const L = game.arena?.loadout; if (L) for (const k in L) { const l = L[k]; if (!l?.zeusReady || l.zeusReady > now) continue; delete l.zeusReady; if (l.zeus && !c.down?.[k]) { setAmmo(game, c.names?.[k] || k, 'zeus', [1, 0]); } if (game.arena) game.arena.dirty = true; changed = true; }
-  for (const [k, d] of Object.entries(c.down)) if (d.until <= now) { delete c.down[k]; c.hp[k] = MAX_HP; c.respawns[k] = (c.respawns[k] || 0) + 1; (c.respawnedAt ??= {})[k] = now; if (game.mode === 'arena' && !c.d) (c.safe ??= {})[k] = now + SPAWN_SAFE_MS; if (game.mode === 'arena') refillAll(game, c.names?.[k] || k); changed = true; }
+  for (const [k, d] of Object.entries(c.down)) if (d.until <= now) { delete c.down[k]; c.hp[k] = MAX_HP; c.respawns[k] = (c.respawns[k] || 0) + 1; (c.respawnedAt ??= {})[k] = now; if (game.mode === 'arena' && !c.d) (c.safe ??= {})[k] = now + SPAWN_SAFE_MS; if (game.mode === 'arena') refillAll(game, c.names?.[k] || k); spawnArmor(game, c.names?.[k] || k); changed = true; }   // (1.9.2 ITEM 23: deathmatch's free armor — spawnArmor)
   return changed;
 }
 export { HEAD_KILL_HP };

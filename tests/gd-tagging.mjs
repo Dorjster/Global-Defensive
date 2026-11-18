@@ -69,5 +69,5 @@ ok(hitTag({ mode: 'arena', combat: { bl: [] } }, 'Ann', 1, {}) === null, 'no rec
 ok(near(EYE_GD.duck, 46.045 * HU, 1e-12) && near(poseFeet({ y: 20, crouched: true }), 20 - 46.045 * HU, 1e-9), 'a crouched body\'s feet: the eye less 46.045 HU (arena-move.js EYE_GD.duck)');
 // lab.js: the onHurt line asks hitTag
 { const lab = readFileSync(path.join(root, 'dist/lab.js'), 'utf8'), line = lab.split('\n').find(l => l.includes('onHurt:(seen=>'));
-  ok(!!line && /HT\.f=m\.hitTag/.test(line) && /tag\(am,ht\?\?undefined\)/.test(line), 'lab.js onHurt: the hit\'s tag from hitTag (the weapon\'s flinch), else the old .5'); }
+  ok(!!line && /HT\.f=m\.hitTag/.test(line) && /tag\(am,ht\?\?undefined[,)]/.test(line), 'lab.js onHurt: the hit\'s tag from hitTag (the weapon\'s flinch), else the old .5'); }
 console.log(`PASS: gd-tagging · ${n} checks (weapons.vdata flinch by the attacker's weapon: AK .4 → .22, AWP .35, M4A1-S .4 / .4, SMGs .5 fallback, HE .3, knife .3; once per record; w / ar small and GD only; the room relays them; duck eye 46.045 HU)`);
