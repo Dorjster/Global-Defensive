@@ -75,6 +75,7 @@ export const CAP = 10, CAP_LOW = 4;           // active ragdolls (spec: 10; Low 
 export const SLEEP_V = .8, SLEEP_S = .5, SLEEP_S_LOW = .3, MAX_S = 8;   // u/s (13 cm/s: every part slower than this — the solver's own tremble is ~0.2 mm a step), s (ours; Bullet's own default sleeps under 0.8 m/s)
 export const SETTLE_SLOW_S = 4, SETTLE_SLOW_S_LOW = 1.5;   // s "basically stationary" (every part under 4 × SLEEP_V, 3.2 u/s): asleep — CS2's ragdoll_prop_sleepaftertime 4 [WEB-depot convars.txt]; Low presets 1.5 [GD]
 export const SLEEP_MIN_S = 1.5, SLEEP_MIN_STEPS = Math.round(SLEEP_MIN_S / STEP);               // no rest before 1.5 s after the death (CS2's ragdoll_prop_sleepdisabletime 1.5 [WEB-depot]): a body slow at the top of its topple is not frozen there
+export const PB_N = 4;   // (review) blasts waiting to reach one body at most (queueBlast)
 export const RAGDOLL_LIMIT = 20, LRU_MIN_AGE_S = 10;   // ragdolls shown at most (CS2's cl_ragdoll_limit 20 [WEB-depot]); past it the oldest one at least ragdoll_lru_min_age 10 s old [WEB-depot] is hidden
 export const MAX_STEPS_FRAME = 8;             // a body following the clock takes at most 8 steps in a frame (125 ms: a long frame's catch-up)
 export const FRAME_BUDGET = 16, CATCH_STEPS = 4;   // catch-up steps per frame for ALL catching ragdolls together, and at most CATCH_STEPS each: a body
@@ -384,7 +385,7 @@ export function createRig(def, nodeOf, order, THREE) {
   // host has the dead player (seen: a bot's group walked 42 u back to its spawn after its death on Dust II's stairs, and
   // its sleeping body went with it) — the pose is written again, so the body stays where it fell.
   const ANC = new Float64Array(16), SUBTREE = def.units === 'node';   // (SUBTREE: the soldier's parts hang off pivots that aren't driven — the hips — whose world matrices are brought up to date with the holder's; a CS2 skeleton's every bone is in order and posed below)
-  const rig = { sim, def, nodes, scale: k, head: headI, active: false, moved: false, catching: false, culled: false, framed: -1, kind: null, t0: 0, died: 0, key: null, since: 0, pb: new Float64Array(6), pbOn: false,
+  const rig = { sim, def, nodes, scale: k, head: headI, active: false, moved: false, catching: false, culled: false, framed: -1, kind: null, t0: 0, died: 0, key: null, since: 0, pb: new Float64Array(PB_N * 6), pbN: 0, woke: -1,
     // not drawn: catching up (first seen late) or past CS2's ragdoll limit (the oldest hidden)
     get hidden() { return this.catching || this.culled; },
     anchorMoved() { if (!root) return false; root.updateWorldMatrix(true, false); const e = root.matrixWorld.elements; let ch = false; for (let i = 0; i < 16; i++) if (e[i] !== ANC[i]) { ch = true; ANC[i] = e[i]; } return ch; },
@@ -481,7 +482,7 @@ export const shownRagdolls = () => { let n = 0; for (let i = 0; i < LIVE.length;
 export function startRagdoll(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
   if (rig.active) return true; const low = /low/i.test(String(ENV.quality() || '')), cap = low ? CAP_LOW : CAP;
   if (!makeRoom(cap)) return false;
-  rig.read(); rig.sim.sub = low ? SUB_LOW : SUB; rig.sim.sleepS = low ? SLEEP_S_LOW : SLEEP_S; rig.sim.settleS = low ? SETTLE_SLOW_S_LOW : SETTLE_SLOW_S; rig.t0 = rig.died = Number.isFinite(dn?.at) ? dn.at : ENV.hostNow(); rig.active = true; rig.moved = true; rig.culled = false; rig.pbOn = false; rig.kind = applyKill(rig, dn, vx, vy, vz, ctx);
+  rig.read(); rig.sim.sub = low ? SUB_LOW : SUB; rig.sim.sleepS = low ? SLEEP_S_LOW : SLEEP_S; rig.sim.settleS = low ? SETTLE_SLOW_S_LOW : SETTLE_SLOW_S; rig.t0 = rig.died = Number.isFinite(dn?.at) ? dn.at : ENV.hostNow(); rig.active = true; rig.moved = true; rig.culled = false; rig.pbN = 0; rig.kind = applyKill(rig, dn, vx, vy, vz, ctx);
   rig.sim.freeStart(ENV.world() || FLAT); NOW[0] = ENV.hostNow(); rig.catching = dueSteps(rig) > MAX_STEPS_FRAME; ACTIVE.push(rig); if (!LIVE.includes(rig)) LIVE.push(rig); limitShown(); return true;
 }
 // Room for one more simulated body under the cap (startRagdoll, a blast waking a sleeping one). False: none.
@@ -498,7 +499,7 @@ function makeRoom(cap) {
 function limitShown() {
   if (LIVE.length <= RAGDOLL_LIMIT) return; const now = ENV.hostNow(); let shown = shownRagdolls();
   while (shown > RAGDOLL_LIMIT) { let old = null; for (let i = 0; i < LIVE.length; i++) { const r = LIVE[i]; if (!r.culled && now - r.died >= LRU_MIN_AGE_S * 1000 && (!old || r.died < old.died)) old = r; }
-    if (!old) return; old.culled = true; old.pbOn = false; old.sim.asleep = true; old.moved = true; const k = ACTIVE.indexOf(old); if (k >= 0) ACTIVE.splice(k, 1); shown--; } }
+    if (!old) return; old.culled = true; old.pbN = 0; old.sim.asleep = true; old.moved = true; const k = ACTIVE.indexOf(old); if (k >= 0) ACTIVE.splice(k, 1); shown--; } }
 // (1.9.2) BLASTS ON BODIES ALREADY DOWN: each HE (as it goes off: the host's grenade record, phase 'boom', firedAt) and the
 // C4 (its blast record r.boom, when its wave reaches each body: gd-c4-blast.js arriveAt) pushes every ragdoll in reach that
 // died before it — an HE's with a clear line, the C4's through walls; a sleeping one wakes (within the cap: none free and it
@@ -515,8 +516,18 @@ function scanBlasts(world) {
 }
 function queueBlast(rig, at, x, y, z, dv) {
   if (!(dv > 0)) return; const sm = rig.sim;
-  if (sm.asleep) { const low = /low/i.test(String(ENV.quality() || '')); if (!makeRoom(low ? CAP_LOW : CAP)) return; sm.wake(); rig.t0 = at - sm.steps * STEP * 1000; rig.catching = false; ACTIVE.push(rig); }   // (its clock re-based: its next step falls at the blast)
-  const P = rig.pb; P[0] = at; P[1] = x; P[2] = y; P[3] = z; P[4] = HE_R * .15; P[5] = dv; rig.pbOn = true;
+  if (sm.asleep) { const low = /low/i.test(String(ENV.quality() || '')); if (!makeRoom(low ? CAP_LOW : CAP)) return; sm.wake(); rig.t0 = at - sm.steps * STEP * 1000; rig.woke = sm.steps; rig.catching = false; ACTIVE.push(rig); }   // (its clock re-based: its next step falls at the blast)
+  else if (rig.woke === sm.steps && at < rig.t0 + sm.steps * STEP * 1000) rig.t0 = at - sm.steps * STEP * 1000;   // (review: woken this frame by a later blast, not stepped yet — re-based to the earliest; the order the records came in changes nothing)
+  // (review) PB_N pending blasts a body (two HEs going off together, an HE inside the C4's wave): each given at its own step,
+  // none overwriting another; a full list drops the newest. Kept in time order (ties: the order of the records, every computer's).
+  const P = rig.pb; let n = rig.pbN; if (n >= PB_N) return; let k = n; while (k > 0 && P[(k - 1) * 6] > at) { for (let j = 0; j < 6; j++) P[k * 6 + j] = P[(k - 1) * 6 + j]; k--; }
+  const o = k * 6; P[o] = at; P[o + 1] = x; P[o + 2] = y; P[o + 3] = z; P[o + 4] = HE_R * .15; P[o + 5] = dv; rig.pbN = n + 1;
+}
+// the pending blasts due at the rig's next step (at or before its host time), given in order and dropped from the list
+function dueBlasts(rig) {
+  const P = rig.pb, sim = rig.sim, t = rig.t0 + sim.steps * STEP * 1000 + 1e-6; let k = 0;
+  while (k < rig.pbN && P[k * 6] <= t) { const o = k * 6; sim.blast(P[o + 1], P[o + 2], P[o + 3], P[o + 4], P[o + 5]); k++; }
+  if (k) { for (let i = k * 6; i < rig.pbN * 6; i++) P[i - k * 6] = P[i]; rig.pbN -= k; }
 }
 // Stepping (FINISH pass, after review): the steps a ragdoll is due follow the host's clock since the death (capped at
 // MAX_S), taken in ragdollFrame() — once a frame for every active ragdoll, whether or not its owner is drawn (a body
@@ -532,8 +543,10 @@ const dueSteps = rig => Math.min(Math.floor((NOW[0] - rig.t0) / 1000 / STEP), ri
 function stepRig(rig, world) {
   const sim = rig.sim; if (!rig.active || sim.asleep) { rig.catching = false; return; }
   const behind = dueSteps(rig), n = rig.catching ? Math.min(behind, CATCH_STEPS, BUDGET > 0 ? BUDGET : 0) : Math.min(behind, MAX_STEPS_FRAME);
-  for (let i = 0; i < n && !sim.asleep; i++) { if (rig.pbOn && rig.t0 + sim.steps * STEP * 1000 >= rig.pb[0] - 1e-6) { const P = rig.pb; rig.pbOn = false; sim.blast(P[1], P[2], P[3], P[4], P[5]); }   // (a queued blast: given at its step)
-    sim.step(world); if (rig.catching) BUDGET--; } if (n > 0) rig.moved = true;
+  for (let i = 0; i < n && !sim.asleep; i++) { if (rig.pbN) dueBlasts(rig);   // (queued blasts: given at their step)
+    sim.step(world); if (rig.catching) BUDGET--;
+    if (sim.asleep && rig.pbN) { const at = rig.pb[0]; sim.wake(); if (at > rig.t0 + sim.steps * STEP * 1000) { rig.t0 = at - sim.steps * STEP * 1000; break; } } }   // (review: a body that comes to rest with a blast still to reach it — the C4's wave — is not put to sleep and lose it: it waits, still, and its next step falls at the blast)
+  if (n > 0) rig.moved = true;
   if (rig.catching) rig.catching = !sim.asleep && dueSteps(rig) > MAX_STEPS_FRAME;
   if (sim.asleep) { const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); }
 }
@@ -556,7 +569,7 @@ export function updateRagdoll(rig) {
 // within a jump's and a fall's speeds, 0 after a gap (a teleport, a body not updated for a while).
 export function trackVy(VY, g, dt) { const P = g?.parent; if (!P || P.isScene || !(dt > 0)) return; const y = P.position.y, v = (y - VY[0]) / dt; VY[0] = y; VY[1] = v > -120 && v < 60 && dt < .25 ? v : 0; }
 // The owner is alive again (a new round, a respawn) or gone: the ragdoll back in the pool, the nodes to their owner.
-export function stopRagdoll(rig) { if (!rig) return; if (rig.active) rig.restore(); rig.active = false; rig.catching = false; rig.culled = false; rig.pbOn = false; rig.moved = false; const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); const l = LIVE.indexOf(rig); if (l >= 0) LIVE.splice(l, 1); }
+export function stopRagdoll(rig) { if (!rig) return; if (rig.active) rig.restore(); rig.active = false; rig.catching = false; rig.culled = false; rig.pbN = 0; rig.moved = false; const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); const l = LIVE.indexOf(rig); if (l >= 0) LIVE.splice(l, 1); }
 // The host's death record of a player (combat.down[key]) and what pushes a blast (the grenades, the planted bomb) — the
 // game state given to setRagdollWorld. Read once per death.
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';

@@ -271,6 +271,20 @@ WORLD = R.FLAT;
   frames(b, 1); const c1 = centre(b), early = Math.abs(c1.x - cb.x) < 1e-9; while (T < arr - 20) frames(b, 1); const c2 = centre(b), stillEarly = Math.abs(c2.x - cb.x) < 1e-9; frames(b, 300); const c3 = centre(b);
   check(`(1.9.2) the C4 (dust2's 700) going off 520 HU from a body lying asleep: woken, not moved until its wave arrives (${(arr - boomAt).toFixed(0)} ms), then thrown away from the bomb`, early && stillEarly && c3.x - cb.x > .3 && !bs.forced, `${(c3.x - cb.x).toFixed(2)} u`);
   GAME = null; b.update(1 / 60, { dead: false }); b.dispose();
+  // (review) two HEs going off together beside a sleeping body: both push it (the second used to overwrite the first's
+  // pending push), and the order the two records come in changes nothing
+  { const two = (order, both = true) => { const s = lying('B2'), c = centre(s); const g1 = { id: 'h2a' + order + both, kind: 'he', phase: 'boom', x: c.x - 3, y: 0, z: c.z, firedAt: T + 5 }, g2 = { id: 'h2b' + order + both, kind: 'he', phase: 'boom', x: c.x - 3, y: 0, z: c.z + 1, firedAt: T + 8 };
+      GAME.combat.nades = both ? (order ? [g2, g1] : [g1, g2]) : [g1]; frames(s, 400); const d = centre(s).x - c.x; GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); return d; };
+    const one = two(0, false), ab = two(0), ba = two(1);
+    check('(review) two HEs going off together beside a sleeping body: both push it (further than one), whichever record comes first', ab > one + .3 && Math.abs(ab - ba) < 1e-9, [one, ab, ba].map(v => v.toFixed(3)).join(' · ')); }
+  // (review) the C4 goes off while a body is still settling and its wave reaches it only after the body has come to rest:
+  // it is still pushed (it used to fall asleep and drop the push it was waiting for)
+  { const s = soldier(0, 0, 0, 0, 'BW'), d0 = T; GAME = { combat: { down: { bw: { at: T, wid: 'molotov' } }, nades: [], d: { round: {} } } }; s.update(1 / 60, { dead: true });
+    const fr = n => { for (let f = 0; f < n; f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); } }; const sm = s.ragdoll.sim; while (T < d0 + 6000 && !(sm.steps * R.STEP >= R.SLEEP_MIN_S - .2 && sm.still >= .1)) fr(1); const awake = !sm.asleep, c = centre(s);   // (calm, just short of sleeping)
+    const dHU = 1800, boomAt = T, arr = boomAt + (dHU - 225) / 2100 * 1000; GAME.combat.d.round.boom = { x: c.x - dHU * 2.54 / 16.5, y: 0, z: c.z, at: boomAt, D: 700 };
+    while (T < arr - 30) fr(1); const slept = sm.asleep || Math.hypot(centre(s).x - c.x) < .05, c1 = centre(s); fr(400); const moved = centre(s).x - c1.x;
+    check('(review) the C4\'s wave reaching a body after it came to rest (the bomb went off while it settled) still throws it', awake && slept && moved > .3 && sm.asleep && !sm.forced, `awake at the boom ${awake}, at rest before the wave ${slept}, moved ${moved.toFixed(2)} u, asleep ${sm.asleep}, forced ${sm.forced}`);
+    GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); }
   // the same records on two computers: the same pushed pose
   // the frame's blast scan costs nothing while nothing goes off: a body asleep, the round's grenade list holding an old HE, a
   // smoke and a flash, 2000 frames of ragdollFrame() + its owner's update allocate nothing

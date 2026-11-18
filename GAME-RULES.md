@@ -942,7 +942,8 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
 - Blasts throw the whole body away from the blast and a little up: min(damage there × 300, 30,000) kg·HU/s over the body's mass [CS:GO SDK; as items and props, 8.2, 8.6].
   The damage is the one a living body would take there: an HE's 99 × exp(−d² / 2σ²) within 350 HU with a clear line (6.9), the C4's through walls (7.4).
   Bodies already down are pushed too and wake if asleep: by an HE when it goes off, by the C4 when its wave reaches them (225 + 2100 × t HU).
-  A body killed by that blast is pushed once. A blast record seen more than 3 s late pushes nothing. [GD] (gd-ragdoll.js · blastJ, heDmgAt, scanBlasts)
+  A body killed by that blast is pushed once. A blast record seen more than 3 s late pushes nothing. Several blasts reaching one body (two HEs together, an HE inside
+  the C4's wave) each push it, in time order, up to 4 waiting at once; a body that comes to rest before a C4 wave reaches it still waits for it. [GD] (gd-ragdoll.js · blastJ, heDmgAt, scanBlasts, queueBlast, PB_N)
 - The push, the hit bone and the clock come from the host's records, so every computer pushes alike. Each computer starts from its own drawn pose at the death.
 - Physics: fixed 1/64 s steps [CS2 tick], 8 sub-steps, Low and Very Low presets 4 [GD]; gravity 800 HU/s² [CS2 sv_gravity; ragdoll_gravity_scale 1, WEB-depot].
   Parts collide with the map's own triangles (CS2 maps: their collision mesh, doors and breakables; built-in maps: their boxes and ground); each part's step is swept and never ends through a surface.
@@ -2274,7 +2275,8 @@ Damage at distance (no armor / kevlar):
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
 - Ragdolls (4.12): phys_playerscale 10 and phys_headshotscale 1.3 are applied as GD reads their convar text, the whole impulse on the hit bone; CS2's game code is not in the install.
   The blast push is the CS:GO SDK's explosive force. GD's ragdoll parts never collide with each other (CS2 turns collision off across every joint; whether its other parts collide is unchecked).
-  Map surfaces share one friction. A Low preset computer (4 sub-steps) can draw the same body about 1 u from where a High one does (up to 12 u when a body tips off a ledge one way and not the other). [GD]
+  Map surfaces share one friction. A blast on a body that is still moving is given at the body's next step after the client sees the record, so a client that sees it late
+  pushes it a few steps later than one that sees it early (a sleeping body is re-timed to the blast exactly). A Low preset computer (4 sub-steps) can draw the same body about 1 u from where a High one does (up to 12 u when a body tips off a ledge one way and not the other). [GD]
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
 - Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
