@@ -16,7 +16,7 @@ const T0 = 5e9, R = NADES.smoke.radius, ok = [];
 const game = (boxes, nades = [], now = T0 + 6000) => { boxes.movers ??= []; return { levels: {}, testBoxes: boxes, combat: { nades, hp: {}, down: {}, clock: now }, arena: { bots: [], map: 'spill-test' } }; };
 const smoke = (id, x, y, z) => ({ id, kind: 'smoke', phase: 'smoke', x, y, z, firedAt: T0 });
 const cells = v => { const o = []; for (let k = 0, c = 0; k < v.nz; k++) for (let j = 0; j < v.ny; j++) for (let i = 0; i < v.nx; i++, c++) if (v.d[c] !== Infinity) o.push({ c, x: v.x0 + (i + .5) * VOX, y: v.y0 + (j + .5) * VOX, z: v.z0 + (k + .5) * VOX }); return o; };
-const budget = Math.round(4 / 3 * Math.PI * R ** 3 * SMOKE.vert / VOX ** 3 * .85);
+const budget = Math.round(4 / 3 * Math.PI * R ** 3 * SMOKE.vert / VOX ** 3 * SMOKE.fill);
 assert(VOX_DOWN > 0 && VOX_DOWN < 1 && VOX_DROP >= 8, 'gravity: a step down costs less than one across; the grid reaches under the canister');
 
 // ── open ground: the dome, as before ──
@@ -36,8 +36,10 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   assert(floorPool.length > 40, `and pools on the floor below (${floorPool.length} cells within 3 units of it)`);
   assert(curtain.length > 10, `a curtain down the drop by the edge (${curtain.length} cells)`);
   assert(C.every(q => !(q.x < 12 && q.y < H)), 'never inside the platform');
-  // the curtain blocks a sightline along the drop, on the lower floor, once grown
-  const g2 = game(ledge(), [s], T0 + 6000); assert(smokeBlocks(g2, 13.5, 6, -40, 13.5, 6, 40, T0 + 6000), 'the waterfall hides a line along the face of the drop');
+  // the curtain blocks a sightline along the drop, on the lower floor, once grown — one cell (3 units) off the face: the
+  // grid is centred on the canister, so the face's own cell is solid or open by where the canister lies (b15 ITEM 21:
+  // with CS2's 144 HU cloud the grid shifted and the face's cell is the platform's; the line was 1.5 units off)
+  const g2 = game(ledge(), [s], T0 + 6000); assert(smokeBlocks(g2, 12 + VOX, 6, -40, 12 + VOX, 6, 40, T0 + 6000), 'the waterfall hides a line along the face of the drop');
   assert(smokeDensity(g2, 16, 1.5, 0, T0 + 6000) > .5, 'the pool below is dense');
   const pool = floorPool.length; ok.push(`ledge: ${under.length} cells spilled, ${pool} pooled on the floor ${H} u (${(H / (2.54 / 16.5)).toFixed(0)} HU) below`);
   // far from the edge: no spill

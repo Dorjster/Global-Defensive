@@ -1531,7 +1531,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
 |---|---|---|---|---|---|---|
 | HE Grenade | $300 | both | 6 | 1.625 s after spawn (64 Hz step 104) | — | 99 damage, 350 HU radius, ap 0.6 |
 | Flashbang | $200 | both | 7 | 1.625 s after spawn (step 104) | up to 4.87 s white-out | reach 2000 HU |
-| Smoke Grenade | $300 | both | 8 | at rest and ≥ 1.5 s old; at most 12 s in the air; at once in lit fire | 18 s cloud (last 3 s fade) | 164 HU ground radius |
+| Smoke Grenade | $300 | both | 8 | at rest and ≥ 1.5 s old; at most 12 s in the air; at once in lit fire | 18 s cloud (last 3 s fade) | 144 HU round, ≈ 150 HU high |
 | Decoy Grenade | $50 | both | 9 | like the smoke | 15 s of fake shots, then a pop | pop ≤ 5 HP within 64 HU |
 | Molotov | $400 | T | 0 | first floor hit at ≤ 30° slope; else after 2 s in the air | each flame 7 s | 16 flames, 40 HP/s, ap 0.9 |
 | Incendiary | $500 | CT | 0 | like the Molotov | each flame 7 s | same fire, ap 0.7375, slows to 0.8 |
@@ -1673,11 +1673,13 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - Goes off at rest (or nearly still for 0.2 s) and at least 1.5 s old; at most 12 s in the air; at once if it flies into lit fire. [GD timing] (arena-nades.js · goesOff)
 - With no surface under it when it pops, it is removed. (arena-nades.js · nadesTick)
 - The cloud lasts 18 s: grows over 1.8 s (radius 35% → 100%) and thins over the last 3 s. (arena-nades.js · SMOKE.grow, fade)
-- Size: 164 HU ground radius [GD, the owner's choice]. CS2's cloud is 144 HU round and about 150 HU high;
-  GD's has 30% more ground area (164² ≈ 1.3 × 144²) and is 30% taller.
-  On a map it is a flood fill of ~19.5 HU cells, about 1931 cells, path length at most ≈ 279 HU, up to ≈ 253 HU high. (arena-nades.js · fillSmoke)
+- Size: as CS2's, 144 HU round and about 150 HU high [WEB, the owner's parity doc] (1.9.2 ITEM 21; 1.9.1 had 164 HU and 30% more height).
+  Measured on open ground: drawn (density over 5%) 144 HU round and 151 HU high; sight blocked about 137 HU out at the floor
+  on average (its lumpy edge reaching ≈ 151), 122 HU at eye height and 148 HU up. (arena-nades.js · NADES.smoke.radius, SMOKE.vert .8; tests/gd-smoke-size.mjs)
+  On a map it is a flood fill of ~19.5 HU cells, about 1420 cells (1.05 × the ellipsoid's volume), path length at most ≈ 245 HU, up to ≈ 222 HU high.
+  The fill's step-up cost 1.1 and volume share 1.05 are GD's, set so the open-ground cloud has CS2's size. [GD] (arena-nades.js · fillSmoke, SMOKE.fill, VOX_UP)
 - The fill spreads nearest-first through open air, never through walls or diagonally past a corner.
-  Up steps cost 1, down steps 0.15, steps across a floor 2+ cells below the canister 0.7 (pooling). [GD] (arena-nades.js · flood)
+  Up steps cost 1.1 (1.9.1: 1), down steps 0.15, steps across a floor 2+ cells below the canister 0.7 (pooling). [GD] (arena-nades.js · flood)
 - It pours over ledges, out of windows and down stairs, up to 16 cells (≈ 312 HU) below the canister, only onto a floor. (arena-nades.js · VOX_DROP)
 - It passes player clips and fences, not walls. Doors and panes count as they were at the pop. (arena-nades.js · fillSmoke)
 - Sight is blocked when under 2% of light gets through: ≈ 23 HU of full-density smoke. Overlapping clouds add. [GD constant, by eye] (arena-nades.js · SMOKE.k, smokeBlocks)
@@ -1709,7 +1711,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - Armor: ap 0.9 (Molotov) / 0.7375 (Incendiary); at least 1 HP; the vest wears by half the stopped damage, rounded up. [CS2] (arena-nades.js · FIRE_AP)
 - The thrower burns at full damage; teammates × 0.85 (0 with friendly fire off). (arena-defuse.js · defuseDamage)
 - Slow: Molotov none, Incendiary 0.8. (arena-nades.js · FIRE_FLINCH)
-- Smoke puts fire out: a smoke popping in the fire puts out every flame within ≈ 57 HU across and 39 HU up;
+- Smoke puts fire out: a smoke popping in the fire puts out every flame within ≈ 50 HU across (0.35 × the smoke's radius) and 39 HU up;
   then every 200 ms each flame under dense smoke goes out; flames due within 300 ms inside smoke, or whose parent is out, never light.
   An out fire never re-lights. (arena-nades.js · smotherFlames)
 - A flame never lights on water: a spreading flame whose floor is under a water surface is skipped and the slot looks elsewhere.
@@ -2465,7 +2467,7 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Grenades: HE pop timing (step 104) is taken from flash measurements; inferno spread values are CS:GO defaults; the fire ramp (1 → 8 every 200 ms, 600 ms reset),
   the flash fall-off exponent 1.4, the 4.87 s maximum and the decoy pop (5 HP / 64 HU) are GD's own.
 - Human flash blindness is cosmetic (a white screen; you can still shoot) and computed from your camera; only bots are prevented from shooting.
-- Smoke covers 30% more ground area than CS2's on purpose (164 HU radius against 144 HU) and is 30% taller; its volume, spill, bullet tunnels and light constant are tuned by eye.
+- Smoke has CS2's size (1.9.2 ITEM 21), but its fill (step-up cost, volume share), spill, bullet tunnels and light constant are tuned by eye; CS2's voxel rules are not in its data.
 - HE damage to breakables has no line-of-sight check; doors never take damage.
 - A grenade release 7.6–13.4 ticks before a jump is a ground throw (CS2 builds it mid-jump). The ground part of the 109 ms throw delay ignores friction (up to ~2 HU off).
 - Railings and grenade-excluded meshes pass grenades only on maps re-imported with CS2 collision data.
