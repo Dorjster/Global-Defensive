@@ -125,6 +125,52 @@ more than a 2 GB laptop's whole card) and drew one constant gloss (no ORM).
   1.2 s budget on Low, 2.5 s otherwise; nothing in play), nine uniforms at run time. Off (the old hemisphere light)
   until lab.js calls `bakeVmProbes` for the map (the one-line hook in the 3b report).
 
+## b15: the benchmark, Dynamic resolution, and the Medium fixes (ITEM 20)
+
+**One command, for any computer** (Chrome or Edge installed; the desktop app's imported CS2 maps and assets are used
+automatically):
+
+```
+npm run bench                       # = node tools/gd-benchmark.mjs: Dust II, Mirage, Inferno · Medium · 1920×1080
+node tools/gd-benchmark.mjs preset=Low maps=dust2 secs=60 throttle=4 unlimited=1 out=my-laptop.json
+```
+
+Per map: Practice with 10 bots that fight (you in god mode, infinite grenades), a fixed camera path — four stations (T spawn,
+bomb site A, bomb site B, CT spawn), a slow full turn at each while two smokes and a molotov are thrown there — 8 s warm-up,
+then 48 s measured. It prints the average fps, the **1 % low** (1000 / the mean of the slowest 1 % of frame times), the
+0.1 % low, p50 / p99 frame time, frames over 33 ms, draw calls, triangles and the render scale, and saves everything as JSON
+(machine, GPU string, settings). Target (ITEM 20): Medium ≥ 60 fps average (≥ 59.5 on a 60 Hz clock) and ≥ 45 fps 1 % low.
+Options: `throttle=N` (Chrome's CPU slow-down: weak-CPU emulation), `dynres=auto|on|off`, `unlimited=1` (no vsync / no cap:
+the headroom), `profile=1` (JS CPU profile, top functions), `census=1` (objects, render calls, matrix walk), `shots=<dir>`,
+`init=` / `eval=` (your own scripts in the page), `game=<other checkout>` (measure another version with this tool).
+
+**Settings → Video → Dynamic resolution**: Auto (on for Very Low, Low, Medium; off for High, Ultra) / On / Off. On, the
+render scale steps down at quiet moments to hold the target (frame-gate.js createScaler, unchanged); Off keeps the preset's
+own scale. A quality pick sets it back to Auto. (gd-preset.js `dynResOn`, app.js `scaleResolution`.)
+
+**What the profile showed** (M3 MacBook Air, Medium, 1920×1080, CPU ×4, the benchmark path): three.js's per-object / per-draw
+work was ~50 % of the main thread (projectObject, renderBufferDirect, uniform refresh / upload, VAO binds, sort) and
+updateMatrixWorld + multiplyMatrices 7–15 %; GC 0–0.2 %, sounds 0.3 %, network + fetch ~4 %. ~520 of a frame's ~600 scene
+draws were the map's tiles (9 per material), and Inferno's 430 physics-prop / door pivots were walked every frame while at rest.
+
+| Fix | What | Measured |
+| --- | --- | --- |
+| tile spans (cs2-render.js `tileSpan`) | a merged map mesh's tiles are one object: culled whole, then drawn as the span from the first to the last tile in the camera's frustum — one draw instead of up to 9, the same picture | draws per frame Dust II 453 → 331, Mirage 380 → 329, Inferno 480 → 338; render() CPU at ×4 (median of 3 A/B pairs, min of 12 renders per view, 16 views) 9.18 → 8.19, 7.77 → 7.48, 9.84 → 9.08 ms |
+| movers at rest (render-optimizer.js `walkWhenMoved`) | a door / pane / physics-prop pivot's subtree is walked only when it moved (position, rotation, scale, visibility, parent, flagged, children) | the whole scene's matrix walk at ×4: Inferno 1.80 → 1.00 ms (430 pivots), Dust II 0.66 → 0.67, Mirage 0.79 → 0.58 (79 / 85 pivots) |
+
+Not changed, with the reason (measured not to be a top cost, or not possible here): audio node pooling (0.3 %), GC (≤ 0.2 %),
+Workers for network / decode (~4 % in total, most of it the browser's own fetch: a Worker would add a postMessage per frame),
+post-processing (Medium: one half-res bloom chain, a 32 × 32 exposure reduction and the FXAA output — already lean), occlusion
+culling (the imported maps carry no visibility data; WebGL occlusion queries are asynchronous and unreliable on ANGLE/Metal).
+Result on this M3 (the benchmark as shipped, Medium, Dynamic resolution Auto): CPU ×1 — 59.5–60 fps average on all three maps,
+1 % low 53 on Mirage and Inferno, 31 on Dust II (6 frames over 33 ms; the dynamic resolution settled at 0.75 — the M3's GPU
+does not hold Medium at 1920×1080 at the smoked sites at full scale); CPU ×4 — 41–44 fps, 1 % low 15–22; CPU ×6 — 32–36 fps.
+At ×4 / ×6 the frame is main-thread bound (render 12–16 ms + update 4–6 ms), which the dynamic resolution cannot help:
+**Medium does not reach the 60 / 45 target on an emulated weak CPU yet** — the fixes above cut the render CPU 4–11 % and
+Inferno's walk 45 %, not the ~25 % still needed. Low holds 60 (1 % low 53) on all three maps at ×1.
+What this Mac cannot prove: the GPU side of an Intel UHD 620 or an M1 (the M3's GPU is faster; CPU throttling slows only the
+main thread). The owner's runs of `npm run bench` on those machines are the real verdict.
+
 ## Measuring
 
 ```

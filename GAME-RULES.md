@@ -720,6 +720,12 @@ Bots use a much simpler mover on the host (3.16).
   only a new clock (an offset over 250 ms off) or more than 1 s off is taken at once.
   A running player is drawn at his own speed (within 3 % over 100 ms). Before 1.9.2 others could be drawn up to 14 % fast over 100 ms. [GD] (multiplayer.js · playOffset, pose ct; lan/room.mjs · /api/pose)
 
+- Render scale never changes play: hit boxes, aim, spread, recoil, sight lines, smokes and the clock are the same at any resolution or frame rate.
+  Settings → Video → Dynamic resolution (b15): Auto (default) is on for Very Low, Low and Medium and off for High and Ultra; On / Off override it.
+  When on, the picture's render scale steps down only at a quiet moment (freeze time, round end, warmup, practice, dead, a loading card) to hold
+  the frame rate target, and back up when it can; off, the preset's own render scale is kept (put back at the next quiet moment). Picking a
+  graphics quality sets it back to Auto. [GD: CS2 has no dynamic resolution on PC] (gd-preset.js · dynResOn; app.js · scaleResolution; frame-gate.js · createScaler)
+
 ### 3.16 Bots' movement (host-side)
 
 - Bots do not use the player mover. They step at fixed speeds, with no acceleration, friction, jumping, crouch or stamina:
@@ -2183,6 +2189,7 @@ Damage at distance (no armor / kevlar):
 
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
 - Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick (measured: same times within a CS2 tick, distances within 2 %). Below ~16 fps the game runs slower than real time.
+- GD has a Dynamic resolution setting (3.15; Auto: on for Very Low / Low / Medium). CS2 has none on PC. It never changes play. [GD]
 - UNVERIFIED, waiting for the owner: jumping and landing still use the pre-2026 stamina rules (GD behaves as sv_legacy_jump 1, with sv_staminajumpcost 0.08
   and sv_staminalandcost 0.05). The build default is sv_legacy_jump false [WEB convars.txt]: CS2's January 2026 jump costs no stamina and slows a landing by
   "a simple function of landing time" that Valve has not published. GD measured: a running knife jump lands to a slowest 137 HU/s and is back to 99 % in 0.57 s
