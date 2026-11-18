@@ -892,10 +892,15 @@ Full rules are in sections 6 and 7.
   1.9.2: in burst mode the time is the burst cadence's shortest span instead (Glock-18: 1 round 50 ms, 2 rounds 100, 3 rounds 500, 4 rounds 550 …),
   checked against the last 4 accepted rounds of the gun; a mode switched in between takes the shorter of the two. (gd-weapon-modes.js · minSpanMs; combat-logic.js · modeSpan)
 - Weapon mode (1.9.2) [GD]: a hit with the Glock-18, FAMAS, USP-S or M4A1-S is traced in the host's mode, not the hit's claim.
-  A hit with no mode at all (older callers) is traced in the host's mode. A hit claiming a mode the host never saw asked for is taken as that switch. With the silencer guns, a hit in the new mode is refused
+  A hit with no mode at all (older callers) is traced in the host's mode. A burst gun's hit claiming a mode the host never saw asked for is taken as that toggle (the toggle is instant and may beat its pose).
+  A silencer gun's hit never switches it: one claiming the other mode is traced in the host's mode (its pose asked for the switch 3.3 s before). With the silencer guns, a hit in the new mode is refused
   until the switch's time (3.267–3.433 s) less 600 ms has passed since the host saw the switch ("Still attaching the silencer" / "Still detaching the silencer");
   a hit in the old mode up to 1 s after the switch still counts (fired before it). A switch undone before its moment is a cancel (no wait).
-  (combat-logic.js · shotMode, takeMode, MODE_SWITCH_SLACK_MS, MODE_LATE_MS)
+  A pose showing another weapon in hand before the switch's moment breaks the switch off on the host too: the gun keeps its old mode,
+  as on the shooter's screen. Not once a hit in the new mode was taken (the shooter's switch was over). When the two clocks disagree
+  by less than the 600 ms slack at the moment (the host broke it off, the shooter saw it finish, or the other way round), the
+  shooter's next pose for the gun settles it with no second wait. A gun dropped (or dropped on death) before the moment lies in its old mode.
+  (combat-logic.js · shotMode, takeMode, cutSwitch, settledMode, MODE_SWITCH_SLACK_MS, MODE_LATE_MS; arena-logic.js · dropFrom)
 - One shot number counts once per body ("Already counted"); the room keeps the last 96. (combat-logic.js; lan/room.mjs)
 - Ammo is host state: one round per new shot number; a hit from a shot fired with an empty magazine is refused ("Out of ammo");
   shots arriving during the freeze are not charged. (combat-logic.js · takeShots)
@@ -1103,7 +1108,7 @@ Recover = spray index wind-down in bullets per second [GD].
   The switch is CS2's first-person clip (silencer_attach_* / silencer_detach_*, 4.833 s at 30 fps) [CS2]: the mode changes at its
   WPN_SILENCER_ATTACH / _DETACH event — M4A1-S attach 3.433 s, detach 3.267 s; USP-S 3.367 s both [CS2].
   No shot, reload or inspect until then [GD: CS2's trigger lock is in its code, not its files]. The next switch is allowed once the mode has changed.
-  Drawing another weapon before that moment cancels the switch: the gun keeps its old mode [GD]. With the silencer off the gun uses
+  Drawing another weapon (or dropping the gun, dying) before that moment cancels the switch: the gun keeps its old mode, on the host too (4.10) [GD]. With the silencer off the gun uses
   CS2's silencer-off stats (Table C), sound (Weapon_USP.Single / Weapon_M4A1.Single with its distant layer), muzzle flash, tracers
   (M4A1-S every 3rd, USP-S every shot) and a muzzle 6.88 / 7.78 HU nearer (m_vecMuzzlePos0 vs Pos1) [CS2]; it is heard on the radar (10.1).
   Damage, armour penetration, range and cycle are single values in CS2's weapons.vdata, so they do not change with the silencer [CS2].

@@ -14,7 +14,7 @@ import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullA
 import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
 import { cleanSkinNote, skinTitle, skinKeyOf, skinKindOf, putSkin, stageSkin, flushSkins, ownerIn, setOwner, catalogHash, gloveTitle, gloveCatalogHash, knifeLacks, finishName } from './skins.js';
 import { modeOf, modeDefault } from './gd-weapon-modes.js';
-import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, weaponMode, setWeaponMode } from './combat-logic.js';   // (weaponMode / setWeaponMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
+import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, setWeaponMode, settledMode } from './combat-logic.js';   // (setWeaponMode / settledMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight, floorUnder } from './arena-nades.js';
@@ -293,7 +293,7 @@ const botFloor = (game, b) => Number.isFinite(b.y) ? b.y : floorAt(ARENA_MAPS[ga
 // This round's purchases per player (for refunds), newest last.
 function bought(game, name, b) { const d = game.combat.d; ((d.bought ??= {})[key(name)] ??= []).push(b); }
 // Take a gun out of a player's hands onto the ground (with its rounds); forgets their ammo for it.
-function dropFrom(game, name, item, x, z, y, now, fly = null) { const k = key(name), a = ammoOf(game, name, item), l = game.arena.loadout[k], own = ownerIn(l, item, name), wm = modeOf(item) ? weaponMode(game, name, item) : undefined; if (game.combat.ammo?.[k]) delete game.combat.ammo[k][item]; setWeaponMode(game, name, item, undefined); setOwner(l, item, k, name);
+function dropFrom(game, name, item, x, z, y, now, fly = null) { const k = key(name), a = ammoOf(game, name, item), l = game.arena.loadout[k], own = ownerIn(l, item, name), wm = modeOf(item) ? settledMode(game, name, item, now) : undefined;   /* (review: a silencer switch short of its moment never happened) */ if (game.combat.ammo?.[k]) delete game.combat.ammo[k][item]; setWeaponMode(game, name, item, undefined); setOwner(l, item, k, name);
   const id = dropItem(game, item, x, z, y, name, now, a, fly, own); if (wm !== undefined && wm !== modeDefault(item)) { const it = game.combat.ground.find(g => g.id === id); if (it) it.wm = wm; } return id; }   // (1.9.2 ITEM 10: a detached silencer / burst mode lies with the gun — it.wm; the default isn't written)   // (its owner goes with it: the slot is the holder's again)
 // b11 KIT: a dead CT's defuse kit falls from the body (CS2 CCSPlayer::DropWeapons: an item_defuser made at the body's middle,
 // pushed 200 HU/s along its facing and up to 50 to a side) — a toss like a dropped gun's (fly: every client replays it).

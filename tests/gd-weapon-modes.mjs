@@ -132,9 +132,9 @@ const tryHit = (g, P, h, t) => { if (g.combat?.hp) g.combat.hp.bo = 100; if (g.c
   const h2 = tryHit(g, P, hit('m4s', a, 1002, 700, 0), tsw + 1000); ok('a hit in the new mode 1 s into the 3.267 s detach: refused (Still detaching the silencer)', h2.err === 'Still detaching the silencer', h2.err);
   const h3 = tryHit(g, P, hit('m4s', a, 1003, 400, 1), tsw + 300); ok('a hit fired in the old mode just before the switch (arriving 300 ms after it): counts, traced on', !h3.err && h3.h.sc === 1, h3.err);
   const h4 = tryHit(g, P, hit('m4s', a, 1004, 3800, 0), tsw + 3267 - 600 + 10); ok('a hit in the new mode after the detach (less 600 ms slack): counts, traced off (sc 0)', !h4.err && h4.h.sc === 0, h4.err);
-  const h5 = tryHit(g, P, hit('m4s', a, 1005, 4000, 1), tsw + 3400); ok('a hit claiming the silencer on again without a pose: that switch, stamped now — refused', h5.err === 'Still attaching the silencer' && weaponMode(g, 'Ann', 'm4s') === 1, JSON.stringify([h5.err, weaponMode(g, 'Ann', 'm4s'), lastSwitch(g, 'Ann')]));
-  const back = { wm: 0 }; poseMode(g, 'Ann', back, 'm4s', tsw + 3600);
-  ok('the switch undone mid-way (pose wm 0 again): a cancel — the old mode at once, no wait', weaponMode(g, 'Ann', 'm4s') === 0 && !tryHit(g, P, hit('m4s', a, 1006, 4300, 0), tsw + 3700).err);
+  const h5 = tryHit(g, P, hit('m4s', a, 1005, 4000, 1), tsw + 3400); ok('a hit claiming the silencer on again without a pose (held up past 1 s): judged in the host\'s mode (off), never a switch', !h5.err && h5.h.sc === 0 && weaponMode(g, 'Ann', 'm4s') === 0, JSON.stringify([h5.err, weaponMode(g, 'Ann', 'm4s'), lastSwitch(g, 'Ann')]));
+  const on = { wm: 1 }; poseMode(g, 'Ann', on, 'm4s', tsw + 3500); const back = { wm: 0 }; poseMode(g, 'Ann', back, 'm4s', tsw + 3600);
+  ok('the switch undone mid-way (pose wm 1, then 0 again): a cancel — the old mode at once, no wait', weaponMode(g, 'Ann', 'm4s') === 0 && !tryHit(g, P, hit('m4s', a, 1006, 4300, 0), tsw + 3700).err);
   ok('poseMode strips wm for a gun without modes / not owned', (() => { const s = { wm: 1 }; poseMode(g, 'Ann', s, 'ak', t); const s2 = { wm: 0 }; poseMode(g, 'Ann', s2, 'usps', t); return s.wm === undefined && (s2.wm === undefined || weaponMode(g, 'Ann', 'usps') === s2.wm); })());
   ok('shotMode for a gun without modes: the claim as sent (the R8 / scope sc unchanged)', shotMode(g, 'Ann', 'aug', 1, t).alt === 1 && shotMode(g, 'Ann', 'aug', 0, t).alt === 0);
   const big = tryHit(g, P, hit('m4s', a, 1007, 5000, 0, { pu: [4.5 * 1.3 * 25 / 21 - .2, 0] }), tsw + 5000); ok('the spray bound covers the bigger spray of the silencer off (×25/21)', big.err !== 'Recoil out of bounds', big.err); }
@@ -158,7 +158,32 @@ const tryHit = (g, P, h, t) => { if (g.combat?.hp) g.combat.hp.bo = 100; if (g.c
   ok('picked up: the new holder\'s M4A1-S has its silencer off', weaponMode(g, 'Bo', 'm4s') === 0, got);
   setWeaponMode(g, 'Ann', 'famas', 1); arenaApply(g, { type: 'loadout', primary: 'famas' }, 'Ann', P, t + 9500);
   ok('a gun bought comes in its default mode (no burst; a new M4A1-S with its silencer on)', weaponMode(g, 'Ann', 'famas') === 0);
+  { const g3 = fresh('m4s', t0).g, P3 = [{ id: 'a', name: 'Ann', pose: { x: spot.x, y: 9.7, z: spot.z, yaw: 0, weapon: 'm4s' } }]; poseMode(g3, 'Ann', { wm: 0 }, 'm4s', t); arenaApply(g3, { type: 'drop', slot: 'primary' }, 'Ann', P3, t + 1000); const it3 = (g3.combat.ground || []).find(x => x.item === 'm4s');
+    ok('(review) dropped 1 s into the detach: the switch never happened — it lies with its silencer on', it3 && it3.wm === undefined, JSON.stringify(it3 && { wm: it3.wm })); }
   const g2 = fresh('m4s', t0).g; setWeaponMode(g2, 'Ann', 'm4s', 1); ok('the default is never written (combat.wm stays small)', !g2.combat.wm?.ann); }
+// ── (review) Another weapon drawn mid-switch: the host breaks the switch off too ──────────────────────────────────────
+{ const t0 = 7.5e9, { g, P, a } = fresh('m4s', t0); let t = t0 + 5000;
+  poseMode(g, 'Ann', { wm: 0 }, 'm4s', t); poseMode(g, 'Ann', {}, 'knife', t + 500);
+  ok('host: the knife drawn 0.5 s into the detach — the switch broken off, the silencer stays on', weaponMode(g, 'Ann', 'm4s') === 1 && lastSwitch(g, 'Ann').cancelled === true);
+  const s = { wm: 1 }; poseMode(g, 'Ann', s, 'm4s', t + 6000); const h = tryHit(g, P, hit('m4s', a, 3001, 7000, 1), t + 7200);
+  ok('…drawn again 6 s later (pose wm 1): no new switch, a hit at once counts with the silencer on', s.wm === 1 && !h.err && h.h.sc === 1, h.err);
+  t += 1e5; poseMode(g, 'Ann', { wm: 0 }, 'm4s', t); poseMode(g, 'Ann', {}, 'knife', t + 3267 - 200);
+  ok('host: put away 200 ms before WPN_SILENCER_DETACH — broken off', weaponMode(g, 'Ann', 'm4s') === 1);
+  const s2 = { wm: 0 }; poseMode(g, 'Ann', s2, 'm4s', t + 5000); const h2 = tryHit(g, P, hit('m4s', a, 3002, 9000, 0), t + 5100);
+  ok('…but the shooter saw the clip end (its clock a pose ahead: pose wm 0): the silencer off with no second wait', s2.wm === 0 && weaponMode(g, 'Ann', 'm4s') === 0 && !h2.err && h2.h.sc === 0, h2.err);
+  t += 1e5; poseMode(g, 'Ann', { wm: 1 }, 'm4s', t); poseMode(g, 'Ann', {}, 'knife', t + 3433 + 200);
+  ok('host: put away 200 ms after WPN_SILENCER_ATTACH — the switch stands', weaponMode(g, 'Ann', 'm4s') === 1 && !lastSwitch(g, 'Ann').cancelled);
+  const s3 = { wm: 0 }; poseMode(g, 'Ann', s3, 'm4s', t + 6000); const h3 = tryHit(g, P, hit('m4s', a, 3003, 12000, 0), t + 6100);
+  ok('…the shooter\'s clock behind (it broke the switch off: pose wm 0): taken back with no wait', weaponMode(g, 'Ann', 'm4s') === 0 && !h3.err && h3.h.sc === 0, h3.err);
+  t += 1e5; poseMode(g, 'Ann', { wm: 1 }, 'm4s', t); const h4 = tryHit(g, P, hit('m4s', a, 3004, 15000, 1), t + 3433 - 500); poseMode(g, 'Ann', {}, 'knife', t + 3433 - 400);
+  ok('a hit taken in the new mode (inside the slack), then the knife before the host\'s moment: the switch stands (the shooter\'s was over)', !h4.err && h4.h.sc === 1 && weaponMode(g, 'Ann', 'm4s') === 1 && !lastSwitch(g, 'Ann').cancelled, h4.err); }
+{ T = 9e6; const t0 = 9e9, { g, P: HP, a } = fresh('m4s', t0); const { P, reports, hostState } = rig(['m4s', 'knife'], { at: [a.x, a.y, a.z] }); let hostT = t0 + 5000, seenR = 0, inHand = 'm4s'; const verdicts = [];
+  const flush = () => { const sh = P.poseShot(0, 0); poseMode(g, 'Ann', sh, inHand, hostT); hostState.wm = g.combat.wm?.ann; P.sync(); for (; seenR < reports.length; seenR++) { const res = tryHit(g, HP, { ...reports[seenR] }, hostT); verdicts.push({ sc: res.h.sc, err: res.err || null }); } };
+  const go = ms => { for (let k = 0; k < ms; k += 16) { step(P, 16); hostT += 16; if (k % 32 === 0) flush(); } flush(); };
+  go(200); P.button(2, true, T); P.button(2, false, T); go(500); P.equip('knife'); inHand = 'knife'; go(4000); P.equip('m4s'); inHand = 'm4s'; go(1500);
+  ok('replay (host synced): detach, the knife 0.5 s in, 4 s later the M4A1-S again — the silencer still on, shooter and host', P.weaponMode === 1 && weaponMode(g, 'Ann', 'm4s') === 1, [P.weaponMode, weaponMode(g, 'Ann', 'm4s')].join());
+  P.button(0, true, T); P.button(0, false, T); go(200);
+  ok('…a shot then: quiet, judged with the silencer on, not refused', verdicts.length === 1 && verdicts[0].sc === 1 && !verdicts[0].err, JSON.stringify(verdicts)); }
 // ── A scripted replay: the shooter's shots, poses and hits, through the host ──────────────────────────────────────────
 { T = 8e6; const t0 = 8e9, { g, P: HP, a } = fresh('m4s', t0); const { P, reports } = rig(['m4s'], { at: [a.x, a.y, a.z] }); let hostT = t0 + 5000, seenR = 0; const verdicts = [];
   const flush = () => { const sh = P.poseShot(0, 0); poseMode(g, 'Ann', sh, 'm4s', hostT); for (; seenR < reports.length; seenR++) { const r = reports[seenR]; const res = tryHit(g, HP, { ...r }, hostT); verdicts.push({ sc: res.h.sc, err: res.err || null }); } return sh; };

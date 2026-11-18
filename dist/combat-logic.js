@@ -152,21 +152,42 @@ export function setWeaponMode(game, name, id, v) { if (!modeOf(id)) return false
 const SWITCH = new WeakMap(), switchesOf = c => { let s = SWITCH.get(c); if (!s) SWITCH.set(c, s = {}); return s; };
 // A switch asked for (v: 0 | 1): taken and stamped when it changes the mode. Returns true on a change.
 export function takeMode(game, name, id, v, now = Date.now()) { if (!modeOf(id) || (v !== 0 && v !== 1)) return false; const cur = weaponMode(game, name, id); if (v === cur) return false;
-  const S = switchesOf(state(game)), k = key(name), sw = S[k], undo = !!sw && sw.id === id && sw.to === cur && sw.from === v && now - sw.at < switchMs(id, cur);   // (a silencer switch broken off before its moment — weapons.js cancelSwitch: nothing changed, no wait)
+  const S = switchesOf(state(game)), k = key(name), sw = S[k], mine = !!sw && sw.id === id, ms = switchMs(id, cur);
+  // (review) A switch the host broke off when the gun left the hand (poseMode: cut) that the shooter saw finish — the
+  // two clocks a pose apart at the moment: back to its new mode with no second wait.
+  if (mine && sw.cancelled && v === sw.to && sw.cut - sw.at >= switchMs(id, v) - MODE_SWITCH_SLACK_MS) { setWeaponMode(game, name, id, v); S[k] = { id, from: cur, to: v, at: -Infinity }; return true; }
+  const undo = mine && !sw.cancelled && sw.to === cur && sw.from === v && (now - sw.at < ms || (sw.cut !== undefined && sw.cut - sw.at < ms + MODE_SWITCH_SLACK_MS));   // (a silencer switch broken off before its moment — weapons.js cancelSwitch: nothing changed, no wait; or the gun put away just before it, the shooter's clock behind the host's)
   setWeaponMode(game, name, id, v); S[k] = { id, from: cur, to: v, at: undo ? -Infinity : now }; return true; }
 // The pose stream (lan/room.mjs): the mode of the gun in hand as the client asks; afterwards shot.wm is the host's (what
 // everyone else sees). Returns true when the mode changed.
 export function poseMode(game, name, shot, weapon, now = Date.now()) {
-  if (!shot || typeof shot !== 'object') return false; if (!modeOf(weapon) || game?.mode !== 'arena' || !ownedWeapons(game, name).includes(weapon)) { delete shot.wm; return false; }
-  const ch = !isDown(game, name, now) && takeMode(game, name, weapon, shot.wm, now); shot.wm = weaponMode(game, name, weapon); return ch; }
+  if (!shot || typeof shot !== 'object') return false; const cut = cutSwitch(game, name, weapon, now); if (!modeOf(weapon) || game?.mode !== 'arena' || !ownedWeapons(game, name).includes(weapon)) { delete shot.wm; return cut; }
+  const ch = !isDown(game, name, now) && takeMode(game, name, weapon, shot.wm, now); shot.wm = weaponMode(game, name, weapon); return ch || cut; }
+// (review) Another weapon in hand while a silencer switch runs: the switch is broken off as the shooter's weapons.js does
+// (cancelSwitch — "drawing another weapon before that moment cancels the switch"): the gun keeps its old mode. Before,
+// the host kept the new one and the shooter took it back 2 s later (sync), so a quick swap took the silencer off in
+// about 0.5 s of the 3.3 s clip. The moment is kept (cut) for a pose that shows the shooter saw the clip end first. Never
+// once a hit in the new mode was taken (fired: the shooter's switch was over — its weapons.js fires no sooner).
+function cutSwitch(game, name, weapon, now) { const S = switchesOf(state(game)), k = key(name), sw = S[k];
+  if (!sw || sw.id === weapon || sw.cut !== undefined || sw.fired || !isSilencerGun(sw.id) || !(sw.at > -Infinity) || now - sw.at >= switchMs(sw.id, sw.to) + MODE_SWITCH_SLACK_MS) return false;
+  sw.cut = now; if (now - sw.at >= switchMs(sw.id, sw.to) || weaponMode(game, name, sw.id) !== sw.to) return false;
+  setWeaponMode(game, name, sw.id, sw.from); sw.cancelled = true; return true; }
 // The mode a hit was fired in ({ alt }) or why it is refused ({ no }). claimed: the hit's sc flag.
 export function shotMode(game, name, id, claimed, now = Date.now()) {
   const c = claimed ? 1 : 0; if (!modeOf(id)) return { alt: c }; const cur = weaponMode(game, name, id), S = switchesOf(state(game)), k = key(name), sw = S[k], mine = sw && sw.id === id;
   const busy = to => { const w = S[k]; return isSilencerGun(id) && !!w && w.id === id && w.to === to && now - w.at < switchMs(id, to) - MODE_SWITCH_SLACK_MS; };
   const no = to => (to ? 'Still attaching the silencer' : 'Still detaching the silencer');
-  if (c === cur) return busy(cur) ? { no: no(cur) } : { alt: cur };
-  if (mine && sw.from === c && now - sw.at < MODE_LATE_MS) return { alt: c };   // (fired before the switch the host has already taken)
+  if (c === cur) { if (busy(cur)) return { no: no(cur) }; if (mine && sw.to === cur) sw.fired = true; return { alt: cur }; }   // (fired: a hit taken in the switch's new mode — the shooter's clip has reached its moment, so a weapon drawn after it breaks nothing off: cutSwitch)
+  if (mine && !sw.cancelled && sw.from === c && now - sw.at < MODE_LATE_MS) return { alt: c };   // (fired before the switch the host has already taken)
+  // (review) A silencer gun's hit never switches it: its switch is 3.3 s long and the pose asks for it at once, so the
+  // host has it long before a shot in the new mode. A hit claiming the other mode is judged in the host's (a hit held up
+  // past MODE_LATE_MS used to flip the host's mode back and stamp a new switch: the next hits refused for 2.7 s).
+  if (isSilencerGun(id)) return busy(cur) ? { no: no(cur) } : { alt: cur };
   takeMode(game, name, id, c, now); return busy(c) ? { no: no(c) } : { alt: c }; }
+// (review) The mode a gun has if it leaves the hand now (a drop, a death): a silencer switch still short of its moment
+// (and with no hit taken in its new mode) never happened — the old mode, as cutSwitch / the shooter's cancelSwitch.
+export function settledMode(game, name, id, now = Date.now()) { const cur = weaponMode(game, name, id), sw = switchesOf(state(game))[key(name)];
+  return sw && sw.id === id && sw.to === cur && !sw.fired && !sw.cancelled && isSilencerGun(id) && now - sw.at < switchMs(id, cur) ? sw.from : cur; }
 // The switch the host stamped last for this player (tests, the fire-rate gate).
 export const lastSwitch = (game, name) => switchesOf(state(game))[key(name)] || null;
 

@@ -49,6 +49,10 @@ try {
   await D.evaluate(() => { const P = __infra.lab.pistol; P.button(2, true); P.button(2, false); }); await D.waitForTimeout(3700);
   t0 = await bnow(); await D.evaluate(() => { const P = __infra.lab.pistol; P.button(0, true); P.button(0, false); }); await D.waitForTimeout(800);
   check('attached again: the silenced shot', await heard(/^gun\.m4s\.fire$/, t0) >= 1 && await D.evaluate(() => __infra.lab.pistol.weaponMode === 1));
+  // (review) The detach broken off by drawing the Glock 0.5 s in: 4 s later the M4A1-S still has its silencer on, on Darja's page and the host's.
+  await D.evaluate(() => { const P = __infra.lab.pistol; P.button(2, true); P.button(2, false); }); await D.waitForTimeout(500);
+  await D.evaluate(() => __infra.lab.pistol.equip('pistol')); await D.waitForTimeout(4000); await D.evaluate(() => __infra.lab.pistol.equip('m4s')); await D.waitForTimeout(1500);
+  check('a detach broken off by drawing another weapon: the silencer stays on (Darja and the host, as Bob sees it)', await D.evaluate(() => __infra.lab.pistol.weaponMode === 1) && await B.evaluate(() => (__infra.lab.world.operations.game.combat?.wm?.darja?.m4s ?? 1) === 1));
   await D.evaluate(() => __infra.lab.pistol.equip('pistol')); await D.waitForTimeout(1300);
   await D.evaluate(() => { const P = __infra.lab.pistol; P.button(2, true); P.button(2, false); }); await D.waitForTimeout(400);
   const g0 = await D.evaluate(() => __infra.lab.pistol.shots); t0 = await bnow(); await D.evaluate(() => { const P = __infra.lab.pistol; P.button(0, true); setTimeout(() => P.button(0, false), 300); }); await D.waitForTimeout(1200);
