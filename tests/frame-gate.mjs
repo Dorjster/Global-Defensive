@@ -198,4 +198,35 @@ check('snapHz: 59.94 → 60, 143.86 → 144, 164.8 → 165, 239.8 → 240, junk 
   check('probeRefresh: 64 ticks of jittery rAF (and missed refreshes) → 60 / 75 / 120 / 144 / 165 / 240 Hz exactly (165 not read as 170)', cases.every(([h, r]) => h === r), cases.map(c => c.join('→')).join(' '));
   check('probeRefresh: no requestAnimationFrame (Node, a worker) → false, nothing called', probeRefresh(() => { throw new Error('called'); }, 64, undefined) === false);
   check('refreshFromGaps: too few gaps → the fallback', refreshFromGaps(new Float32Array([16.7, 16.7]), 2, 9) === 9); }
+// 1.9.2 ITEM 19 — VSync off (desktop app's --disable-gpu-vsync / --disable-frame-rate-limit, or Chrome started with them): rAF
+// runs free — the next tick comes as soon as the last callback is done (a drawn frame: its cost; a skipped tick: ~0.3 ms).
+function freeRun(cap, cost, secs = 10, gate = createFrameGate(), stallAt = -1) {
+  const drawn = []; let t = 0, seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  while (t < secs * 1000) { if (stallAt >= 0 && t > stallAt && t < stallAt + 200) { t = stallAt + 200; continue; }
+    const now = t; if (gate.due(now, cap)) { drawn.push(now); t += (typeof cost === 'function' ? cost(t) : cost) * (1 + (rnd() - .5) * .1); } else t += .2 + rnd() * .2; }
+  return drawn;
+}
+{ const g = createFrameGate(), d = freeRun(120, 3, 10, g); check('VSync off: free run seen (ticks under 2 ms), fps_max 120 → 120 fps (not the 60 Hz display\'s 60)', g.free && Math.abs(d.length / 10 - 120) <= 1.5, `${g.free} · ${(d.length / 10).toFixed(1)} fps`); }
+{ const d = freeRun(0, 3, 10); check('VSync off, fps_max 0 (unlimited): as fast as frames finish (3 ms → ~333 fps)', d.length / 10 > 300, (d.length / 10).toFixed(1) + ' fps'); }
+for (const cap of [60, 144, 240, 400]) { const d = freeRun(cap, 1.5, 10); check(`VSync off, fps_max ${cap} → ${cap} fps on average`, Math.abs(d.length / 10 - cap) <= cap * .015 + .5, (d.length / 10).toFixed(1) + ' fps'); }
+// (gaps after the first 100 ms: free run is seen within its first ticks)
+{ const d = freeRun(120, 1.5, 10), gaps = []; for (let i = 1; i < d.length; i++) if (d[i - 1] > 100) gaps.push(d[i] - d[i - 1]); const s2 = [...gaps].sort((a, b) => a - b);
+  check('VSync off, fps_max 120: even pacing once free run is seen (every gap 8.3 ms ± 0.6)', s2[0] > 8.33 - .6 && s2.at(-1) < 8.33 + .6, `${s2[0].toFixed(2)}–${s2.at(-1).toFixed(2)} ms`); }
+{ const d = freeRun(120, 10, 10); check('VSync off, fps_max 120 but 10 ms frames: every frame drawn at once (100 fps), never held back', Math.abs(d.length / 10 - 100) <= 3, (d.length / 10).toFixed(1) + ' fps'); }
+{ const d = freeRun(120, 2, 3, createFrameGate(), 1000); let burst = 0; for (let i = 1; i < d.length; i++) if (d[i] > 1200 && d[i] < 1300 && d[i] - d[i - 1] < 8.33 - .6) burst++;
+  check('VSync off: after a 200 ms stall the schedule restarts (no burst of catch-up frames)', burst === 0, burst + ' short gaps'); }
+for (const hz of [60, 144, 360]) { const g = createFrameGate(); run(hz, 0, 3, g, .3, -1, false); run(hz, 120, 3, g, .3, -1, false); check(`VSync on, ${hz} Hz (jittery ticks): never read as free run`, !g.free); }
+{ const g = createFrameGate(); freeRun(120, 3, 1, g); g.display(60); const a = g.interval(120), b = g.interval(0), c = g.interval(60); g.display(144); const e = g.interval(120), f = g.interval(240);
+  check('VSync off: interval = the cap\'s slot but never under the display\'s refresh (60 Hz: 16.7 at fps_max 120 / none; 144 Hz: 8.3 at 120, 6.9 at 240); vsync = the display\'s period',
+    Math.abs(a - 16.667) < .01 && Math.abs(b - 16.667) < .01 && Math.abs(c - 16.667) < .01 && Math.abs(e - 8.333) < .01 && Math.abs(f - 6.944) < .01 && Math.abs(g.vsync - 6.944) < .01, [a, b, c, e, f, g.vsync].map(x => x.toFixed(2)).join(' ')); }
+{ const g = createFrameGate(); g.setFree(true); g.display(60); const before = g.free; g.reset(); check('setFree(true) (the desktop app launched with VSync off): free from the first tick, kept through reset()', before && g.free && Math.abs(g.vsync - 16.667) < .01);
+  const h = createFrameGate(); freeRun(120, 3, 1, h); h.reset(); check('a seen free run is forgotten by reset() unless forced', !h.free); }
+{ let out = -1; const q = []; let t = 0; const raf = f => q.push(f); probeRefresh(h => { out = h; }, 64, raf); while (q.length) { const f = q.shift(); t += .4; f(t); }
+  check('probeRefresh in free run (VSync off): 0 = unknown (not a bogus 360+ Hz for Auto)', out === 0, out); }
+{ const g = createFrameGate(); g.setFree(true); g.due(1000, 120); const w = g.wait(1001, 120), d = g.due(1001 + w + .01, 120), g2 = createFrameGate(); run(60, 120, 1, g2, .05, -1, false);
+  check('VSync off: wait() = ms until the next due frame (app.js sleeps instead of spinning rAF); a tick after it draws; VSync on / no cap → 0',
+    Math.abs(w - (1000 + 1000 / 120 - .5 - 1001)) < 1e-6 && d && g2.wait(2000, 120) === 0 && g.wait(5000, 0) === 0 && g.wait(5000, Infinity) === 0, `${w.toFixed(2)} ms`); }
+// free run with the sleep (the tick arrives ~1 ms before due, then spins at 0.2 ms): still the cap
+{ const g = createFrameGate(); g.setFree(true); const drawn = []; let t = 0; while (t < 10000) { if (g.due(t, 120)) { drawn.push(t); t += 3; } else { const w = g.wait(t, 120); t += w > 1.5 ? w - 1 + .3 : .2; } }
+  check('VSync off with the sleep: fps_max 120 → 120 fps, a handful of ticks a frame (not thousands)', Math.abs(drawn.length / 10 - 120) <= 1.5, (drawn.length / 10).toFixed(1) + ' fps'); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

@@ -3,6 +3,8 @@
 // "Auto (N FPS)", 60 / 90 / 120 / 144 / 165 / 180 / 200 / 240 and "Unlimited (display refresh)", nothing below 60; picking
 // 60 turns Auto off and is saved, picking Auto turns it on again; the desktop app's hz (a stand-in infraDesktop: info 165,
 // then desktop:hz 240 when the window moves) drives Auto there; an old save's 30 reads as 60. No page errors.
+// 1.9.2 ITEM 19: the VSync select — disabled (On) in a browser; in the desktop stand-in Off saves through desktop:vsync and
+// "Restart to apply VSync Off" calls desktop:relaunch.
 //   node tests/browser/gd-fps-settings-e2e.mjs <repo-root> [out-dir]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const root = process.argv[2] || process.cwd();
@@ -28,13 +30,24 @@ try {
     check('picking 60 FPS: saved, Auto off', s2.fpsCap === 60 && s2.fpsCapAuto === false, JSON.stringify({ cap: s2.fpsCap, auto: s2.fpsCapAuto }));
     await p.selectOption('select[data-set="fpsCap"]', 'auto'); s2 = await prefs(p);
     check('picking Auto: on again, the display\'s cap', s2.fpsCapAuto === true && s2.fpsCap === auto(s2.fpsHz));
+    // 1.9.2 ITEM 19: VSync beside it — a browser can't turn it off (disabled, On)
+    const vs = await p.evaluate(() => { const e = document.querySelector('select[data-set="vsync"]'); return e && { v: e.value, dis: e.disabled, o: [...e.options].map(o => o.textContent) }; });
+    check('Settings (browser): VSync select disabled, On, "Off (desktop app)"', vs && vs.v === 'on' && vs.dis && vs.o.join() === 'On,Off (desktop app)', JSON.stringify(vs));
     check('no page errors (browser)', !errs.length, errs.join(' | ')); await p.close(); }
   // the desktop app: Electron's hz (desktop:info), then desktop:hz
-  { const { p, errs } = await open(() => { globalThis.infraDesktop = { platform: 'darwin', info: async () => ({ hz: 165, version: '0' }), onHz: cb => { globalThis.__hz = cb; } }; });
+  { const { p, errs } = await open(() => { globalThis.__vs = []; globalThis.__rl = 0; let saved = true; globalThis.infraDesktop = { platform: 'darwin', info: async () => ({ hz: 165, version: '0', vsync: true, vsyncSaved: saved }), onHz: cb => { globalThis.__hz = cb; }, vsync: async on => { __vs.push(on); if (on === true || on === false) saved = on; return { launched: true, saved, restart: saved !== true }; }, relaunch: async () => { __rl++; return true; } }; });
     await p.waitForFunction(() => JSON.parse(localStorage.getItem('infra-player-preferences') || '{}').fpsCap === 165, null, { timeout: 10000 }).catch(() => {});
     check('desktop: Auto from desktop:info (165 Hz → 165)', (await prefs(p)).fpsCap === 165, (await prefs(p)).fpsCap);
     await p.evaluate(() => globalThis.__hz?.(240)); await p.waitForTimeout(200);
     check('desktop: the window moved to a 240 Hz screen → 240', (await prefs(p)).fpsCap === 240, (await prefs(p)).fpsCap);
+    // 1.9.2 ITEM 19: VSync Off saved through desktop:vsync, "Restart to apply VSync Off", the button relaunches
+    await p.click('#start-screen [data-start="settings"]'); await p.waitForSelector('select[data-set="vsync"]');
+    check('desktop: VSync select enabled, On', await p.evaluate(() => { const e = document.querySelector('select[data-set="vsync"]'); return !e.disabled && e.value === 'on'; }));
+    await p.selectOption('select[data-set="vsync"]', 'off'); await p.waitForSelector('[data-vsync-restart]', { timeout: 5000 }).catch(() => {});
+    const r = await p.evaluate(() => ({ calls: __vs.slice(), btn: document.querySelector('[data-vsync-restart]')?.textContent || null, v: document.querySelector('select[data-set="vsync"]')?.value }));
+    check('desktop: Off → desktop:vsync(false), Off kept selected, "Restart to apply VSync Off"', r.calls.includes(false) && r.v === 'off' && r.btn === 'Restart to apply VSync Off', JSON.stringify(r));
+    await p.click('[data-vsync-restart]'); await p.waitForTimeout(200);
+    check('desktop: Restart to apply → desktop:relaunch', await p.evaluate(() => __rl) === 1);
     check('no page errors (desktop)', !errs.length, errs.join(' | ')); await p.close(); }
   // an old save: 30 ("battery") → 60
   { const { p, errs } = await open(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('infra-player-preferences', JSON.stringify({ fpsCap: 30, fpsCapV: 2 })); } });

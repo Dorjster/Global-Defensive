@@ -1943,7 +1943,7 @@ Damage at distance (no armor / kevlar):
 - A practice round: still until the freeze ends, then runs for the round time. At its end everyone (bots too) is alive at full HP,
   players go to a spawn, grenades are removed, and the next round starts. Round time 0 removes the clock. (arena-logic.js · practiceRound)
 - Practice-only console commands: setpos, setang, noclip, god, sv_infinite_ammo 0/1/2, bot_kick [name], mp_roundtime, mp_freezetime,
-  sv_rethrow_last_grenade, lineup_save. Anywhere: sensitivity, fps_max, getpos, lineups, clear, help, echo. (gd-console.js · PRACTICE_ONLY)
+  sv_rethrow_last_grenade, lineup_save. Anywhere: sensitivity, fps_max, cl_showfps (9.12), getpos, lineups, clear, help, echo. (gd-console.js · PRACTICE_ONLY)
 - sv_infinite_ammo 1 = reserve + magazine + grenades; 2 = reserve only; 0 = all off. (arena-practice.js)
 - bot_kick with a name removes that bot; without, all bots. (arena-logic.js · 'practice-kick')
 - Lineups: standing within 8 HU of a lineup mark shows how to throw it; the aim target turns yellow within 1° and green within 0.1°.
@@ -2088,6 +2088,28 @@ Damage at distance (no armor / kevlar):
 - Water: see 3.10. Bomb reset volumes: Cache only (7.7).
 - CS2's Wingman / Retakes-only walls, doors and props are removed from maps imported before v52. (cs-maps/cs2-mode-props.js)
 - Nuke's radar shows the lower level when your feet are below −495 HU. [CS2] (gd-radar.js · lowerFeet)
+
+### 9.12 Frame rate (your computer only)
+
+The frame rate never changes a rule: movement and the clocks run in fixed ticks (3, "128 Hz at any frame rate") and the host decides everything else.
+These settings are each player's own and are never sent. (1.9.2 ITEM 19)
+
+- Maximum FPS in game (console fps_max): Auto by default — the display's refresh clamped to 120–240 (120 on a 60 Hz laptop, the same as CS2's
+  fps_max default 120 [WEB DumpSource2 convars.txt; the install ships no cfg]); 60–1000, or 0 = unlimited. Below 60 is set to 60 [GD].
+  (player-preferences.js · FPS_DEFAULT, fpsDefaultFor, fpsMaxCommand)
+- VSync (Settings → Video, beside Maximum FPS): On by default [GD: CS2's default is not in the install, and a fanless laptop drawing frames its
+  screen cannot show only heats up]. With VSync on the game draws at most one frame per display refresh — so on a 60 Hz screen
+  every preset stops at exactly 60 fps whatever the limit, and "Unlimited" means one frame per refresh. That was the 60 fps "cap" on Macs:
+  requestAnimationFrame is tied to the refresh in Chrome and in the desktop app alike. (gd-vsync.js; frame-gate.js · createFrameGate)
+- VSync Off (desktop app only; applies after a restart, which Settings offers): the app starts Chromium with --disable-gpu-vsync and
+  --disable-frame-rate-limit, and Maximum FPS in game alone caps the frames, on a fixed schedule (fps_max 0: no limit). Screen tearing is possible.
+  A browser always runs with VSync on (the option is disabled there). (desktop/main.mjs · switchesFor; frame-gate.js · free run)
+- With VSync off the dynamic resolution still aims at the display's refresh at most (it never blurs the picture to draw frames the screen
+  cannot show) and Auto graphics' FPS target may go above the refresh. [GD] (frame-gate.js · interval; gd-auto-quality.js · effectiveTarget)
+- Performance overlay (F9, Settings, or console cl_showfps 1 — CS2's fps meter cvar, default 0 [WEB convars.txt]): fps, frame time
+  p50 / p95 / p99, CPU time, GPU time (timer queries) or, where the GPU gives none (Apple's Metal), the "GPU tail" — the GPU work left
+  after the CPU finished a frame, probed once a second while the overlay is on — draw calls, triangles, texture memory, fps_max, VSync and
+  the display's refresh, and what holds the frame rate ("limit: display 60 Hz (VSync)", "CPU", "GPU"). (gd-perf-overlay.js · limitOf; app.js · gpuTailDue)
 
 ---
 
@@ -2248,6 +2270,9 @@ Damage at distance (no armor / kevlar):
 - The loss streak going back to 1 at halftime and at each overtime half is GD's reading of mp_starting_losses; the cfg does not say when the streak resets.
 - Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
 - Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
+- Frame rate (9.12): fps_max's default is Auto (the display's refresh clamped to 120–240), not CS2's fixed 120 — the same on displays up to 120 Hz;
+  VSync On by default is GD's choice (CS2's default is not in the install); no fps_max_ui (CS2's menu limit, default 0) — GD's menus have their own
+  10 / 60 fps governor; no NVIDIA Reflex / AMD Anti-Lag; a browser cannot turn VSync off. The overlay's "GPU tail" is GD's estimate where timer queries are missing. [GD]
 - Movement sounds (1.9.2): the host's state check (190 HU/s, 0.4 s, 1.5 s) is GD's own; a client can still hide its sounds by staying under it
   (a walk bit at up to 190 HU/s). Ladder silence while walking and quiet water entries while walking are GD's choice.
   A walk pushed diagonally into a wall slides along it at up to ≈ 184 HU/s (130 × √2) in GD's movement; CS2's speed there is unmeasured.
