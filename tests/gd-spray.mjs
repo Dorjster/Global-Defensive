@@ -4,7 +4,7 @@
 // velocity 4.5 /s, 128 steps a second); bullets at 2 × the punch, the camera at 45 % of it. Checks: the stream, the
 // tables (deterministic, blend, suppression, modes), the sprays' size against CS2 measurements (csstats.gg, CS2,
 // 22 Aug 2023: AK-47 11.06° × 7.14°, M4A4 9.06° × 6.29°, M4A1-S 5.93° × 4.62°, Galil AR 7.31° × 7.06°,
-// FAMAS 6.96° × 4.89°), their direction (AK up → left → right, M4A4 up → right → left), the decay, and a scripted
+// FAMAS 6.96° × 4.89°), their direction (AK up → right → left, M4A4 up → a little left → right → left: the Source sign, yaw right = +sin), the decay, and a scripted
 // replay: the real weapons.js sprays whole magazines at 60 fps and the host (combat-logic) accepts every bullet's
 // aim punch — a perfect pull-down puts the AK's whole magazine into the body on the host's own trace.
 //   node tests/gd-spray.mjs
@@ -50,8 +50,12 @@ const size = P => { const p = P.map(q => q[0]), y = P.map(q => q[1]); return { h
     ok(weaponById(id).name + ': spray height and width within 5 % of CS2\'s', Math.abs(s.h / h - 1) < .05 && Math.abs(s.w / w - 1) < .05, rows.at(-1)); }
   console.log('  sizes: ' + rows.join(' · '));
   const P = weaponById('ak').pattern; ok('AK-47: the first 8 bullets climb almost straight (|yaw| < 2°, 8° up)', P.slice(0, 9).every(q => Math.abs(q[1]) < 2) && P[8][0] > 8, JSON.stringify(P.slice(0, 9)));
-  ok('AK-47: then it swings left (bullets 10–15), then right (19–26)', Math.min(...P.slice(9, 16).map(q => q[1])) < -3 && Math.max(...P.slice(18, 27).map(q => q[1])) > 2, JSON.stringify(P.slice(9, 27).map(q => q[1])));
-  const M = weaponById('m4').pattern; ok('M4A4: up, then right (bullets 8–11), then left (13–20)', Math.max(...M.slice(8, 12).map(q => q[1])) > 1.5 && Math.min(...M.slice(12, 21).map(q => q[1])) < -3, JSON.stringify(M.slice(8, 21).map(q => q[1])));
+  ok('AK-47: a little left (bullets 6–9), then it swings right (10–16), then left (19–26), then right at the end', Math.min(...P.slice(5, 9).map(q => q[1])) < -1 && Math.max(...P.slice(9, 16).map(q => q[1])) > 3 && Math.min(...P.slice(18, 27).map(q => q[1])) < -2 && P[29][1] > 2, JSON.stringify(P.map(q => q[1])));
+  const M = weaponById('m4').pattern; ok('M4A4: up, a little left (bullets 8–11), then right (12–20), then left', Math.min(...M.slice(7, 11).map(q => q[1])) < -1.5 && Math.max(...M.slice(12, 21).map(q => q[1])) > 3 && M[29][1] < 0, JSON.stringify(M.map(q => q[1])));
+  // The yaw sign: CS Recoil() adds −sin(angle)·magnitude to the punch's yaw (Source yaw + = left), so a positive table
+  // angle kicks right; recoilShot and the visual viewKick must turn the same way.
+  { const st = W.createAim(), g = { recoilSeed: 1, recoil: { mag: 10, magVar: 0, angle: 30, angleVar: 0 }, mag: 1 }; W.recoilShot(st, g); const k = W.viewKick(g, 1, false, {});
+    ok('yaw sign: a +30° table angle kicks right (+yaw), as viewKick does', st.vY > 0 && k.yaw > 0 && Math.abs(st.vY / st.vP - Math.tan(30 * Math.PI / 180)) < 1e-6, st.vY + ' ' + k.yaw); }
   const ng = weaponById('negev').pattern; ok('Negev: angle variance 0 — a straight climb that levels into a beam', ng.every(q => q[1] === 0) && Math.abs(ng[149][0] - ng[60][0]) < 1, ng[60][0] + ' ' + ng[149][0]);
   for (const w of [...WEAPONS, W.ZEUS]) ok(w.name + ': the first bullet is exactly on the crosshair; one entry per round', w.pattern[0][0] === 0 && w.pattern[0][1] === 0 && w.pattern.length === w.mag); }
 

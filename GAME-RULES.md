@@ -1177,7 +1177,7 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
   0.875, 0.9375). Semi-automatic, pump and bolt guns use each draw as it is. The index wraps after 64. [WEB: CS:GO recoil code and
   weapon_recoil_variance / _suppression_shots / _suppression_factor defaults; CS2 has no such cvars] (weapons-data.js · uniformStream, recoilTable, RECOIL)
 - Each shot (after its bullets) pushes the aim punch's velocity by 2 × the entry's magnitude (weapon_recoil_scale 2 [CS2 whitelist names it; value WEB]),
-  straight up turned by the entry's angle (positive angle = left). The first bullet from rest is exactly on the crosshair.
+  straight up turned by the entry's angle (positive angle = right: CS's Recoil() adds −sin·magnitude to the Source yaw, whose + is left) [WEB]. The first bullet from rest is exactly on the crosshair.
   The recoil index then moves on one bullet (capped at magazine + 2). (weapons-data.js · recoilShot)
 - The punch always decays, firing or not, in fixed 1/128 s steps of the clock (the same at any frame rate) [WEB: CS:GO DecayAimPunchAngle]:
   first it shrinks along its own line, × e^(−8 × dt), then 18°/s × dt shorter (36°/s of the bullets' punch), never past the crosshair;
@@ -1186,7 +1186,8 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 - Checked against CS2 [WEB: csstats.gg CS2 spray measurements, 22 Aug 2023]: spray height × width, GD / CS2 —
   AK-47 11.40° × 7.20° / 11.06° × 7.14°, M4A4 9.29° × 6.38° / 9.06° × 6.29°, M4A1-S 6.15° × 4.72° / 5.93° × 4.62°,
   Galil AR 7.57° × 7.19° / 7.31° × 7.06°, FAMAS 7.23° × 4.97° / 6.96° × 4.89° (all within 4 %; tests/gd-spray.mjs).
-  The shapes: AK-47 climbs almost straight for 8 bullets, swings left (bullets 10–15), then right; M4A4 climbs, goes right, then left.
+  The shapes: AK-47 climbs almost straight for 8 bullets (drifting a little left), swings right (bullets 10–16), then left (19–26), then right at the end;
+  M4A4 climbs, goes a little left (8–11), then right (12–20), then left. [WEB: cs2pulse.com CS2 spray guides; the CS:GO-era wall-spray compensation tables agree]
 - Spray size (max pitch° / max |yaw|° of a full-cadence magazine): see tests/gd-spray.mjs and weapons-data.js · sprayPattern (pattern, patternZ).
   The MP7 and MP5-SD have identical recoil fields and cadence in CS2, so they share one spray. The Negev (angle variance 0) climbs straight and levels into a beam.
   Bolt and pump guns (and the autosnipers at 250 ms) are back near the crosshair by their next shot: their kick is felt per shot.
@@ -2117,7 +2118,9 @@ Damage at distance (no armor / kevlar):
 - Aim punch from being hit (0.06°/HP, × 0.15 with any armor, 4° cap) and the 4° view-punch cap are GD's approximations.
 - Spray patterns are made from CS2's weapons.vdata recoil fields, but the table and decay rules around them (random stream, 55 % blend,
   4-shot suppression, decay 8/s + 18°/s, velocity 4.5/s, scale 2) are the Source SDK's and CS:GO's [WEB]: CS2's binaries are not in the install.
-  Measured result: sprays within 4 % of CS2's measured sizes (5.6). The yaw direction is set from CS2 descriptions of the AK-47 and M4A4.
+  Measured result: sprays within 4 % of CS2's measured sizes (5.6). The yaw sign is the Source one (a positive table angle kicks right), and it gives the
+  AK-47 (a little left, right, left) and M4A4 (a little left, right, left) the directions CS2 spray guides describe. Whether CS2 seeds the
+  second (scoped / fan) table afresh or carries on the first one's stream is not shown by the install: GD reseeds per mode [WEB].
 - 45 % recoil tracking and the 0.055 view punch are CS:GO values; CS2 has no such cvars and the install cannot show the values.
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.

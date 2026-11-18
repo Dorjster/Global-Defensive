@@ -511,10 +511,11 @@ export function recoilAdvance(st, t) {
   while (n-- > 0) recoilTick(st); return st;
 }
 // A shot (after its bullets): the punch velocity takes the table entry at the recoil index — scale × magnitude, at the
-// entry's angle from straight up (pitch up = +, yaw right = −sin: the AK-47 climbs, swings left, then right; the M4A4
-// right, then left) — and the index moves on one bullet. alt: the scoped / fan mode's table.
+// entry's angle from straight up (pitch up = +, yaw right = +sin: CS's Recoil() adds −sin·m to the punch's yaw, whose
+// + is left; viewKick turns the same way) — the AK-47 climbs, drifts a little left, swings right (bullets 10–15), then
+// left; the M4A4 climbs, a little left, then right (12–19), then left — and the index moves on one bullet. alt: the scoped / fan mode's table.
 export function recoilShot(st, wpn, alt = false) { const T = recoilTable(wpn, alt), i = Math.floor(Math.max(0, st.ri)) % RECOIL.table, a = T[2 * i] * D2R, m = T[2 * i + 1] * RECOIL.scale;
-  st.vP = (st.vP || 0) + Math.cos(a) * m; st.vY = (st.vY || 0) - Math.sin(a) * m; st.ri = Math.min(st.ri + 1, (wpn.mag || 1) + 2); return st; }
+  st.vP = (st.vP || 0) + Math.cos(a) * m; st.vY = (st.vY || 0) + Math.sin(a) * m; st.ri = Math.min(st.ri + 1, (wpn.mag || 1) + 2); return st; }
 // Rest for dt seconds (the caller passes only the time past restAfterMs): the recoil index winds down (the punch decays in
 // recoilAdvance, always).
 export function recoilRest(st, wpn, dt) { if (!(dt > 0)) return st;
