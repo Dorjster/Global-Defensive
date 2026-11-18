@@ -1,0 +1,34 @@
+// Global Defensive 1.9.2 ITEM 19 — VSync (Settings → Video → VSync, under Maximum FPS in game).
+// Why Low stopped at exactly 60 fps on a Mac: frames come from requestAnimationFrame, and Chromium (Chrome and the Electron
+// desktop app alike) ticks rAF once per display refresh — VSync — so "Unlimited" was one frame per refresh: 60 on a 60 Hz
+// MacBook screen, whatever the GPU could do (measured: gd-plans/b15/fpscap/report.md). A page cannot turn that off; only
+// two Chromium launch switches can: --disable-gpu-vsync (present without waiting for the refresh) and
+// --disable-frame-rate-limit (begin frames, so rAF, as fast as they finish). So VSync is a desktop app setting:
+//   · On (the default [GD]): one frame per refresh at most, as before. CS2's vsync default is not in the install
+//     (video_defaults_*.txt carry no vsync; the setting is Panorama's "Wait for Vertical Sync"), and a fanless laptop drawing
+//     120+ frames its 60 Hz screen can't show only gets hot — so GD keeps VSync on and the frame rate limit (fps_max, CS2's
+//     default 120 [WEB DumpSource2 convars.txt: fps_max 120]) on Auto.
+//   · Off: desktop/main.mjs appends the two switches at the next start (they can only be set before Chromium starts: the
+//     setting is saved to <app data>/video.json and Settings offers a restart). The frame rate limit (fps_max) then caps the
+//     frames (frame-gate.js free run); fps_max 0 is truly unlimited. Tearing is possible, as in CS2 with V-Sync off.
+//   · In a browser the page can't change it: the option is shown disabled. (Chrome itself started with both switches runs
+//     free too — frame-gate.js sees it.)
+// Pure (no Electron, no DOM): desktop/main.mjs imports it like arena-logic.js; tests/gd-vsync.mjs runs it.
+export const VSYNC_FILE = 'video.json';
+export const VSYNC_OFF_SWITCHES = Object.freeze(['disable-gpu-vsync', 'disable-frame-rate-limit']);
+export const VSYNC_DEFAULT = true;
+// video.json's text → { vsync }: anything unreadable, missing or not exactly false is On (the safe default)
+export function parseVideo(text) { try { const o = JSON.parse(String(text)); return { vsync: !(o && o.vsync === false) }; } catch { return { vsync: VSYNC_DEFAULT }; } }
+export function videoText(cfg) { return JSON.stringify({ vsync: !(cfg && cfg.vsync === false) }) + '\n'; }
+// the Chromium switches a saved setting asks for at start-up (none with VSync on)
+export function switchesFor(cfg) { return cfg && cfg.vsync === false ? [...VSYNC_OFF_SWITCHES] : []; }
+// What Settings shows: { can: the page may change it (the desktop app), on: VSync as running now, saved: as it will start next,
+// restart: a restart is needed for the saved value }. info: the desktop app's desktop:info (vsync, vsyncSaved), or null in a
+// browser; free: frame-gate.js saw rAF run free (Chrome started with the switches).
+export function vsyncState(info, free = false) {
+  if (info && typeof info.vsync === 'boolean') { const saved = typeof info.vsyncSaved === 'boolean' ? info.vsyncSaved : info.vsync; return { can: true, on: info.vsync, saved, restart: saved !== info.vsync }; }
+  return { can: false, on: !free, saved: !free, restart: false };
+}
+// Live state for Settings (app.js fills it): info — the desktop app's desktop:info (null in a browser); gate — app.js's frame gate
+// (gate.free: rAF seen running free, i.e. VSync off however it was started).
+export const VSYNC_LIVE = { info: null, gate: null, get free() { return !!this.gate?.free; } };

@@ -5,7 +5,7 @@
 import { app, BrowserWindow, Menu, dialog, ipcMain, shell, powerSaveBlocker, screen } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, writeFile, rename, copyFile, stat, lstat, readdir, mkdir, rm } from 'node:fs/promises';
-import { constants as fsConst } from 'node:fs';
+import { constants as fsConst, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import net from 'node:net';
@@ -42,8 +42,16 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding'); app.commandLine.
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 // No usable GPU driver: keep WebGL on Chromium's software renderer instead of failing (newer Chromium drops the automatic fallback).
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-// (Reviewed for v51: each switch above answers a measured Windows/macOS problem. Deliberately not used: vsync / frame-rate
-// limit switches — the game paces its own frames on the display's refresh (frame-gate.js); --use-angle — Windows keeps
+// 1.9.2 ITEM 19 — VSync off (Settings → Video → VSync, saved in <app data>/video.json; dist/gd-vsync.js): rAF ticks once per
+// display refresh, so without these two switches nothing goes above the screen's refresh (Low stopped at exactly 60 fps on a
+// 60 Hz Mac). They can only be set before Chromium starts, so the setting applies at the next start (desktop:vsync,
+// desktop:relaunch). VSync On (the default) adds nothing. The frame rate limit (fps_max) then caps the frames (frame-gate.js).
+const { parseVideo, switchesFor, videoText, VSYNC_FILE } = await import(pathToFileURL(path.join(gameRoot, 'dist', 'gd-vsync.js')).href);
+const videoCfg = (() => { try { return parseVideo(readFileSync(path.join(app.getPath('userData'), VSYNC_FILE), 'utf8')); } catch { return parseVideo(''); } })();
+const vsyncLaunched = videoCfg.vsync; let vsyncSaved = videoCfg.vsync;
+for (const k of switchesFor(videoCfg)) app.commandLine.appendSwitch(k);   // (VSync off only: disable-gpu-vsync, disable-frame-rate-limit)
+// (Reviewed for v51: each switch above answers a measured Windows/macOS problem. Deliberately not used otherwise: vsync / frame-rate
+// limit switches — with VSync on the game paces its own frames on the display's refresh (frame-gate.js); --use-angle — Windows keeps
 // ANGLE's default Direct3D 11, macOS Metal; nothing that weakens the sandbox, web security or certificate checks. Whether
 // WebGL ended up on the GPU is reported by desktop:info → gpu and shown in the Global Defensive performance overlay, F9.)
 // (v53 stage 6, spec §5.3 — checked by tests/desktop-flags.mjs: the high-performance GPU (force_high_performance_gpu above), ANGLE left on
@@ -255,6 +263,14 @@ ipcMain.handle('desktop:host', async (_e, opts = {}) => {
 });
 ipcMain.handle('desktop:stop-hosting', async () => { stopBeacon(); if (hosting) { await room.rebind('127.0.0.1', room.port); hosting = false; } keepAwake(); return { hosting }; });
 ipcMain.handle('desktop:in-match', (_e, on) => { inMatch = !!on; keepAwake(); return inMatch; });
+// VSync (Settings → Video; dist/gd-vsync.js): true / false saves it for the next start; anything else only asks. launched: as
+// running now (the switches were set at start-up), saved: as the next start will be.
+ipcMain.handle('desktop:vsync', async (_e, on) => { if (on === true || on === false) { vsyncSaved = on; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: on })); } return { launched: vsyncLaunched, saved: vsyncSaved, restart: vsyncSaved !== vsyncLaunched }; });
+// Restart now (Settings, after a VSync change): the same as Quit (in a match it asks first), then the app starts again with its arguments.
+ipcMain.handle('desktop:relaunch', async () => {
+  if (inMatch && !quitting && win && !win.isDestroyed()) { const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Keep playing', 'Restart'], defaultId: 0, cancelId: 0, message: 'Leave the match and restart Global Defensive?' }); if (r.response === 0) return false; }
+  quitting = true; app.relaunch({ args: process.argv.slice(1) }); setImmediate(() => app.quit()); return true;
+});
 // Quit from the game's own menu: in a match it asks first, exactly as closing the window does (Keep playing / Quit).
 ipcMain.handle('desktop:quit', async () => {
   if (inMatch && !quitting && win && !win.isDestroyed()) { const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Keep playing', 'Quit'], defaultId: 0, cancelId: 0, message: 'Leave the match and quit Global Defensive?' }); if (r.response === 0) return false; }
@@ -306,7 +322,7 @@ ipcMain.handle('desktop:find-cs-models', async () => {
 function displayHz() { try { const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); return Math.round(d?.displayFrequency || screen.getPrimaryDisplay().displayFrequency || 0); } catch { return 0; } }
 let hzSent = 0;
 function sendHz() { const hz = displayHz(); if (!hz || hz === hzSent || !win || win.isDestroyed()) return; hzSent = hz; win.webContents.send('desktop:hz', hz); }
-ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz }; });
+ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz, vsync: vsyncLaunched, vsyncSaved }; });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {

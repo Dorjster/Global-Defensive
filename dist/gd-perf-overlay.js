@@ -15,6 +15,8 @@
 // texel, + ⅓ for mip-maps; render targets not included) and, when a test emulates a slower computer (globalThis.__gdEmulation,
 // e.g. 'CPU ×4 (emulated)', 'SwiftShader (emulated software GPU)'), that label in capitals before the GPU line — never a
 // Windows measurement.
+// 1.9.2 ITEM 19: line 1 also says fps_max, VSync on / off and the display's refresh, and "limit: display N Hz (VSync)" when the screen is
+// the cap; line 3 the GPU time or, without timer queries (Apple's Metal), the "GPU tail" (app.js gpuTailDue); cl_showfps 1 turns it on.
 import { loadProgress } from './load-progress.js';
 
 // Fixed-size ring of numbers with percentiles: no allocation after creation (the sort works on a preallocated copy, the
@@ -74,9 +76,18 @@ const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
 // fills its share, or the main thread has time to spare (the wait is the GPU: lower Resolution scale / the preset);
 // 'CPU' when the main thread's own work (script + the draw submit) fills > 85 % of the slot (a smaller picture won't help:
 // plug in, Windows power mode "Best performance", close other apps, fewer bots).
-export function limitOf(frameMean, cpuP50, gpuMs = null, slot = 1000 / 60) { if (!(frameMean > slot * 1.08)) return ''; if (gpuMs !== null && gpuMs !== undefined && gpuMs > slot * .85) return 'GPU'; return cpuP50 > slot * .85 ? 'CPU' : 'GPU'; }
+// 1.9.2 ITEM 19 (o: { refresh, cap, tail }): 'display N Hz (VSync)' when frames come on time at the display's refresh with VSync on
+// (mean within 6 % of the refresh) while the limit (cap ms; 0 none) asks for more — the cap is the screen, not the GPU (Low "stuck at exactly 60" on a 60 Hz Mac);
+// slot 0 (VSync off and no limit: something always holds the frame rate) → whichever of CPU / GPU fills the frame; tail: the GPU
+// tail probe's ms (app.js gpuTailDue, no timer queries) — GPU work left after the CPU's submit: over 1 ms or a tenth of the slot = GPU.
+export function limitOf(frameMean, cpuP50, gpuMs = null, slot = 1000 / 60, o = null) {
+  const g = gpuMs !== null && gpuMs !== undefined ? gpuMs : null, tail = o && o.tail !== null && o.tail !== undefined ? +o.tail : null;
+  if (!(slot > 0)) { if (!(frameMean > 0)) return ''; if (g !== null) return g > frameMean * .85 ? 'GPU' : 'CPU'; if (tail !== null) return tail > Math.max(1, frameMean * .1) ? 'GPU' : 'CPU'; return cpuP50 > frameMean * .85 ? 'CPU' : 'GPU'; }
+  if (!(frameMean > slot * 1.08)) { const r = o && +o.refresh; return r > 0 && Math.abs(frameMean - r) < r * .06 && !(o.cap > 0 && o.cap >= r * .97) ? 'display ' + Math.round(1000 / r) + ' Hz (VSync)' : ''; }   // (frames at the refresh, the limit above it: the jittery refresh estimate the slot comes from (15.8 ms on a 60 Hz Mac) is not compared)
+  if (g !== null && g > slot * .85) return 'GPU'; if (g === null && tail !== null) return tail > Math.max(1, slot * .1) ? 'GPU' : 'CPU'; return cpuP50 > slot * .85 ? 'CPU' : 'GPU'; }
 // slot(): the frame interval aimed at (ms; app.js: frameGate.interval(frameCap())); cap(): the frame rate limit (0 / Infinity: none)
-export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => null, net = () => null, preset = null, scene = null, slot = () => 1000 / 60, cap = () => 0 }) {
+// gpuTail(): the GPU tail probe's ms or null; vsync(): { free: VSync off (frame-gate.js free run), hz: the display's refresh } (1.9.2 ITEM 19)
+export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => null, net = () => null, preset = null, scene = null, slot = () => 1000 / 60, cap = () => 0, gpuTail = () => null, vsync = () => null }) {
   const frames = createRing(240), cpu = createRing(240), texCount = createTexCounter(); let el = null, nodes = [], on = false, textAt = 0, long33 = 0, long50 = 0, total = 0, desktopGpu = null, texAt = -1e9, texMB = 0;
   const gpu = (() => { try { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return String(e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)); } catch { return 'unknown'; } })();
   const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && renderer.getContext() instanceof WebGL2RenderingContext;
@@ -94,9 +105,11 @@ export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => nu
   function text() {
     const r = renderer, info = r.info.render, pr = r.getPixelRatio(), n = frames.count, mean = frames.mean(), g = gpuMs(), N = net(), mem = globalThis.performance?.memory;
     const hw = desktopGpu ? (String(desktopGpu.webgl2 || desktopGpu.webgl || '').startsWith('enabled') ? 'hardware' : 'SOFTWARE ' + (desktopGpu.webgl2 || desktopGpu.webgl)) : SOFTWARE.test(gpu) ? 'SOFTWARE' : 'hardware';
-    put(0, (n ? Math.round(1000 / Math.max(1, mean)) : 0) + ' FPS · frame p50 ' + f1(frames.quantile(.5)) + ' · p95 ' + f1(frames.quantile(.95)) + ' · p99 ' + f1(frames.quantile(.99)) + ' · max ' + f1(frames.quantile(1)) + ' ms · CPU ' + f1(cpu.quantile(.5)) + '/' + f1(cpu.quantile(.95)) + ' ms' + ((L => L ? ' · limit: ' + L : '')(n ? limitOf(mean, cpu.quantile(.5), g, slot()) : '')) + (C => ' · cap ' + (C > 0 && C < 1e4 ? C : 'none'))(cap()));
+    const V = vsync() || {}, C = +cap(), capped = C > 0 && C < 1e4, tl = gpuTail(), hz = +V.hz || 0;
+    const lim = n ? limitOf(mean, cpu.quantile(.5), g, V.free ? (capped ? 1000 / C : 0) : slot(), { refresh: !V.free && hz > 0 ? 1000 / hz : 0, cap: capped ? 1000 / C : 0, tail: tl }) : '';
+    put(0, (n ? Math.round(1000 / Math.max(1, mean)) : 0) + ' FPS · frame p50 ' + f1(frames.quantile(.5)) + ' · p95 ' + f1(frames.quantile(.95)) + ' · p99 ' + f1(frames.quantile(.99)) + ' · max ' + f1(frames.quantile(1)) + ' ms · CPU ' + f1(cpu.quantile(.5)) + '/' + f1(cpu.quantile(.95)) + ' ms' + (lim ? ' · limit: ' + lim : '') + ' · fps_max ' + (capped ? C : 'none') + ' · VSync ' + (V.free ? 'off' : 'on') + (hz ? ' (' + hz + ' Hz display)' : ''));
     put(1, 'long frames: last ' + n + ' → ' + frames.over(33.4) + ' >33 ms, ' + frames.over(50) + ' >50 ms · match ' + long33 + ' / ' + long50 + ' of ' + total);
-    put(2, info.calls + ' draws · ' + (info.triangles >= 1e6 ? f1(info.triangles / 1e6) + 'M' : Math.round(info.triangles / 1e3) + 'k') + ' tris · ' + (r.info.programs?.length || 0) + ' programs · ' + (r.domElement ? r.domElement.width + '×' + r.domElement.height : Math.round(innerWidth * pr) + '×' + Math.round(innerHeight * pr)) + ' (ratio ' + pr.toFixed(2) + ', DPR ' + (+devicePixelRatio).toFixed(2) + ') · ' + (preset ? preset() : preferences.graphics || '') + (scene ? ' · tex ' + Math.round(texMB) + ' MB (' + (r.info.memory?.textures || 0) + ')' : '') + (g !== null && g !== undefined ? ' · GPU ' + f1(g) + ' ms' : ''));
+    put(2, info.calls + ' draws · ' + (info.triangles >= 1e6 ? f1(info.triangles / 1e6) + 'M' : Math.round(info.triangles / 1e3) + 'k') + ' tris · ' + (r.info.programs?.length || 0) + ' programs · ' + (r.domElement ? r.domElement.width + '×' + r.domElement.height : Math.round(innerWidth * pr) + '×' + Math.round(innerHeight * pr)) + ' (ratio ' + pr.toFixed(2) + ', DPR ' + (+devicePixelRatio).toFixed(2) + ') · ' + (preset ? preset() : preferences.graphics || '') + (scene ? ' · tex ' + Math.round(texMB) + ' MB (' + (r.info.memory?.textures || 0) + ')' : '') + (g !== null && g !== undefined ? ' · GPU ' + f1(g) + ' ms' : tl !== null && tl !== undefined ? ' · GPU tail ' + f1(tl) + ' ms after CPU' : ''));
     put(3, (globalThis.__gdEmulation ? 'EMULATION: ' + String(globalThis.__gdEmulation).toUpperCase() + ' — not a Windows measurement · ' : '') + gpu.slice(0, 90) + ' · WebGL' + (webgl2 ? '2' : '1') + ' · ' + hw + (desktopGpu ? ' · rasterization ' + (desktopGpu.rasterization || '?') + ' · compositing ' + (desktopGpu.gpu_compositing || '?') : ''));
     put(4, (mem ? 'heap ' + Math.round(mem.usedJSHeapSize / 1048576) + ' MB · ' : '') + (N ? 'RTT ' + f1(N.rtt) + ' ms · jitter ' + f1(N.jitter) + ' · snapshot ' + N.snapshotAgeMs + ' ms · interp ' + Math.round(N.interpMs) + ' ms' : 'not connected'));
     put(5, N ? 'corrections ' + N.corrections + ' (max ' + f1(N.correctionMaxU) + ' u / 5 s) · host tick ' + f1(N.hostTickMs) + ' ms · in flight ' + N.queue + ' · last frame ' + f1(N.lastSnapshotBytes / 1024) + ' KB' : '');

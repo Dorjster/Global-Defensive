@@ -19,27 +19,61 @@
 // 120 default there is no such setting — app.js passes false — kept for the tests' reference and the API.) The 120 cap on
 // a 144 Hz display draws 120 on average in a 1-1-1-1-2 refresh pattern (165 Hz: 1-1-2-1-1-2…): the same trade-off as
 // CS2's fps_max on a screen that is not a multiple of it; a 60 Hz screen under it draws every refresh (60).
+// 1.9.2 ITEM 19 — VSync off (the desktop app's Settings → Video → VSync Off: Chromium's --disable-gpu-vsync and
+// --disable-frame-rate-limit, desktop/main.mjs; or Chrome started with them): requestAnimationFrame is then not tied to the
+// display any more — it fires as soon as the last frame is done (every 0.2–2 ms when the gate skips a tick). That is FREE
+// RUN: the ticks say nothing about the refresh, so the estimate above is frozen at the display's period (display(hz): the
+// desktop app's or the last measured refresh; 60 Hz unknown) and a cap is met on time alone: a frame is due once the
+// fixed schedule (1000/cap apart) reaches it, within 0.5 ms, the schedule restarting from now after a stall (no burst).
+// Free run is known (setFree(true): the desktop app says it launched with VSync off) or seen: 4 tick gaps under 2 ms in the
+// last 32 — no display refreshes that fast (360 Hz = 2.78 ms), so a vsync-locked rAF never shows one. Seen once, it stays
+// for the page (VSync is a launch switch: it cannot come back without a restart). interval(cap) in free run is the cap's slot
+// but never shorter than the display's refresh: the dynamic resolution never blurs the picture to draw frames the screen
+// cannot show (a 60 Hz laptop under fps_max 120 is judged as at 60) [GD].
+// A skipped tick must not just return in free run: a tick with nothing drawn has no damage and Chromium's next begin frame then
+// waits for the display's tick (fps_max 120 drew 44–50 fps). wait(now, cap) says how long until the next frame; app.js sleeps that
+// long (setTimeout) and draws from the timer (rafSleep / rafWake): measured 120.3 fps on a bare page, 84–92 in a Low match (GPU-bound).
+export const FREE_GAP = 2, FREE_SEEN = 4;
 export function createFrameGate(size = 32) {
-  const gaps = new Float32Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false;
+  const gaps = new Float32Array(size), short = new Uint8Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false, sAt = 0, shortN = 0, free = false, forced = false, disp = 1000 / 60, busyMode = false;
   function tick(now) {
-    if (last) { const d = now - last; if (d > 2 && d < 100) { gaps[at] = d; at = (at + 1) % size; if (n < size) n++; } }   // (a hidden tab's or a stall's gap is no refresh)
-    last = now; if (!n) return; let v = Infinity; for (let i = 0; i < n; i++) if (gaps[i] < v) v = gaps[i];
+    if (last) { const d = now - last, sh = d >= 0 && d < FREE_GAP ? 1 : 0; shortN += sh - short[sAt]; short[sAt] = sh; sAt = (sAt + 1) % size; if (shortN >= FREE_SEEN) free = true;
+      if (!free && d > 2 && d < 100) { gaps[at] = d; at = (at + 1) % size; if (n < size) n++; } }   // (a hidden tab's or a stall's gap is no refresh)
+    last = now; if (free) { vsync = disp; return; } if (!n) return; let v = Infinity; for (let i = 0; i < n; i++) if (gaps[i] < v) v = gaps[i];
     if (!seeded || v <= vsync) { vsync = v; seeded = true; return; }
     const r = v / vsync, k = Math.round(r); if (k < 2 || Math.abs(r - k) > .12) vsync = v;   // (×1.0–1.5: drift / jitter, taken; ≈×2, ×3: missed refreshes, kept)
   }
   const slack = (cap, auto) => auto && vsync * 1.3 >= 1000 / cap;
   return {
     get vsync() { return vsync; },
+    // free run (VSync off): rAF not tied to the display — known (setFree) or seen
+    get free() { return free; },
+    setFree(v) { forced = !!v; if (forced) { free = true; vsync = disp; } },
+    // the display's refresh (Hz) for free run, where the ticks can't tell it (0 / unknown: 60)
+    display(hz) { hz = +hz; disp = hz > 0 && Number.isFinite(hz) ? 1000 / hz : 1000 / 60; if (free) vsync = disp; },
     // the frame interval aimed at under `cap` fps (0: none): the cap's, or the refresh when that is slower (or, auto, not much faster)
-    interval(cap, auto = false) { return cap > 0 && vsync < 1000 / cap && !slack(cap, auto) ? 1000 / cap : vsync; },
+    interval(cap, auto = false) { if (free) return cap > 0 ? Math.max(1000 / cap, disp) : disp; return cap > 0 && vsync < 1000 / cap && !slack(cap, auto) ? 1000 / cap : vsync; },
     // this rAF tick (its timestamp): draw a frame now?
     due(now, cap, auto = false) {
       tick(now); if (!(cap > 0)) return true;
-      const I = 1000 / cap; if (vsync >= I || slack(cap, auto)) { next = now; return true; }
+      const I = 1000 / cap;
+      if (free) { if (now < next - .5) return false; next = now - next > I ? now + I : next + I; return true; }   // (VSync off: on time alone)
+      if (vsync >= I || slack(cap, auto)) { next = now; return true; }
       const h = vsync / 2; if (now < next - h) return false;
       next = Math.max(next + I, now + I - h); return true;   // (drawn over half a refresh late — a stall, a slow frame: the schedule restarts from this frame)
     },
-    reset() { n = at = last = next = 0; vsync = 1000 / 60; seeded = false; }
+    // VSync off: ms until the next frame under `cap` is due (app.js sleeps that long instead of spinning rAF); 0 otherwise
+    wait(now, cap) { return free && cap > 0 && Number.isFinite(cap) ? Math.max(0, next - .5 - now) : 0; },
+    // VSync off, right after a frame is drawn under `cap`: ms to sleep before drawing the next one from a timer (app.js rafSleep), or 0 =
+    // keep the rAF already asked for. Review fix (1.9.2 ITEM 19): a rAF tick that draws nothing tells Chromium the frame had no damage,
+    // and its next begin frame then waits for the display — so even one skipped tick a frame (draw, rAF 4 ms later, too early, sleep,
+    // draw) cost ~13 ms every other frame: fps_max 120 drew 92–100 fps on Low where fps_max 0 drew 200+ (p95 22 ms). Sleeping straight
+    // after the drawn frame, with no rAF tick in between, drew 114 (p95 13 ms). busy: the main thread's ms a frame (app.js cpuSmoothed;
+    // WebGL calls waiting on a busy GPU count too). Over 0.8 of a slot (back under 0.6) the frames cannot keep the cap anyway: 0, so the
+    // rAF's own back-pressure paces them as with fps_max 0 — a timer draw on a busy GPU only stalls the main thread. (Not judged on the
+    // drawn spacing: the empty ticks themselves make that slow.)
+    ahead(now, cap, busy = 0) { if (!free || !(cap > 0) || !Number.isFinite(cap)) return 0; const I = 1000 / cap; if (busy > I * .8) busyMode = true; else if (busy < I * .6) busyMode = false; return busyMode ? 0 : Math.max(0, next - .5 - now); },
+    reset() { busyMode = false; n = at = last = next = sAt = shortN = 0; short.fill(0); vsync = 1000 / 60; seeded = false; free = forced; if (free) vsync = disp; }
   };
 }
 // Thresholds for the dynamic resolution's frame-time test (app.js scaleResolution, Global Defensive) from the frame interval
@@ -189,6 +223,6 @@ export function refreshFromGaps(gaps, n = gaps.length, fallback = 0) {
 }
 export function probeRefresh(cb, ticks = 64, raf = globalThis.requestAnimationFrame) {
   if (typeof raf !== 'function') return false; const g = createFrameGate(), gaps = new Float32Array(ticks); let k = 0, n = 0, last = 0;
-  const f = now => { g.due(now, 0); if (last) { const d = now - last; if (d > 2 && d < 100 && n < ticks) gaps[n++] = d; } last = now; if (++k <= ticks) raf(f); else { const ms = refreshFromGaps(gaps, n, g.vsync); cb(ms > 0 ? snapHz(1000 / ms) : 0); } };
+  const f = now => { g.due(now, 0); if (last) { const d = now - last; if (d > 2 && d < 100 && n < ticks) gaps[n++] = d; } last = now; if (++k <= ticks) raf(f); else { const ms = g.free ? 0 : refreshFromGaps(gaps, n, g.vsync); cb(ms > 0 ? snapHz(1000 / ms) : 0); } };   // (VSync off — free run: the ticks are no refresh, 0 = unknown)
   raf(f); return true;
 }
