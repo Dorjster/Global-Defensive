@@ -1234,6 +1234,7 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 - The previous / next weapon (invprev / invnext) steps through what you carry in slot order, wrapping:
   primary, pistol, knife, Zeus, each grenade kind (two flashbangs one stop), bomb. One step per wheel notch;
   within a scroll burst one step per 100 px. A held key switches once. (weapons-data.js · invStep; lab.js)
+- Dead or spectating, Q, the wheel's previous / next weapon and the slot keys switch nothing (no hands to switch; Q's memory stays as it was). [CS2] (lab.js · keydown)
 - Switching resets the aim state (penalty, spray index, aim punch, R8 hammer / fan), unscopes,
   and cancels inspect, a knife swing, a re-scope, a half-pulled grenade (pin back, nothing thrown) and a reload (a seated magazine is kept). (weapons.js · equip, resetAim)
 - After a grenade throw (450 ms), another of the same kind is drawn if you have one, else the last weapon you held that was not a grenade or the bomb,

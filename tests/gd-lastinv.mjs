@@ -114,9 +114,12 @@ for (const id of ['sniper', 'ssg08']) { const w = weaponById(id), cyc = w.rateMs
 
 // ── 6. Wiring: lab.js handles Q / the wheel / slot 11, the controls list them ──
 { const lab = src('lab.js');
-  ok('lab.js: Q / invprev / invnext switch through lastInvPick / invStep, once per press (no autorepeat)', lab.includes("if(inArena()&&(k==='lastinv'||k==='invprev'||k==='invnext')){if(e.repeat)return;") && lab.includes("pick=k==='lastinv'?lastInvPick(own,cur,pistol.lastInv):invStep(own,cur,k==='invnext'?1:-1)"));
+  ok('lab.js: Q / invprev / invnext switch through lastInvPick / invStep, once per press (no autorepeat)', lab.includes("if(inArena()&&(k==='lastinv'||k==='invprev'||k==='invnext')){if(e.repeat||spectator?.on)return;") && lab.includes("pick=k==='lastinv'?lastInvPick(own,cur,pistol.lastInv):invStep(own,cur,k==='invnext'?1:-1)"));
   ok('lab.js: the wheel fires invprev / invnext when bound to it (one step a notch), jump stays as it was', lab.includes("else if(wk==='invprev'||wk==='invnext')") && lab.includes("if(wk==='jump'){e.preventDefault();e.stopImmediatePropagation();pressJump(amClk,evSec(e));}"));
-  ok('lab.js: slot 11 takes the Zeus x27', lab.includes("/^slot([1-9]|1[01])$/.test(k)") && lab.includes("n===11?(own.includes('zeus')?'zeus':null)")); }
+  ok('lab.js: slot 11 takes the Zeus x27', lab.includes("/^slot([1-9]|1[01])$/.test(k)") && lab.includes("n===11?(own.includes('zeus')?'zeus':null)"));
+  // (review: dead or spectating, Q / the wheel / the slot keys switch nothing — before, a dead player's Q or wheel up drew a weapon: its
+  // draw sound played and the CS2 view-model set the spectate view borrows was taken back, and Q's memory moved while dead)
+  ok('lab.js: dead / spectating — Q, invprev / invnext and the slot keys do nothing', lab.includes("{if(e.repeat||spectator?.on)return;") && lab.includes("/^slot([1-9]|1[01])$/.test(k)){if(spectator?.on)return;")); }
 ok('controls: Q = last weapon used, wheel up = previous weapon, next weapon and Zeus slot listed (bindable)', I.legacyKey('arena', 'KeyQ') === 'lastinv' && I.legacyKey('arena', 'WheelUp') === 'invprev' && I.actionsIn('arena').some(a => a.id === 'a-invnext' && a.legacy === 'invnext') && I.actionsIn('arena').some(a => a.id === 'a-zeus' && a.legacy === 'slot11') && I.labelOf('arena', 'a-lastinv') === 'Q');
 { const used = new Map(); for (const a of I.actionsIn('arena')) for (const c of a.def) { assert(!used.has(c), c + ' is the default of both ' + used.get(c) + ' and ' + a.id); used.set(c, a.id); } ok('no default key is shared by two actions (Q and wheel up were free)', used.get('KeyQ') === 'a-lastinv' && used.get('WheelUp') === 'a-invprev' && used.get('WheelDown') === 'a-jump'); }
 console.log(`PASS gd-lastinv: ${n} checks`);
