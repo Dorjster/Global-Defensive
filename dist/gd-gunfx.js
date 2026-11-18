@@ -16,7 +16,8 @@
 //  · A shell (eject(at, dir, id, floorY)): one brass case from the ejection port with CS2's speed in the port's frame
 //    (weapon_shell_casing_rifle: 200–250 HU/s out to the right, 15…−5 forward, 50–75 up), gravity 600 HU/s², its life
 //    (rifle 3 s, 9 mm 2 s, shotgun 5 s), tumbling, a bounce on the ground under the port (api.floorAt: the map's, lab.js; else the caller's floorY). The case is our own small brass
-//    box (CS2 draws its own casing model: glock_casing / ak47_casing / xm1014_casing — not imported). The port's place
+//    box unless CS2's own casing models are imported (1.9.2 ITEM 15: glock_casing / ak47_casing / xm1014_casing —
+//    tools/import-cs2-casings.mjs, gunfx/casings.json — drawn instead, at CS2's size, one instanced draw per model). The port's place
 //    is ours: PORT_BACK HU behind the muzzle by kind, a little to the right (CS2 reads it off the model's attachment).
 // Pools: FLASH_MAX sprites in ONE instanced draw (a single atlas: CS2's pictures packed by the importer, else ours) and
 // SHELL_MAX cases in ONE instanced draw; both made at load, always in the scene (count 0 when idle: their shaders are
@@ -134,6 +135,13 @@ export function createGunFx(scene) {
     geo.instanceCount = n; mesh.visible = n > 0; aP.needsUpdate = aC.needsUpdate = aE.needsUpdate = true; return made; }
   // ── shells: one instanced brass box each ──
   const sGeo = new THREE.BoxGeometry(1, 1, 1), sMat = new THREE.MeshStandardMaterial({ color: BRASS, metalness: .85, roughness: .35 }); sMat.userData.shared = true;
+  // (1.9.2 ITEM 15) CS2's own casing models (tools/import-cs2-casings.mjs → gunfx/casings.json: glock_casing for 9 mm,
+  // ak47_casing for rifles, xm1014_casing for shotguns — the eject effects' C_OP_RenderModels model, their colour picture
+  // baked into vertex colours): one more instanced draw per model, only while one of its cases flies. Their material is
+  // made here, with the pools (its shader is built by the warm-up's samples(), never mid-round); without the import the
+  // brass box stays.
+  const cMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .85, roughness: .35 }); cMat.userData.shared = true;
+  const casings = [], casingIdx = new Map(), sKind = new Int8Array(SHELL_MAX).fill(-1), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const shells = new THREE.InstancedMesh(sGeo, sMat, SHELL_MAX); shells.count = 0; shells.frustumCulled = false; shells.userData.gd = true; shells.userData.noPool = true; shells.instanceMatrix.setUsage(THREE.DynamicDrawUsage); shells.visible = false; scene?.add(shells);
   const sp = new Float32Array(SHELL_MAX * 3), sv = new Float32Array(SHELL_MAX * 3), sr = new Float32Array(SHELL_MAX * 4), sAge = new Float32Array(SHELL_MAX), sLife = new Float32Array(SHELL_MAX), sLen = new Float32Array(SHELL_MAX), sFloor = new Float32Array(SHELL_MAX), sG = new Float32Array(SHELL_MAX);
   let sn = 0, sNext = 0; const M = new THREE.Matrix4(), QQ = new THREE.Quaternion(), EE = new THREE.Euler(), PP = new THREE.Vector3(), SC = new THREE.Vector3();
@@ -147,8 +155,9 @@ export function createGunFx(scene) {
     const out = (mn[0] + (mx[0] - mn[0]) * k) * HU_UNITS, fw = (mn[1] + (mx[1] - mn[1]) * Math.random()) * HU_UNITS, up = (mn[2] + (mx[2] - mn[2]) * Math.random()) * HU_UNITS;
     sv[i * 3] = RT.x * out + D.x * fw + UP.x * up; sv[i * 3 + 1] = RT.y * out + D.y * fw + UP.y * up; sv[i * 3 + 2] = RT.z * out + D.z * fw + UP.z * up;
     sr[i * 4] = Math.random() * 6.3; sr[i * 4 + 1] = Math.random() * 6.3; sr[i * 4 + 2] = 8 + Math.random() * 10; sr[i * 4 + 3] = 4 + Math.random() * 6;   // (tumble: our own, CS2's C_OP_SpinUpdate on its model)
+    sKind[i] = s.model && casingIdx.has(s.model) ? casingIdx.get(s.model) : -1;   // (CS2's casing model when imported, else the box)
     sAge[i] = 0; sLife[i] = R(s.life || [2, 2]); sLen[i] = (s.len || 1) * HU_UNITS; sFloor[i] = floorY; sG[i] = (s.gravity ? s.gravity[2] : -600) * HU_UNITS;
-    shells.count = sn; shells.visible = true; return true; }
+    shells.count = sn; shells.visible = true; for (let k = 0; k < casings.length; k++) casings[k].count = sn; return true; }
   const DT = new Float64Array(1);   // (the frame's step, kept in a typed slot: no number boxed across kill())
   function update(dt) {
     DT[0] = Math.min(Math.max(dt || 0, 0), .1);
@@ -160,21 +169,32 @@ export function createGunFx(scene) {
         if (sAge[i] < sLife[i]) { sv[j + 1] += sG[i] * DT[0]; sp[j] += sv[j] * DT[0]; sp[j + 1] += sv[j + 1] * DT[0]; sp[j + 2] += sv[j + 2] * DT[0];
           if (sp[j + 1] < sFloor[i] + sLen[i] * .2) { sp[j + 1] = sFloor[i] + sLen[i] * .2; if (sv[j + 1] < 0) sv[j + 1] *= -.3; sv[j] *= .6; sv[j + 2] *= .6; sr[i * 4 + 2] *= .5; sr[i * 4 + 3] *= .5; }
           sr[i * 4] += sr[i * 4 + 2] * DT[0]; sr[i * 4 + 1] += sr[i * 4 + 3] * DT[0]; }
-        const gone = sAge[i] >= sLife[i]; QQ.setFromEuler(EE.set(sr[i * 4], sr[i * 4 + 1], 0)); SC.set(gone ? 0 : sLen[i] * .3, gone ? 0 : sLen[i] * .3, gone ? 0 : sLen[i]); PP.set(sp[j], sp[j + 1], sp[j + 2]);
-        shells.setMatrixAt(i, M.compose(PP, QQ, SC)); }
-      let live = 0; for (let i = 0; i < sn; i++) if (sAge[i] < sLife[i]) live++; if (!live) { sn = 0; sNext = 0; } shells.count = sn; shells.visible = sn > 0; shells.instanceMatrix.needsUpdate = true; } }
+        const gone = sAge[i] >= sLife[i], kd = sKind[i]; QQ.setFromEuler(EE.set(sr[i * 4], sr[i * 4 + 1], 0)); PP.set(sp[j], sp[j + 1], sp[j + 2]);
+        if (kd < 0) SC.set(gone ? 0 : sLen[i] * .3, gone ? 0 : sLen[i] * .3, gone ? 0 : sLen[i]); else SC.setScalar(gone ? 0 : 1);   // (a casing model is in game units already: CS2's own size)
+        M.compose(PP, QQ, SC); shells.setMatrixAt(i, kd < 0 ? M : ZERO); for (let k = 0; k < casings.length; k++) casings[k].setMatrixAt(i, k === kd ? M : ZERO); }
+      let live = 0; for (let i = 0; i < sn; i++) if (sAge[i] < sLife[i]) live++; if (!live) { sn = 0; sNext = 0; } shells.count = sn; shells.instanceMatrix.needsUpdate = true;
+      let box = false; for (let i = 0; i < sn; i++) if (sKind[i] < 0 && sAge[i] < sLife[i]) box = true; shells.visible = box;
+      for (let k = 0; k < casings.length; k++) { const c = casings[k]; let on = false; for (let i = 0; i < sn; i++) if (sKind[i] === k && sAge[i] < sLife[i]) on = true; c.count = sn; c.visible = on; c.instanceMatrix.needsUpdate = true; } } }
   // The imported pictures and numbers (once, at load): the atlas swapped in as a uniform (no new shader).
   let loading = null;
   function load() { return loading ??= (typeof fetch === 'function' ? userAssets().catch(() => null) : Promise.resolve(null)).then(async ua => { const g = ua?.models?.gunfx; if (!g?.file) return false;
     const d = await fetch(userAssetURL(ua, g.file)).then(r => r.ok ? r.json() : null).catch(() => null); if (!d) return false;
     const tex = g.atlas ? await new THREE.TextureLoader().loadAsync(userAssetURL(ua, g.atlas)).catch(() => null) : null;
+    if (g.casings) { const cj = await fetch(userAssetURL(ua, g.casings)).then(r => r.ok ? r.json() : null).catch(() => null); if (cj?.models) addCasings(cj.models); }
     setData(d); if (tex && d.cells) { tex.colorSpace = THREE.SRGBColorSpace; const k = Object.values(d.cells); mat.uniforms.uMap.value = tex; mat.uniforms.uCells.value = d.grid || Math.max(0, ...k) + 1; cells = d.cells; } return true; }); }
-  const api = { flash, eject, update, load, mesh, shells, floorAt: null /* (lab.js: the map's ground under a shell's port) */,
+  // gunfx/casings.json's models → one instanced mesh each (made once, at load); sRGB vertex colours made linear.
+  function addCasings(models) { for (const [key, m] of Object.entries(models)) { if (casingIdx.has(key) || !m?.pos?.length || casings.length >= 8) continue;
+      const g = new THREE.BufferGeometry(), P = Float32Array.from(m.pos, v => v * HU_UNITS), C = Float32Array.from(m.col || [], v => { const c = v / 255; return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); });
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); if (m.nrm?.length) g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.nrm), 3)); else g.computeVertexNormals(); if (C.length === P.length) g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      if (m.idx?.length) g.setIndex(m.idx); g.userData.shared = true;
+      const im = new THREE.InstancedMesh(g, cMat, SHELL_MAX); im.count = 0; im.frustumCulled = false; im.userData.gd = true; im.userData.noPool = true; im.userData.casing = key; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.visible = false; scene?.add(im);
+      casingIdx.set(key, casings.length); casings.push(im); } }
+  const api = { flash, eject, update, load, addCasings, casings, mesh, shells, floorAt: null /* (lab.js: the map's ground under a shell's port) */,
     get renders() { return renders; },   // (times the flash pool was drawn: fun-pistol's GD light starts its 20 ms from the first)
     get counts() { return { flash: n, shells: sn, flashCap: FLASH_MAX, shellCap: SHELL_MAX }; },
     // (warm-up stand-ins on the same geometry and materials — the pools themselves stay in the scene: a warm-up group
     // that took them would take them out of it)
-    samples() { const a = new THREE.Mesh(geo, mat), b = new THREE.InstancedMesh(sGeo, sMat, 1); a.frustumCulled = b.frustumCulled = false; return [a, b]; } };
+    samples() { const a = new THREE.Mesh(geo, mat), b = new THREE.InstancedMesh(sGeo, sMat, 1), c = new THREE.InstancedMesh(sGeo, cMat, 1); a.frustumCulled = b.frustumCulled = c.frustumCulled = false; return [a, b, c]; } };   // (c: the casings' material — 1.9.2 ITEM 15)
   if (scene) globalThis.__gdGunFx = api;   // (the browser tests' and pictures' handle: the game's own pools)
   return api;
 }

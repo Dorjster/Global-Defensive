@@ -721,6 +721,7 @@ Bots use a much simpler mover on the host (3.16).
 - Field of view in a match: 73.74° up and down, which is CS2's 90° across a 4:3 screen (Hor+): 100.4° across at 16:10, 106.3° at 16:9.
   It is the same on Retina screens (the drawing buffer keeps the window's shape).
   A field of view you chose yourself in Settings replaces it (that slider is up and down, 60–100°). [CS2 default_fov 90 [WEB]] (lab.js · viewFov; gd-display.js · hfovOf)
+- Your own gun is drawn with its own field of view, CS2's viewmodel_fov: 68 by default, `viewmodel_fov 54–68` in the console (5.14).
 - Mouse: each count turns the view sensitivity × 0.022° (yaw and pitch); default sensitivity 1.25. Raw input: the pointer lock asks for unadjusted movement (no OS acceleration).
   [CS2 sensitivity 1.25, m_yaw / m_pitch 0.022 [WEB]] (gd-display.js · lookStep, SENS_DEFAULT; lab.js · lock)
 - Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
@@ -1415,6 +1416,35 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   They stop to reload and cannot fire while flash-blinded. (arena-logic.js · bot fire)
 - Bots pick up a better gun they walk over (an AK-47, M4A4 or AWP within 4 u on their floor instead of anything else); the old one drops there. (arena-logic.js · BOT_UPGRADE)
 - With no reserve, a bot falls back to its side's pistol. (arena-logic.js · botReload)
+
+### 5.14 How weapons look (client-side; nothing on the wire)
+
+- Materials (1.9.2): first- and third-person guns use CS2's own PBR maps — colour, normal and an ORM (AO red, roughness green, metalness blue) —
+  read from each gun's CS2 material (weapons/models/…/materials/*.vmat_c: csgo_weapon's TextureColor, TextureNormal, TextureRoughness,
+  TextureMetalness, TextureAmbientOcclusion) [CS2]. Before 1.9.2 the Galil AR, SG 553, SSG 08, MAC-10, UMP-45, P90, MP5-SD, XM1014, Nova, M249,
+  Five-SeveN and the HE, flash and smoke grenades had no roughness / metal map (a flat metalness 0.3 / roughness 0.5), the Glock-18's and P250's world
+  pictures were a 16 px single colour (the Glock's first-person picture too), and the G3SG1, MAG-7, P2000, Sawed-Off, SCAR-20 and Zeus had a
+  one-colour normal map. The R8 Revolver's imported picture (world and first person) was laid out for CS2's second UV set while its mesh — CS2's
+  body_hd — draws with the first, so it showed scrambled; it now has CS2's weapon_pist_revolver colour, ORM and normal (the tool checks that a
+  picture fits its own UVs: the colours on both sides of every UV seam must agree, seamFit). Made on the host's computer from the CS2 install into the app's data folder (tools/cs2-fp/weapon_pbr.mjs); a first-person
+  set gets them only while its own picture is unchanged. The world model's ORM is also its AO now. The Glock-18 on the ground and in other hands is
+  CS2's own mesh (weapon_pist_glock18, 15 263 triangles), held at CS2's hand bone moved as the other CS2 pistols' grips sit from theirs
+  (2.3 cm up, 2.9 cm back) [GD].
+  (fp-view.js · fpPbr, gunOrm; weapon-models.js · loadReal, loadRealWeapons)
+- Wear: a CS2 finish's wear removes its paint where the finish's wear rank is below the wear value and roughens it (a CS2 finish's own bake) [CS2];
+  under the paint the gun's own CS2 colour, metal and roughness show. (skin-render.js)
+- View model: drawn with CS2's viewmodel_fov, 68 by default [GD measured against a CS2 picture] (vertical: 53.7°); console `viewmodel_fov 54–68`
+  changes it at once (out of range: clamped) and keeps it on this computer [cvar CS2; range WEB]. Your own gun, knife and gloves are lit by the
+  map's light probes (SH9, 4 nearest blended) [GD]. (weapons-data.js · VM_FOV, setViewmodelFov; gd-console.js; gd-vm-probes.js)
+- Muzzle flashes (first- and third-person effects), tracers and shell cases come from CS2's particle files (gd-gunfx.js, gd-tracers.js) [CS2].
+  Shell cases (1.9.2) are CS2's own casing models — glock_casing (9 mm), ak47_casing (rifles), xm1014_casing (shotguns) — at CS2's size, their colour
+  picture baked into vertex colours (tools/import-cs2-casings.mjs); without that import a brass box. One instanced draw per casing model,
+  only while one flies. [CS2] (gd-gunfx.js · addCasings, eject)
+- LODs (1.9.2): every imported world weapon model of 4 000 triangles or more gets two lower levels at load, made off the frame (one level per idle slot):
+  LOD1 (vertex clustering at 110 cells across the model, hard edges kept: AK-47 26 133 → 8 020 triangles) and LOD2 (44 cells: → 1 221).
+  The level follows the model's size on screen: its bounding radius over half the view's height below 0.11 → LOD1, below 0.04 → LOD2
+  (a rifle: past ≈ 5.4 m and ≈ 15 m at the default field of view; a scope brings the detail back), coming nearer only 15 % past the threshold.
+  Low / Very Low switch sooner (× 1.6 / × 2.2), Ultra later (× 0.7). Your own first-person gun is never reduced. [GD] (gd-weapon-lod.js · simplify, pickLevel, LodProbe)
 
 ---
 
@@ -2317,6 +2347,11 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   45376 triangles differ from CS2's bone weights). The silencer pops on or off at the host's mode change; CS2's third-person attach / detach clip is not played. [GD]
   CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
+- Weapon looks (5.14, 1.9.2): the world models' LODs are GD's own (vertex clustering, picked by screen size); CS2's own LOD meshes are not in the imported
+  files. The shell's ejection point is GD's (a distance behind the muzzle per gun kind), not the model's shell_eject attachment; the casing models tumble
+  with GD's spin, not CS2's physics. viewmodel_fov's 54–68 range is the public one [WEB] (the install lists the cvar's name only); GD's default is 68,
+  measured, not CS2's 60. The Glock-18's world hand point is GD's estimate (5.14). The view model's light probes are GD's own bake of the map, not CS2's
+  baked probes (item 12, the map's own textures and light, was dropped by the owner).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
 - Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
