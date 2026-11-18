@@ -34,8 +34,9 @@ export function unwalkFixed(group) { if (group?.updateMatrixWorld === fixedWalk)
 // that three.js walked every frame like anything that moves: measured (tools/gd-benchmark.mjs census, Inferno, 10 bots)
 // ~1350 of the frame's ~3300 updateMatrixWorld calls, while none of them moved (the props only move when shot, knocked or
 // blown, the doors when used). A pivot's subtree is walked only when the pivot's position, rotation, scale or visibility
-// changed, its parent's world matrix changed, it or a child was flagged (matrixWorldNeedsUpdate), or its or its children's
-// child lists changed in length; else its world matrices are still the ones the last walk made — the same numbers.
+// changed, its parent's world matrix changed, it was flagged (matrixWorldNeedsUpdate), or its or its children's child
+// lists changed in length; else its world matrices are still the ones the last walk made — the same numbers. A child's own
+// position under the pivot is NOT watched: move the pivot (or flag it), never the look under it.
 // Nothing is ever attached under a pivot after the map is built (arena-scene.js), and code that moves one sets its
 // position / quaternion (arena-physprops.js, the doors), which this sees. [GD] (tests/gd-medium60.mjs)
 const SLEEP_WALK = THREE.Object3D.prototype.updateMatrixWorld;   // (three.js's own walk, for a pivot that moved)

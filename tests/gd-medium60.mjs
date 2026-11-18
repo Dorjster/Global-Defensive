@@ -5,7 +5,7 @@
 //    Very Low / Low / Medium, off for High / Ultra; On / Off override; a quality pick sets it back to Auto.
 // Run: node tests/gd-medium60.mjs
 import { readFileSync } from 'node:fs';
-import { benchStats, passes, pathAt, appDataDir, browserCandidates, topFunctions, TARGET } from '../tools/gd-benchmark.mjs';
+import { benchStats, passes, pathAt, appDataDir, browserCandidates, topFunctions, TARGET, hitchList } from '../tools/gd-benchmark.mjs';
 import { GD_PRESETS, dynResOn, presetRow, DYNRES_CHOICES } from '../dist/gd-preset.js';
 import { ADVANCED_KEYS, resetAdvanced, isCustom } from '../dist/gd-settings-pages.js';
 import * as THREE from '../dist/three.module.js';
@@ -99,5 +99,10 @@ ok('a quality pick sets Dynamic resolution back to Auto; Off counts as a custom 
   ok('…an explicit updateMatrixWorld(true) after a reset (arena-scene.js on leaving) gives the reset matrices', (() => { for (const T of [A, B]) { T.pivots[3].position.set(3, 0, -3); T.pivots[3].rotation.set(0, 0, 0); T.pivots[3].updateMatrixWorld(true); } return same(); })());
   const src = readFileSync(new URL('../dist/arena-scene.js', import.meta.url), 'utf8');
   ok('arena-scene.js: every door / pane pivot and physics-prop pivot walks only when moved', (src.match(/pv\.attach\(G\); if \(!globalThis\.GD_PERF_AB\?\.noSleepWalk\) walkWhenMoved\(pv\);/g) || []).length === 2); }
+
+// ── the benchmark's frames over 33 ms, with the station they fell in (review) ──
+{ const h = hitchList({ ms: [16, 16, 40, 16, 50], upd: [1, 1, 2, 1, 3], rend: [3, 3, 30, 3, 40], ratio: [1, 1, 1, .9, .9], events: [[0, 0], [40, 1]] });
+  ok('hitchList: each frame over 33 ms with its time, update / render ms, render scale and station', JSON.stringify(h) === JSON.stringify([[72, 40, 2, 30, 1, 1], [138, 50, 3, 40, .9, 1]]), JSON.stringify(h));
+  ok('hitchList: no slow frame, nothing listed', hitchList({ ms: new Array(100).fill(16.7) }).length === 0); }
 
 console.log(`${bad ? 'FAIL' : 'PASS'}: gd-medium60 · ${n - bad}/${n} checks`); if (bad) process.exit(1);

@@ -23,6 +23,8 @@
 //   out=<file.json> (default gd-benchmark-<date>.json in the current folder)   profile=1 (a JS CPU profile: top functions by self time)
 //   game=<dir> (another checkout of the game to measure — e.g. the version before a change)
 //   shots=<dir> (a screenshot per station: check the path looks right)   census=1 (one frame's objects, render calls, matrix walk)
+//   gpuload=<n> (weak-GPU emulation: after every frame a full-screen pass of n loop iterations a pixel that adds nothing to
+//     the picture — its cost grows with the pixels drawn, so the dynamic resolution can answer it as on a weak GPU; 0 = off)
 //   init=<file.js> (a script run in the page before the game starts: A/B switches)
 //   eval=<file.js> (an expression evaluated in the page after the warm-up, printed: your own probe)
 import { chromium } from 'playwright-core'; import { spawn, execFileSync } from 'node:child_process';
@@ -69,7 +71,7 @@ async function main() {
   const data = appDataDir(), assets = O.assets || process.env.GD_ASSETS_DIR || path.join(data, 'assets'), mapsDir = O.mapsdir || process.env.GD_MAPS_DIR || path.join(data, 'maps');
   const sh = (c, a) => { try { return execFileSync(c, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
   const machine = { os: `${os.type()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model || '', cores: os.cpus().length, memGB: +(os.totalmem() / 2 ** 30).toFixed(1), power: process.platform === 'darwin' ? sh('pmset', ['-g', 'batt']).split('\n')[1]?.trim() || '' : '', browser: exe, node: process.version, when: new Date().toISOString() };
-  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
+  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, gpuload: +O.gpuload || 0, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
   console.log('machine', JSON.stringify(machine)); console.log('settings', JSON.stringify(settings));
   if (!existsSync(mapsDir)) console.log('WARNING: no imported maps folder (' + mapsDir + '): the built-in maps are measured, not the CS2 ones');
 
@@ -124,6 +126,10 @@ async function runMap(b, base, map) {
     });
     if (info.stations.length < 2) throw new Error('no camera path for ' + map + ' (spawns/sites missing): ' + JSON.stringify(info).slice(0, 300));
     console.log(`\n${map}: loaded in ${(loadMs / 1000).toFixed(1)} s · CS2 map file ${info.cs2} · GPU ${info.gpu} · stations ${info.stations.map(s => s.name).join(' → ')} · site sample ${info.siteSample}`);
+    if (+O.gpuload > 0) await p.evaluate(async n => { const T = await import('/three.module.js'), I = __infra, r = I.renderer, g = I.gfx;   // (gpuload=<n>: the weak-GPU pass — tests/browser/gd-soak-e2e.mjs)
+      const mat = new T.ShaderMaterial({ uniforms: { uN: { value: n }, uZ: { value: 0 } }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform float uN;uniform float uZ;void main(){vec2 p=gl_FragCoord.xy*.001;float a=0.;for(int i=0;i<4096;i++){if(float(i)>=uN)break;a+=sin(p.x*float(i)+a)*cos(p.y+a*1.3);}gl_FragColor=vec4(vec3(a*uZ),0.);}', blending: T.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
+      const q = new T.Mesh(new T.PlaneGeometry(2, 2), mat); q.frustumCulled = false; const sc = new T.Scene(); sc.add(q); const cam = new T.OrthographicCamera(); const f = g.render;
+      g.render = function () { const o = f.apply(this, arguments); const ac = r.autoClear, rt = r.getRenderTarget(); r.autoClear = false; r.setRenderTarget(null); r.render(sc, cam); r.autoClear = ac; r.setRenderTarget(rt); return o; }; }, +O.gpuload);
     const cdp = await p.context().newCDPSession(p); if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
     const per = SECS / info.stations.length;
     // the meter + the camera path, in the page: the path is applied after the game's update, right before its render
@@ -148,16 +154,17 @@ async function runMap(b, base, map) {
     if (O.eval) console.log('  eval ' + JSON.stringify(await p.evaluate(readFileSync(path.resolve(O.eval), 'utf8')).catch(e => 'ERR ' + e.message)));   // (eval=<file.js>: an expression evaluated in the page after the warm-up — a probe of your own)
     if (O.census === '1') console.log('  census ' + JSON.stringify(await census(p), null, 0));
     if (PROFILE) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
-    await p.evaluate(() => { const B = __B; B.p0 = performance.now(); B.station = -1; B.start(); });
+    await p.evaluate(() => { const B = __B; B.p0 = performance.now(); B.station = 0; B.events = [[0, 0]]; B.start();   /* (already at the first station since the warm-up: not moved there again — a lab.look in the first measured frame) */ });
     const shots = O.shots ? path.resolve(O.shots) : null; if (shots) mkdirSync(shots, { recursive: true });
     for (let i = 0; i < info.stations.length; i++) { const tStart = Date.now(); if (i) console.log('  throws ' + await throwAt(i)); if (shots) { await p.waitForTimeout(per * 250); await p.screenshot({ path: path.join(shots, `${map}-${i}.jpg`), type: 'jpeg', quality: 60 }); } await p.waitForTimeout(Math.max(0, per * 1000 - (Date.now() - tStart))); }
     let profile = null; if (PROFILE) { const { profile: pr } = await cdp.send('Profiler.stop'); profile = topFunctions(pr); }
-    const B = await p.evaluate(() => { const B = __B; B.on = false; B.path = false; return { ms: B.ms, upd: B.upd, rend: B.rend, calls: B.calls, tris: B.tris, ratio: B.ratio, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null, nades: (__infra.lab.world.operations.game.combat?.nades || []).length }; });
+    const B = await p.evaluate(() => { const B = __B; B.on = false; B.path = false; return { ms: B.ms, upd: B.upd, rend: B.rend, calls: B.calls, tris: B.tris, ratio: B.ratio, events: B.events, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null, nades: (__infra.lab.world.operations.game.combat?.nades || []).length }; });
     if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2) : null, med = a => a.length ? +Float64Array.from(a).sort()[a.length >> 1].toFixed(2) : null;
     const stats = benchStats(B.ms);
-    const r = { map, ok: true, cs2: info.cs2, gpu: info.gpu, loadMs, stations: info.stations.map(s => s.name), stats, pass: passes(stats), draws: { avg: Math.round(avg(B.calls) || 0), max: Math.max(0, ...B.calls) }, tris: { avg: Math.round(avg(B.tris) || 0) }, ratio: { start: info.ratio, min: B.ratio.length ? +Math.min(...B.ratio).toFixed(2) : null, avg: avg(B.ratio) }, mainMs: { update: med(B.upd), render: med(B.rend), updateAvg: avg(B.upd), renderAvg: avg(B.rend) }, heapMB: B.heapMB, nadesLive: B.nades, errors: errs.slice(0, 5), ...(profile ? { profile } : {}) };
+    const r = { map, ok: true, cs2: info.cs2, gpu: info.gpu, loadMs, stations: info.stations.map(s => s.name), stats, pass: passes(stats), draws: { avg: Math.round(avg(B.calls) || 0), max: Math.max(0, ...B.calls) }, tris: { avg: Math.round(avg(B.tris) || 0) }, ratio: { start: info.ratio, min: B.ratio.length ? +Math.min(...B.ratio).toFixed(2) : null, avg: avg(B.ratio) }, mainMs: { update: med(B.upd), render: med(B.rend), updateAvg: avg(B.upd), renderAvg: avg(B.rend) }, hitches: hitchList(B), heapMB: B.heapMB, nadesLive: B.nades, errors: errs.slice(0, 5), ...(profile ? { profile } : {}) };
     console.log(`  ${map}: ${stats.avgFps} fps avg · 1% low ${stats.low1} · 0.1% low ${stats.low01} · p50 ${stats.p50} / p99 ${stats.p99} ms · >33 ms ${stats.over33} · draws ${r.draws.avg} · tris ${r.tris.avg} · scale ${r.ratio.min}–${info.ratio} · main thread update ${r.mainMs.update} / render ${r.mainMs.render} ms`);
+    if (r.hitches.length) console.log(`    frames over 33 ms [t ms, frame ms, update, render, scale, station]: ${JSON.stringify(r.hitches.slice(0, 12))}`);
     if (profile) for (const f of profile.slice(0, 25)) console.log(`    ${String(f.pct).padStart(5)} %  ${f.ms.toFixed(0).padStart(6)} ms  ${f.fn}  ${f.src}`);
     return r;
   } catch (e) { console.log(`  ${map}: ERROR ${e.message.split('\n')[0]}`); return { map, ok: false, error: e.message.split('\n')[0], stats: benchStats([]), errors: errs.slice(0, 5) }; }
@@ -178,6 +185,11 @@ async function census(p) {
       done({ objects: Object.values(groups).reduce((a, g) => a + g.all, 0), groups: Object.fromEntries(sorted), umw: Object.fromEntries(Object.entries(umw).sort((a, b) => b[1] - a[1]).slice(0, 20)), renders }); }); });
   }));
 }
+// The frames over 33 ms: [ms since the measured path started, frame ms, update ms, render ms, render scale, station] — where a
+// low 1 % comes from (a station change, a throw, a render-scale step or the scene itself). (b15 ITEM 20 review)
+export function hitchList(B, over = 33.4) { const out = []; let t = 0, ev = 0, st = -1; const E = B.events || [];
+  for (let i = 0; i < B.ms.length; i++) { t += B.ms[i]; while (ev < E.length && E[ev][0] <= t) st = E[ev++][1]; if (B.ms[i] > over) out.push([Math.round(t), +B.ms[i].toFixed(1), +(B.upd?.[i] ?? 0).toFixed(1), +(B.rend?.[i] ?? 0).toFixed(1), +(B.ratio?.[i] ?? 0).toFixed(2), st]); }
+  return out.slice(0, 200); }
 // A CPU profile's functions by self time (ms, % of the profile).
 export function topFunctions(pr) {
   const self = new Map(), byId = new Map(pr.nodes.map(n => [n.id, n])), dt = pr.timeDeltas || [], total = dt.reduce((a, b) => a + b, 0) / 1000;

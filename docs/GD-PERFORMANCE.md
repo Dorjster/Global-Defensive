@@ -171,6 +171,20 @@ Inferno's walk 45 %, not the ~25 % still needed. Low holds 60 (1 % low 53) on al
 What this Mac cannot prove: the GPU side of an Intel UHD 620 or an M1 (the M3's GPU is faster; CPU throttling slows only the
 main thread). The owner's runs of `npm run bench` on those machines are the real verdict.
 
+Review (b15, independent re-run, same M3, imported CS2 maps, muted). Other workers' load moved the box between load average 2
+and 70 during the review; only runs started at load ≤ 5 are quoted.
+- Medium as shipped, CPU 1×, load 2.4: Dust II 60 / 57.2 (avg / 1 % low), Mirage 60 / 56.4, Inferno 60 / 56.9, render scale
+  stayed 1, no frame over 33 ms — passes on this Mac (the builder's Dust II 31.4 low was a busy-box run).
+- CPU 2.5× (closer to an i5-8250U / M1 main thread than 4–6×), load ~5: Dust II 59.7 / 41.3, Mirage 59.7 / 37.1, Inferno
+  56.9 / 21.2 — the averages nearly hold, the 1 % lows do not. The slow frames cluster at station changes (a teleport, three
+  throws) and Inferno's first seconds: frames of 18–20 ms main thread (render 12–14 + update 4–6) that miss one refresh.
+- GPU-bound emulation (`gpuload=28`, the soak's full-screen weak-GPU pass), Dust II, load 16–28 (noisy): Dynamic resolution
+  Auto 59.7 / 39.9 (scale settled at 0.75) vs Off 56.5 / 28.8 — the setting does what it is for on a GPU limit.
+- `npm run bench` now prints each frame over 33 ms with its time, update / render ms, scale and station (`hitches` in the
+  JSON), no longer re-teleports at the first measured frame, and takes `gpuload=<n>` for weak-GPU emulation.
+- tests/browser/gd-dynres-e2e.mjs loads the GPU (not the CPU: the scaler rightly never steps down for a main thread that is
+  over the slot) and passes: Auto stepped 1 → 0.85 and back, Off stayed at 1.
+
 ## Measuring
 
 ```
