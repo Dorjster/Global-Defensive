@@ -202,15 +202,20 @@ gd-perf-stress, 1470×956 at DPR 2, 40 s fight with 10 players, 3 smokes and 2 f
 | | Dust II | Mirage | Inferno | Nuke | Overpass | Ancient | Anubis | Cache |
 |---|---|---|---|---|---|---|---|---|
 | Low, 1.9.1 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 54.1 / 0 | 60 / 54.1 / 0 | 60 / 53.8 / 0 | 60 / 53.5 / 0 | 60 / 53.8 / 0 | 60 / 56.8 / 1 |
-| Low, 1.9.2 | 60 / 56.5 / 0 | 60 / 53.5 / 0 | 60 / 53.8 / 0 ¹ | 60 / 53.8 / 0 | 60 / 53.5 / 0 | 60 / 54.1 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 |
+| Low, 1.9.2 | 60 / 56.5 / 0 | 60 / 56.5 / 0 | 60 / 56.8 / 0 | 60 / 56.5 / 0 | 60 / 56.5 / 0 | 60 / 56.8 / 0 | 60 / 56.5 / 0 | 60 / 56.5 / 0 |
 | Medium, 1.9.1 | 60 / 56.5 / 0 | 60 / 56.5 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 53.8 / 0 | 60 / 53.5 / 0 |
-| Medium, 1.9.2 | 60 / 53.5 / 0 | 60 / 53.8 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 53.5 / 0 | 60 / 56.5 / 0 ² | 60 / 53.5 / 0 ² |
+| Medium, 1.9.2 | 60 / 54.3 / 0 ¹ | 60 / 56.5 / 0 | 60 / 56.5 / 0 ¹ | 60 / 56.5 / 0 ² | 60 / 54.3 / 0 ² | 60 / 53.5 / 0 ² | 60 / 56.5 / 0 ² | 60 / 56.8 / 0 ² |
 
-¹ Re-run. The first run (load average 7.5 from other jobs) had 59.4 fps and 9 frames over 33 ms, one 70 ms frame; no shader was built mid-fight.
-² After a 6-minute cool-down. Straight after 35 minutes of back-to-back runs the fanless laptop dropped to 57.1 (Anubis) and 58.7 (Cache),
-as in 1.9.1's heat-soaked runs.
+The 1.9.2 rows are the final release/1.9.2 tree (all five stages merged), measured in one pass; no shader was built mid-fight on any map.
+Draw calls stay within 1.9.1's (Low Dust II 408, Medium Overpass 604) and the triangles drawn fell about 15 % (Medium Dust II 3.31 M → 2.88 M).
 
-The 1.9.2 row is the state after stage 3 (stages 1–3 merged). The full pass on all stages is done once after stage 5.
+¹ Re-run after a 4-minute cool-down. These two came right after the 8 Low maps: Dust II had 2 frames over 33 ms (max 50 ms), Inferno 59.7 fps.
+² After a 5–6 minute cool-down. Run straight after 30 minutes of back-to-back runs, the fanless laptop heat-soaked: the GPU slowed, the
+resolution scaler stepped down (1.21 → 0.85 / 0.75) and these maps fell to 55.3–58.1 fps. The game's own main-thread time per frame was
+the same as in 1.9.1 in those runs, so this is the laptop's heat, as in 1.9.1's heat-soaked runs, not a 1.9.2 change.
+
+Desktop app, VSync Off (Settings → Video), the 1.9.2 tree in Electron 33, CS2 Dust II, 4 bots, 1920×1080, Maximum FPS Unlimited:
+Low 59.5 → **227 fps**, Medium 59.5 → **98 fps** (VSync On → Off). The cap is lifted.
 
 ### Medium on weak hardware (ITEM 20)
 
@@ -228,6 +233,8 @@ Known limit: the target (Medium at 1080p holding 60 fps with a 1 % low of 45 or 
 | M3 at full speed (CPU ×1, quiet machine) | 60 / 57.2 | 60 / 56.4 | 60 / 56.9 |
 | CPU slowed ×2.5 (close to an i5-8250U / M1) | 59.7 / 41.3 | 59.7 / 37.1 | 56.9 / 21.2 |
 | CPU slowed ×4 | 42.9 / 15.4 | 41.4 / 19.9 | 44.1 / 21.9 |
+| Final 1.9.2 tree, CPU ×1 | 60 / 56.5 | 60 / 56.5 | 60 / 56.4 |
+| Final 1.9.2 tree, CPU ×2.5 | 59.9 / 52.0 | 60 / 56.6 | 59.7 / 39.9 |
 | Low, CPU ×1 | 60 / 53.5 | 60 / 53.5 | 60 / 53.7 |
 
 At ×2.5 the slow frames are 18–20 ms (render 12–14 + update 4–6 ms) at teleports, throws and Inferno's first 1.5 s; about 25 % more
