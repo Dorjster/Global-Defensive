@@ -91,6 +91,68 @@ GD's times come out about 8 ms earlier. That is sampling, not physics: GD sample
 
 - Bots no longer step off a ledge into a spot they can't climb out of (one could get stuck in a pit on Inferno for the whole round).
 
+## P1 Weapons and input
+
+### Q quick switch
+
+- New: Q switches to your last weapon used, as in CS2. You can rebind it in Settings > Keyboard & Mouse.
+- New: mouse wheel up selects the previous weapon. You can also bind "Select next weapon" and a Zeus x27 key (CS2's slot 11). Wheel down stays Jump.
+- After throwing your last grenade, Q takes you to your primary, pistol or knife instead of doing nothing.
+- Quick-switching the AWP or SSG 08 no longer cuts the bolt short: the next shot waits for the full cycle, and you can't scope while a weapon is still being drawn.
+- Pressing Q, a number key or scrolling while dead or spectating no longer switches your hidden weapon.
+
+| Quick switch | 1.9.1 | 1.9.2 |
+|---|---|---|
+| AWP: shot, Q out and back within 60 ms, next shot after | 1327 ms | 1455 ms (its full cycle) |
+| SSG 08: same | 1060 ms | 1250 ms |
+| Switched back long after the shot: the wait | the draw time | the draw time (AWP 1267 ms, SSG 08 1000 ms) |
+
+Draw (deploy) times were already CS2's m_flDeployDuration and are unchanged: AWP 1.27 s, CZ75-Auto 1.83 s, MP9 1.2 s,
+AUG and R8 1.17 s, M4A4 / M4A1-S 1.13 s, C4 1.23 s, Galil AR / M249 / Negev / PP-Bizon 1.1 s, the rest 1.0 s.
+
+### Burst fire and the detachable silencer
+
+- The Glock-18 and FAMAS now have CS2's burst fire: right click to switch, three rounds per click.
+- The USP-S and M4A1-S silencers can be detached and attached again with right click, using CS2's timings. Drawing another weapon before the switch ends cancels it, and the gun is ready again after its normal draw time.
+- Without its silencer a gun has CS2's unsilenced accuracy, recoil, sound, muzzle flash and tracers, and enemies can hear it on the radar.
+- The host checks your gun's mode on every shot, and a dropped gun keeps its silencer or burst setting when someone picks it up.
+
+| Mode (CS2 weapons.vdata) | Normal | Second mode |
+|---|---|---|
+| Glock-18: rounds per click / round gap / next burst | 1 / 150 ms cycle | 3 / 50 ms / 500 ms |
+| Glock-18: spread / fire inaccuracy / recoil magnitude | 0.002 / 0.056 / 18 | 0.015 / 0.045 / 30 ± 5 |
+| FAMAS: rounds per click / round gap / next burst | full auto, 90 ms | 3 / 75 ms / 550 ms |
+| FAMAS: standing inaccuracy / fire inaccuracy | 0.00759 / 0.00605 | 0.00369 / 0.00335 |
+| USP-S: silencer off / on: recoil magnitude, tracers | 29, every shot | 23, none |
+| M4A1-S: silencer off / on: recoil magnitude, tracers | 25 ± 3, every 3rd | 21, none |
+| M4A1-S spray height (full magazine) | 8.51° off | 6.15° on |
+| Silencer switch, time to the mode change | M4A1-S detach 3.27 s, attach 3.43 s | USP-S 3.37 s both ways |
+
+In 1.9.1 the Glock-18 and FAMAS had no burst mode and the USP-S and M4A1-S were always silenced.
+
+### Spray patterns
+
+- Spray patterns now come from CS2's own weapon data. The AK-47 climbs, then pulls right, then left. The M4A4 drifts left, then right, then left, as in CS2.
+- Recoil now recovers all the time, even while you fire, so taps and short bursts stay tighter, as in CS2.
+- The scoped AUG and SG 553, the R8's fan, the Glock-18 and FAMAS bursts and the silencer on or off each have their own CS2 recoil.
+- The MP7 and MP5-SD now share one spray pattern, as in CS2.
+
+Spray height × width of a full magazine, against CS2's measured sprays (csstats.gg):
+
+| Gun | 1.9.1 (error vs CS2) | 1.9.2 (error vs CS2) | CS2 |
+|---|---|---|---|
+| AK-47 | 9.75° × 9.88° (−12 % / +38 %) | 11.40° × 7.20° (+3 % / +1 %) | 11.06° × 7.14° |
+| M4A4 | 7.93° × 7.98° (−12 % / +27 %) | 9.29° × 6.38° (+3 % / +1 %) | 9.06° × 6.29° |
+| M4A1-S (silencer on) | 5.85° × 3.99° (−1 % / −14 %) | 6.15° × 4.72° (+4 % / +2 %) | 5.93° × 4.62° |
+| Galil AR | 7.41° × 7.22° (+1 % / +2 %) | 7.57° × 7.19° (+4 % / +2 %) | 7.31° × 7.06° |
+| FAMAS | 6.37° × 5.13° (−8 % / +5 %) | 7.23° × 4.97° (+4 % / +2 %) | 6.96° × 4.89° |
+
+Worst error: 38 % in 1.9.1 (the AK-47's width), 3.9 % in 1.9.2.
+
+### Not in this stage
+
+- Weapon inspect (StatTrak™ counter and name tag on the gun, E / G ending an inspect) is built but not merged yet: its full test run had not finished when it was reviewed.
+
 ## Extras
 
 ### Settings → Video → Colour
