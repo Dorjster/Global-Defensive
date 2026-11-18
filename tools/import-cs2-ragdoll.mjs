@@ -11,7 +11,10 @@
 //                bone's own frame in Hammer units; m_flLinearDamping, m_flAngularDamping, m_flInertiaScale;
 //   m_joints[] — m_nBody1 → m_nBody2, m_nType (3: a hinge — the knees; 4: a cone joint — swing limit and twist
 //                limits), m_Frame1 / m_Frame2 (the joint's frame in each body: position, 1, quaternion x y z w),
-//                m_SwingLimit.m_flMax, m_TwistLimit.m_flMin / m_flMax (radians), m_flFriction, m_bEnableCollision.
+//                m_SwingLimit.m_flMax, m_TwistLimit.m_flMin / m_flMax (radians), m_flFriction, m_bEnableCollision;
+//   m_surfacePropertyHashes — the bodies' surface property (1.9.2 ITEM 18: looked up by its m_nameHash in CS2's
+//                surfaceproperties/surfaceproperties.vsurf_c — "playerflesh" on both agents: friction 0.8, elasticity
+//                0.25, density 900 — and kept as `surface`; dist/gd-ragdoll.js scales its friction by ragdoll_friction_scale).
 // The output keeps those numbers as they are (units: Hammer units, the bone's frame — the same frames as the agent's
 // skeleton in user-assets/agents: checked, the hip joint's frame sits where leg_upper_l is in pelvis's frame to 0.06 HU).
 //   node tools/import-cs2-ragdoll.mjs [--cs2 <dir>] [--out <dir>]
@@ -33,7 +36,7 @@ for (const [what, p] of [['CS2 install (pak01_dir.vpk)', VPK], ['Source2Viewer-C
 const MODELS = { ct: 'agents/models/ctm_sas/ctm_sas.vmdl_c', t: 'agents/models/tm_phoenix/tm_phoenix.vmdl_c' };
 
 // One model's ragdoll, from its PHYS block (Source2Viewer-CLI's text dump).
-export function ragdollOf(dump, from) {
+export function ragdollOf(dump, from, surfaces = null) {
   const at = dump.indexOf('--- Data for block "PHYS"'); if (at < 0) throw Error(from + ': no PHYS block');
   const k = parseKV3(dump.slice(at)), B = k.m_boneNames; if (!Array.isArray(B) || !Array.isArray(k.m_parts) || B.length !== k.m_parts.length) throw Error(from + ': bones and parts differ');
   const r = v => Math.round(v * 1e5) / 1e5;
@@ -45,18 +48,28 @@ export function ragdollOf(dump, from) {
   const joints = k.m_joints.map(j => ({ type: j.m_nType === 3 ? 'hinge' : j.m_nType === 4 ? 'cone' : 'type' + j.m_nType, a: j.m_nBody1, b: j.m_nBody2, f1: frame(j.m_Frame1), f2: frame(j.m_Frame2),
     swing: j.m_bEnableSwingLimit ? r(j.m_SwingLimit.m_flMax) : null, twist: j.m_bEnableTwistLimit ? [r(j.m_TwistLimit.m_flMin), r(j.m_TwistLimit.m_flMax)] : null, fric: r(j.m_flFriction), collide: !!j.m_bEnableCollision }));
   for (const j of joints) if (!/^(hinge|cone)$/.test(j.type)) throw Error(from + ': joint type not known (' + j.type + ')');
-  return { from: 'CS2: ' + from.replace(/_c$/, '') + ' (PHYS block)', units: 'hu', bodies, joints };
+  const hash = Array.isArray(k.m_surfacePropertyHashes) ? k.m_surfacePropertyHashes[0] : null, surface = surfaces && hash != null ? surfaceOf(surfaces, hash) : null;
+  return { from: 'CS2: ' + from.replace(/_c$/, '') + ' (PHYS block)', units: 'hu', bodies, joints, ...(surface ? { surface } : {}) };
 }
+// CS2's surface property list (surfaceproperties.vsurf_c, its DATA block as text) → the entry with m_nameHash = hash:
+// { name, friction, elasticity, density }, a field the entry lacks taken from its base (m_baseNameHash), else "default".
+export function surfacesOf(dump) { const at = dump.indexOf('--- Data for block "DATA"'); const k = parseKV3(at >= 0 ? dump.slice(at) : dump); return Array.isArray(k.SurfacePropertiesList) ? k.SurfacePropertiesList : []; }
+export function surfaceOf(list, hash) {
+  const by = new Map(list.map(e => [e.m_nameHash, e])), e = by.get(hash); if (!e) return null; const out = { name: e.surfacePropertyName };
+  for (const f of ['friction', 'elasticity', 'density']) { let x = e, n = 0; while (x && !(Number.isFinite(x.physics?.[f])) && n++ < 8) x = by.get(x.m_baseNameHash) || (x.surfacePropertyName !== 'default' ? list.find(d => d.surfacePropertyName === 'default') : null); if (Number.isFinite(x?.physics?.[f])) out[f] = x.physics[f]; }
+  return out; }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'gd-ragdoll-'));
   try {
-    const out = { version: 1, sides: {} };
+    const out = { version: 1, sides: {} }, SURF = 'surfaceproperties/surfaceproperties.vsurf_c'; let surfaces = null;
+    try { execFileSync(S2V, ['-i', VPK, '-f', SURF, '-o', tmp], { stdio: ['ignore', 'ignore', 'inherit'] }); surfaces = surfacesOf(execFileSync(S2V, ['-i', path.join(tmp, SURF), '-b', 'DATA'], { encoding: 'utf8', maxBuffer: 64 << 20 })); }
+    catch (e) { console.warn('No surface properties (' + e.message + '): the ragdolls keep GD\'s friction'); }
     for (const [side, file] of Object.entries(MODELS)) {
       execFileSync(S2V, ['-i', VPK, '-f', file, '-o', tmp], { stdio: ['ignore', 'ignore', 'inherit'], maxBuffer: 64 << 20 });
       const local = path.join(tmp, file); if (!existsSync(local)) throw Error('Not in this CS2 install: ' + file);
       const dump = execFileSync(S2V, ['-i', local, '-b', 'PHYS'], { encoding: 'utf8', maxBuffer: 64 << 20 });
-      out.sides[side] = ragdollOf(dump, file); console.log(`${side}: ${file} — ${out.sides[side].bodies.length} bodies, ${out.sides[side].joints.length} joints`);
+      out.sides[side] = ragdollOf(dump, file, surfaces); console.log(`${side}: ${file} — ${out.sides[side].bodies.length} bodies, ${out.sides[side].joints.length} joints, surface ${out.sides[side].surface?.name ?? '?'} (friction ${out.sides[side].surface?.friction ?? '?'})`);
     }
     mkdirSync(OUT, { recursive: true }); const dst = path.join(OUT, 'cs2-ragdoll.json');
     if (existsSync(dst)) { const bak = `${dst}.bak-${new Date().toISOString().replace(/\D/g, '').slice(0, 12)}`; renameSync(dst, bak); console.log('Backed up the old file to ' + bak); }

@@ -72,6 +72,9 @@ const depthOf = (sim, world) => { const P = new Float64Array(4), C = new Float64
 // ── the PHYS reader ──
 { const { parseKV3 } = await import('../tools/cs2-ragdoll/kv3.mjs'); const k = parseKV3('<!-- kv3 encoding:text:version{e21c7f3c} format:generic:version{7412167c} -->\n{\n\tm_a = [ 1.5, -2, 3e-2 ]\n\tm_b = { m_c = "x\\"y" m_d = true m_e = null }\n\tm_f = resource:"a/b.vmat"\n}');
   check('the KV3 reader (tools/cs2-ragdoll/kv3.mjs): header skipped, arrays, objects, strings, booleans, null, typed values', JSON.stringify(k) === JSON.stringify({ m_a: [1.5, -2, .03], m_b: { m_c: 'x"y', m_d: true, m_e: null }, m_f: 'a/b.vmat' }), JSON.stringify(k)); }
+// (1.9.2) the importer's surface lookup: a made-up list (no Valve text) — an entry found by its name hash, a field it lacks from its base
+{ const { surfacesOf, surfaceOf } = await import('../tools/import-cs2-ragdoll.mjs'); const L = surfacesOf('--- Data for block "DATA" ---\n{\n\tSurfacePropertiesList = [\n\t\t{ surfacePropertyName = "default" physics = { density = 2000.0 elasticity = 0.25 friction = 0.8 } m_nameHash = 1 m_baseNameHash = 0 },\n\t\t{ surfacePropertyName = "skin" physics = { density = 900.0 friction = 0.7 } m_nameHash = 7 m_baseNameHash = 1 },\n\t]\n}');
+  const sf = surfaceOf(L, 7); check('(1.9.2) the importer reads the ragdoll\'s surface property by its hash (friction, density; elasticity from its base) — kept as `surface`', JSON.stringify(sf) === JSON.stringify({ name: 'skin', friction: .7, elasticity: .25, density: 900 }) && surfaceOf(L, 99) === null, JSON.stringify(sf)); }
 
 // ── the soldier on flat ground ──
 WORLD = R.FLAT;
@@ -89,11 +92,12 @@ for (const [dx, dz] of [[1, 0], [-1, 0], [0, -1]]) { const s = soldier(0, 0, 0, 
   check(`soldier pushed along (${dx}, ${dz}): it falls that way`, m > .3, m.toFixed(2)); s.dispose(); }
 { const s = soldier(0, 0, 0, 0), c0 = centre(s); die(s, 'S', { at: T, by: 'X', wid: 'he', nades: [{ kind: 'he', phase: 'boom', x: -3, y: .5, z: 0, firedAt: T }] }); run(s, 3); const c = centre(s); check('an HE blast at its left: thrown to the right (away from the blast)', c.x - c0.x > .5, (c.x - c0.x).toFixed(2)); s.dispose(); }
 { const s = soldier(0, 0, 0, 0), c0 = centre(s); die(s, 'S', { at: T, wid: 'molotov' }, 8, 0); run(s, 3); const c = centre(s); check('a running death (8 u/s along x, fire: no push): the body keeps its momentum', c.x - c0.x > .8, (c.x - c0.x).toFixed(2)); s.dispose(); }
-{ const s = soldier(0, 0, 0, 0), h = headOf(s), p0 = h.getWorldPosition(new THREE.Vector3()), c0 = centre(s); die(s, 'S', { at: T, wid: 'ak', head: true, rg: [0, 10.2, -1, 0, 0, 1], z: 'head' }); run(s, .1); const p1 = h.getWorldPosition(new THREE.Vector3()), c1 = centre(s);
-  check('a headshot: the head snaps back first (after 0.1 s it has moved more than the body, along the bullet)', p1.z - p0.z > 1.5 * Math.max(.01, c1.z - c0.z) && p1.z - p0.z > .05, [(p1.z - p0.z).toFixed(3), (c1.z - c0.z).toFixed(3)]); s.dispose(); }
+{ const s = soldier(0, 0, 0, 0), h = headOf(s), p0 = h.getWorldPosition(new THREE.Vector3()), c0 = centre(s); die(s, 'S', { at: T, wid: 'ak', head: true, rg: [0, 10.2, -1, 0, 0, 1], z: 'head' }); run(s, 2 / 60); const p1 = h.getWorldPosition(new THREE.Vector3()), c1 = centre(s);
+  check('a headshot: the head snaps back first (two frames in, it has moved more than the body, along the bullet — 1.9.2: CS2\'s push, ten times the old one, has the whole body moving by 0.1 s)', p1.z - p0.z > 1.5 * Math.max(.01, c1.z - c0.z) && p1.z - p0.z > .05, [(p1.z - p0.z).toFixed(3), (c1.z - c0.z).toFixed(3)]); s.dispose(); }
 // (2d) HEAD_KICK: the same hit at the head's place, scored a headshot, kicks the head HEAD_KICK × harder than one scored chest (both push the head body)
-{ const kick = z => { const s = soldier(0, 0, 0, 0), h = headOf(s), p0 = h.getWorldPosition(new THREE.Vector3()); die(s, 'S', { at: T, wid: 'ak', head: z === 'head', rg: [0, 10.2, -1, 0, 0, 1], z }); run(s, .1); const m = h.getWorldPosition(new THREE.Vector3()).z - p0.z; s.dispose(); return m; };
-  const hs = kick('head'), ch = kick('chest'); check(`a headshot kill kicks the head harder (HEAD_KICK ${R.HEAD_KICK}): after 0.1 s it has moved further than the same hit scored chest`, R.HEAD_KICK > 1 && hs > ch * 1.2 && ch > 0, [hs.toFixed(3), ch.toFixed(3)]); }
+{ const kick = z => { const s = soldier(0, 0, 0, 0), h = headOf(s), p0 = h.getWorldPosition(new THREE.Vector3()); die(s, 'S', { at: T, wid: 'ak', head: z === 'head', rg: [0, 10.2, -1, 0, 0, 1], z }); run(s, 2 / 60); const m = h.getWorldPosition(new THREE.Vector3()).z - p0.z; s.dispose(); return m; };
+  const hs = kick('head'), ch = kick('chest'), ak = R.killImpulse({ id: 'ak' }, true) / R.killImpulse({ id: 'ak' }, false);
+  check(`a headshot kill kicks the head harder (CS2's phys_headshotscale ${R.PHYS_HEADSHOTSCALE}: the impulse × ${ak.toFixed(2)}): two frames in it has moved further than the same hit scored chest`, Math.abs(ak - 1.3) < 1e-9 && R.HEAD_KICK === 1.3 && hs > ch * 1.15 && ch > 0, [hs.toFixed(3), ch.toFixed(3)]); }
 // the same record → the same fall
 { const a = soldier(0, 0, 0, .3), b = soldier(0, 0, 0, .3), dn = { at: T, wid: 'deagle', rg: [0, 7.9, -1, .6, 0, .8], z: 'chest' }; die(a, 'S', dn); die(b, 'S', dn); for (let i = 0; i < 180; i++) { T += 1000 / 60; a.update(1 / 60, { dead: true }); b.update(1 / 60, { dead: true }); }
   const pa = parts(a).map(o => o.getWorldPosition(new THREE.Vector3())), pb = parts(b).map(o => o.getWorldPosition(new THREE.Vector3())); const d = Math.max(...pa.map((v, i) => v.distanceTo(pb[i])));
@@ -112,12 +116,13 @@ QUAL = 'High';
   let sink = 0; const bad = () => { for (let i = 0; i < 2000; i++) { const a = [1, 2, 3].map(x => x * 2); sink = (sink + a[1] + ('Foe' + i).toLowerCase().length) % 7; } };
   bad(); const db = allocOf(bad); check('the allocation check sees allocation (a frame making a 3-number array and a string, 2000 frames: > 100 KB)', db > 100000, db + ' bytes');
   // a soldier's ragdoll while it falls: 144 Hz frames on the host's clock (each frame 1/144 s: it really steps), its gun held()
-  // hidden every frame; six deaths, each measured over its first 1.4 s
+  // hidden every frame; nine deaths, each measured over its first 1.4 s (1.9.2: nine, not six — the stronger CS2 push takes the
+  // solver down paths V8 first meets a death or two later, a one-off re-optimisation, as the CS2 check below takes eight falls)
   const s = soldier(0, 0, 0, 0); let worst = Infinity, stepped = 0, det = '';
-  for (let r = 0; r < 6; r++) { GAME = null; s.update(1 / 60, { dead: false }); die(s, 'S', { at: T, wid: 'ak', rg: [0, 7.9, -1, Math.sin(r), 0, Math.cos(r)] }); const st0 = s.ragdoll.sim.steps;
+  for (let r = 0; r < 9; r++) { GAME = null; s.update(1 / 60, { dead: false }); die(s, 'S', { at: T, wid: 'ak', rg: [0, 7.9, -1, Math.sin(r), 0, Math.cos(r)] }); const st0 = s.ragdoll.sim.steps;
     const loop = () => { for (let i = 0; i < 200; i++) { T += 1000 / 144; s.update(DT144, DEAD); } }, base = () => { for (let i = 0; i < 200; i++) { T += 1000 / 144; hostNowFn(); } };
     base(); const b0 = allocOf(base), raw = allocOf(loop), dh = raw - b0; if (r) det = `${raw} bytes measured, the test's own clock alone ${b0}`; stepped = s.ragdoll.sim.steps - st0;   // (less the test's own clock: its number written and read each frame)
-    if (r) worst = Math.min(worst, dh); }   // (the first death warms the code; the least of five: the steady cost a frame — a one-off recompile of the JIT is not a frame's)
+    if (r) worst = Math.min(worst, dh); }   // (the first death warms the code; the least of eight: the steady cost a frame — a one-off recompile of the JIT is not a frame's)
   check(`an active ragdoll (stepped and posed every frame, 200 frames, ${stepped} steps) allocates nothing (< 2 KB over the test's own clock, measured with no collection in between)`, worst < 2048 && stepped > 60, det);
   for (let i = 0; i < 400; i++) { T += 1000 / 144; s.update(1 / 144, { dead: true }); } const asleep = s.ragdoll.sim.asleep; let da = 0, da0 = 0, dl = Infinity;
   for (let r = 0; r < 3; r++) { const c = allocOf(() => { for (let i = 0; i < 2000; i++) T += 1000 / 144; }), a = allocOf(() => { for (let i = 0; i < 2000; i++) { T += 1000 / 144; s.update(DT144, DEAD); } }); if (a - c < dl) { dl = a - c; da = a; da0 = c; } }   // (the least of three pairs: the heap counter's own noise is ~10 KB)
@@ -167,10 +172,12 @@ WORLD = R.FLAT;
   check('(r2) past the cap with all ten still falling (0.2 s in): none is frozen mid-fall — the new death falls the old way', frozen === 0 && oldWay, `frozen ${frozen}, new one ragdolled ${!oldWay}`);
   check('(r2) …once they settle, a new death puts the slowest settling one to sleep (it was only trembling: < 4 × SLEEP_V) and gets its ragdoll', !settling.length || (x.ragdoll.active && slept.length === 1 && sp[0] < R.SLEEP_V * 4), `settling ${settling.length}, slept ${slept.length} at ${sp.map(v => v.toFixed(2))} u/s, new active ${x.ragdoll.active}`);
   [...many, x].forEach(s => { s.update(1 / 60, { dead: false }); s.dispose(); }); }
-{ // (r2) the same record on a Low and a High computer: the same fall (one solver; Low only sleeps sooner)
-  const lie = q => { QUAL = q; const s = soldier(0, 0, 0, .7); die(s, 'S', { at: T, wid: 'deagle', rg: [0, 7.9, -1, .6, 0, .8], z: 'chest' }); for (let f = 0; f < 600 && R.activeRagdolls(); f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); } const p = parts(s).map(o => o.getWorldPosition(new THREE.Vector3())); s.update(1 / 60, { dead: false }); s.dispose(); return p; };
-  const hi = lie('High'), lo = lie('Low'); QUAL = 'High'; const d = Math.max(...hi.map((v, i) => v.distanceTo(lo[i])));
-  check('(r2) a Low preset computer draws the same death as a High one (the same substeps; it was up to 17 HU apart)', d < .05, d.toFixed(4) + ' u apart'); }
+{ // (1.9.2 ITEM 18) the same record on a Low and a High computer: Low's solver is cheaper (SUB_LOW substeps a step — the
+  // owner's "cheaper solver iterations on Low"), the body still lies on the floor and comes to rest, near where High's lies
+  const lie = q => { QUAL = q; const s = soldier(0, 0, 0, .7); die(s, 'S', { at: T, wid: 'deagle', rg: [0, 7.9, -1, .6, 0, .8], z: 'chest' }); const sim = s.ragdoll.sim, sub = sim.sub; for (let f = 0; f < 600 && R.activeRagdolls(); f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); }
+    const p = parts(s).map(o => o.getWorldPosition(new THREE.Vector3())), r = { p, sub, work: sim.steps * sub, low: lowest(s), asleep: sim.asleep && !sim.forced }; s.update(1 / 60, { dead: false }); s.dispose(); return r; };
+  const hi = lie('High'), lo = lie('Low'); QUAL = 'High'; const d = Math.max(...hi.p.map((v, i) => v.distanceTo(lo.p[i])));
+  check(`(1.9.2) a Low preset computer solves with ${R.SUB_LOW} substeps a step (High ${R.SUB}): ${lo.work} substeps for the death against High's ${hi.work}; it still lies on the floor, at rest, ${d.toFixed(2)} u from High's pose`, lo.sub === R.SUB_LOW && hi.sub === R.SUB && R.SUB_LOW < R.SUB && lo.work < hi.work * .75 && lo.low > -.15 && lo.asleep && hi.asleep && d < 3, JSON.stringify({ low: lo.low.toFixed(3), d: d.toFixed(3) })); }
 { // (r2) a death in a jump keeps its vertical speed
   const rise = vy => { const s = soldier(0, 0, 0, 0); GAME = { combat: { down: { s: { at: T, wid: 'molotov' } }, nades: [] } }; s.update(1 / 60, { dead: true, vy }); const c0 = centre(s).y; for (let f = 0; f < 9; f++) { T += 1000 / 60; s.update(1 / 60, { dead: true }); } const c = centre(s).y - c0; s.update(1 / 60, { dead: false }); s.dispose(); return c; };
   const up = rise(25), still = rise(0); check('(r2) died in a jump (25 u/s up, fire: no push): the body still rises at first — its vertical momentum kept (it was dropped)', up > .5 && up - still > 1.5, [up.toFixed(2), still.toFixed(2)]); }
@@ -208,6 +215,86 @@ WORLD = R.FLAT;
     check('(r2) the dead player\'s group moves 32 u after the death: the body (its eight parts) stays where it lies in the world', d < 1e-6, d); hold.position.x -= 30; hold.position.z += 12; hold.updateMatrixWorld(true); }
   GAME = null; a.update(1 / 60, { dead: false }); b.update(1 / 60, { dead: false }); a.dispose(); b.dispose(); }
 
+// ── 1.9.2 ITEM 18: CS2's numbers ──
+{ const WD = await import('../dist/weapons-data.js'), DK = await import('../dist/gd-drop-knock.js'), { NADES } = await import('../dist/arena-nades.js'), HU = 2.54 / 16.5;
+  // each gun's CS2 ammo type (weapons.vdata m_nPrimaryAmmoType, read 2026-11 from the owner's install) and its impulse (ammo_*_impulse, convars.txt)
+  const CS2_AMMO = { pistol: '9MM', usps: '357SIG_SMALL', p2000: '357SIG', p250: '357SIG_P250', cz75: '357SIG_MIN', fiveseven: '57MM', tec9: '9MM', elite: '9MM', deagle: '50AE', revolver: '50AE', mac10: '45ACP', ump45: '45ACP', mp9: '9MM', mp7: '9MM', smg: '9MM', bizon: '9MM', p90: '57MM',
+    shotgun: 'BUCKSHOT', xm1014: 'BUCKSHOT', mag7: 'BUCKSHOT', sawedoff: 'BUCKSHOT', galil: '556MM', famas: '556MM', m4: '556MM', m4s: '556MM_SMALL', sg553: '556MM', aug: '762MM', ak: '762MM', ssg08: '762MM', scar20: '762MM', g3sg1: '762MM', sniper: '338MAG', lmg: '556MM_BOX', negev: '556MM_BOX' };
+  const IMP = { '9MM': 2000, '357SIG': 2000, '45ACP': 2100, '57MM': 2000, '50AE': 2400, '556MM': 2400, '556MM_BOX': 2400, '762MM': 2400, '338MAG': 2800, BUCKSHOT: 600 }, base = t => t.replace(/_(SMALL|MIN|P250)$/, '');
+  const guns = WD.WEAPONS.filter(w => WD.isFirearm(w) && w.kind !== 'taser'), bad = guns.filter(w => WD.ammoImpulse(w) !== IMP[base(CS2_AMMO[w.id] || '?')]).map(w => w.id);
+  check(`(1.9.2) every gun's bullet impulse is its CS2 ammo's (${guns.length} guns: weapons.vdata's ammo type → ammo_*_impulse; the USP-S .357 SIG 2000, not .45's 2100)`, guns.length >= 34 && !bad.length && WD.ammoImpulse(WD.weaponById('usps')) === 2000 && DK.AMMO_J.usps === 2000, bad.join(' ') || 'all match');
+  const J = (id, h) => R.killImpulse(WD.weaponById(id), h) / HU;
+  check('(1.9.2) a kill\'s push: the ammo impulse × phys_pushscale 1 × phys_playerscale 10 (× phys_headshotscale 1.3 on a headshot) — AK 24000, AK headshot 31200, AWP 28000, Nova 9 pellets 54000, Glock 20000, knife 40 × 300, Zeus none (kg·HU/s)',
+    Math.abs(J('ak') - 24000) < 1e-6 && Math.abs(J('ak', true) - 31200) < 1e-6 && Math.abs(J('sniper') - 28000) < 1e-6 && Math.abs(J('shotgun') - 54000) < 1e-6 && Math.abs(J('pistol') - 20000) < 1e-6 && Math.abs(J('knife') - 12000) < 1e-6 && J('zeus') === 0,
+    ['ak', 'sniper', 'shotgun', 'pistol', 'knife', 'zeus'].map(id => id + ' ' + J(id).toFixed(0)).join(', '));
+  check('(1.9.2) the blast numbers are those of the items and props (min(damage × 300, 30000)) and the HE\'s (99 at 350 HU, σ = R / 3, GAME-RULES 6.9)', R.BLAST_J_PER_DMG === DK.BLAST_J_PER_DMG && R.BLAST_J_MAX === DK.BLAST_J_MAX && R.HE_DMG === NADES.he.dmg && Math.abs(R.HE_R - NADES.he.radius) < 1e-9 && Math.abs(R.heDmgAt(0) - 99) < 1e-9 && R.heDmgAt(351) === 0 && Math.abs(R.heDmgAt(350 / 3) - 99 * Math.exp(-.5)) < 1e-9 && R.blastJ(99) === 29700 && R.blastJ(500) === 30000);
+  check('(1.9.2) contact friction: CS2\'s "playerflesh" 0.8 × ragdoll_friction_scale 0.6 = 0.48 (the import\'s surface when it carries one)', Math.abs(R.FRICTION - .48) < 1e-12 && R.RAGDOLL_FRICTION_SCALE === .6, R.FRICTION); }
+// the masses: CS2's 272 kg on the soldier (and our CS2-skeleton fallback), as the push is CS2's
+{ const s = soldier(0, 0, 0, 0); const m = s.ragdoll.sim.mass, fb = Object.values(R.FALLBACK_CS2.bones).reduce((a, b) => a + b[0], 0); s.dispose();
+  check('(1.9.2) the body weighs what CS2\'s agents weigh (272 kg: their PHYS masses — the soldier\'s parts summed from them, our CS2-skeleton fallback bone by bone)', m === 272 && fb === 272, `soldier ${m}, fallback ${fb}`); }
+// a heavier gun throws the body further; a shotgun's pellets furthest
+{ const push = wid => { const s = soldier(0, 0, 0, 0), c0 = centre(s); die(s, 'S', { at: T, wid, rg: [0, 7.9, -1, 0, 0, 1], z: 'chest' }); run(s, 1.2); const d = centre(s).z - c0.z; s.update(1 / 60, { dead: false }); s.dispose(); return d; };
+  const g = push('pistol'), a = push('sniper'), n = push('shotgun'); check('(1.9.2) after 1.2 s an AWP kill has thrown the body further than a Glock kill, a Nova\'s nine pellets further still', a > g && n > a && g > .3, [g, a, n].map(v => v.toFixed(2)).join(' < ')); }
+// no rest before CS2's ragdoll_prop_sleepdisabletime; "basically stationary" for ragdoll_prop_sleepaftertime (Low sooner)
+{ const T0 = { mass: 20, invI: [1, 1, 1], samples: [[0, 0, 0, .5]], linDamp: 0, angDamp: 2 }; const sim = R.createSim({ bodies: [T0], joints: [] }); sim.X.set([0, .5, 0]); sim.Q.set([0, 0, 0, 1]);
+  let first = -1; for (let i = 0; i < 200 && first < 0; i++) { sim.step(R.FLAT); if (sim.asleep) first = sim.steps * R.STEP; }
+  check(`(1.9.2) a body already at rest is not put to sleep before ${R.SLEEP_MIN_S} s (CS2's ragdoll_prop_sleepdisabletime), then at once`, first >= R.SLEEP_MIN_S - 1e-9 && first < R.SLEEP_MIN_S + .05, first);
+  check('(1.9.2) a trembling body sleeps after CS2\'s ragdoll_prop_sleepaftertime 4 s of slow (Low presets 1.5 s); the time limit stays 8 s', R.SETTLE_SLOW_S === 4 && R.SETTLE_SLOW_S_LOW === 1.5 && R.MAX_S === 8); }
+// CS2's ragdoll limit: at most 20 shown; past it the oldest at least 10 s old is hidden
+{ QUAL = 'High'; const all = []; let downs = {}; GAME = { combat: { down: downs, nades: [] } };
+  for (let i = 0; i < 22; i++) { const s = soldier((i % 11) * 30, 0, ((i / 11) | 0) * 30, 0, 'L' + i); downs['l' + i] = { at: T, wid: 'molotov' }; s.update(1 / 60, { dead: true }); all.push(s);   // (fire: no push — they lie still sooner, so 22 are down within 10 s)
+    if (i % 8 === 7) for (let f = 0; f < 400 && R.activeRagdolls(); f++) { T += 1000 / 60; R.ragdollFrame(); for (const x of all) x.update(1 / 60, { dead: true }); } T += 50; }
+  for (let f = 0; f < 400 && R.activeRagdolls(); f++) { T += 1000 / 60; R.ragdollFrame(); for (const x of all) x.update(1 / 60, { dead: true }); }
+  const ragged = all.filter(s => s.ragdoll.active).length, young = R.shownRagdolls(), took = T - Math.min(...Object.values(downs).map(d => d.at)); T += 10000; R.ragdollFrame(); for (const x of all) x.update(1 / 60, { dead: true });
+  const shown = R.shownRagdolls(), hid = all.map((s, i) => s.ragdoll.hidden ? i : -1).filter(i => i >= 0), vis = all.filter(s => !s.g.visible).length;
+  check(`(1.9.2) CS2's cl_ragdoll_limit (${R.RAGDOLL_LIMIT}): 22 bodies down, all shown while younger than ragdoll_lru_min_age (${R.LRU_MIN_AGE_S} s); then the two oldest hidden (not drawn), 20 shown`, ragged === 22 && young === 22 && shown === 20 && hid.join() === '0,1' && vis === 2, JSON.stringify({ ragged, young, shown, hid, vis, took }));
+  all[0].update(1 / 60, { dead: false }); delete downs.l0; all[0].update(1 / 60, { dead: false });
+  check('(1.9.2) …a hidden body\'s owner back alive: it stands, drawn, out of the count', !all[0].ragdoll.active && !all[0].ragdoll.hidden && all[0].g.visible && R.shownRagdolls() === 20, R.shownRagdolls());
+  GAME = { combat: { down: {}, nades: [] } }; for (const x of all) { x.update(1 / 60, { dead: false }); x.dispose(); } }
+// blasts push bodies already down: an HE beside a sleeping body wakes it and throws it away; out of reach, nothing; a body
+// killed by that very HE is pushed once (its kill push), not twice; the C4's wave pushes when it reaches the body
+{ const lying = (name, x = 0) => { const s = soldier(x, 0, 0, 0, name); GAME = { combat: { down: { [name.toLowerCase()]: { at: T, wid: 'ak', rg: [x, 7.9, -1, 0, 0, 1], z: 'chest' } }, nades: [], d: { round: {} } } }; s.update(1 / 60, { dead: true });
+    for (let f = 0; f < 600 && !s.ragdoll.sim.asleep; f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); } T += 2000; return s; };
+  const frames = (s, n) => { for (let f = 0; f < n; f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); } };
+  const a = lying('BA'), ca = centre(a), at = a.ragdoll.sim; GAME.combat.nades = [{ id: 'he1', kind: 'he', phase: 'boom', x: ca.x - 3, y: 0, z: ca.z, firedAt: T + 5 }]; frames(a, 1); const woke = !at.asleep; frames(a, 400); const ca2 = centre(a);
+  check('(1.9.2) an HE going off 3 u beside a body that lies asleep wakes it and throws it away from the blast; it comes to rest again', woke && ca2.x - ca.x > .5 && at.asleep && !at.forced, `moved ${(ca2.x - ca.x).toFixed(2)} u, woke ${woke}`);
+  GAME.combat.nades.push({ id: 'he2', kind: 'he', phase: 'boom', x: ca2.x - 60, y: 0, z: ca2.z, firedAt: T + 5 }); frames(a, 2); const far = at.asleep;
+  GAME.combat.nades.push({ id: 'he3', kind: 'he', phase: 'boom', x: ca2.x - 3, y: 0, z: ca2.z, firedAt: T - 5000 }); frames(a, 2);
+  check('(1.9.2) …an HE 60 u (390 HU) away — beyond its 350 HU — leaves it lying; so does an old blast record seen late (5 s ago)', far && at.asleep);
+  GAME = null; a.update(1 / 60, { dead: false }); a.dispose();
+  // killed by the HE itself: one push (applyKill), the frame's blast scan skips it (it died at the blast, not before)
+  const twice = withScan => { const s = soldier(0, 0, 0, 0, 'BH'), c0 = centre(s), g = { id: 'he9' + withScan, kind: 'he', phase: 'boom', x: -3, y: .5, z: 0, firedAt: T }; GAME = { combat: { down: { bh: { at: T, by: 'X', wid: 'he' } }, nades: [g], d: { round: {} } } };
+    s.update(1 / 60, { dead: true }); for (let f = 0; f < 120; f++) { T += 1000 / 60; if (withScan) R.ragdollFrame(); s.update(1 / 60, { dead: true }); } const d = centre(s).x - c0.x; GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); return d; };
+  const once = twice(0), scanned = twice(1); check('(1.9.2) a body killed by an HE is pushed by it once — the frame\'s blast scan does not push it again', Math.abs(once - scanned) < 1e-6 && once > .5, [once.toFixed(3), scanned.toFixed(3)]);
+  // the C4's wave: a body 80 u (520 HU) from the bomb is pushed when the front reaches it (arriveAt), not before
+  const b = lying('BC'), cb = centre(b), bs = b.ragdoll.sim, boomAt = T + 10, arr = boomAt + (80 / (2.54 / 16.5) - 225) / 2100 * 1000; GAME.combat.d = { round: { boom: { x: cb.x - 80, y: 0, z: cb.z, at: boomAt, D: 700 } } };
+  frames(b, 1); const c1 = centre(b), early = Math.abs(c1.x - cb.x) < 1e-9; while (T < arr - 20) frames(b, 1); const c2 = centre(b), stillEarly = Math.abs(c2.x - cb.x) < 1e-9; frames(b, 300); const c3 = centre(b);
+  check(`(1.9.2) the C4 (dust2's 700) going off 520 HU from a body lying asleep: woken, not moved until its wave arrives (${(arr - boomAt).toFixed(0)} ms), then thrown away from the bomb`, early && stillEarly && c3.x - cb.x > .3 && !bs.forced, `${(c3.x - cb.x).toFixed(2)} u`);
+  GAME = null; b.update(1 / 60, { dead: false }); b.dispose();
+  // (review) two HEs going off together beside a sleeping body: both push it (the second used to overwrite the first's
+  // pending push), and the order the two records come in changes nothing
+  { const two = (order, both = true) => { const s = lying('B2'), c = centre(s); const g1 = { id: 'h2a' + order + both, kind: 'he', phase: 'boom', x: c.x - 3, y: 0, z: c.z, firedAt: T + 5 }, g2 = { id: 'h2b' + order + both, kind: 'he', phase: 'boom', x: c.x - 3, y: 0, z: c.z + 1, firedAt: T + 8 };
+      GAME.combat.nades = both ? (order ? [g2, g1] : [g1, g2]) : [g1]; frames(s, 400); const d = centre(s).x - c.x; GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); return d; };
+    const one = two(0, false), ab = two(0), ba = two(1);
+    check('(review) two HEs going off together beside a sleeping body: both push it (further than one), whichever record comes first', ab > one + .3 && Math.abs(ab - ba) < 1e-9, [one, ab, ba].map(v => v.toFixed(3)).join(' · ')); }
+  // (review) the C4 goes off while a body is still settling and its wave reaches it only after the body has come to rest:
+  // it is still pushed (it used to fall asleep and drop the push it was waiting for)
+  { const s = soldier(0, 0, 0, 0, 'BW'), d0 = T; GAME = { combat: { down: { bw: { at: T, wid: 'molotov' } }, nades: [], d: { round: {} } } }; s.update(1 / 60, { dead: true });
+    const fr = n => { for (let f = 0; f < n; f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); } }; const sm = s.ragdoll.sim; while (T < d0 + 6000 && !(sm.steps * R.STEP >= R.SLEEP_MIN_S - .2 && sm.still >= .1)) fr(1); const awake = !sm.asleep, c = centre(s);   // (calm, just short of sleeping)
+    const dHU = 1800, boomAt = T, arr = boomAt + (dHU - 225) / 2100 * 1000; GAME.combat.d.round.boom = { x: c.x - dHU * 2.54 / 16.5, y: 0, z: c.z, at: boomAt, D: 700 };
+    while (T < arr - 30) fr(1); const slept = sm.asleep || Math.hypot(centre(s).x - c.x) < .05, c1 = centre(s); fr(400); const moved = centre(s).x - c1.x;
+    check('(review) the C4\'s wave reaching a body after it came to rest (the bomb went off while it settled) still throws it', awake && slept && moved > .3 && sm.asleep && !sm.forced, `awake at the boom ${awake}, at rest before the wave ${slept}, moved ${moved.toFixed(2)} u, asleep ${sm.asleep}, forced ${sm.forced}`);
+    GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); }
+  // the same records on two computers: the same pushed pose
+  // the frame's blast scan costs nothing while nothing goes off: a body asleep, the round's grenade list holding an old HE, a
+  // smoke and a flash, 2000 frames of ragdollFrame() + its owner's update allocate nothing
+  { const s = lying('BZ'); GAME.combat.nades = [{ id: 'old', kind: 'he', phase: 'boom', x: 0, y: 0, z: 0, firedAt: T - 9000 }, { id: 'sm', kind: 'smoke', phase: 'smoke', x: 0, y: 0, z: 0, firedAt: T }, { id: 'fl', kind: 'flash', phase: 'pop', x: 0, y: 0, z: 0, firedAt: T }]; GAME.combat.d.round.boom = { x: 0, y: 0, z: 0, at: T - 9000, D: 500 };
+    const loop = () => { for (let i = 0; i < 2000; i++) { T += 1000 / 144; R.ragdollFrame(); s.update(DT144, DEAD); } }, base = () => { for (let i = 0; i < 2000; i++) { T += 1000 / 144; hostNowFn(); } }; loop(); let best = Infinity;
+    for (let r = 0; r < 3; r++) best = Math.min(best, allocOf(loop) - allocOf(base));
+    check('(1.9.2) the frame\'s blast scan with nothing going off allocates nothing (2000 frames, a body asleep, old HE / smoke / flash / C4 records)', best < 16384 && s.ragdoll.sim.asleep, best + ' bytes over the test\'s own clock'); GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); }
+  let pn = 0; const pose = () => { const s = lying('BD'), c = centre(s); GAME.combat.nades = [{ id: 'hed' + pn++, kind: 'he', phase: 'boom', x: c.x - 2, y: 0, z: c.z + 1, firedAt: T + 3 }]; for (let f = 0; f < 300; f++) { T += 1000 / 60; R.ragdollFrame(); s.update(1 / 60, { dead: true }); }
+    const p = parts(s).map(o => o.getWorldPosition(new THREE.Vector3()).sub(c)); GAME = null; s.update(1 / 60, { dead: false }); s.dispose(); return p; };
+  const p1 = pose(), p2 = pose(), dd = Math.max(...p1.map((v, i) => v.distanceTo(p2[i]))); check('(1.9.2) the same death and the same blast record → the same pushed pose (every computer alike)', dd < 1e-9, dd); }
 // ── CS2's own ragdoll on the CS2 agent, and the sweep on CS2 maps ──
 const A = 'user-assets/agents/cs2_ct.glb', RJ = 'user-assets/ragdoll/cs2-ragdoll.json';
 if (!existsSync(A) || !existsSync(RJ)) console.log('SKIP (CS2): no CS2 agent or ragdoll import on this computer (tools/import-cs2-models.mjs, tools/import-cs2-ragdoll.mjs)');
@@ -233,14 +320,14 @@ else {
     const [W, D] = M.size, Gd = M.grid; WORLD = R.mapWorld(boxes, { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 });
     const spots = []; let tries = 0; while (spots.length < SPOTS && tries++ < 60000) { const i = (rnd() * Gd.cells.length) | 0; if (Gd.cells[i] !== 1) continue; const x = cx - W / 2 + (i % Gd.cols + .5) * Gd.cell, z = cz - D / 2 + (((i / Gd.cols) | 0) + .5) * Gd.cell, y = Gd.heights[i];
       if (!Number.isFinite(y) || NM.contact(x, y + 6, z, 2.6, P4) || NM.contact(x, y + 2.2, z, 2, P4) || !NM.blocked(x, y + 1, z, x, y - 1, z)) continue; spots.push([x, y, z]); }   // (room for a standing body, a floor right under its feet)
-    for (const pre of ['High', 'Low']) {   // (r2: both presets — Low sleeps sooner; its own 4 substeps were never swept before)
+    for (const pre of ['High', 'Low']) {   // (r2: both presets; 1.9.2: Low with its own SUB_LOW substeps and sooner rest)
     let slow = 0, inWall = 0, crossed = 0, worstPen = 0, steps = 0; const t0 = Date.now(), PF = new Uint8Array(64);
     for (const [x, y, z] of spots) { resetPose(); holder.position.set(x, y, z); holder.rotation.y = rnd() * 6.28; holder.updateMatrixWorld(true); const a = rnd() * 6.28, sim = rig.sim;
-      rig.read(); sim.sub = R.SUB; sim.sleepS = pre === 'Low' ? R.SLEEP_S_LOW : R.SLEEP_S; R.applyKill(rig, { wid: rnd() < .5 ? 'ak' : 'sniper', rg: [x, y + 7.9, z, Math.sin(a), rnd() * .4 - .2, Math.cos(a)], z: rnd() < .3 ? 'head' : 'chest', head: false }, Math.sin(a) * rnd() * 30, 0, Math.cos(a) * rnd() * 30);
+      rig.read(); sim.sub = pre === 'Low' ? R.SUB_LOW : R.SUB; sim.sleepS = pre === 'Low' ? R.SLEEP_S_LOW : R.SLEEP_S; sim.settleS = pre === 'Low' ? R.SETTLE_SLOW_S_LOW : R.SETTLE_SLOW_S; R.applyKill(rig, { wid: rnd() < .5 ? 'ak' : 'sniper', rg: [x, y + 7.9, z, Math.sin(a), rnd() * .4 - .2, Math.cos(a)], z: rnd() < .3 ? 'head' : 'chest', head: false }, Math.sin(a) * rnd() * 30, 0, Math.cos(a) * rnd() * 30);
       const prev = new Float64Array(sim.NS * 3); for (let s = 0; s < sim.NS; s++) { sim.sampleAt(s, P4); prev[s * 3] = P4[0]; prev[s * 3 + 1] = P4[1]; prev[s * 3 + 2] = P4[2]; }
       PF.fill(0); for (let guard = 0; !sim.asleep && guard <= Math.ceil(R.MAX_S / R.STEP) + 1; guard++) { sim.step(WORLD); steps++; for (let s = 0; s < sim.NS; s++) { sim.sampleAt(s, P4); const free = PF[s] || sim.isFree(s); PF[s] = sim.isFree(s) ? 1 : 0; if (!free && NM.blocked(prev[s * 3], prev[s * 3 + 1], prev[s * 3 + 2], P4[0], P4[1], P4[2])) crossed++; prev[s * 3] = P4[0]; prev[s * 3 + 1] = P4[1]; prev[s * 3 + 2] = P4[2]; } }   // (a part that started through a wall — freed — may cross it once, coming back)
       if (!sim.asleep || sim.forced || sim.steps * R.STEP > SETTLE_S) { slow++; FORCED.push(sim.speed.toFixed(2)); } const pen = depthOf(sim, WORLD); worstPen = Math.max(worstPen, pen); if (pen > .25) inWall++; }
-    check(`${id} (CS2 map, its own triangles, ${pre} preset): ${spots.length} deaths at random spots, facings and hits — all asleep within ${SETTLE_S} s, no part in a wall or under a floor (deepest ${worstPen.toFixed(3)} of a part's full radius), no step of any part through a surface`, spots.length >= SPOTS / 2 && !slow && !inWall && !crossed, `slow ${slow} (speeds when stopped: ${FORCED.splice(0).join(' ')}) · in a wall ${inWall} · crossings ${crossed} · ${steps} steps in ${Date.now() - t0} ms`); } }
+    check(`${id} (CS2 map, its own triangles, ${pre} preset): ${spots.length} deaths at random spots, facings and hits — all asleep within ${SETTLE_S} s, no part in a wall or under a floor (deepest ${worstPen.toFixed(3)} of a part's full radius), no step of any part through a surface`, spots.length >= SPOTS / 2 && !slow && !inWall && !crossed, `slow ${slow} (speeds when stopped: ${FORCED.splice(0).join(' ')}) · in a wall ${inWall} · crossings ${crossed} · ${steps} steps (${(steps / spots.length).toFixed(0)} a death, ${pre === 'Low' ? R.SUB_LOW : R.SUB} substeps each) in ${Date.now() - t0} ms`); } }
 }
 // CS2's ragdoll on a CS2 map, allocation a step: measured in a fresh process (a CS2-map session: the solver, the map's mesh
 // and doors; this file's built-in-map checks above leave the shared code's type feedback mixed — box objects of other
