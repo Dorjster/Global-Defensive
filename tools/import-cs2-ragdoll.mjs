@@ -32,7 +32,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const CS2 = path.resolve(arg('--cs2', path.join(os.homedir(), 'CS2-extract'))), OUT = path.resolve(arg('--out', path.join(ROOT, 'user-assets', 'ragdoll')));
 const VPK = path.join(CS2, 'game', 'game', 'csgo', 'pak01_dir.vpk'), S2V = path.join(CS2, 'tools', 's2v', 'Source2Viewer-CLI');
-for (const [what, p] of [['CS2 install (pak01_dir.vpk)', VPK], ['Source2Viewer-CLI', S2V]]) if (!existsSync(p)) { console.error(`No ${what} at ${p} (--cs2 <dir>)`); process.exit(1); }
 const MODELS = { ct: 'agents/models/ctm_sas/ctm_sas.vmdl_c', t: 'agents/models/tm_phoenix/tm_phoenix.vmdl_c' };
 
 // One model's ragdoll, from its PHYS block (Source2Viewer-CLI's text dump).
@@ -60,6 +59,7 @@ export function surfaceOf(list, hash) {
   return out; }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  for (const [what, p] of [['CS2 install (pak01_dir.vpk)', VPK], ['Source2Viewer-CLI', S2V]]) if (!existsSync(p)) { console.error(`No ${what} at ${p} (--cs2 <dir>)`); process.exit(1); }   // (here, not at the top: the test imports this module on computers without CS2)
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'gd-ragdoll-'));
   try {
     const out = { version: 1, sides: {} }, SURF = 'surfaceproperties/surfaceproperties.vsurf_c'; let surfaces = null;

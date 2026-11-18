@@ -27,7 +27,7 @@
 //     the picture — its cost grows with the pixels drawn, so the dynamic resolution can answer it as on a weak GPU; 0 = off)
 //   init=<file.js> (a script run in the page before the game starts: A/B switches)
 //   eval=<file.js> (an expression evaluated in the page after the warm-up, printed: your own probe)
-import { chromium } from 'playwright-core'; import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const SELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -81,6 +81,7 @@ async function main() {
   const kill = () => { try { server.kill(); } catch {} }; process.on('exit', kill);
   const base = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('server did not start:\n' + slog)), 60000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); res('http://127.0.0.1:' + m[1]); } }); });
   const angle = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
+  const { chromium } = await import('playwright-core');   // (loaded when a run starts: tests import this module where no packages are installed)
   const b = await chromium.launch({ executablePath: exe, headless: O.headless === '1', args: ['--mute-audio', ...angle, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', ...(UNLIMITED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
   const results = [];
   try { for (const map of MAPS) results.push(await runMap(b, base, map)); }
