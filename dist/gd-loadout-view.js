@@ -15,6 +15,7 @@ import { LOADOUT_KEYS, LOADOUT_GROUPS, slotChoices, slotGroup, weaponById } from
 import { loadSlots, setSlot as storeSet, onSlots, buySwapEnabled, setBuySwap } from './gd-loadout-store.js';
 import { F, FC, FM, ownGearMask } from './gd-buymenu-view.js';
 import { cs2Icon, cs2UiIcon, cs2Name, loadCs2Ui, onCs2Ui } from './gd-cs2-ui.js';
+import { equipIcon, loadEquipIcons } from './gd-equip-icons.js';   // (1.9.2 ITEM 17: CS2's equipment icons for the stock items)
 // (skins: the finishes panel — gd-loadout-skins.js; your choices — gd-skin-prefs.js; the imported catalogues)
 import { skinsPanelHTML, SKINS_CSS, wornIcon, wornInfo, finishesFor, gloveOf, targetName } from './gd-loadout-skins.js';
 import { loadMySkins, setMySkin, setMyKnife, myKnife, onMySkins, skinRecord, gloveRecord } from './gd-skin-prefs.js';
@@ -46,8 +47,12 @@ const OWN_UI = { filter: svgMask('0 0 16 16', 'M1 2h14l-5.5 6.5V14l-3-1.5V8.5z')
   brush: svgMask('0 0 20 20', 'M17.6 1.2 19 2.6 10.4 12.6 7.6 9.8zM6.6 10.8l2.8 2.8c-.2 2.8-2.4 5.2-6.6 5.2-1.2 0-2.2-.3-2.8-.6 1.6-.8 1.8-2 2-3.6.3-2.2 2.2-3.8 4.6-3.8z'),
   agent: svgMask('0 0 20 20', 'M10 1a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM2 19c0-5 3.5-8 8-8s8 3 8 8z'), music: svgMask('0 0 20 20', 'M7 3l11-2v13a3 3 0 1 1-2-2.8V5.4L9 6.7V16a3 3 0 1 1-2-2.8z'), c4: svgMask('0 0 22 16', 'M1 3h20v12H1zM3 5v4h7V5zM12 5v2h7V5zM12 9v2h7V9zM3 11v2h16v-2zM6 0h2v3H6z') };
 const uiMask = n => { const c = cs2UiIcon(n); return c ? `url('${c}')` : OWN_UI[n] || null; };
-const gearMask = id => { const c = cs2Icon(id); return c ? `url('${c}')` : ownGearMask(id) || silMask(id); };
+const gearMask = id => { const c = equipIcon(id) || cs2Icon(id); return c ? `url('${c}')` : ownGearMask(id) || silMask(id); };
 export const loImg = id => new URL(`./icons/w-${id}.png`, import.meta.url).href;   // (the coloured renders: tools/render-weapon-icons.mjs)
+// (1.9.2 ITEM 17) A stock item's picture: CS2's equipment icon when this computer imported one (gd-equip-icons.js; the
+// owner's ask — every weapon icon CS2's panorama SVG), else GD's render. A skinned item keeps its finish's picture.
+export const loPic = (id, opts) => equipIcon(id, opts) || loImg(id);
+const picCls = (id, opts) => equipIcon(id, opts) ? 'cs2' : '';
 const STOCK = '#b0c3d9';   // (a stock item's rarity bar: L — CS2's colour for default items not read)
 const nameOf = id => cs2Name(id) || weaponById(id)?.name || ({ kevlar: 'Kevlar Vest', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', zeus: 'Zeus x27' })[id] || id;
 
@@ -90,7 +95,8 @@ body.gd-lo-open #start-screen .ss-wrap,body.gd-lo-open #gd-menu,body.gd-lo-open 
 #gd-loadout .ct .lo-rows{right:${u(268)}}#gd-loadout .t .lo-rows{left:${u(268)}}#gd-loadout .lo-team.off .lo-rows{opacity:.3}
 #gd-loadout .lo-row{position:relative;display:flex;align-items:center;justify-content:center;width:${u(64)};height:${u(64)};margin:0 0 ${u(5)};padding:0;border:0;background:rgba(0,0,0,.25);transition:background-color .15s;cursor:default}
 #gd-loadout .lo-row:hover{background:rgba(205,205,205,.25)}#gd-loadout .lo-row[data-lo-row=music],#gd-loadout.lo-kn .lo-row[data-lo-row=knife]{cursor:pointer}
-#gd-loadout .lo-row img{width:100%;height:73%;object-fit:contain}#gd-loadout .lo-row .ic{width:62%;height:62%;background:#fff;opacity:.8;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+#gd-loadout .lo-row img{width:100%;height:73%;object-fit:contain}
+#gd-loadout img.cs2{box-sizing:border-box;padding:5% 9%;filter:drop-shadow(0 1px 1px #0008)}#gd-loadout .lo-row .ic{width:62%;height:62%;background:#fff;opacity:.8;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
 #gd-loadout .rb{position:absolute;left:0;right:0;bottom:0;height:${u(2)};background:${STOCK}}
 #gd-loadout .lo-grid{flex:none;display:flex;align-items:center;width:${u(664)};height:100%;transition:opacity .25s,visibility .25s}#gd-loadout .lo-team.off .lo-grid{opacity:0;visibility:hidden}
 #gd-loadout .lo-col{flex:none;display:flex;flex-direction:column;width:${u(160)};height:${u(528)};margin:0 ${u(8)}}
@@ -137,7 +143,7 @@ body.gd-lo-open #start-screen .ss-wrap,body.gd-lo-open #gd-menu,body.gd-lo-open 
 function slotHTML(m, team, k, end) {
   const id = m.slots[team][k], w = weaponById(id) || {}, on = team === m.side;
   const cls = ['lo-slot', end ? 'end' : '', on && m.sel === k ? 'sel' : '', on && m.anim?.k === k ? 'drop' : '', on && m.anim?.old === k ? 'old' : '', on && m.pick && slotChoices(k, team).includes(m.pick) ? 'ok' : ''].filter(Boolean).join(' ');
-  return `<button class="${cls}" data-lo-slot="${k}" data-team="${team}"${on ? '' : ' tabindex="-1"'} title="${esc(w.name + skinOf(m, id).t)}" aria-label="${esc(loSlotTitle(k) + ': ' + (w.name || id))}"><img class="im" src="${esc(skinOf(m, id).img || loImg(id))}" alt="" draggable="false"><i class="rb${skinOf(m, id).img ? ' sk' : ''}"${skinOf(m, id).c ? ` style="background:${esc(skinOf(m, id).c)}"` : ''}></i><span class="pr">$${w.price ?? 0}</span><span class="nm">${esc(w.name || id)}</span><i class="fi"></i><i class="bs" data-lo-skin="${id}" title="Finishes"></i></button>`;
+  return `<button class="${cls}" data-lo-slot="${k}" data-team="${team}"${on ? '' : ' tabindex="-1"'} title="${esc(w.name + skinOf(m, id).t)}" aria-label="${esc(loSlotTitle(k) + ': ' + (w.name || id))}"><img class="im${skinOf(m, id).img ? '' : picCls(id) ? ' cs2' : ''}" src="${esc(skinOf(m, id).img || loPic(id))}" alt="" draggable="false"><i class="rb${skinOf(m, id).img ? ' sk' : ''}"${skinOf(m, id).c ? ` style="background:${esc(skinOf(m, id).c)}"` : ''}></i><span class="pr">$${w.price ?? 0}</span><span class="nm">${esc(w.name || id)}</span><i class="fi"></i><i class="bs" data-lo-skin="${id}" title="Finishes"></i></button>`;
 }
 // A gun's finish on this screen: { img (its CS2 picture, else null: GD's own render), c (rarity colour, '' for stock), t (' | name') }.
 export function skinOf(m, id) { const rec = m.skins?.[id]; if (!rec?.finish || rec.finish === 'none') return { img: null, c: '', t: '' }; const i = wornInfo(id, rec, m.knifeModel); return { img: wornIcon(id, rec, m.knifeModel), c: i.color, t: ' | ' + i.name }; }
@@ -156,8 +162,8 @@ function gridHTML(m, team) {
 function rowsHTML(m, team) {
   const row = (k, t, inner) => `<button class="lo-row" data-lo-row="${k}" title="${esc(t)}" tabindex="-1">${inner}<i class="rb"></i></button>`, mk = n => `<i class="ic" style="--m:${(uiMask(n) || '').replace(/"/g, '&quot;')}"></i>`;
   const c4 = cs2Icon('c4');
-  return `<div class="lo-rows">${row('agent', 'Agent', m.agentSq?.[team] ? `<img src="${esc(m.agentSq[team])}" alt="" draggable="false">` : mk('agent'))}${row('gloves', 'Gloves · finishes', (() => { const g = wornIcon('gloves', m.skins?.gloves); return g ? `<img class="sk" src="${esc(g)}" alt="" draggable="false">` : mk('gloves'); })())}${row('knife', targetName('knife', m.knifeModel || 'default') + ' · finishes', (() => { const k = wornIcon('knife', m.skins?.knife, m.knifeModel); return `<img${k ? ' class="sk"' : ''} src="${esc(k || loImg(m.knife?.[team] || (m.knifeModel === 'karambit' ? 'karambit' : 'knife')))}" alt="" draggable="false">`; })())}`
-    + `${row('zeus', 'Zeus x27', `<img src="${loImg('zeus')}" alt="" draggable="false">`)}${team === 't' ? row('c4', 'C4 Explosive', c4 ? `<i class="ic" style="--m:url('${esc(c4)}')"></i>` : mk('c4')) : ''}${row('music', 'Music Kit · Settings → Audio', mk('music'))}</div>`;
+  return `<div class="lo-rows">${row('agent', 'Agent', m.agentSq?.[team] ? `<img src="${esc(m.agentSq[team])}" alt="" draggable="false">` : mk('agent'))}${row('gloves', 'Gloves · finishes', (() => { const g = wornIcon('gloves', m.skins?.gloves); return g ? `<img class="sk" src="${esc(g)}" alt="" draggable="false">` : mk('gloves'); })())}${row('knife', targetName('knife', m.knifeModel || 'default') + ' · finishes', (() => { const k = wornIcon('knife', m.skins?.knife, m.knifeModel); const kid = m.knife?.[team] || (m.knifeModel === 'karambit' ? 'karambit' : 'knife'), ko = { knife: m.knifeModel, side: team }; return `<img${k ? ' class="sk"' : picCls(kid, ko) ? ' class="cs2"' : ''} src="${esc(k || equipIcon(kid, ko) || loImg(kid))}" alt="" draggable="false">`; })())}`
+    + `${row('zeus', 'Zeus x27', `<img${picCls('zeus') ? ' class="cs2"' : ''} src="${esc(loPic('zeus'))}" alt="" draggable="false">`)}${team === 't' ? row('c4', 'C4 Explosive', c4 ? `<i class="ic" style="--m:url('${esc(c4)}')"></i>` : mk('c4')) : ''}${row('music', 'Music Kit · Settings → Audio', mk('music'))}</div>`;
 }
 function teamHTML(m, team) {
   const T = LO_TEAM[team], on = team === m.side;
@@ -175,12 +181,12 @@ function navHTML(m) {
 function listHTML(m) {
   const team = m.side, cur = m.sel ? m.slots[team][m.sel] : null;
   return loList(team, m.group || 'all', m.def || '', m.sort).map(id => { const w = weaponById(id), at = LOADOUT_KEYS.find(k => m.slots[team][k] === id);
-    return `<button class="lo-tile${id === cur ? ' hl' : ''}${id === m.pick ? ' pick' : ''}" data-lo-item="${id}" title="${esc(w.name + (at ? ' · in your ' + loSlotTitle(at) : ''))}"><i class="bg"></i><img src="${esc(skinOf(m, id).img || loImg(id))}" alt="" draggable="false"><i class="rb"${skinOf(m, id).c ? ` style="background:${esc(skinOf(m, id).c)}"` : ''}></i><span class="nm">${esc(w.name + skinOf(m, id).t)}</span>${at ? `<span class="sl">${esc(loSlotTitle(at))}</span>` : ''}<i class="eq${at ? ' f' : ''}" title="${at ? 'Equipped' : 'Not equipped'}"></i></button>`; }).join('');
+    return `<button class="lo-tile${id === cur ? ' hl' : ''}${id === m.pick ? ' pick' : ''}" data-lo-item="${id}" title="${esc(w.name + (at ? ' · in your ' + loSlotTitle(at) : ''))}"><i class="bg"></i><img${skinOf(m, id).img ? '' : picCls(id) ? ' class="cs2"' : ''} src="${esc(skinOf(m, id).img || loPic(id))}" alt="" draggable="false"><i class="rb"${skinOf(m, id).c ? ` style="background:${esc(skinOf(m, id).c)}"` : ''}></i><span class="nm">${esc(w.name + skinOf(m, id).t)}</span>${at ? `<span class="sl">${esc(loSlotTitle(at))}</span>` : ''}<i class="eq${at ? ' f' : ''}" title="${at ? 'Equipped' : 'Not equipped'}"></i></button>`; }).join('');
 }
 export function renderLoadout(m) {
   const fl = (uiMask('filter_line') || '').replace(/"/g, '&quot;'), fi = (uiMask('filter') || '').replace(/"/g, '&quot;');
   return `<div class="lo-top"><span class="lo-hint">Drag a gun onto a slot · or click a slot, then a gun · right-click a gun: its finishes · <b>[Q]</b> other side</span><b class="lo-tab">Loadout</b><span class="lo-saved" aria-live="polite">Saved</span><button class="lo-back" data-lo-act="close">[ESC] Back</button></div>`
-    + `<div class="lo-main" style="--fl:${fl};--fi:${fi}"><div class="lo-slots">${teamHTML(m, 'ct')}${teamHTML(m, 't')}</div><div class="lo-inv" style="--tc:${LO_TEAM[m.side].color};--bm:${(uiMask('brush') || '').replace(/"/g, '&quot;')}">${m.skin ? skinsPanelHTML({ ...m.skin, knife: m.knifeModel || 'default', rec: m.skins?.[m.skin.target] || null, defaultIcon: m.skin.target === 'gloves' ? null : loImg(m.skin.target === 'knife' ? (m.knifeModel === 'karambit' ? 'karambit' : 'knife') : m.skin.target) }) : `${navHTML(m)}<div class="lo-list" role="list">${listHTML(m)}</div>`}</div></div>`;
+    + `<div class="lo-main" style="--fl:${fl};--fi:${fi}"><div class="lo-slots">${teamHTML(m, 'ct')}${teamHTML(m, 't')}</div><div class="lo-inv" style="--tc:${LO_TEAM[m.side].color};--bm:${(uiMask('brush') || '').replace(/"/g, '&quot;')}">${m.skin ? skinsPanelHTML({ ...m.skin, knife: m.knifeModel || 'default', rec: m.skins?.[m.skin.target] || null, defaultIcon: m.skin.target === 'gloves' ? null : m.skin.target === 'knife' ? loPic(m.knifeModel === 'karambit' ? 'karambit' : 'knife', { knife: m.knifeModel, side: m.side }) : loPic(m.skin.target) }) : `${navHTML(m)}<div class="lo-list" role="list">${listHTML(m)}</div>`}</div></div>`;
 }
 
 // ── mounted: state, drag, keys ──
@@ -198,7 +204,7 @@ export function mountLoadout(root, opts = {}) {
   // portraits (one render per side, cached by gd-team-art) and CS2's agent squares, when the page has them
   for (const s of ['ct', 't']) Promise.resolve(opts.portrait?.(s)).then(url => { if (url && alive) { m.agent[s] = `<img src="${esc(url)}" alt="" draggable="false">`; const el = root.querySelector(`.lo-team.${s} .lo-agent`); if (el) el.innerHTML = m.agent[s]; } }).catch(() => {});
   Promise.resolve(opts.agentSquares?.()).then(sq => { if (sq && alive) { m.agentSq = sq; render(); } }).catch(() => {});
-  const offCs2 = onCs2Ui(() => { if (alive && !drag) render(); }); loadCs2Ui();
+  const offEq = loadEquipIcons(() => { if (alive && !drag) render(); }), offCs2 = onCs2Ui(() => { if (alive && !drag) render(); }); loadCs2Ui();
   const offSkins = onMySkins(t => { if (!alive) return; m.skins = t; if (!drag) render(); }), reSkin = () => { if (alive && !drag) render(); }, offMan = onSkinManifest(reSkin), offGl = onGloves(reSkin); loadSkinManifest(); loadGloveManifest();
   const offSlots = onSlots(s => { if (!alive || drag) return; const a = JSON.stringify(s), b = JSON.stringify(m.slots); if (a !== b) { m.slots = s; render(); } });
   // ── pointer drag (CS2 SetDraggable / UpdateValidDropTargets / EquipItemInSlot) ──
@@ -209,7 +215,7 @@ export function mountLoadout(root, opts = {}) {
     drag = { id, from: src.dataset.loSlot || null, x0: e.clientX, y0: e.clientY, on: false, el: null, over: null, pid: e.pointerId };
   }
   function start() {
-    drag.on = true; root.classList.add('drag'); const g = document.createElement('div'); g.className = 'lo-ghost'; g.innerHTML = `<img src="${loImg(drag.id)}" alt="">`; root.append(g); drag.el = g; requestAnimationFrame(() => g.classList.add('go'));
+    drag.on = true; root.classList.add('drag'); const g = document.createElement('div'); g.className = 'lo-ghost'; g.innerHTML = `<img src="${esc(loPic(drag.id))}" alt="">`; root.append(g); drag.el = g; requestAnimationFrame(() => g.classList.add('go'));
     const ok = new Set(loTargets(m.side, drag.id)); root.querySelectorAll(`.lo-team.${m.side} [data-lo-slot]`).forEach(b => { b.classList.toggle('ok', ok.has(b.dataset.loSlot)); b.classList.toggle('away', b.dataset.loSlot === drag.from); });
     try { root.setPointerCapture?.(drag.pid); } catch {}
   }
@@ -276,5 +282,5 @@ export function mountLoadout(root, opts = {}) {
   root.addEventListener('dragstart', noDrag);
   root.classList.toggle('lo-kn', !!opts.onKnife); document.body.classList.add('gd-lo-open');   // (the start screen's menu text hidden behind it: CS2's content sits over the menu backdrop only)
   render(); requestAnimationFrame(() => { if (alive) root.querySelector(`.lo-team.${m.side} [data-lo-slot]`)?.focus({ preventScroll: true }); });
-  return { root, state: m, render, setSide, equip, openSkins, destroy() { alive = false; document.body.classList.remove('gd-lo-open'); root.classList.remove('lo-kn'); offCs2(); offSlots(); offSkins(); offMan?.(); offGl?.(); clearTimeout(savedT); root.removeEventListener('input', onInput); root.removeEventListener('contextmenu', onCtx); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp); root.removeEventListener('lostpointercapture', onLost); root.removeEventListener('dragstart', noDrag); root.removeEventListener('click', onClick, true); root.removeEventListener('change', onChange); removeEventListener('keydown', onKey, true); root.innerHTML = ''; } };
+  return { root, state: m, render, setSide, equip, openSkins, destroy() { alive = false; document.body.classList.remove('gd-lo-open'); root.classList.remove('lo-kn'); offCs2(); offEq(); offSlots(); offSkins(); offMan?.(); offGl?.(); clearTimeout(savedT); root.removeEventListener('input', onInput); root.removeEventListener('contextmenu', onCtx); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp); root.removeEventListener('lostpointercapture', onLost); root.removeEventListener('dragstart', noDrag); root.removeEventListener('click', onClick, true); root.removeEventListener('change', onChange); removeEventListener('keydown', onKey, true); root.innerHTML = ''; } };
 }

@@ -10,7 +10,7 @@ import { playClipAt } from './fp-sounds.js';
 import { ARENA } from './facility-layout.js';
 import { WEAPONS, KNIVES, weaponById, ARMOR, hitDamage, defaultPistol, NADE_ORDER, nadeRefusal, nadeSideRefusal, reserveFor, reserveModeOf } from './weapons-data.js';   // (reserveFor / reserveModeOf: v53 RESERVE)
 import { LOADOUT_KEYS, LOADOUT_GROUPS, slotGun, slotChoices, withSlot, cleanSlots } from './weapons-data.js';   // (v53 GUNS8: CS2's loadout)
-import { loadSlots, setSlot as storeSetSlot, onSlots, buySwapEnabled } from './gd-loadout-store.js'; import { loadCs2Ui, onCs2Ui, cs2Icon, cs2UiIcon, cs2Name, cs2Desc, cs2Dots } from './gd-cs2-ui.js'; import { loadHudPrefs, hudColorOf } from './gd-hud-prefs.js'; import { ownGearMask, setUndoIcon } from './gd-buymenu-view.js';   // (b8: the loadout the main menu edits; CS2's buy-menu icons / fonts / words when imported; the HUD colour wash)
+import { loadSlots, setSlot as storeSetSlot, onSlots, buySwapEnabled } from './gd-loadout-store.js'; import { loadCs2Ui, onCs2Ui, cs2UiIcon, cs2Name, cs2Desc, cs2Dots } from './gd-cs2-ui.js'; import { loadHudPrefs, hudColorOf } from './gd-hud-prefs.js'; import { ownGearMask, setUndoIcon } from './gd-buymenu-view.js';   // (b8: the loadout the main menu edits; CS2's buy-menu icons / fonts / words when imported; the HUD colour wash)
 import { labelOf } from './input.js';
 import { userAssets, userAssetURL } from './user-assets.js';
 import { arenaArsenalOf } from './combat-logic.js';
@@ -43,7 +43,7 @@ import { createTeamLoadout, TEAM_LOADOUT_CSS, sideRoom, autoTeam, teamPickDue } 
 import { createTeamTags, TEAM_TAGS_CSS, MAX as TAG_MAX } from './gd-team-tags.js';   // (CS2's team mate name + health tags)
 import { TEAM_COLORS } from './gd-radar.js';
 import { BUYMENU_CSS, TARGETID_CSS, BUY_NADE_ORDER, BUY_STRINGS, GEAR_DESC, tileState, cs2BuyError, nextRoundMin, renderBuyMenu, renderColumns, renderNav, syncInfo, flashBanner, descHTML, statLines, renderGroundStrip, pickupPromptHTML, morphInto } from './gd-buymenu-view.js';   // (b6 UI: CS2's buy menu, drawn)
-import { groundLanes, stripSignature, trackGone, shortTitle } from './gd-ground-strip.js';   // (b6 UI: the menu's Dropped Weapons strip)
+import { groundLanes, stripSignature, trackGone, shortTitle } from './gd-ground-strip.js'; import { equipIcon, statusIcon, boardStatus, loadEquipIcons } from './gd-equip-icons.js';   // (1.9.2 ITEM 17: one CS2 icon lookup for the buy menu, the strip, the feed, the death panel and the scoreboard)   // (b6 UI: the menu's Dropped Weapons strip)
 import { aimedItem, pickupVerb, walkSlotFree } from './gd-pickup-aim.js';   // (b6 UI: the item under the crosshair — E takes it; the host's aim test, gd-use.js)
 
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
@@ -72,12 +72,12 @@ let KF = null;
 if (typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) fetch('/user-assets/icons/killfeed/killfeed.json').then(r => r.ok ? r.json() : null).then(m => { if (m?.weapons && m.marks) KF = { w: m.weapons, m: m.marks, p: m.pips && typeof m.pips === 'object' ? m.pips : null, c: m.cards && typeof m.cards === 'object' ? m.cards : null, l: m.logos && typeof m.logos === 'object' ? m.logos : null, src: n => `/user-assets/icons/killfeed/${encodeURIComponent(n)}.svg?h=${encodeURIComponent(m.hash || '')}` }; }).catch(() => {});
 const kfImg = (n, c) => `<img class="${c}" src="${KF.src(n)}" alt="" draggable="false">`;
 const kfMark = (k, ours) => KF?.m[k] ? kfImg(KF.m[k], 'km') : ours;
-const kfGun = (id, kn) => { if (id === 'molotov' || id === 'incendiary') id = 'inferno';   // (v53 FIRE: CS2's player_death names a burn's weapon 'inferno' — its kill feed shows the flame, never the bottle or the can)
-  const n = KF && ((id === 'knife' && kn && kn !== 'default' && KF.w['knife:' + kn]) || KF.w[id] || KF.w[fxBase(id)]); return n ? kfImg(n, 'kw') : wpic(fxBase(id)); };   // (1.9.2 stage 2 gap fix: '<id>_off' — CS2's usp_silencer_off / m4a1_silencer_off; an older import without them: the gun's own)
+const kfGun = (id, kn, side) => { if (id === 'molotov' || id === 'incendiary') id = 'inferno';   // (v53 FIRE: CS2's player_death names a burn's weapon 'inferno' — its kill feed shows the flame, never the bottle or the can)
+  const u = equipIcon(id, { knife: kn, side }) || equipIcon(fxBase(id), { knife: kn, side }); return u ? `<img class="kw" src="${u}" alt="" draggable="false">` : wpic(fxBase(id)); };   // (1.9.2 ITEM 17: gd-equip-icons.js — a Terrorist's stock knife is CS2's knife_t; either CS2 import serves)   // (1.9.2 stage 2 gap fix: '<id>_off' — CS2's usp_silencer_off / m4a1_silencer_off; an older import without them: the gun's own)
 const wpic = id => HAS_PIC.has(id) ? `<img class="wi" src="${ICON_DIR}w-${id}.png" alt="" draggable="false">` : icon(id);
 // One kill-feed line (CS2): killer · [blind] weapon [no-scope] [airborne] [smoke] [wallbang] [head shot] [distance] · victim.
 // Kill feed like CS2: "Killer + Assister [gun] [marks] Victim", newest at the bottom (the host keeps it newest first: reversed when drawn).
-const feedLine = (f, mine, ca = '', cv = '', kn = '') => { const h = f.how || {}; return `<p class="${mine ? 'mine' : ''}"><span class="a"${ca ? ` style="color:${ca}"` : ''}>${f.world ? '' : esc(f.by)}${f.bb ? ` (${esc(f.bb)})` : ''}</span>${f.assist ? `<small class="as">+ ${esc(f.assist)}</small>` : ''}${h.blind ? kfMark('blind', MARK.blind) : ''}${kfGun(f.wm === 0 ? f.wid + '_off' : f.wid, kn)}${h.noscope ? kfMark('noscope', MARK.noscope) : ''}${h.air ? kfMark('air', MARK.air) : ''}${h.smoke ? kfMark('smoke', MARK.smoke) : ''}${h.wallbang ? kfMark('wallbang', MARK.wallbang) : ''}${f.head ? kfMark('head', HS) : ''}${h.far >= 35 ? `<small class="far">${h.far} m</small>` : ''}<span class="v"${cv ? ` style="color:${cv}"` : ''}>${esc(f.target)}${f.tb ? ` (${esc(f.tb)})` : ''}</span></p>`; };
+const feedLine = (f, mine, ca = '', cv = '', kn = '', side = null) => { const h = f.how || {}; return `<p class="${mine ? 'mine' : ''}"><span class="a"${ca ? ` style="color:${ca}"` : ''}>${f.world ? '' : esc(f.by)}${f.bb ? ` (${esc(f.bb)})` : ''}</span>${f.assist ? `<small class="as">+ ${esc(f.assist)}</small>` : ''}${h.blind ? kfMark('blind', MARK.blind) : ''}${kfGun(f.wm === 0 ? f.wid + '_off' : f.wid, kn, side)}${h.noscope ? kfMark('noscope', MARK.noscope) : ''}${h.air ? kfMark('air', MARK.air) : ''}${h.smoke ? kfMark('smoke', MARK.smoke) : ''}${h.wallbang ? kfMark('wallbang', MARK.wallbang) : ''}${f.head ? kfMark('head', HS) : ''}${h.far >= 35 ? `<small class="far">${h.far} m</small>` : ''}<span class="v"${cv ? ` style="color:${cv}"` : ''}>${esc(f.target)}${f.tb ? ` (${esc(f.tb)})` : ''}</span></p>`; };
 const HS = '<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="8" cy="7" r="5"/><rect x="6" y="11" width="4" height="4"/><circle cx="6" cy="7" r="1.2" fill="#000"/><circle cx="10" cy="7" r="1.2" fill="#000"/></svg>';
 
 export function createArenaUI({ voice = () => null, comms = () => null, report = () => null, world, lan, name, notify, scene, send: sendRaw, teleport, holster, equip, onEnter, onLeave, where = () => null, current = () => null, feet = () => 0, yaw = () => 0, ready = () => null, aim = () => ({}), setAmmo = null, onBuyClose = () => {}, lookDir = () => null, invite = () => null, throwFrom = null, handBusy = () => false }) {   // (throwFrom(rel, strength) → Promise of the throw message from the simulated eye at the release — v53, lab.js; none: the camera, as before)
@@ -155,7 +155,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // (v53 S3) The round's kill emblems (bottom centre) and the death panel, with the kill feed's icons — CS2's when the host
   // imported them (KF: weapons, marks, and the kill tally's pips KF.p, cards KF.c, badge logos KF.l), ours otherwise. KF
   // arrives once (a fetch): the emblems take the new art then, once. Your key is cached per name (no string made per frame).
-  const kfArt = { url: (grp, n) => { const t = grp === 'pip' ? KF?.p : grp === 'card' ? KF?.c : grp === 'logo' ? KF?.l : null; return t?.[n] ? KF.src(t[n]) : null; }, mark: (k, ours) => kfMark(k, ours), gun: (id, kn) => kfGun(id, kn), hs: HS };
+  const kfArt = { url: (grp, n) => { const t = grp === 'pip' ? KF?.p : grp === 'card' ? KF?.c : grp === 'logo' ? KF?.l : null; return t?.[n] ? KF.src(t[n]) : null; }, mark: (k, ours) => kfMark(k, ours), gun: (id, kn, side) => kfGun(id, kn, side), hs: HS };
   const emblems = createKillEmblems({ art: kfArt, reduce: reduceFlashesNow(loadPreferences()) }), deathPanel = createDeathPanel({ art: kfArt, low: () => !gdPresetNow().hudBlur /* v53 stage 6: the GD preset's HUD blur (Low / Very Low: flat fill) */ });   // (v53 DEATH r2: no world blur behind it on the Low presets)
   addEventListener('infra-preferences', e => emblems.setReduce(reduceFlashesNow(e.detail || loadPreferences())));
   let kfSeen = KF, kfName = null, kfKey = '';
@@ -256,9 +256,9 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // The info line for a slot being chosen: every gun it may hold (yours lit; one in another slot says so: it swaps).
   const slotInfo = (k, team) => `<b>Loadout · ${esc(slotName(k))}</b>${slotChoices(k, team).map(id => { const at = loSlotOf(id, team); return `<button class="lo${at === k ? ' on' : ''}" data-lo="${id}" title="${esc(at && at !== k ? 'In your ' + slotName(at) + ' now: the two swap' : weaponById(id).name)}">${esc(weaponById(id).name)}${at && at !== k ? ' ⇄' : ''}</button>`; }).join('')}<button class="lo" data-lo="">Cancel</button>`;
   let cs2Icons = null; userAssets().then(ua => { const I = ua.models?.icons; if (I && Object.keys(I).length) cs2Icons = Object.fromEntries(Object.entries(I).map(([id, v]) => [id, userAssetURL(ua, v.file)])); }).catch(() => {});
-  const art = id => { const u = cs2Icon(id) || (id !== 'helmet' ? cs2Icons?.[id] || (cs2Icons && KF?.w[id] ? KF.src(KF.w[id]) : null) : null), own = !u && ownGearMask(id);   // (b8: CS2's buy-menu icons first — kevlar / assaultsuit / taser —, then GD's own gear silhouettes and gun renders as washed masks)
+  const art = id => { const u = equipIcon(id, { side: myTeam() }) || (id !== 'helmet' ? cs2Icons?.[id] : null), own = !u && ownGearMask(id);   // (1.9.2 ITEM 17: CS2's equipment icon from either import — gd-equip-icons.js; then the room's older icon set)   // (b8: CS2's buy-menu icons first — kevlar / assaultsuit / taser —, then GD's own gear silhouettes and gun renders as washed masks)
     return u ? `<i class="ic" style="--m:url('${u}')"></i>` : own ? `<i class="ic" style="--m:${own.replace(/"/g, '&quot;')}"></i>` : HAS_PIC.has(id) ? `<i class="ic" style="--m:url('${ICON_DIR}w-${id}.png')"></i>` : pic(id); };
-  loadCs2Ui(); onCs2Ui(() => { if (buyOpen) buy(true); });
+  loadCs2Ui(); onCs2Ui(() => { if (buyOpen) buy(true); }); loadEquipIcons(() => { if (buyOpen) buy(true); });
   if (typeof Image === 'function') setTimeout(() => { for (const id of HAS_PIC) { const i = new Image(); i.decoding = 'async'; i.src = `${ICON_DIR}w-${id}.png`; } }, 4000);   // (the gun pictures the buy menu masks: in the cache before the first B — a mask paints nothing until its image has loaded)   // (v53 GUNS8: a gun the room's buy icons lack — the eight added — takes its CS2 equipment icon from the kill-feed import: the same panorama/images/icons/equipment file)
   let col = -1;
   const refundable = () => { const d = D(); return d ? (d.bought?.[me()] || []) : []; };
@@ -409,9 +409,15 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // team's score. Name, ping, K / D / A, money (your team only), dead / alive, bomb and kit. You are highlighted.
   // Display only (no buttons): it never covers controls once Tab is released. Host settings live in the M menu.
   const ping = n => { const p = (lan.players || []).find(x => key(x.name) === key(n)); return p?.bot || /^BOT /.test(n) ? 'BOT' : p?.pose?.ping != null ? p.pose.ping + ' ms' : p ? '—' : 'left'; };
-  const row = (n, team, d) => { const C = g().combat || {}, k = key(n), dead = isDownNow(n), mine = myTeam() === team || !d, bomb = d && d.bomb?.carrier === k && mine, kit = d && d.kits?.[k];
-    return `<tr class="${dead ? 'dead' : ''}${k === me() ? ' me' : ''}"><td>${/^BOT /.test(n) ? '<small>🤖</small> ' : ''}${esc(n)}<span class="vc" data-vcname="${esc(n)}" title="speaking">🔊</span>${voice?.()?.isMuted?.(n) ? ' <small title="muted">🔇</small>' : ''}${bomb ? ' <span title="bomb">💣</span>' : ''}${kit ? ' <span title="defuse kit">🔧</span>' : ''}${dead ? ' <small>☠</small>' : ''}</td><td class="n">${ping(n)}</td><td class="n">${C.kills?.[k] || 0}</td><td class="n">${C.deaths?.[k] || 0}</td><td class="n">${C.assists?.[k] || 0}</td>${d ? `<td class="n">${mine ? '$' + (d.money?.[k] ?? 800).toLocaleString('en-US') : ''}</td>` : ''}</tr>`; };
-  const head = d => `<tr><th>PLAYER</th><th class="n">PING</th><th class="n">K</th><th class="n">D</th><th class="n">A</th>${d ? '<th class="n">$</th>' : ''}</tr>`;
+  // (1.9.2 ITEM 17) CS2's status column, the row's first cell: dead (icons/ui/elimination), carrying the bomb (icons/ui/bomb_c4 —
+  // your own team only, as before), holding a kit (icons/equipment/defuser); one picture, in that order (gd-equip-icons.js).
+  // Without a CS2 import: GD's own marks. It replaces the ☠ / 💣 / 🔧 marks that sat after the name.
+  const ST_TIP = { dead: 'dead', bomb: 'bomb', kit: 'defuse kit' }, ST_OWN = { dead: '☠', bomb: '💣', kit: '🔧' };
+  const stCell = n => { const d = D(), k = key(n), st = boardStatus({ dead: isDownNow(n), bomb: !!d && d.bomb?.carrier === k && myTeam() === d.teams?.[k], kit: !!d?.kits?.[k] }); if (!st) return ''; const u = statusIcon(st);
+    return u ? `<img src="${u}" alt="" title="${ST_TIP[st]}" draggable="false">` : `<small title="${ST_TIP[st]}">${ST_OWN[st]}</small>`; };
+  const row = (n, team, d) => { const C = g().combat || {}, k = key(n), dead = isDownNow(n);
+    return `<tr class="${dead ? 'dead' : ''}${k === me() ? ' me' : ''}"><td class="gb-st">${stCell(n)}</td><td>${/^BOT /.test(n) ? '<small>🤖</small> ' : ''}${esc(n)}<span class="vc" data-vcname="${esc(n)}" title="speaking">🔊</span>${voice?.()?.isMuted?.(n) ? ' <small title="muted">🔇</small>' : ''}</td><td class="n">${ping(n)}</td><td class="n">${C.kills?.[k] || 0}</td><td class="n">${C.deaths?.[k] || 0}</td><td class="n">${C.assists?.[k] || 0}</td>${d ? `<td class="n">${mine ? '$' + (d.money?.[k] ?? 800).toLocaleString('en-US') : ''}</td>` : ''}</tr>`; };
+  const head = d => `<tr><th class="gb-st"></th><th>PLAYER</th><th class="n">PING</th><th class="n">K</th><th class="n">D</th><th class="n">A</th>${d ? '<th class="n">$</th>' : ''}</tr>`;
   function scoreboard(open) {
     boardOpen = !!open && inArena(); $('ar-board').hidden = !boardOpen; if (!boardOpen) return;
     const C = g().combat || {}, A = g().arena, d = D(), all = names(), sortK = (a, b) => (C.kills?.[key(b)] || 0) - (C.kills?.[key(a)] || 0) || (C.deaths?.[key(a)] || 0) - (C.deaths?.[key(b)] || 0);
@@ -420,8 +426,8 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     if (!d) { boardWrite(top + `<table>${head(null)}${all.sort(sortK).map(n => row(n, null, null)).join('')}</table>` + joinLine); return; }
     const spec = all.filter(n => d.teams[key(n)] === 'spec');
     // CS2's board: CT on top, T below, K / A / D, MVP stars, HS%, damage (the host's match stats), the rounds so far on top.
-    const extra = n => { const k = key(n), mine = myTeam() === d.teams[k]; return `<span class="vc" data-vcname="${esc(n)}" title="speaking">🔊</span>${voice?.()?.isMuted?.(n) ? ' <small title="muted">🔇</small>' : ''}${d.bomb?.carrier === k && mine ? ' <span title="bomb">💣</span>' : ''}${d.kits?.[k] ? ' <span title="defuse kit">🔧</span>' : ''}${isDownNow(n) ? ' <small>☠</small>' : ''}${d.ctl?.[k] ? ` <small class="ctl">(${esc(d.ctl[k].n)})</small>` : ''}${ctlKeyOf(d, k) ? ` <small class="ctl" title="controlled by ${esc(C.names?.[ctlKeyOf(d, k)] || ctlKeyOf(d, k))}">🎮</small>` : ''}`; };   // (bot takeover: '<player> (BOT <name>)', and the bot's row marked)
-    boardWrite(gdBoardHTML({ d, C, ms: msNow(), list: all, viewerTeam: myTeam(), me: me(), isDown: isDownNow, top, nameExtra: extra, ping: n => (lan.players || []).find(x => key(x.name) === key(n))?.pose?.ping ?? null /* v53 HUD: CS2's ping cell (gd-round-panel.js) */ }) + `${spec.length ? `<div class="spec">Spectating: ${spec.map(esc).join(', ')}</div>` : ''}` + joinLine);
+    const extra = n => { const k = key(n); return `<span class="vc" data-vcname="${esc(n)}" title="speaking">🔊</span>${voice?.()?.isMuted?.(n) ? ' <small title="muted">🔇</small>' : ''}${d.ctl?.[k] ? ` <small class="ctl">(${esc(d.ctl[k].n)})</small>` : ''}${ctlKeyOf(d, k) ? ` <small class="ctl" title="controlled by ${esc(C.names?.[ctlKeyOf(d, k)] || ctlKeyOf(d, k))}">🎮</small>` : ''}`; };   // (bot takeover: '<player> (BOT <name>)', and the bot's row marked)
+    boardWrite(gdBoardHTML({ d, C, ms: msNow(), list: all, viewerTeam: myTeam(), me: me(), isDown: isDownNow, top, nameExtra: extra, ping: n => (lan.players || []).find(x => key(x.name) === key(n))?.pose?.ping ?? null /* v53 HUD: CS2's ping cell (gd-round-panel.js) */, status: stCell }) + `${spec.length ? `<div class="spec">Spectating: ${spec.map(esc).join(', ')}</div>` : ''}` + joinLine);
   }
   // The board is written only when what it shows changed (GDUI-10: rebuilt 5× a second while Tab was held, its speaking
   // marks were made again faded out and blinked while someone talked); after a rewrite the marks are set at once, and
@@ -449,8 +455,8 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // (v53 KNIVES) A KNIFE row button: CS2's own equipment icon (the kill feed's, when imported: knife_flip,
   // knife_widowmaker…; the default: the side's knife), its name, and how many CS2 finishes this host baked for it (the
   // finishes, their pictures and wear are below, for the knife you carry).
-  const knifeRowLabel = k => { const n = KF && (k === 'default' ? KF.w.knife : KF.w['knife:' + k]), man = skinManifest(), fins = man && k !== 'default' ? Object.values(man.knives || {}).filter(f => f.models?.[k]).length : 0;
-    return (n ? kfImg(n, 'kn-ic') : '') + `<span>${esc(k === 'default' ? 'Default' : knifeTitle(k))}</span>` + (fins ? `<small class="kn-n">${fins} finishes</small>` : ''); };
+  const knifeRowLabel = k => { const n = equipIcon('knife', { knife: k, side: myTeam() }), man = skinManifest(), fins = man && k !== 'default' ? Object.values(man.knives || {}).filter(f => f.models?.[k]).length : 0;
+    return (n ? `<img class="kn-ic" src="${n}" alt="" draggable="false">` : '') + `<span>${esc(k === 'default' ? 'Default' : knifeTitle(k))}</span>` + (fins ? `<small class="kn-n">${fins} finishes</small>` : ''); };
   const skModel = id => id === 'knife' ? skKnife() : id;   // (whose CS2 pictures: a gun's own, the carried knife's)
   const skName = id => id === 'knife' ? KNIFE_NAMES[skKnife()] || 'Knife' : weaponById(id)?.name || id;
   const skMine = id => g().arena?.skins?.[me()]?.[id] || null;
@@ -861,7 +867,7 @@ let QT = null; const restOn = (m, it) => { if (Array.isArray(it.q) && it.q.lengt
     if (now > bannerUntil) $('ar-banner').hidden = true;
     // (the plant / defuse bar: progBar, every frame — set here at 5 Hz it stepped ~6 % of a plant at a time)
     const feed = (C.feed || []).filter(f => now - f.at < 7000), fk = feed.map(f => f.at).join(), col = n => d.teams[key(n)] === 'ct' ? '#8fc4ff' : '#ffc36b';
-    if (fk !== feedKey) { feedKey = fk; deathSounds(feed); $('ar-feed').innerHTML = feed.slice().reverse().map(f => feedLine(f, key(f.by) === me() || key(f.target) === me(), col(f.by), col(f.target), g().arena?.knives?.[key(f.by)])).join(''); }
+    if (fk !== feedKey) { feedKey = fk; deathSounds(feed); $('ar-feed').innerHTML = feed.slice().reverse().map(f => feedLine(f, key(f.by) === me() || key(f.target) === me(), col(f.by), col(f.target), g().arena?.knives?.[key(f.by)], d.teams[key(f.by)])).join(''); }
     $('ar-over').hidden = true; if (boardOpen) scoreboard(true);
   }
   // The planted bomb: its model, a blinking light and beeps that speed up (3D, everyone hears them).

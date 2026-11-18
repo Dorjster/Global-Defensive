@@ -55,6 +55,7 @@ All of these run in `npm test` (node, no browser). Most need nothing from CS2. T
 | `tests/gd-agent-sleeves.mjs` | The agents' first-person sleeves: the file, the material rule, no second download of the arms' own sleeve |
 | `tests/gd-props.mjs` | Host-authoritative physics props (batch D, PROPS): mass and health from CS2's files, walls, bullets, knives, HE, grenades, bodies, LAN replay rules, the guests' copy |
 | `tests/gd-details.mjs` | The small CS2 details (batch D, DETAILS; run with `--expose-gc`): the bomb's lights and beeps through a whole bomb with pauses and late joins, the spectator's sounds, the on-ground hull, impact wall traces, the remote shot's eye, the death cam's contrast pass |
+| `tests/gd-equip-icons.mjs` | CS2's equipment icons everywhere (1.9.2 ITEM 17): the one GD id → CS2 name table against both importers and (when present) the CS2 install's icon list, the T knife (knife_t), the lookup over either import and its fallbacks, the scoreboard's status column, and that the buy menu, strip, Loadout screen, kill feed, death panel and HUD all use it. Browser: `tests/browser/gd-equip-icons-shots.mjs` (one muted client, with GD_ASSETS_DIR) |
 | `tests/gd-perf4x.mjs` | The CPU ×4 fixes (batch D, PERF4X): the crosshair's gap variable, the flat light slots, the kill tally's blur pass at native, bars and stretched, the cards and their art masks |
 
 ## Browser checks (optional, not in `npm test`)

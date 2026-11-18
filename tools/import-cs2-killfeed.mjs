@@ -8,6 +8,8 @@
 // classes of hudhealthammocenter.vcss — kill_pip_grenade is in the install but no rule draws it) and the centre
 // badge's team logos (panorama/images/icons/ui/t_logo_1c, ct_logo_1c), listed in killfeed.json as "pips", "cards" and
 // "logos". Optional: an install without them still gets the feed icons (the tally draws ours).
+// 1.9.2 ITEM 17: also knife_t (the Terrorists' stock knife) and the scoreboard's status icons (panorama/images/icons/ui/
+// elimination, bomb_c4), listed as "status" — dist/gd-equip-icons.js draws every page's weapon and gear icons from these.
 //   node tools/import-cs2-killfeed.mjs [--cs2 <dir>] [--out <dir>]
 //     --cs2 <dir>   the CS2 extract (default ~/CS2-extract: game/game/csgo/pak01_dir.vpk, tools/s2v)
 //     --out <dir>   where to install (default user-assets/icons/killfeed). An existing folder is moved to
@@ -34,7 +36,8 @@ const WEAPON_ICONS = {
   galil: 'galilar', famas: 'famas', ak: 'ak47', m4: 'm4a1', m4s: 'm4a1_silencer', sg553: 'sg556', aug: 'aug', ssg08: 'ssg08', sniper: 'awp',
   usps_off: 'usp_silencer_off', m4s_off: 'm4a1_silencer_off',   // (1.9.2 stage 2 gap fix: CS2's icons of the two guns with the silencer off — the feed, the death panel and the HUD's slot)
   lmg: 'm249', negev: 'negev', p2000: 'hkp2000', elite: 'elite', revolver: 'revolver', zeus: 'taser', mag7: 'mag7', sawedoff: 'sawedoff', scar20: 'scar20', g3sg1: 'g3sg1',   // (v53 GUNS8)
-  knife: 'knife', karambit: 'knife_karambit', 'knife:butterfly': 'knife_butterfly', 'knife:stiletto': 'knife_stiletto',
+  knife: 'knife', knife_t: 'knife_t', karambit: 'knife_karambit',   // (1.9.2 ITEM 17: knife_t — the Terrorists' stock knife, CS2's weapon_knife_t: its feed line and HUD slot)
+  'knife:butterfly': 'knife_butterfly', 'knife:stiletto': 'knife_stiletto',
   'knife:m9': 'knife_m9_bayonet', 'knife:karambit': 'knife_karambit',
   // (v53 KNIVES: the five new knives' names as the install has them — the Bayonet's is plain 'bayonet' (there is no
   // knife_bayonet.vsvg), the Talon's knife_widowmaker, the Nomad's knife_outdoor)
@@ -49,23 +52,26 @@ const PIP_ICONS = { default: 'kill_pip_default', headshot: 'kill_pip_headshot', 
 // … the kill flags' cards (panorama/images/hud/<name>) and the badge's logos (panorama/images/icons/ui/<name>)
 const CARD_ICONS = { 1: 'kill_1', 2: 'kill_2', 3: 'kill_3', 4: 'kill_4', 5: 'kill_5', extra: 'kill_extra', mask: 'kill_mask' };
 const LOGO_ICONS = { t: 't_logo_1c', ct: 'ct_logo_1c' };
+// (1.9.2 ITEM 17) the scoreboard's status column (panorama/images/icons/ui/<name>; scripts/common/gamerules_constants
+// dictPlayerStatusImage: 1 elimination, 2 bomb_c4 — 7 is equipment/defuser, already above as 'kit'), as "status"; optional
+const STATUS_ICONS = { dead: 'elimination', bomb: 'bomb_c4' };
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'gd-killfeed-'));
 try {
-  execFileSync(S2V, ['-i', VPK, '-f', 'panorama/images/icons/equipment/,panorama/images/hud/deathnotice/,' + [...Object.values(PIP_ICONS), ...Object.values(CARD_ICONS)].map(n => 'panorama/images/hud/' + n + '.vsvg_c').concat(Object.values(LOGO_ICONS).map(n => 'panorama/images/icons/ui/' + n + '.vsvg_c')).join(','), '-e', 'vsvg_c', '-d', '-o', tmp], { stdio: ['ignore', 'ignore', 'inherit'], maxBuffer: 64 << 20 });
+  execFileSync(S2V, ['-i', VPK, '-f', 'panorama/images/icons/equipment/,panorama/images/hud/deathnotice/,' + [...Object.values(PIP_ICONS), ...Object.values(CARD_ICONS)].map(n => 'panorama/images/hud/' + n + '.vsvg_c').concat([...Object.values(LOGO_ICONS), ...Object.values(STATUS_ICONS)].map(n => 'panorama/images/icons/ui/' + n + '.vsvg_c')).join(','), '-e', 'vsvg_c', '-d', '-o', tmp], { stdio: ['ignore', 'ignore', 'inherit'], maxBuffer: 64 << 20 });
   const src = { equipment: path.join(tmp, 'panorama/images/icons/equipment'), deathnotice: path.join(tmp, 'panorama/images/hud/deathnotice'), hud: path.join(tmp, 'panorama/images/hud'), ui: path.join(tmp, 'panorama/images/icons/ui') };
   const need = [...new Set(Object.values(WEAPON_ICONS))].map(n => [n, src.equipment]).concat(Object.values(MARK_ICONS).map(n => [n, src.deathnotice]));
   const missing = need.filter(([n, d]) => !existsSync(path.join(d, n + '.svg'))).map(([n]) => n);
   if (missing.length) throw Error('Not in this CS2 install: ' + missing.join(', '));
-  // the kill tally's pictures: each optional (the tally draws ours for any that is missing)
+  // the kill tally's pictures and the scoreboard's status icons: each optional (ours for any that is missing)
   const found = (table, dir, what) => { const got = Object.fromEntries(Object.entries(table).filter(([, n]) => existsSync(path.join(dir, n + '.svg'))));
     if (Object.keys(got).length < Object.keys(table).length) console.log(`Kill-tally ${what} not all in this install (${Object.keys(got).join(', ') || 'none'}): the tally draws our own for the rest`);
     for (const n of Object.values(got)) need.push([n, dir]); return got; };
-  const pips = found(PIP_ICONS, src.hud, 'pips'), cards = found(CARD_ICONS, src.hud, 'cards'), logos = found(LOGO_ICONS, src.ui, 'logos');
+  const pips = found(PIP_ICONS, src.hud, 'pips'), cards = found(CARD_ICONS, src.hud, 'cards'), logos = found(LOGO_ICONS, src.ui, 'logos'), status = found(STATUS_ICONS, src.ui, 'status icons');
   if (existsSync(OUT) && readdirSync(OUT).length) { const bak = `${OUT}.bak-${new Date().toISOString().replace(/\D/g, '').slice(0, 12)}`; renameSync(OUT, bak); console.log('Backed up the old folder to ' + bak); }
   mkdirSync(OUT, { recursive: true });
   const h = createHash('sha1');
   for (const [n, d] of need) { const svg = readFileSync(path.join(d, n + '.svg')); h.update(n).update(svg); writeFileSync(path.join(OUT, n + '.svg'), svg, { flag: 'wx' }); }
-  writeFileSync(path.join(OUT, 'killfeed.json'), JSON.stringify({ hash: h.digest('hex').slice(0, 12), weapons: WEAPON_ICONS, marks: MARK_ICONS, ...(Object.keys(pips).length ? { pips } : {}), ...(Object.keys(cards).length ? { cards } : {}), ...(Object.keys(logos).length ? { logos } : {}) }, null, 1) + '\n', { flag: 'wx' });
+  writeFileSync(path.join(OUT, 'killfeed.json'), JSON.stringify({ hash: h.digest('hex').slice(0, 12), weapons: WEAPON_ICONS, marks: MARK_ICONS, ...(Object.keys(pips).length ? { pips } : {}), ...(Object.keys(cards).length ? { cards } : {}), ...(Object.keys(logos).length ? { logos } : {}), ...(Object.keys(status).length ? { status } : {}) }, null, 1) + '\n', { flag: 'wx' });
   console.log(`${need.length} CS2 kill-feed icons -> ${OUT}`);
 } finally { rmSync(tmp, { recursive: true, force: true }); }

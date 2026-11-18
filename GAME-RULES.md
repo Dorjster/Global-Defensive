@@ -255,6 +255,24 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
   Warmup rounds do not count. A headshot kill must be a firearm kill on the head.
   Damage counts only up to the victim's remaining HP (the ADR rule). (arena-defuse.js · defuseHurt, matchStats)
 - Scoreboard order: kills (high first), then deaths (low first). There is no CS2 score column. (arena-ui.js · sortK)
+- Scoreboard status column (1.9.2 ITEM 17): each row's first cell, 24 px, before the ping [CS2: scoreboard.vxml STATUS · PING · … · NAME;
+  scoreboard.vcss .sb-row__cell--status]. One picture: dead (CS2's icons/ui/elimination), carrying the bomb (icons/ui/bomb_c4) or holding a
+  defuse kit (icons/equipment/defuser) [CS2: panorama/scripts/common/gamerules_constants dictPlayerStatusImage 1, 2, 7]. When more than one
+  applies: dead, then the bomb, then the kit [GD: CS2's order is server code]. Who sees what is unchanged: the bomb only by the carrier's own
+  team, the kit by everyone [GD]. It replaces the ☠ / 💣 / 🔧 marks after the name; without a CS2 icon import those marks stay in the cell.
+  Deathmatch has the same first cell (dead only). (gd-equip-icons.js · STATUS_ICON, boardStatus; gd-round-panel.js · boardHTML status;
+  arena-ui.js · stCell; tools/import-cs2-killfeed.mjs · STATUS_ICONS)
+- Weapon and gear icons (1.9.2 ITEM 17): the buy menu and its Dropped Weapons strip, the Loadout screen, the kill feed, the death panel,
+  the HUD's weapon list and the scoreboard all take CS2's panorama SVG icons (panorama/images/icons/equipment/<name>) from one table
+  of GD id → CS2 name [CS2: weapons.vdata names without weapon_; the buy menu's gear: Kevlar & Helmet assaultsuit, Zeus x27 taser, kit defuser].
+  Either CS2 import is enough (the kill-feed one or the buy-menu one): the lookup goes by CS2's file name.
+  A Terrorist's stock knife is CS2's knife_t, a CT's knife [CS2: weapon_knife_t / weapon_knife]; a chosen knife its own icon
+  (gd-knives.js · STAR_KNIVES icon); in the feed and the death panel the side is the killer's.
+  The Loadout screen draws a stock item (no finish applied) with CS2's icon; an item with a finish keeps its finish picture
+  [GD: the owner's choice — CS2's Loadout shows item renders]. An older import without knife_t or the _off icons shows CS2's knife / the gun's
+  own icon; with no import at all every page keeps GD's own pictures (its renders and drawn shapes). Valve's files stay on the host's
+  computer (tests/no-valve-data.mjs). (gd-equip-icons.js · EQUIP_ICON, equipIconName, equipIcon; arena-ui.js · kfGun, art;
+  gd-hud.js · iconOf; gd-loadout-view.js · loPic; gd-death-panel.js; tools/import-cs2-killfeed.mjs · WEAPON_ICONS knife_t)
 - The post-match report's MVP is GD's own formula:
   kills × 2 + assists + ADR / 25 + plants + defuses × 2 + flashed × 0.3. [GD] (gd-report.js · buildReport)
 - StatTrak counts kills only in its owner's hands. (combat-logic.js · hurt)
@@ -2295,6 +2313,8 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 
 ### Differs from CS2 or unverified
 
+- Icons (1.9.2 ITEM 17): the Loadout screen draws stock items with CS2's equipment SVGs (the owner's choice); CS2's own Loadout shows item renders.
+  The scoreboard's round-history strip still uses GD's own marks, not CS2's icons/ui (kill, timer, bomb, defuser). (gd-loadout-view.js · loPic; gd-round-panel.js · historyHTML)
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
 - Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick (measured: same times within a CS2 tick, distances within 2 %). Below ~16 fps the game runs slower than real time.
 - UNVERIFIED, waiting for the owner: jumping and landing still use the pre-2026 stamina rules (GD behaves as sv_legacy_jump 1, with sv_staminajumpcost 0.08
