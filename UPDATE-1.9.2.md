@@ -1,12 +1,13 @@
-# Global Defensive 1.9.2 (in progress)
+# Global Defensive 1.9.2
 
 Created by **Darja**.
 
-1.9.2 brings Global Defensive closer to CS2, item by item from the CS2 parity list. This file grows with each stage.
-The game still reports version 1.9.1 until the release. Everyone in a LAN room needs 1.9.2: the network version is now
-`gd1-4`, so 1.9.1 players (and earlier 1.9.2 test builds) can't join a 1.9.2 room.
+1.9.2 brings Global Defensive closer to CS2, item by item from the CS2 parity list: rounds, money, movement, sounds,
+weapons, models, skins and smoke now follow CS2's own files, and the frame rate holds 60 fps on Low and Medium on every map.
+Everyone in a LAN room must update to 1.9.2 together: the network version changed (`gd1-4`), so a 1.9.1 computer can't
+join a 1.9.2 room. The host checks all the new rules.
 
-## P0
+## Round and bomb
 
 ### The bomb after the round
 
@@ -21,7 +22,16 @@ The game still reports version 1.9.1 until the release. Everyone in a LAN room n
 - The round end (7 s) and halftime (15 s more before a side swap) keep CS2's timing, and the clock now shows NEW MATCH, HALFTIME or NEXT over the countdown.
 - Pausing the match now also stops the countdown to the next match on every computer.
 
-### Economy and match rules
+### Dropped items and leavers
+
+- A player who leaves or crashes mid-round now dies where they stood and drops their gun, grenade, Zeus and defuse kit, as in CS2.
+- Dropped weapons in Defuse no longer vanish after 60 seconds; they stay until the round ends, as in CS2.
+- Up to 48 items can lie on the ground in Defuse (was 24), so busy rounds no longer delete fresh death drops.
+- As in CS2, everything on the ground is still cleared at the start of each round.
+
+## Economy
+
+### Money and match rules
 
 - The team that loses the pistol round now gets $1,900, as in CS2; the same goes for the first loss of the second half and of each overtime half.
 - A win after a long losing streak now steps the loss bonus back, so the next loss pays $2,900 instead of $3,400.
@@ -30,12 +40,7 @@ The game still reports version 1.9.1 until the release. Everyone in a LAN room n
 - Spectators no longer collect loss-bonus money every round.
 - After you defuse, your gun fires 150 ms later, as in live CS2. You can still scope and keep your weapon raised while defusing.
 
-### Dropped items and leavers
-
-- A player who leaves or crashes mid-round now dies where they stood and drops their gun, grenade, Zeus and defuse kit, as in CS2.
-- Dropped weapons in Defuse no longer vanish after 60 seconds; they stay until the round ends, as in CS2.
-- Up to 48 items can lie on the ground in Defuse (was 24), so busy rounds no longer delete fresh death drops.
-- As in CS2, everything on the ground is still cleared at the start of each round.
+## Movement and sound
 
 ### Movement feel
 
@@ -78,7 +83,9 @@ GD's times come out about 8 ms earlier. That is sampling, not physics: GD sample
 - Climbing ladders and wading into water while walking are quiet.
 - Footstep, landing and ladder sounds now follow what each player is really doing, checked by the host.
 
-### Nuke vents
+## Nuke
+
+### Vents
 
 - You no longer get stuck in Nuke's vents: a small invisible ledge inside the vent is gone.
 - Running into the A-site vent drop no longer lands you on an invisible ledge.
@@ -87,11 +94,11 @@ GD's times come out about 8 ms earlier. That is sampling, not physics: GD sample
 - You can't get trapped crouching under a vent's sloping roof any more.
 - Nuke's vents and grates now sound like metal vents and grates, as in CS2.
 
-### Bots
+## Bots
 
 - Bots no longer step off a ledge into a spot they can't climb out of (one could get stuck in a pit on Inferno for the whole round).
 
-## P1 Weapons and input
+## Weapons and input
 
 ### Q quick switch
 
@@ -172,7 +179,7 @@ Worst error: 38 % in 1.9.1 (the AK-47's width), 3.9 % in 1.9.2.
 | E (use) / G (drop) during an inspect | inspect played on | ends it at once |
 | Silencer switch during an inspect | (no silencer switch) | ends it (before the stage 2 fix the inspect played on under it) |
 
-## P1 Performance
+## Performance
 
 ### The 60 fps cap on Macs (VSync)
 
@@ -217,7 +224,7 @@ the same as in 1.9.1 in those runs, so this is the laptop's heat, as in 1.9.1's 
 Desktop app, VSync Off (Settings → Video), the 1.9.2 tree in Electron 33, CS2 Dust II, 4 bots, 1920×1080, Maximum FPS Unlimited:
 Low 59.5 → **227 fps**, Medium 59.5 → **98 fps** (VSync On → Off). The cap is lifted.
 
-### Medium on weak hardware (ITEM 20)
+### Medium on weak hardware
 
 - New: Settings → Video → Dynamic resolution (Auto / On / Off). Auto keeps it on for Very Low, Low and Medium and off for High and Ultra.
 - New: a built-in benchmark. Run `npm run bench` to get your average fps and 1 % lows on Dust II, Mirage and Inferno (10 bots, smokes and fires).
@@ -241,9 +248,9 @@ At ×2.5 the slow frames are 18–20 ms (render 12–14 + update 4–6 ms) at te
 main-thread time has to go. With an emulated weak GPU (gpuload 28) Dynamic resolution lifts Dust II from 56.5 / 28.8 to 59.7 / 39.9.
 The real M1 and UHD 620 machines have not been measured: run `npm run bench` there.
 
-## P1 Graphics, models and skins
+## Graphics, models and skins
 
-Map graphics (item 12: the maps' own materials, lightmaps, reflections and texture formats) was skipped by the owner's choice,
+Map graphics (the maps' own materials, lightmaps, reflections and texture formats) was skipped by choice,
 to keep the frame rate cheap. The maps look exactly as in 1.9.1. Everything below has a Low path that costs almost nothing,
 and nothing here makes Medium slower.
 
@@ -255,7 +262,7 @@ and nothing here makes Medium slower.
 - Jumping or falling into water splashes louder the harder you land.
 - On High and Ultra, water now refracts what lies beneath it. Low and Medium keep the plain water they had.
 
-### Player models
+### Player models (agents)
 
 - Other players' legs now match how fast they really move: no more sliding feet when walking or running.
 - When other players turn on the spot, their feet stay planted while their upper body follows their aim.
@@ -294,8 +301,6 @@ and nothing here makes Medium slower.
 - The Zeus x27 takes skins too: Olympus, Dragon Snore, Charged Up, Tosai, Electric Blue and Swamp DDPAT, with StatTrak and a name tag.
 - A dropped or picked-up Zeus keeps its owner's finish, like a gun.
 - Wear shows CS2's short exterior labels (FN, MW, FT, WW, BS) in the loadout and skins menus.
-- Known limit [GD]: the pattern seed changes only GD's built-in finishes. A CS2-imported finish is drawn from one bake per kit, so two
-  players with the same CS2 finish and different seeds look the same.
 
 ### Smoke at CS2's size
 
@@ -304,11 +309,9 @@ and nothing here makes Medium slower.
 - A smoke on a fire puts out flames within about 50 units of it, a little less than before, because the cloud is smaller.
 - The smaller cloud has fewer cells, so it costs a little less to draw on every preset.
 
-## P2 Checked against CS2
+## CS2 value fixes
 
-### Listed values (ITEM 23)
-
-Each value on the owner's list, checked against CS2. "Install" is the local CS2 (weapons.vdata, items, models);
+Each value on the parity list, checked against CS2. "Install" is the local CS2 (weapons.vdata, items, models);
 "depot" is Valve's own shipped cfg / convar dump as mirrored by SteamDatabase GameTracking-CS2 (exact Valve files,
 tagged [WEB-depot] in GAME-RULES.md). The CS2 install has no game binaries, so rules that live only in Valve's code
 cannot be read from it; those keep GD's value with its tag.
@@ -335,11 +338,66 @@ cannot be read from it; those keep GD's value with its tag.
 - Shots at a player under spawn protection no longer wear down their armor.
 - The Zeus recharge (30 s) and the $300 plant and defuse awards are now confirmed from CS2's own settings.
 
-## Extras
-
-### Settings → Video → Colour
+## Settings → Video → Colour
 
 - New Settings → Video → Colour: set Gamma, Contrast, Saturation and Colour temperature to your taste, with a live preview.
 - One-click looks: CS2 default, Vivid, Warm, Cool and Night-friendly, plus Reset.
 - Only the game world changes. HUD, radar and menus keep their colours, and your choice is saved on your computer and never sent to the room.
 - Free on every preset: the colour is part of the existing final pass, and the default picture is exactly as before.
+
+## Your CS2 files
+
+1.9.2 uses more of your CS2 files: the swim and new footstep sounds (Nuke's vents and grates), the
+unsilenced USP-S and M4A1-S shots and the silencer's screw sounds, CS2's shell casings, the guns' metal and roughness
+maps, the agents' ladder and jump animations with lighter far-away versions, the hit boxes that follow the moving body,
+the T knife and scoreboard icons, the ragdolls' friction, and AUG and Zeus skins. Without them the game keeps what it had
+in 1.9.1 for each of these.
+
+- **Easiest:** on a computer that already has the 1.9.1 assets, go to **Settings → Game → Models and maps → Import asset
+  pack** and choose `Global Defensive 1.9.2 Update.zip` (made with the last command below).
+- **From your own CS2 install:** run these in Terminal, in this folder. Each importer backs up what it replaces first.
+
+```bash
+APP="$HOME/Library/Application Support/Global Defensive"
+# Sounds: swimming, Nuke's vent and grate steps, grenades in water, the silencer off / on and the burst toggle
+SIL=$(node -e "import('./dist/gd-weapon-modes.js').then(m=>console.log(m.SILENCER_EVENTS.map(e=>'sil.'+e).join(',')))")
+node tools/import-cs2-sounds.mjs --assets "$APP/assets" --only water.swim,nade.water,nade.he.water,step.metalvent,land.metalvent,step.metalgrate,land.metalgrate,gun.usps_off.fire,gun.m4s_off.fire,gun.m4s_off.far,gun.mode.switch,$SIL
+# Guns: CS2's metal, roughness and normal maps, then the shell casings
+node tools/cs2-fp/weapon_pbr.mjs --install --assets "$APP/assets"
+node tools/import-cs2-casings.mjs --assets "$APP/assets"
+# Agents: the ladder / jump clips, the moving hit boxes, then the far-away versions (run the LODs last)
+node tools/import-cs2-agent-clips.mjs --assets "$APP/assets"
+node tools/import-cs2-sleeves.mjs --hitboxes-only --assets "$APP/assets"
+node tools/make-cs2-agent-lods.mjs --assets "$APP/assets"
+# Icons: the T knife, the silencer-off guns and the scoreboard status icons
+node tools/import-cs2-killfeed.mjs --out "$APP/assets/icons/killfeed"
+# Ragdolls: CS2's body friction
+node tools/import-cs2-ragdoll.mjs --out "$APP/assets/ragdoll"
+# Skins: every gun, now with the AUG and the Zeus x27 (needs ~/CS2-extract/export/weapons/weapon_rif_aug.glb)
+node tools/import-cs2-skins.mjs --install --assets "$APP/assets"
+# An update pack for your other computers: only the files changed since the 1.9.1 pack
+node tools/make-update-pack.mjs --since 2026-11-16T20:22 --label 1.9.2
+```
+
+## Known limits
+
+- Some values can't be read from the CS2 install, because it has no game code: crouched eye height, fall damage, aim punch
+  from hits, armor rounding, tagging, C4 beep timing, the spray table's decay rules, the burst toggle's cooldown and the
+  ragdoll push scale. These keep CS:GO's or GD's value and are marked as such in [GAME-RULES.md](GAME-RULES.md) (section 11).
+- Jumping and landing still use the pre-2026 stamina rules, and the ladder climb stays at 200 HU/s: neither could be
+  measured in CS2 on this computer.
+- Medium at 1080p holds 60 fps on the M3, but on a slower CPU (×2.5) its 1 % lows drop to 40–52 fps (Inferno 39.9), below
+  the 45 target. Real M1 and Intel UHD 620 laptops have not been measured: run `npm run bench` there.
+- A CS2 skin finish looks the same whatever its pattern seed: GD bakes each CS2 finish once. The seed only moves GD's own
+  finishes.
+- As in CS2, everything on the ground is cleared at the start of each round. Defuse keeps at most 48 items on the ground.
+- Your body has CS2's full width only in vents, doorways and narrow ways; elsewhere it keeps GD's narrower width.
+- The win panel stays for the whole round end (7 s), not CS2's 3 s.
+- Other players' agents get GD's own lighter far-away versions (CS2 ships only one), and far-away guns use GD's own LODs.
+- The R8 Revolver's normal map is still flat; Overpass and Cache wet and mud footsteps need a map re-import.
+- A host restart (a new match) opens the team menu again for players who already have a side; their sides are kept.
+- Not in 1.9.2, by choice: the maps' own CS2 graphics (materials, lightmaps, reflections), water putting out fire beyond
+  the molotov fizzle, third-person spectating, and bigger bot changes (bots still don't buy armor or grenades, throw, crouch or
+  climb ladders).
+- Everything listed under Known limits in [UPDATE-1.9.1.md](UPDATE-1.9.1.md) and [UPDATE-1.9.0.md](UPDATE-1.9.0.md) still
+  applies, except where 1.9.2 changed it (the 150 ms fire delay after a defuse now follows live CS2).

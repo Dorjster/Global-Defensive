@@ -1,7 +1,7 @@
-# Global Defensive 1.9.1 — Game Rules
+# Global Defensive 1.9.2 — Game Rules
 
-This file lists every mechanical rule of Global Defensive (GD) 1.9.1.
-Each rule describes what the 1.9.1 code does today (`release/1.9.1`, commit `5c00c3f`).
+This file lists every mechanical rule of Global Defensive (GD) 1.9.2.
+Each rule describes what the 1.9.2 code does today (`release/1.9.2`).
 That is not always what CS2 does.
 Graphics and audio mixing are left out, unless they change play
 (for example flash blindness, smoke blocking sight, or who can hear footsteps).
