@@ -29,6 +29,15 @@ export const ACTIONS = [
   { id: 'a-smoke', label: 'Smoke grenade', legacy: 'slot8', def: ['Digit8'], ctx: ['arena'] },
   { id: 'a-decoy', label: 'Decoy grenade', legacy: 'slot9', def: ['Digit9'], ctx: ['arena'] },
   { id: 'a-molotov', label: 'Molotov (T) / Incendiary (CT)', legacy: 'slot10', def: ['Digit0'], ctx: ['arena'] },
+  // b15 ITEM 8: CS2's slot11 — the Zeus x27 (csgo_english SFUI_TaserSlot; slot12 is the healthshot). Unbound by default,
+  // as in CS2; key 3 pressed again with the knife out still takes it.
+  { id: 'a-zeus', label: 'Zeus x27', legacy: 'slot11', def: [], ctx: ['arena'] },
+  // b15 ITEM 8: CS2's lastinv on Q ("Last Weapon Used", SFUI_Previous) and invprev / invnext ("Select Previous / Next
+  // Weapon"): the mouse wheel may carry them. CS2 puts invprev on wheel up and invnext on wheel down; here wheel down
+  // stays Jump (GD's default), so wheel up is the previous weapon and the next weapon starts unbound.
+  { id: 'a-lastinv', label: 'Last weapon used (quick switch)', legacy: 'lastinv', def: ['KeyQ'], ctx: ['arena'] },
+  { id: 'a-invprev', label: 'Select previous weapon', legacy: 'invprev', def: ['WheelUp'], ctx: ['arena'] },
+  { id: 'a-invnext', label: 'Select next weapon', legacy: 'invnext', def: [], ctx: ['arena'] },
   { id: 'a-drop', label: 'Drop weapon', legacy: 'adrop', def: ['KeyG'], ctx: ['arena'] },
   { id: 'a-use', label: 'Pick up / swap weapon', legacy: 'ause', def: ['KeyE'], ctx: ['arena'] },
   { id: 'a-reload', label: 'Reload', legacy: 'reload', def: ['KeyR'], ctx: ['arena'] },
@@ -49,9 +58,10 @@ export const ACTIONS = [
 export const CONTEXTS = { arena: 'Global Defensive' };
 const STORE = 'infra-bindings-v1';
 const valid = c => typeof c === 'string' && /^(Key[A-Z]|Digit\d|Numpad\w+|F\d{1,2}|Arrow\w+|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Space|Tab|Enter|Backquote|Minus|Equal|Bracket(Left|Right)|Backslash|Semicolon|Quote|Comma|Period|Slash|CapsLock|Mouse[0-4]|Wheel(Up|Down))$/.test(c);
-// The mouse wheel binds only Global Defensive's jump (CS2 players jump on the wheel; lab.js reads the wheel for that
-// alone): elsewhere it zooms and scrolls, and no other action could be fired by it.
-const wheelOk = (ctx, id) => ctx === 'arena' && id === 'a-jump';
+// The mouse wheel binds Global Defensive's jump (CS2 players jump on the wheel) and the previous / next weapon (CS2's
+// invprev / invnext — b15 ITEM 8); lab.js reads the wheel for those alone. No other action could be fired by it.
+const WHEEL_ACTIONS = ['a-jump', 'a-invprev', 'a-invnext'];
+const wheelOk = (ctx, id) => ctx === 'arena' && WHEEL_ACTIONS.includes(id);
 const RESERVED = ['Escape', 'MetaLeft', 'MetaRight'];
 // Pairs that may share a key on purpose: the game picks by situation (gun drawn → reload, else remove).
 const SHARED = [['reload', 'remove']];
@@ -62,7 +72,8 @@ const SHARED = [['reload', 'remove']];
 //    Global Defensive action keeps that meaning and the new grenade action starts unbound there (Settings → Controls
 //    shows it so); every other new action gets its default key.
 //  · v3 added the chat wheel (X), by the same rule.
-const VERSION = 3, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 3: ['a-chatwheel'] };   // (v3: CS2's chat wheel — X, unless the player already gave X to another action)
+//  · v4 (b15 ITEM 8) added the last weapon (Q), the previous / next weapon (wheel up / unbound) and the Zeus slot (unbound), by the same rule.
+const VERSION = 4, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 3: ['a-chatwheel'], 4: ['a-zeus', 'a-lastinv', 'a-invprev', 'a-invnext'] };   // (v3: CS2's chat wheel — X, unless the player already gave X to another action)
 const versionOf = v => Number.isInteger(v) && v > 0 ? v : 1;
 function migrate(map, from) {
   for (let v = from + 1; v <= VERSION; v++) for (const id of ADDED[v] || []) { const a = ACTIONS.find(x => x.id === id);
@@ -97,7 +108,7 @@ export function isBoundKey(ctx, code) { return actionsFor(ctx, code).length > 0;
 // Rebind: returns { ok } or { conflict: action } so the screen can offer Swap / Cancel.
 export function rebind(ctx, id, code, { swap = false } = {}) {
   if (RESERVED.includes(code)) return { error: 'That key is reserved' }; if (ctx !== 'arena' && /^Mouse[0-2]$/.test(code)) return { error: 'Left, right and middle mouse already click, zoom and ping here · use a side button (Mouse 4 / 5)' }; if (!valid(code)) return { error: 'That key can’t be used' };
-  if (/^Wheel/.test(code) && !wheelOk(ctx, id)) return { error: ctx === 'arena' ? 'The mouse wheel can only be bound to Jump' : 'The mouse wheel zooms and scrolls here · use a key or a side button (Mouse 4 / 5)' };
+  if (/^Wheel/.test(code) && !wheelOk(ctx, id)) return { error: ctx === 'arena' ? 'The mouse wheel can only be bound to Jump or the previous / next weapon' : 'The mouse wheel zooms and scrolls here · use a key or a side button (Mouse 4 / 5)' };
   const clash = actionsIn(ctx).find(a => a.id !== id && bindingOf(ctx, a.id).includes(code) && !SHARED.some(pair => pair.includes(a.id) && pair.includes(id)));
   if (clash && !swap) return { conflict: clash };
   if (clash) { const mine = bindingOf(ctx, id); (custom[ctx] ??= {})[clash.id] = bindingOf(ctx, clash.id).filter(c => c !== code).concat(mine.filter(c => !bindingOf(ctx, clash.id).includes(c) && (!/^Wheel/.test(c) || wheelOk(ctx, clash.id)))).slice(0, 2); }   // (a swap never hands the wheel to an action it can't fire)

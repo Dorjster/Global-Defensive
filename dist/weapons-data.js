@@ -308,6 +308,26 @@ export const nadeSideRefusal = (kind, team) => { const g = weaponById(kind); ret
 // kind); key 4 = the next kind after the one in hand in slot order, wrapping round (two flashbangs are one stop).
 export const nadeInSlot = (own, slot) => { for (const id of own) if (NADE_SLOT[id] === slot) return id; return null; };
 export function nextNade(own, held) { const h = NADE_ORDER.indexOf(held); let first = null; for (let i = 0; i < NADE_ORDER.length; i++) { if (!own.includes(NADE_ORDER[i])) continue; if (i > h) return NADE_ORDER[i]; first ??= NADE_ORDER[i]; } return first; }
+// b15 ITEM 8 — CS2's inventory order (invnext / invprev, the mouse wheel; lastinv's fallback): slot 1 the primary,
+// 2 the pistol, 3 the knife then the Zeus x27 (CS2's slot 3, position 1), 4 each grenade kind in slot order (two
+// flashbangs are one stop), 5 the bomb. -1: not a weapon you hold (the defuse kit).
+const PRIMARY_KINDS = ['smg', 'shotgun', 'rifle', 'sniper', 'lmg'];
+export function invRank(id) { const k = weaponById(id)?.kind; if (!k) return -1; if (PRIMARY_KINDS.includes(k)) return 0; if (k === 'pistol') return 1; if (k === 'knife') return 2; if (k === 'taser') return 3; if (k === 'nade') return 4 + NADE_ORDER.indexOf(id); if (k === 'bomb') return 20; return -1; }
+// invnext (dir 1) / invprev (dir -1): the next / previous item you carry in that order, wrapping round; nothing in
+// hand: the first (next) or the last (previous). null: you carry nothing.
+export function invStep(own, cur, dir) { const r = invRank(cur); let best = null, wrap = null;
+  for (const id of own) { const q = invRank(id); if (q < 0 || id === cur) continue;
+    if (dir > 0) { if (q > r && (best === null || q < invRank(best))) best = id; if (wrap === null || q < invRank(wrap)) wrap = id; }
+    else { if ((r < 0 || q < r) && (best === null || q > invRank(best))) best = id; if (wrap === null || q > invRank(wrap)) wrap = id; } }
+  return best ?? wrap; }
+// When the remembered weapon is gone (dropped, thrown, sold, died with it): the primary, else the pistol, else the knife
+// (the owner's ITEM 8 rule) — never the one already in hand, so the key always does something when it can.
+export function bestPick(own, cur = null) { for (const r of [0, 1, 2]) for (const id of own) if (id !== cur && invRank(id) === r) return id; return null; }
+// lastinv (Q): the previous weapon if you still carry it; a grenade remembered and gone: another grenade if you still
+// have one (the next kind in slot order); else bestPick. null: nothing to switch to.
+export function lastInvPick(own, cur, last) {
+  if (last && last !== cur) { if (own.includes(last)) return last; if (weaponById(last)?.kind === 'nade') { const n = nextNade(own, last); if (n && n !== cur) return n; } }
+  return bestPick(own, cur); }
 // How many of each kind a list holds, in slot order (HUD, buy menu): fills `out` (reused: no allocation per frame)
 // flat — kind, count, kind, count… — with the kinds carried only.
 export function nadeCounts(list, out = []) { out.length = 0; if (!Array.isArray(list)) return out; for (const id of NADE_ORDER) { const n = countIn(list, id); if (n) out.push(id, n); } return out; }
