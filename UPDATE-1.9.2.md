@@ -130,6 +130,15 @@ AUG and R8 1.17 s, M4A4 / M4A1-S 1.13 s, C4 1.23 s, Galil AR / M249 / Negev / PP
 
 In 1.9.1 the Glock-18 and FAMAS had no burst mode and the USP-S and M4A1-S were always silenced.
 
+- Other players now see your USP-S or M4A1-S without its silencer when you take it off, and a gun dropped with the silencer off lies on the floor without it.
+- The weapon slot on your HUD, the kill feed and the death panel show CS2's own unsilenced USP-S and M4A1-S icons when the silencer is off.
+
+| Silencer off, as others see it | 1.9.1 / stage 2 before the fix | 1.9.2 |
+|---|---|---|
+| Third-person and dropped USP-S | silencer always shown | CS2's silencer part (2648 of 18918 triangles) hidden |
+| Third-person and dropped M4A1-S | silencer always shown | CS2's silencer part (2118 of 45376 triangles) hidden |
+| HUD slot, kill feed, death panel icon | usp_silencer / m4a1_silencer | usp_silencer_off / m4a1_silencer_off |
+
 ### Spray patterns
 
 - Spray patterns now come from CS2's own weapon data. The AK-47 climbs, then pulls right, then left. The M4A4 drifts left, then right, then left, as in CS2.
@@ -149,9 +158,19 @@ Spray height × width of a full magazine, against CS2's measured sprays (csstats
 
 Worst error: 38 % in 1.9.1 (the AK-47's width), 3.9 % in 1.9.2.
 
-### Not in this stage
+### Weapon inspect
 
-- Weapon inspect (StatTrak™ counter and name tag on the gun, E / G ending an inspect) is built but not merged yet: its full test run had not finished when it was reviewed.
+- Your StatTrak™ weapons now carry CS2's kill-counter module, and name-tagged weapons carry their name plate, at CS2's own positions on every gun and knife. Both stay visible during an inspect.
+- The counter updates as soon as you get a kill. A StatTrak™ weapon picked up from a teammate shows ERROR!.
+- Pressing E (use) or G (drop) now ends an inspect at once, like firing, scoping, reloading and switching (number keys, Q or the mouse wheel). Moving, crouching and jumping never interrupt it.
+- Right click to switch the burst or the silencer also ends an inspect, and you can't start an inspect while a silencer is going on or off.
+- You can inspect during freeze time. Inspect stays blocked while planting or defusing.
+
+| Inspect | 1.9.1 | 1.9.2 |
+|---|---|---|
+| StatTrak™ counter / name tag on the weapon | not shown | CS2's attachment points on all 46 guns and knives (within 1.23 in of the surface) |
+| E (use) / G (drop) during an inspect | inspect played on | ends it at once |
+| Silencer switch during an inspect | (no silencer switch) | ends it (before the stage 2 fix the inspect played on under it) |
 
 ## Extras
 
