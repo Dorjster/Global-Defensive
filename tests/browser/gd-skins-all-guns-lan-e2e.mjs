@@ -21,17 +21,20 @@ let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; consol
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   p.on('console', m => { const t = m.text(); if (/Shader Error|ERROR: 0:|VALIDATE_STATUS/i.test(t)) shaderErr.push(who + ': ' + t.slice(0, 300)); });
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: 'Medium' })); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
 try {
   const D = await open('Darja'), B = await open('Bob');
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'defuse'); await D.selectOption('#ss-ar-map', 'dust2'); await D.selectOption('#ss-ar-bots', '0');
   await D.evaluate(() => { const f = document.getElementById('ss-ar-freeze'); if (f) { f.value = '0'; f.dispatchEvent(new Event('change', { bubbles: true })); } });   // (freeze time 0)
   await D.evaluate(() => document.getElementById('ss-ar-host').click()); await D.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d, null, { timeout: 300000 });
-  check('the room loaded the CS2 map from the app folder', /"file":true|tris/.test(log), log.slice(-300));
+  check('the room loaded the CS2 map from the app folder', /Map from file: dust2|"file":true|tris/.test(log), log.slice(-300));
   const code = await D.evaluate(() => __infra.lab.lan.roomCode);
   await B.evaluate(() => document.querySelector('[data-start=join]').click()); await B.waitForSelector('#ss-code'); await B.fill('#ss-jname', 'Bob'); await B.fill('#ss-code', code); await B.evaluate(() => document.getElementById('ss-join').click());
   await B.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.bob, null, { timeout: 300000 }); await B.waitForTimeout(3000);
   const act = (p, a) => p.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }).catch(e => ({ error: e.message })), a), say = r => JSON.stringify(r);
+  // (nobody is put on a side automatically: each picks one, as in the team menu — Bob CT for the AUG)
+  await act(D, { type: 'team', team: 't' }); await act(B, { type: 'team', team: 'ct' }); await B.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.teams?.bob === 'ct', null, { timeout: 10000 }).catch(() => {}); for (const p of [D, B]) await p.evaluate(() => __infra.lab.arenaUI.teamMenu?.(false));   /* (the team menu that opened by itself closes, as after a click) */
+  await act(D, { type: 'settings', rules: { start: 16000 } });   /* ($16,000 to buy the AUG: the rules apply from the next match — the restart below) */
   const hands = p => p.evaluate(() => { const P = __infra.lab.pistol, v = P.viewInfo, U = v.skinMats[0]?.userData?.skinU, m = P.vmModules; return { id: P.current?.id, set: v.set, mode: U?.uSkMode.value, on: U?.uSkinOn.value, st: !!m?.st?.visible, txt: m?.stFace?.userData.text, name: m?.ntFace?.userData.text }; });
   const hold = async (p, id) => { for (let i = 0; i < 40; i++) { if (await p.evaluate(id => { const P = __infra.lab.pistol; if (P.current?.id !== id) P.equip(id); return P.current?.id === id && P.viewInfo.authored; }, id)) break; await p.waitForTimeout(300); } await p.waitForTimeout(2500); };
   const rA = await act(B, { type: 'skin', weapon: 'aug', skin: { finish: 'cs2:' + AUG, wear: .1, seed: 321, st: true, name: 'Bobs AUG' } });
@@ -39,12 +42,12 @@ try {
   check('the host accepts CS2 finishes on the AUG and the Zeus', !/error/i.test(say(rA)) && !/error/i.test(say(rZ)), say([rA, rZ]));
   // (reviewer: with freeze 0 the round is already live — a pick made now waits for the next round (arena-logic skinsLive) and
   // the pictures wait for a quiet moment (lab.js skin gate): the host starts a new match, both pages open the gate as at a freeze)
-  if (/next round/i.test(say([rA, rZ]))) { await act(D, { type: 'restart' }); await D.waitForTimeout(2500); }
+  await act(D, { type: 'restart' }); await D.waitForTimeout(2500);   /* (always: the new match brings the money above, the sides kept, a fresh buy time) */
   check('Bob\'s AUG and Zeus finishes reach the host\'s table', await B.waitForFunction(([a, z]) => { const S = __infra.lab.world.operations.game.arena?.skins?.bob; return S?.aug?.finish === a && S?.zeus?.finish === z; }, ['cs2:' + AUG, 'cs2:' + ZEUS], { timeout: 30000 }).then(() => true, () => false));
   for (const p of [D, B]) await p.evaluate(async () => (await import('/skin-textures.js')).setSkinGate(() => true));
   check('a grenade takes no skin (host refuses)', /error|no skin|cannot|unknown/i.test(say(await act(B, { type: 'skin', weapon: 'he', skin: { finish: 'fade' } }))));
-  await act(B, { type: 'buy', primary: 'aug' }); await act(B, { type: 'buy-zeus' }); await B.waitForTimeout(1500);
-  await hold(B, 'aug'); const hA = await hands(B); check('Bob\'s first-person AUG is drawn from its CS2 bake (mode 3) with its StatTrak module', hA.id === 'aug' && hA.mode === 3 && hA.st && hA.name === 'Bobs AUG', say(hA)); await B.screenshot({ path: path.join(out_dir, 'bob-aug.png') });
+  for (const p of [D, B]) await p.evaluate(() => __infra.lab.arenaUI.teamMenu?.(false)); const buys = [await act(B, { type: 'buy', primary: 'aug' }), await act(B, { type: 'buy-zeus' })]; await B.waitForTimeout(1500);
+  await hold(B, 'aug'); const hA = await hands(B); check('Bob\'s first-person AUG is drawn from its CS2 bake (mode 3) with its StatTrak module', hA.id === 'aug' && hA.mode === 3 && hA.st && hA.name === 'Bobs AUG', say([hA, buys, await D.evaluate(() => { const G = __infra.lab.world.operations.game, d = G.combat?.d; return { ph: d?.round?.phase, n: d?.n, money: d?.money?.bob, team: d?.teams?.bob, down: G.combat?.down?.bob || null, lobby: G.arena?.lobby || null }; })])); await B.screenshot({ path: path.join(out_dir, 'bob-aug.png') });
   await hold(B, 'zeus'); const hZ = await hands(B); check('Bob\'s first-person Zeus is drawn from its CS2 bake (mode 3), counter 000000, name plate', hZ.id === 'zeus' && hZ.mode === 3 && hZ.txt === '000000' && hZ.name === 'Bobs Zeus', say(hZ));
   await B.keyboard.press('f'); await B.waitForTimeout(1500); await B.screenshot({ path: path.join(out_dir, 'bob-zeus-inspect.png') });
   const bp = await B.evaluate(() => { const c = __infra.camera.position; return { x: c.x, y: c.y, z: c.z }; });

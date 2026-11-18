@@ -28,7 +28,7 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 500) : '')); }; const errs = [];
 async function open(who, viewport, dpr) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport, deviceScaleFactor: dpr })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { const [nm, GFX] = n.split('\n'); n = nm; localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: GFX })); }, [who, GFX].join('\n'));
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1200); return p; }
 const report = { map: MAP, graphics: GFX };
 try {
   const D = await open('Darja', { width: 1280, height: 720 }, 1), B = await open('Bob', { width: 1440, height: 900 }, 2);

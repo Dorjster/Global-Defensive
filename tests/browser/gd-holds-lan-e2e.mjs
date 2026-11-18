@@ -6,7 +6,7 @@
 //   node tests/browser/gd-holds-lan-e2e.mjs <repo-root> <out-dir>
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out_dir = path.join(os.tmpdir(), 'gd-holds-lan')] = process.argv.slice(2); mkdirSync(out_dir, { recursive: true });
-if (!existsSync(path.join(root, 'user-assets', 'agents', 'cs2_anims.glb'))) { console.log('SKIP: no CS2 agents imported on this computer'); process.exit(0); }
+if (!existsSync(path.join(process.env.GD_ASSETS_DIR || path.join(root, 'user-assets'), 'agents', 'cs2_anims.glb'))) { console.log('SKIP: no CS2 agents imported on this computer'); process.exit(0); }
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDHLD1', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gh-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
@@ -14,7 +14,7 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [];
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
 // In a page: a body's hold in its own frame (g: game units, facing −z) — the muzzle point, the barrel, both hands. which: 'self' (the third-person view's body) or a player's name (their remote agent).
 const measure = (p, which) => p.evaluate(async which => { const THREE = await import('/three.module.js'), L = __infra.lab;
   const body = which === 'self' ? L.thirdPerson.model : [...L.lan.models.values()].find(m => new RegExp(which, 'i').test(m.name || m.pname || ''))?.cs; if (!body?.g) return { missing: which };

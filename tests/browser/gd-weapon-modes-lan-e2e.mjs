@@ -17,12 +17,12 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 260) : '')); }; const errs = [];
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
 try {
   const D = await open('Darja'), B = await open('Bob');
-  await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-map', 'dust2'); await D.selectOption('#ss-ar-bots', '0');
+  await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'practice'); await D.selectOption('#ss-ar-map', 'dust2');   /* (Practice: Deathmatch has only GD's own maps — arena-maps MAP_LIST — and Practice takes any, CS2's Dust II too) */ await D.selectOption('#ss-ar-bots', '0');
   await D.evaluate(() => document.getElementById('ss-ar-host').click()); await D.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.arena, null, { timeout: 180000 });
-  check('the room loaded the CS2 map (file / millions of triangles in the server log) — else this run proves nothing about maps', /"file":true|tris/.test(log) || !process.env.GD_MAPS_DIR, log.slice(-200));
+  check('the room loaded the CS2 map (file / millions of triangles in the server log) — else this run proves nothing about maps', /Map from file: dust2|"file":true|tris/.test(log) || !process.env.GD_MAPS_DIR, log.slice(-200));
   const code = await D.evaluate(() => __infra.lab.lan.roomCode);
   await B.evaluate(() => document.querySelector('[data-start=join]').click()); await B.waitForSelector('#ss-code'); await B.fill('#ss-jname', 'Bob'); await B.fill('#ss-code', code); await B.evaluate(() => document.getElementById('ss-join').click());
   await B.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.arena, null, { timeout: 180000 }); await B.waitForTimeout(3000);

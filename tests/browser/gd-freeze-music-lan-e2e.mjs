@@ -24,7 +24,7 @@ let ok = 0, n = 0; const errs = []; const check = (name, c, d = '') => { n++; if
 const tap = p => p.evaluate(async () => { const m = await import('/gd-sounds.js'); globalThis.__mu = []; m.setGdTap((id, gain) => { if (/^music\./.test(id)) __mu.push({ id, gain: +gain.toFixed(3), t: Math.round(performance.now()) }); }); });
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1200, height: 760 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
 const host = await open('Host'), guest = await open('Guest');
 
 // 1) The guest's Settings → Audio: the row, every imported kit, the pick saved.

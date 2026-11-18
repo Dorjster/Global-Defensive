@@ -33,12 +33,12 @@ async function open(who, url, w = 1280, h = 760) { const bw = await launch(); br
   const cdp = await p.context().newCDPSession(p); p.bytes = { down: 0, up: 0, msgs: 0 }; await cdp.send('Network.enable');
   if (who === 'Guest' && +process.env.GUEST_THROTTLE > 1) { await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.env.GUEST_THROTTLE }); console.log('guest CPU throttled ×' + process.env.GUEST_THROTTLE + ' (a weak Windows laptop as the guest: package W)'); }
   cdp.on('Network.eventSourceMessageReceived', e => { p.bytes.down += e.data.length + e.eventName.length + 16; p.bytes.msgs++; const k = (p.kinds ??= {})[e.eventName] ??= [0, 0]; k[0]++; k[1] += e.data.length; if (e.eventName === 'players' && e.data.length > (p.sample?.length || 0)) p.sample = e.data; }); cdp.on('Network.requestWillBeSent', e => { p.bytes.up += (e.request.postData?.length || 0) + 300; });   // (+ headers, roughly: an approximation)
-  await p.goto(url); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 90000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 90000 }); await p.waitForTimeout(1200); return p; }
 // LAN address: the room answers there (what a Windows browser on the network fetches first).
 { const r = await fetch(`http://${lanIp}:${port}/api/room`).then(r => r.json()).catch(e => ({ error: e.message })); check(`the room answers on the LAN address http://${lanIp}:${port} (bound to every address, plain http)`, r.protocol === 'gd-lan-v1' && r.app === 'global-defensive' && !!r.gd, JSON.stringify(r)); }
 const host = await open('Host', hostUrl), guest = await open('Guest', guestUrl, 1100, 700);
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }), a);
-await host.evaluate(() => document.querySelector('[data-start=arena]').click()); await host.waitForTimeout(400); await host.selectOption('#ss-ar-kind', 'defuse'); await host.selectOption('#ss-ar-map', 'dust2'); await host.selectOption('#ss-ar-bots', '0');
+for (let i = 0; i < 20 && !(await host.$('#ss-ar-kind')); i++) { await host.evaluate(() => document.querySelector('[data-start=arena]')?.click()); await host.waitForTimeout(500); }   /* (the start screen may still be wiring its buttons just after the page is up) */ await host.selectOption('#ss-ar-kind', 'defuse'); await host.selectOption('#ss-ar-map', 'dust2'); await host.selectOption('#ss-ar-bots', '0');
 await host.evaluate(() => document.getElementById('ss-ar-host').click());
 await host.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d, null, { timeout: 60000 });
 check('eight bots added', !(await act(host, { type: 'add-bot', count: 8 }))?.error);
@@ -49,9 +49,10 @@ const code = await host.evaluate(() => __infra.lab.lan.roomCode);
 await guest.evaluate(() => document.querySelector('[data-start=join]').click()); await guest.waitForSelector('#ss-code'); await guest.fill('#ss-jname', 'Guest'); await guest.fill('#ss-code', code); await guest.evaluate(() => document.getElementById('ss-join').click());
 const joined = await guest.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.guest && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 60000 }).then(() => true).catch(() => false);
 check(`the guest joins at the LAN address (${guestUrl}) and lands in the lobby`, joined);
+await act(host, { type: 'team', team: 't' }); await act(guest, { type: 'team', team: 'ct' }); await host.waitForTimeout(600); for (const p of [host, guest]) await p.evaluate(() => __infra.lab.arenaUI.teamMenu?.(false));   /* (the team menu that opened by itself closes, as after a click) */   // (nobody is put on a side automatically: each picks one, as in the team menu)
 await act(host, { type: 'settings', freeze: 3 }); check('the host starts the match', !(await act(host, { type: 'start-match' }))?.error);
 await guest.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 20000 }).catch(() => {});
-for (const pg of [host, guest]) { await pg.keyboard.press('Escape'); await pg.waitForTimeout(150); await pg.evaluate(() => __infra.lab.enter()); }
+for (const pg of [host, guest]) { await pg.evaluate(() => __infra.lab.arenaUI.teamMenu?.(false)); await pg.keyboard.press('Escape'); await pg.waitForTimeout(150); await pg.evaluate(() => __infra.lab.enter()); }
 // In-page collectors (both pages): frame times, frames > 33 ms with their long-animation-frame scripts, remote bodies' steps.
 const collect = p => p.evaluate(() => { const M = globalThis.__M = { ft: [], hitch: [], loaf: [], snaps: [], stalls: [], ns: [], tick: [], on: true, frames: 0 };
   try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (M.on && e.duration > 33) M.loaf.push({ t: Math.round(e.startTime), d: Math.round(e.duration), block: Math.round(e.blockingDuration || 0), render: Math.round((e.renderStart || 0) - e.startTime), scripts: (e.scripts || []).slice(0, 3).map(s => `${(s.sourceURL || '').split('/').pop()}:${s.sourceFunctionName || s.invoker || '?'} ${Math.round(s.duration)}ms`) }); }).observe({ type: 'long-animation-frame', buffered: false }); } catch {}
@@ -118,7 +119,7 @@ check('Wi-Fi: the drawing delay grows to cover the jitter but stays bounded (int
 { await host.evaluate(async () => { while ((__infra.lab.world.operations.game.arena?.bots || []).length) await __infra.lab.lan.act({ type: 'arena', action: { type: 'remove-bot' } }); });
   await act(host, { type: 'restart' }); await host.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 20000 }).catch(() => {});
   await guest.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 20000 }).catch(() => {});
-  for (const pg of [host, guest]) { await pg.evaluate(() => { for (const id of ['ar-buy']) { const e = document.getElementById(id); if (e && !e.hidden) e.querySelector('[data-act="close"]')?.click(); } __infra.lab.enter(); }); }
+  for (const pg of [host, guest]) { await pg.evaluate(() => { for (const id of ['ar-buy']) { const e = document.getElementById(id); if (e && !e.hidden) e.querySelector('[data-act="close"]')?.click(); } __infra.lab.arenaUI.teamMenu?.(false); __infra.lab.enter(); }); }   /* (the host's restart is a new match: the team menu opens by itself again — closed, the sides are kept) */
   const hp0 = await host.evaluate(() => __infra.lab.world.operations.game.combat.hp?.host ?? 100); let hit = false, tries = 0;
   // (every hit the guest sends and the host's answer — a refusal names its reason in the failure's diag)
   await guest.evaluate(() => { const L = __infra.lab.lan, f = L.combat; window.__hits = []; if (f) L.combat = a => f.call(L, a).then(r => { if (a?.type === 'hit') __hits.push(r?.error || (r && typeof r === 'object' ? 'ok ' + (r.dmg ?? '') : String(r))); return r; }); });

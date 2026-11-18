@@ -29,7 +29,7 @@ async function open(who) { const bw = await launch(); browsers.push(bw); const p
   await p.addInitScript(() => { globalThis.__gaps = []; let last = 0; const f = t => { const now = Date.now(); if (last && now - last > 150) { __gaps.push([now, now - last]); if (__gaps.length > 200) __gaps.shift(); } last = now; requestAnimationFrame(f); }; requestAnimationFrame(f); });   // (b13 debug: frames a page did not draw — a stall)
   await p.addInitScript(() => { const ael = EventSource.prototype.addEventListener; EventSource.prototype.addEventListener = function (t, f, o) { return ael.call(this, t, t === 'players' ? e => { try { globalThis.__roster = JSON.parse(e.data); } catch {} return f(e); } : t === 'combat' ? e => { globalThis.__cmb = (globalThis.__cmb || 0) + 1; globalThis.__cmbAt = Date.now(); return f(e); } : f, o); }; });   // (b13 debug: the host's own word on where everyone is)
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
   await p.evaluate(() => { const L = __infra.lab.lan, act = L.act.bind(L); globalThis.__acts = []; L.act = m => { const r = act(m); if (m?.action?.type === 'drop' || m?.action?.type === 'pickup') Promise.resolve(r).then(v => __acts.push([m.action.type, v?.error || v]), e => __acts.push([m.action.type, 'throw ' + e?.message])); return r; }; });   // (b13 review: what the host answered to a drop / pick-up)
   return p; }
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.send({ type: 'arena', action: a }), a);
@@ -81,6 +81,8 @@ for (const [mi, id] of ORDER.entries()) {
   if (extra.length || names.some(([k, v]) => v && v !== k)) { check(`${id}: every page is in the match under its own name (else this map is skipped: a LAN rejoin while the map loaded, not a bomb matter)`, false, JSON.stringify(names)); continue; }
   const info = await dee.evaluate(async id => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'); const M = ARENA_MAPS[id]; return { fromFile: !!M.fromFile, cx: ARENA.cx, cz: ARENA.cz }; }, id);
   let s = await G(host); check(`${id}: the CS2 map file is in use; Host and Dee T, Cee and Eve CT; live (freeze 0)`, info.fromFile && s.teams.host === 't' && s.teams.dee === 't' && s.teams.cee === 'ct' && s.teams.eve === 'ct' && s.phase === 'live', JSON.stringify({ ...info, teams: s.teams, phase: s.phase }));
+  // (after a map change a T page still loading the new map for over 3 s loses the bomb at the T spawn — the host rule for a missing carrier, arena-logic BOMB_GONE; the host walks over to take it)
+  if (!['host', 'dee'].includes(s.carrier) && s.c4?.length) { const c = s.c4[0]; for (let i = 0; i < 20 && !['host', 'dee'].includes(s.carrier); i++) { await look(host, c.x + .5, c.z, c.x, c.y, c.z - 9, c.y + EYE); await host.waitForTimeout(300); s = await G(host); } }
   if (!['host', 'dee'].includes(s.carrier)) { check(`${id}: a Terrorist has the bomb`, false, String(s.carrier)); continue; }
   await ownDrop(id); await host.waitForTimeout(500);
   for (const [si, [x0, z0, fy, yaw, pitch]] of SPOTS[id].entries()) {

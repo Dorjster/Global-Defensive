@@ -11,7 +11,7 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 260) : '')); }; const errs = [];
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p; }
 try {
   const D = await open('Darja'), B = await open('Bob');
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'defuse'); await D.selectOption('#ss-ar-map', 'dust2'); await D.selectOption('#ss-ar-bots', '0');
@@ -30,7 +30,8 @@ try {
   const r3 = await act(B, { type: 'knife', knife: 'm9' }); await B.waitForTimeout(800); await toKnife(); const h2 = await hands();
   check('Bob picks his own knife (an M9) and holds it, still painted', /M9 Bayonet equipped/.test(say(r3)) && h2.set === 'm9' && h2.painted > 0, say([r3, h2]));
   const r4 = await act(B, { type: 'skin', weapon: 'knife', skin: { finish: 'tiger', wear: .1, seed: 3 } }); await B.waitForTimeout(1200);
-  check('Bob picks his own skin for it', /Tiger Tooth/.test(say(r4)) && (await hands()).painted > 0 && await B.evaluate(() => __infra.lab.world.operations.game.arena.skins.bob.knife.finish === 'tiger'), say(r4)); await B.screenshot({ path: path.join(out_dir, 'bob-own.png') });
+  { let h4 = await hands(), fin = null; for (let i = 0; i < 10; i++) { fin = await B.evaluate(() => __infra.lab.world.operations.game.arena.skins?.bob?.knife ?? null); if (h4.painted > 0 && (fin?.finish === 'tiger' || fin?.fb === 'tiger')) break; await B.waitForTimeout(500); h4 = await hands(); }
+  check('Bob picks his own skin for it', /Tiger Tooth/.test(say(r4)) && h4.painted > 0 && (fin?.finish === 'tiger' || fin?.fb === 'tiger') /* (the host keeps CS2's own finish, cs2k:an_tiger_orange, with GD's name as fb) */, say([r4, h4, fin])); } await B.screenshot({ path: path.join(out_dir, 'bob-own.png') });
   { const r = await act(B, { type: 'skin', weapon: 'ak', skin: { finish: 'fade' } }); check('a gun takes its own skin (every gun, CS2)', /AK-47 \| Fade/.test(say(r)), say(r)); }
   check('only Darja equips a knife on someone else', /Only Darja/.test(say(await act(B, { type: 'knife', knife: 'stiletto', for: 'Darja' }))));
   const bp = await B.evaluate(() => { const c = __infra.camera.position; return { x: c.x, y: c.y, z: c.z }; });

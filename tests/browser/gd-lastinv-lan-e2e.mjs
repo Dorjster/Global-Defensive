@@ -17,11 +17,11 @@ const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); const err
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 240) : '')); };
 try {
   await p.addInitScript(() => { localStorage.setItem('infra-name', 'Tester'); localStorage.setItem('infra-face-name', 'Tester'); localStorage.setItem('infra-face', 'smile'); });
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
   await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
-  await p.selectOption('#ss-ar-kind', 'dm'); await p.selectOption('#ss-ar-bots', '0'); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
+  await p.selectOption('#ss-ar-kind', 'practice'); await p.selectOption('#ss-ar-map', 'dust2'); await p.selectOption('#ss-ar-bots', '0'); await p.evaluate(() => document.getElementById('ss-ar-solo').click());   // (Practice on Dust II: a CS2 map file when the maps are imported — Deathmatch has only GD's own maps)
   await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 90000 });
-  const fromFile = await p.evaluate(async () => { const { ARENA_MAPS } = await import('/arena-maps.js'); const g = __infra.world?.operations?.game; return !!ARENA_MAPS[g?.arena?.map]?.fromFile; }).catch(() => false);
+  const fromFile = await p.evaluate(() => { let f = false; __infra.scene.traverse(o => { if (o.userData?.cs2Render) f = true; }); return f; }).catch(() => false);   // (the CS2 map file drawn: its render meshes are in the scene)
   check('the CS2 map file is loaded (imported maps)', !!process.env.GD_MAPS_DIR && fromFile, log.match(/.{0,80}"file":true.{0,40}/)?.[0] || '(set GD_MAPS_DIR)');
   await p.waitForTimeout(800); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   const held = () => p.evaluate(() => __infra.lab.pistol.current?.id);

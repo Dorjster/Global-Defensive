@@ -18,7 +18,7 @@ async function open(who) {
     globalThis.__panners = 0; const cp = AudioContext.prototype.createPanner; AudioContext.prototype.createPanner = function () { globalThis.__panners++; return cp.call(this); };
     // Frame pacing: every frame interval while the test runs.
     globalThis.__frames = []; globalThis.__long = []; globalThis.__phase = 'load'; let last = 0; const tick = t => { const behind = __phase === 'load' || !!document.getElementById('ar-load') && !document.getElementById('ar-load').hidden || !!document.getElementById('start-screen') && !document.getElementById('start-screen').hidden; if (last && behind) { if (t - last > 50) (globalThis.__hidden ??= []).push(Math.round(t - last)); last = t; requestAnimationFrame(tick); return; } if (last) { __frames.push(t - last); if (t - last > 50) { const mk = performance.getEntriesByType('mark').filter(m => m.startTime < t).at(-1); __long.push(__phase + ':' + Math.round(t - last) + (mk ? '@' + mk.name + '+' + Math.round(t - mk.startTime) : '')); } } last = t; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }, who);
-  await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p;
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200); return p;
 }
 const phase = (p, name) => p.evaluate(n => { globalThis.__phase = n; }, name);
 const G = p => p.evaluate(() => { const g = __infra.lab.world.operations.game; return { mode: g.mode, bots: g.arena?.bots?.length, ground: (g.combat?.ground || []).map(i => i.item + '@' + i.id), loadout: g.arena?.loadout, hp: g.combat?.hp }; });
@@ -99,10 +99,10 @@ let down = false; for (let i = 0; i < 40 && !down; i++) {
   down = await host.evaluate(() => !!__infra.lab.world.operations.game.combat.down?.host);
 }
 check('Guest killed the host', down);
-await host.waitForTimeout(700);
-const spec = await host.evaluate(() => { const bar = document.getElementById('sp-bar'), m = [...__infra.lab.lan.models.values()].find(m => /Guest/.test(m.name)); return { on: __infra.lab.spectating ?? null, bar: !bar.hidden && bar.textContent, near: m ? __infra.camera.position.distanceTo(m.g.position) : null, red: !document.getElementById('cb-down').hidden }; });
-check('Host is spectating the guest (CS2 bar, no red screen)', /SPECTATING/.test(spec.bar) && /Guest/.test(spec.bar) && /killed by Guest/i.test(spec.bar) && !spec.red, JSON.stringify(spec));
-check('Spectator camera follows the guest', spec.near !== null && spec.near < 16, spec.near?.toFixed(1));
+await host.waitForTimeout(1500);   // (the death cam's fall and turn: deathanim 0.8 s + travel 0.3 s, gd-deathcam.js CAM)
+const spec = await host.evaluate(async () => { const { DEATHCAM } = await import('/gd-deathcam.js'), c = __infra.camera, m = [...__infra.lab.lan.models.values()].find(m => /Guest/.test(m.name)), f = new (c.position.constructor)(); c.getWorldDirection(f); let ang = null; if (m) { const d = m.g.position.clone().sub(c.position); d.y = 0; f.y = 0; ang = f.angleTo(d) * 180 / Math.PI; } return { on: DEATHCAM.on, phase: DEATHCAM.phase, ang, near: m ? c.position.distanceTo(m.g.position) : null, red: !document.getElementById('cb-down').hidden }; });
+check('Deathmatch: the host\'s death cam turns to the killer, Guest (CS2: no spectating between lives)', spec.on && spec.ang !== null && spec.ang < 25, JSON.stringify(spec));
+check('…the death cam stays near the death spot (the killer 35 units off, the cam eased back a little — not jumped elsewhere)', spec.near !== null && spec.near < 60, spec.near?.toFixed(1));
 const body = await guest.evaluate(l => { const p = __infra.lab.lan.players.find(p => /Host/.test(p.name)); return p ? Math.hypot(p.pose.x - (l.x - 18), p.pose.z - l.z) : null; }, lane);
 check('Everyone else still sees the host\'s body where it fell', body !== null && body < 4, body?.toFixed(1));
 await host.waitForFunction(() => !__infra.lab.world.operations.game.combat.down?.host, null, { timeout: 8000 }).catch(() => {}); await host.waitForTimeout(900);

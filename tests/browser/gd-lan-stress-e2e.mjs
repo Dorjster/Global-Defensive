@@ -13,13 +13,14 @@ process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
 const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [];
-const CS2 = existsSync(path.join(root, 'user-maps/mirage.bsp')), MAPS = ['mirage', 'inferno', 'nuke', 'cache', 'anubis', 'ancient', ...(existsSync(path.join(root, 'user-maps/overpass.bsp')) ? ['overpass'] : [])];
+const UM = process.env.GD_MAPS_DIR || path.join(root, 'user-maps'), CS2 = existsSync(path.join(UM, 'mirage.bsp')), MAPS = process.env.MAPS ? process.env.MAPS.split(',') : ['mirage', 'inferno', 'nuke', 'cache', 'anubis', 'ancient', ...(existsSync(path.join(UM, 'overpass.bsp')) ? ['overpass'] : [])];   // (MAPS=a,b: the map changes to run — all of them take over 15 min on one computer)
 async function page(who) { const bw = browsers[who] ??= await launch(); const p = await (await bw.newContext({ viewport: { width: 800, height: 500 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 90000 }); await p.waitForTimeout(800); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 90000 }); await p.waitForTimeout(800); return p; }
 const inMatch = (p, who) => p.waitForFunction(w => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.[w] && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), who.toLowerCase(), { timeout: 150000 }).then(() => true).catch(() => false);
 async function join(who, code) { const t0 = Date.now(), p = await page(who); await p.waitForSelector('[data-start=join]', { state: 'attached', timeout: 60000 }); await p.evaluate(() => document.querySelector('[data-start=join]').click()); await p.waitForSelector('#ss-code'); await p.fill('#ss-jname', who); await p.fill('#ss-code', code); await p.evaluate(() => document.getElementById('ss-join').click());
-  const okk = await inMatch(p, who); return { p, ok: okk, s: ((Date.now() - t0) / 1000).toFixed(1) }; }
+  const okk = await inMatch(p, who); if (okk) await act(p, { type: 'team', team: 'auto' });   // (nobody is put on a side automatically: the team menu's Auto-select, as a player would)
+  return { p, ok: okk, s: ((Date.now() - t0) / 1000).toFixed(1) }; }
 const G = p => p.evaluate(async () => { const g = __infra.lab.world.operations.game, d = g.combat?.d, S = __infra.lab.arenaScene, { teamCounts } = await import('/arena-defuse.js'); return { present: d ? teamCounts(g, (__infra.lab.lan.players || []).filter(x => !x.bot)) : null, map: g.arena?.map, built: S?.map, boxes: S?.boxes?.length, look: !!S?.group?.children?.some(o => o.userData.cs2Render), n: d?.n, phase: d?.round?.phase, teams: d?.teams, inArena: S?.inArena(__infra.camera.position.z), people: (__infra.lab.lan.players || []).filter(x => !x.bot).map(x => x.name) }; });
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }).catch(e => ({ error: e.message })), a);
 const count = c => [c?.t ?? 0, c?.ct ?? 0];   // (the host's own count: the people present and the bots — rules.js teamCounts)
@@ -30,7 +31,7 @@ try {
   // The host: Defuse on Dust II, then eight bots (2 people + 8 bots = 5 vs 5).
   const host = await page('Host'); await host.evaluate(() => document.querySelector('[data-start=arena]').click()); await host.waitForTimeout(400);
   await host.selectOption('#ss-ar-kind', 'defuse'); await host.selectOption('#ss-ar-map', 'dust2'); await host.selectOption('#ss-ar-bots', '0'); await host.evaluate(() => document.getElementById('ss-ar-host').click());
-  check('the host is in its match', await inMatch(host, 'Host')); const code = await host.evaluate(() => __infra.lab.lan.roomCode);
+  check('the host is in its match', await inMatch(host, 'Host')); await act(host, { type: 'team', team: 'auto' }); const code = await host.evaluate(() => __infra.lab.lan.roomCode);
   check('eight bots added', !(await act(host, { type: 'add-bot', count: 8 }))?.error);
   // A guest joins; leaves and joins again, three times.
   let bo = await join('Bo', code); check('Bo joins', bo.ok, bo.s + ' s');
@@ -44,7 +45,7 @@ try {
   const midJoin = async map => {
     await host.waitForFunction(() => { const r = __infra.lab.world.operations.game.combat?.d?.round; return r?.phase === 'live' && Date.now() - r.at > 6000; }, null, { timeout: 60000 }).catch(() => {});
     const dee = await join('Dee', code), sd = await G(host), [td, cd] = count(sd.present);
-    const watching = await host.evaluate(() => __infra.lab.world.operations.game.combat?.down?.dee?.weapon === 'joined mid-round');
+    const watching = await host.evaluate(() => ['joined mid-round', 'spectating'].includes(__infra.lab.world.operations.game.combat?.down?.dee?.weapon));   // (a person joins with no side and watches — arena-defuse.js unassigned; a side picked mid-round still waits for the next round)
     check(`${map}: Dee joins in the middle of a live round, on an even team, watching until the next round`, dee.ok && Math.abs(td - cd) <= 1 && watching, `${dee.s} s · ` + JSON.stringify({ t: td, ct: cd, watching }));
     check(`${map}: the host restarts the round`, !(await act(host, { type: 'restart-round' }))?.error);
     await host.waitForFunction(() => { const g = __infra.lab.world.operations.game; return g.combat?.d?.round?.phase === 'freeze' && !g.combat.down?.dee; }, null, { timeout: 20000 }).catch(() => {}); await host.waitForTimeout(1200);

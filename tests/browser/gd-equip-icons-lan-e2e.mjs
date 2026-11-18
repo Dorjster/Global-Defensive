@@ -18,15 +18,15 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const errs = []; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); };
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.send({ type: 'arena', action: a }), a);
 const join = async (p, code, name) => { await p.evaluate(() => document.querySelector('[data-start=join]').click()); await p.waitForSelector('#ss-code'); await p.fill('#ss-jname', name); await p.fill('#ss-code', code); await p.evaluate(() => document.getElementById('ss-join').click());
   await p.waitForFunction(k => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.[k] && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), name.toLowerCase(), { timeout: 300000 }); };
 const closeMenus = p => p.evaluate(() => { const U = __infra.lab.arenaUI; if (U.teamOpen) U.teamMenu(false); U.buy(false); });
 const knifeIcon = p => p.waitForFunction(() => [...document.querySelectorAll('#gd-wp .ic')].map(e => e.style.getPropertyValue('--m')).find(v => /knife/.test(v)) || null, null, { timeout: 60000, polling: 300 }).then(h => h.jsonValue(), () => null);
-const board = p => p.evaluate(() => { __infra.lab.arenaUI.scoreboard(true); const rows = [...document.querySelectorAll('#ar-board tr')].filter(r => r.querySelector('td.gb-st'));
+const board = p => p.evaluate(async () => { __infra.lab.arenaUI.scoreboard(true); for (let i = 0; i < 30 && ![...document.querySelectorAll('#ar-board td.gb-st img')].every(i => i.complete && i.naturalWidth > 0); i++) await new Promise(r => setTimeout(r, 100));   /* (the status icons load once the board shows) */ const rows = [...document.querySelectorAll('#ar-board tr')].filter(r => r.querySelector('td.gb-st'));
   const out = { rows: {}, emoji: rows.some(r => [...r.querySelectorAll('td')].some(td => /💣|🔧|☠/.test(td.innerText))), loaded: [...document.querySelectorAll('#ar-board td.gb-st img')].every(i => i.complete && i.naturalWidth > 0) };
-  for (const r of rows) { const nm = (r.children[2]?.innerText || '').trim().split(/\s/)[0].toLowerCase(); out.rows[nm] = r.querySelector('td.gb-st img')?.getAttribute('src') || ''; }
+  for (const r of rows) { const nm = (r.children[2]?.innerText || '').trim().split(/\s/)[0].toLowerCase().replace(/[^a-z0-9]/g, ''); /* (the name cell also carries the voice mark) */ out.rows[nm] = r.querySelector('td.gb-st img')?.getAttribute('src') || ''; }
   __infra.lab.arenaUI.scoreboard(false); return out; });
 try {
   const host = await open('Host'), guest = await open('Guest');
@@ -44,13 +44,13 @@ try {
   check('guest (T): the HUD knife is CS2\'s knife_t', /\/knife_t\.svg/.test(kg || ''), kg);
   check('host (CT): the HUD knife is CS2\'s knife', /\/knife\.svg/.test(kh || ''), kh);
   // the host buys a kit (host-checked); the guest carries the bomb
-  const r = await act(host, { type: 'buy', item: 'kit' }); await host.waitForTimeout(1200);
+  const r = await act(host, { type: 'buy-kit' }); await host.waitForTimeout(1200);
   const carrier = await host.evaluate(() => __infra.lab.world.operations.game.combat?.d?.bomb?.carrier || null);
   check('the host sold the kit and the guest carries the bomb (host state)', carrier === 'guest' && await host.evaluate(() => !!__infra.lab.world.operations.game.combat?.d?.kits?.host), JSON.stringify({ r, carrier }));
   const bh = await board(host), bg = await board(guest);
   check('both scoreboards: the host\'s status cell is CS2\'s defuser', /\/defuser\.svg/.test(bh.rows.host || '') && /\/defuser\.svg/.test(bg.rows.host || ''), JSON.stringify({ bh: bh.rows, bg: bg.rows }));
   check('guest\'s scoreboard: his own cell is CS2\'s bomb_c4; host\'s scoreboard: nothing for the other team\'s carrier', /\/bomb_c4\.svg/.test(bg.rows.guest || '') && !bh.rows.guest, JSON.stringify({ bh: bh.rows, bg: bg.rows }));
-  check('no emoji marks in any row; every status icon loaded', !bh.emoji && !bg.emoji && bh.loaded && bg.loaded);
+  check('no emoji marks in any row; every status icon loaded', !bh.emoji && !bg.emoji && bh.loaded && bg.loaded, JSON.stringify({ he: bh.emoji, ge: bg.emoji, hl: bh.loaded, gl: bg.loaded }));
   await guest.evaluate(() => __infra.lab.arenaUI.buy(true)); await guest.waitForTimeout(1200);
   const B = await guest.evaluate(() => { const m = [...document.querySelectorAll('#ar-buy .tile .ic')].map(e => e.style.getPropertyValue('--m')); return { n: m.length, cs2: m.filter(v => /\/user-assets\/icons\//.test(v)).length }; });
   check('guest\'s buy menu: every tile is a CS2 icon', B.n > 20 && B.cs2 === B.n, JSON.stringify(B));

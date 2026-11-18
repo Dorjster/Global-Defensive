@@ -29,7 +29,7 @@ for (const preset of presets) {
   const R = report.presets[preset] = {}, last = preset === presets.at(-1);
   const ctx = await bw.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: DSF }), p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(pr => { if (sessionStorage.getItem('gd-color-init')) return; sessionStorage.setItem('gd-color-init', '1'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', 'Painter'); localStorage.setItem('infra-face-name', 'Painter'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: 'High', gdPreset: pr })); }, preset);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
   await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
   await p.selectOption('#ss-ar-kind', 'defuse'); await p.selectOption('#ss-ar-map', MAP); await p.selectOption('#ss-ar-bots', '4'); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
   await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z) && __infra.lab.world.operations.game.combat?.d?.teams?.painter, null, { timeout: 400000 });

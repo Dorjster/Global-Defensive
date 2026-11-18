@@ -20,7 +20,7 @@ const browsers = [], launch = () => chromium.launch({ executablePath: process.en
 let ok = 0, n = 0; const errs = []; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); };
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1000, height: 640 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(n => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); }, who);
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' /* (not 'load': gd.css's Google Fonts import can hang on a slow or offline network; the game waits for __infra below) */, timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800);
   await p.evaluate(async () => { const m = await import('/gd-sounds.js'); globalThis.__bs = []; m.setGdTap((id, gain, hu, occ, o) => { if (/^c4\./.test(id) && !/^c4\.(beep|flash|drop)/.test(id)) __bs.push({ id, gain: +gain.toFixed(4), hu: Math.round(hu), occ: +(+occ || 0).toFixed(2), src: o?.src ?? null, t: Math.round(performance.now()), name: o?.name || null }); }); });
   return p; }
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.send({ type: 'arena', action: a }), a);

@@ -16,7 +16,7 @@ const base = await new Promise(r => server.stdout.on('data', d => { const m = /l
 const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [];
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message));
-  await p.addInitScript(n => { localStorage.setItem('infra-name', n); }, who); await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); return p; }
+  await p.addInitScript(n => { localStorage.setItem('infra-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: 'Medium', gdPreset: 'Medium' })); }, who); /* (Medium: a fresh browser may pick Low, whose LOD bias is 1.6) */ await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); return p; }
 try {
   const D = await open('Darja'), B = await open('Bob');
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'dm'); await D.selectOption('#ss-ar-bots', '0');
@@ -32,8 +32,8 @@ try {
   const bp = await B.evaluate(() => { const c = __infra.camera.position; return { x: c.x, y: c.y, z: c.z }; });
   const seen = async d => { await D.evaluate(([b, d]) => __infra.lab.look(b.x + d, b.z, b.x, b.y - 2, b.z, b.y), [bp, d]); await D.waitForTimeout(1500);
     return D.evaluate(() => { const m = [...__infra.lab.lan.models.values()].find(x => /bob/i.test(x.name || x.pname || '')), g = m?.cs?.g || m?.g; let probe = null, tris = 0; g?.traverse(o => { if (o.name === 'gd_lod') probe = o; });
-      probe?.parent?.traverse(o => { if (o.isMesh) tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); return { probe: !!probe, level: probe?.level ?? -1, tris }; }); };
-  const near = await seen(12), mid = await seen(60), far = await seen(180); await D.screenshot({ path: path.join(out_dir, 'darja-far.png') });
+      probe?.parent?.traverse(o => { if (o.isMesh) tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); const cp = __infra.camera.position, pp = probe ? probe.getWorldPosition(cp.clone()) : null; return { probe: !!probe, level: probe?.level ?? -1, tris, r: probe && +probe.r.toFixed(3), sc: probe && +probe.matrixWorld.getMaxScaleOnAxis().toFixed(3), d: pp && +pp.distanceTo(cp).toFixed(1), swaps: probe?.swaps }; }); };
+  const near = await seen(2), mid = await seen(60), far = await seen(180); /* (near: a pistol is ~0.7 units round — at 10 units it is already LOD1 by its screen size, gd-weapon-lod.js LOD_SWITCH) */ await D.screenshot({ path: path.join(out_dir, 'darja-far.png') });
   check('Darja sees Bob\'s gun with its LOD probe: full detail near, lower levels farther', near.probe && near.level === 0 && mid.level >= 1 && far.level === 2 && far.tris < near.tris, JSON.stringify({ near, mid, far }));
   check('the Glock in Bob\'s hands is CS2\'s own mesh (≤ 15 263 triangles at full detail)', near.tris > 0 && near.tris <= 15263, near.tris);
   await seen(15); const cas = await D.evaluate(() => (globalThis.__gdGunFx?.casings || []).map(c => c.userData.casing));

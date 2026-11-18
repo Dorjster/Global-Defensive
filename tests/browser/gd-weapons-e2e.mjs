@@ -12,7 +12,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applic
 const p = await b.newPage({ viewport: { width: 1600, height: 900 } }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 240) : '')); };
 await p.addInitScript(() => { localStorage.setItem('infra-name', 'Tester'); localStorage.setItem('infra-face-name', 'Tester'); localStorage.setItem('infra-face', 'smile'); });
-await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
+await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(1200);
 await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
 await p.selectOption('#ss-ar-kind', 'dm'); await p.selectOption('#ss-ar-bots', '0'); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
 await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 40000 });
@@ -27,8 +27,8 @@ await p.evaluate(() => __infra.lab.enter()); await p.waitForTimeout(300);
 await p.keyboard.press('KeyB'); await p.waitForTimeout(250); check('B opens it again', await p.evaluate(() => !document.getElementById('ar-buy').hidden));
 await p.keyboard.press('Escape'); await p.waitForTimeout(250); check('Escape closes it', await p.evaluate(() => document.getElementById('ar-buy').hidden));
 await p.evaluate(() => __infra.lab.enter()); await p.keyboard.press('Digit1'); await p.waitForTimeout(1200);
-check('AK in hand, 30 / 90 on the HUD', await p.evaluate(() => __infra.lab.pistol.current?.id === 'ak' && /30\s*\/\s*90/.test(document.querySelector('#gd-wp .ammo').textContent)), await p.evaluate(() => document.querySelector('#gd-wp .ammo').textContent));
-check('health and armor shown', await p.evaluate(() => !document.getElementById('gd-hud').hidden && document.querySelector('#gd-hp .hp b').textContent === '100' && /ARMOR/.test(document.getElementById('gd-hp').textContent)));
+/* (CS2's HUD: the magazine and the reserve are two numbers, .ammo and .reserve) */ check('AK in hand, 30 / 90 on the HUD', await p.evaluate(() => __infra.lab.pistol.current?.id === 'ak' && document.querySelector('#gd-wp .ammo').textContent.replace(/\D/g, '') === '30' && document.querySelector('#gd-wp .reserve')?.textContent.replace(/\D/g, '') === '90'), await p.evaluate(() => document.querySelector('#gd-wp .ammo').textContent + ' / ' + document.querySelector('#gd-wp .reserve')?.textContent));
+check('health and armor shown', await p.evaluate(() => !document.getElementById('gd-hud').hidden && document.querySelector('#gd-hp .hp b').textContent === '100' && !!document.querySelector('#gd-hp .arm b') /* (CS2's HUD: an armour icon and its number, no ARMOR word) */));
 // First shot: aim at a wall far away (look at a map box), stand still, fire once; the bullet hole projects to the screen centre.
 const aimAt = await p.evaluate(() => { const S = __infra.lab.arenaScene, c = __infra.camera.position, box = S.boxes.filter(b => b.y1 - b.y0 > 12).map(b => ({ b, d: Math.hypot((b.minX + b.maxX) / 2 - c.x, (b.minZ + b.maxZ) / 2 - c.z) })).sort((a, b) => a.d - b.d).find(x => x.d > 25)?.b; return box ? { x: (box.minX + box.maxX) / 2, y: 7, z: (box.minZ + box.maxZ) / 2 } : null; });
 for (const [label, dist] of [['far', null], ['close', 6]]) {
@@ -79,7 +79,7 @@ const sc = await p.evaluate(async () => { const P = __infra.lab.pistol, S = __in
 check('AWP: no crosshair unscoped; scope in; the shot unscopes (overlay gone, bolt); auto re-scope on; off = right click; second zoom; out',
   sc.unscopedNoCrosshair && sc.in[0] === 1 && sc.in[1] === 31 /* CS2's 40° across 4:3 = 30.5° vertical */ && sc.shot[0] === 0 && sc.shot[1] === 4 && !/on/.test(sc.shot[2]) && sc.shot[3] && sc.auto === 1 && sc.manualWait === 0 && sc.manual === 1 && sc.second === 2 && sc.out === 0, JSON.stringify(sc));
 // Knife: light and heavy.
-await p.keyboard.press('Digit3'); await p.waitForTimeout(700);
+await p.keyboard.press('Digit3'); await p.waitForTimeout(700); await p.evaluate(() => { const P = __infra.lab.pistol; if (P.current?.kind !== 'knife' && P.current?.id !== 'knife') P.equip('knife'); }); await p.waitForTimeout(1300);   // (the knife's draw: no attack until it is out)
 const kn = await p.evaluate(async () => { const P = __infra.lab.pistol, r = []; P.button(0, true); P.button(0, false); r.push(P.knife?.kind); await new Promise(x => setTimeout(x, 500)); P.button(2, true); P.button(2, false); r.push(P.knife?.kind); return r; });
 check('knife: left = light slash, right = heavy stab', kn[0] === 'light' && kn[1] === 'heavy', JSON.stringify(kn));
 check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));

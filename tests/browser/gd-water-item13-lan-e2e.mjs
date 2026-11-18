@@ -24,7 +24,7 @@ async function open(who, w, h, dsf, headless) { const bw = await launch(headless
   p.on('console', m => { if (m.type() === 'error' && /shader|program|webgl|SyntaxError|does not provide/i.test(m.text())) errs.push(who + ': ' + m.text().slice(0, 300)); });
   await p.addInitScript(([n, pr]) => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: pr === 'Very Low' ? 'Low' : pr, gdPreset: pr })); }, [who, PRESET]);
   if (process.env.PROBE) await p.addInitScript(() => { globalThis.__lt = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) __lt.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: 'longtask', buffered: true }); } catch {} });
-  await p.goto(base + '/', { timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
 const perfOnly = false;
 const host = await open('Host', perfOnly ? 1470 : 1280, perfOnly ? 956 : 800, perfOnly ? 2 : 1, false), guest = perfOnly ? null : await open('Guest', 960, 600, 1, true);
 const pages = guest ? [host, guest] : [host];
@@ -46,7 +46,7 @@ try {
     for (let i = 0; i < Wt.n; i++) { const o = i * 6, x = (Wt.b[o] + Wt.b[o + 1]) / 2, z = (Wt.b[o + 2] + Wt.b[o + 3]) / 2, f = M.nav.floorAt(x - ARENA.cx, z - ARENA.cz); if (!Number.isFinite(f) || Wt.b[o + 1] - Wt.b[o] < 3 || Wt.b[o + 3] - Wt.b[o + 2] < 3) continue; const d = Wt.b[o + 5] - f; if (d <= 0) continue;
       if (!best || d > best.d) best = { x, z, f, top: Wt.b[o + 5], d }; }
     // the edge: a dry floor within 8 units of the chosen water, the same height
-    let edge = null; if (best) for (let a = 0; a < 16 && !edge; a++) for (let r = 4; r <= 16 && !edge; r += 2) { const x = best.x + Math.cos(a / 16 * Math.PI * 2) * r, z = best.z + Math.sin(a / 16 * Math.PI * 2) * r, f = M.nav.floorAt(x - ARENA.cx, z - ARENA.cz); if (Number.isFinite(f) && !(Wt.b && (await import('/gd-water.js')).onWater(Wt, x, f, z))) edge = { x, z, f }; }
+    let edge = null; if (best) for (let a = 0; a < 16 && !edge; a++) for (let r = 4; r <= 16 && !edge; r += 2) { const x = best.x + Math.cos(a / 16 * Math.PI * 2) * r, z = best.z + Math.sin(a / 16 * Math.PI * 2) * r, f = M.nav.floorAt(x - ARENA.cx, z - ARENA.cz); const oW = (await import('/gd-water.js')).onWater; if (Number.isFinite(f) && !(Wt.b && (oW(Wt, x, f, z) || oW(Wt, x, f - 2, z)))) edge = { x, z, f };   /* (outside the water's footprint, not only above its surface: a thin lip the walking floor has may be missing from the grenades' mesh, and a grenade thrown there lands in the pool) */ }
     return best ? { ...best, edge, n: Wt.n } : null; });
   check('W0 water on ' + MAP + ' (CS2 func_water) and a spot in it', !!W, JSON.stringify(W)); if (!W) throw Error('no water');
   const tapOn = p => p.evaluate(async () => { const S = await import('/gd-sounds.js'); globalThis.__wt = []; S.setGdTap?.((id, o) => __wt.push([id, +(o?.gain ?? 1)])); return !!S.setGdTap; });
@@ -63,11 +63,11 @@ try {
   check('W2b its sounds: Molotov.Extinguish and a splash for the host and the guest', th.includes('nade.fire.out') && th.includes('nade.water') && (!guest || (tg.includes('nade.fire.out') && tg.includes('nade.water'))), JSON.stringify({ th, tg }));
   // W3: an incendiary on dry ground at the edge, flames never on the water
   if (!W.edge) console.log('INFO W3 skipped: no dry floor beside the water found'); else {
-    await host.waitForTimeout(1200); const r3 = await throwTo('incendiary', W.edge.x, W.edge.f, W.edge.z); await host.waitForTimeout(2500);
+    await host.waitForTimeout(1200); const r3 = await throwTo('incendiary', W.edge.x, W.edge.f, W.edge.z); const trail = []; for (let i = 0; i < 25; i++) { await host.waitForTimeout(100); const g = await host.evaluate(() => { const g = (__infra.lab.world.operations.game.combat?.nades || []).filter(n => n.kind === 'incendiary').pop(); return g ? [g.phase, +g.x.toFixed(1), +g.y.toFixed(2), +g.z.toFixed(1), g.wf || 0] : null; }); if (JSON.stringify(g) !== JSON.stringify(trail.at(-1))) trail.push(g); }
     const cells = async p => p.evaluate(async () => { const N = await import('/arena-nades.js'), { onWater } = await import('/gd-water.js'), B = __infra.lab.arenaScene.boxes, g = (__infra.lab.world.operations.game.combat?.nades || []).filter(n => n.kind === 'incendiary' && n.phase === 'fire').pop(); if (!g) return null;
       const F = N.infernoFlames(B, g.x, g.z, g.y, g); return { n: F.length, wet: F.filter(c => onWater(B.water, c[0], c[2], c[1])).length, key: F.map(c => c.slice(0, 3).join(',')).join('|') }; });
     const ch = await cells(host), cg = guest ? await cells(guest) : null;
-    check('W3 an Incendiary at the water\'s edge burns on dry ground, no flame on the water, the guest\'s flames the host\'s', !r3?.error && ch && ch.n > 0 && ch.wet === 0 && (!guest || (cg && cg.key === ch.key)), JSON.stringify({ host: ch && { n: ch.n, wet: ch.wet }, guest: cg && { n: cg.n, wet: cg.wet }, same: cg?.key === ch?.key })); }
+    check('W3 an Incendiary at the water\'s edge burns on dry ground, no flame on the water, the guest\'s flames the host\'s', !r3?.error && ch && ch.n > 0 && ch.wet === 0 && (!guest || (cg && cg.key === ch.key)), JSON.stringify({ r3, trail, edge: W.edge, top: W.top, host: ch && { n: ch.n, wet: ch.wet }, guest: cg && { n: cg.n, wet: cg.wet }, same: cg?.key === ch?.key })); }
   // W4: the underwater muffle (the eye put under the surface for one call, then back)
   const uw = await host.evaluate(async ([x, t, z]) => { const fx = await import('/gd-water-fx.js'), sa = await import('/spatial-audio.js'); const a = fx.eyeWater(x, t - .5, z), on = sa.underwaterOn(); await new Promise(r => setTimeout(r, 200)); const b = fx.eyeWater(x, t + 30, z); return { a, on, off: sa.underwaterOn(), b }; }, [W.x, W.top, W.z]);
   check('W4 the underwater muffle: on with the eye under the surface, off above it', uw.on === true && uw.off === false, JSON.stringify(uw));
