@@ -923,6 +923,38 @@ Full rules are in sections 6 and 7.
 - A death's detail record (death cam, damage given / taken) is kept 10 s. (combat-logic.js · DEATH_DETAIL_MS)
 - Damage does not cancel a defuse (see 7.5).
 
+### 4.12 Death ragdolls
+
+Visual only: a body never blocks bullets, grenades or movement (4.9). Every computer simulates it from the host's kill record. (gd-ragdoll.js)
+
+- Parts and joints: CS2's own, read from the agents' model physics when imported (tools/import-cs2-ragdoll.mjs) [CS2]:
+  15 capsules and spheres (pelvis, spine, head, upper and lower arms, hands, upper and lower legs, ankles), CS2's masses (272 kg in all),
+  linear and angular damping, inertia scale, and 14 joints (knees hinges, the rest cone joints) with CS2's swing and twist limits and joint friction.
+  Without the import: the same 15 bones with CS2's masses and GD's capsules and limits. The built-in soldier: 8 parts with CS2's masses summed onto them
+  (272 kg), GD's limits, and four small balls on each boot sole so a heel or toe never lies under the floor [GD]. (gd-ragdoll.js · FALLBACK_CS2, SOLDIER)
+- Contact friction 0.48 = the agents' surface "playerflesh" friction 0.8 [CS2 surfaceproperties] × ragdoll_friction_scale 0.6 [WEB-depot convars.txt].
+  One friction for every map surface [GD]. (gd-ragdoll.js · FRICTION)
+- The killing bullet pushes the bone it hit (a headshot: the head) along its line. Impulse = the gun's ammo impulse × phys_pushscale 1 × phys_playerscale 10,
+  × phys_headshotscale 1.3 on a headshot [ammo type: CS2 weapons.vdata; impulses and scales: WEB-depot convars.txt]. Ammo impulses (kg·HU/s): 2000 (9 mm,
+  .357 SIG incl. USP-S / CZ75-Auto / P250, 5.7 mm), 2100 (.45 ACP), 2400 (5.56, 5.56 box, 7.62, .50 AE), 2800 (.338, AWP), 600 per buckshot pellet × the gun's pellets.
+  So an AK-47 body kill is 24,000 and its headshot 31,200. A knife kill pushes with damage × 300 [CS:GO SDK]. The Zeus, fire, falls and the world push nothing.
+  The body keeps the speed it had when it died. (gd-ragdoll.js · killImpulse, applyKill; weapons-data.js · AMMO_OF, AMMO_IMPULSE)
+- Blasts throw the whole body away from the blast and a little up: min(damage there × 300, 30,000) kg·HU/s over the body's mass [CS:GO SDK; as items and props, 8.2, 8.6].
+  The damage is the one a living body would take there: an HE's 99 × exp(−d² / 2σ²) within 350 HU with a clear line (6.9), the C4's through walls (7.4).
+  Bodies already down are pushed too and wake if asleep: by an HE when it goes off, by the C4 when its wave reaches them (225 + 2100 × t HU).
+  A body killed by that blast is pushed once. A blast record seen more than 3 s late pushes nothing. [GD] (gd-ragdoll.js · blastJ, heDmgAt, scanBlasts)
+- The push, the hit bone and the clock come from the host's records, so every computer pushes alike. Each computer starts from its own drawn pose at the death.
+- Physics: fixed 1/64 s steps [CS2 tick], 8 sub-steps, Low and Very Low presets 4 [GD]; gravity 800 HU/s² [CS2 sv_gravity; ragdoll_gravity_scale 1, WEB-depot].
+  Parts collide with the map's own triangles (CS2 maps: their collision mesh, doors and breakables; built-in maps: their boxes and ground); each part's step is swept and never ends through a surface.
+  Parts do not collide with each other, with other bodies [CS2 cl_player_ragdolls_collide 0, WEB-depot] or with living players. (gd-ragdoll.js · STEP, SUB, SUB_LOW, mapWorld)
+- Rest: a body sleeps once every part moves slower than 0.8 u/s for 0.5 s (Low presets 0.3 s) [GD], or slower than 3.2 u/s for 4 s
+  [CS2 ragdoll_prop_sleepaftertime 4, WEB-depot] (Low presets 1.5 s [GD]); never before 1.5 s after the death [CS2 ragdoll_prop_sleepdisabletime 1.5, WEB-depot];
+  at the latest 8 s after the death or the blast that woke it [GD]. A sleeping body costs nothing and does not move until a blast. (gd-ragdoll.js · SLEEP_V, SLEEP_S, SETTLE_SLOW_S, SLEEP_MIN_S, MAX_S)
+- Lifetime: a body lies until its player is alive again (next round or respawn) [CS2]. At most 20 bodies are shown [CS2 cl_ragdoll_limit 20, WEB-depot]:
+  past that, the oldest body at least 10 s old is hidden [ragdoll_lru_min_age 10, WEB-depot]. (gd-ragdoll.js · RAGDOLL_LIMIT, LRU_MIN_AGE_S)
+- At most 10 bodies are simulated at once (Low presets 4) [GD]. A death past that puts the slowest trembling body to sleep where it lies; if every body is still falling,
+  the new body falls the old way (a stiff topple). (gd-ragdoll.js · CAP, CAP_LOW)
+
 ---
 
 ## 5. Weapons
@@ -1822,7 +1854,7 @@ Damage at distance (no armor / kevlar):
 - A pane a drop flies through breaks for everyone. (arena-logic.js · tossFlight)
 - A dropped item lies tilted with stairs and slopes up to 35°, never with an end inside a wall; if needed it is moved 0.4–1.2 u to fit. (gd-drop-phys.js · restPlane)
 - In water a dropped item slows (speed decays 4/s) and sinks at most 60 HU/s to the bed. [GD] (gd-water.js · WATER_DRAG, SINK)
-- Bullets passing a lying item push it (it is no cover). Impulse per bullet: 2400 (7.62 / 5.56 / .50AE), 2800 (AWP), 2000 (9 mm / .357 / 5.7), 2100 (.45, USP-S), 600 per pellet;
+- Bullets passing a lying item push it (it is no cover). Impulse per bullet: 2400 (7.62 / 5.56 / .50AE), 2800 (AWP), 2000 (9 mm / .357 incl. USP-S / 5.7), 2100 (.45), 600 per pellet [CS2 ammo types, WEB-depot ammo_*_impulse];
   speed change = impulse / mass. Masses [CS2]: rifles 4 kg, SG 553 / AUG 4.5, snipers 5, machine guns 6, shotguns 4, SMGs 3.5, pistols 3,
   Desert Eagle / R8 / Dual Berettas 4, C4 4, Zeus 3, grenades 3. (gd-drop-knock.js)
 - HE blasts (350 HU, line of sight) and the C4 blast (through walls) push items with min(damage × 300, 30,000) × 0.85–1.15.
@@ -2240,6 +2272,9 @@ Damage at distance (no armor / kevlar):
   45376 triangles differ from CS2's bone weights). The silencer pops on or off at the host's mode change; CS2's third-person attach / detach clip is not played. [GD]
   CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
+- Ragdolls (4.12): phys_playerscale 10 and phys_headshotscale 1.3 are applied as GD reads their convar text, the whole impulse on the hit bone; CS2's game code is not in the install.
+  The blast push is the CS:GO SDK's explosive force. GD's ragdoll parts never collide with each other (CS2 turns collision off across every joint; whether its other parts collide is unchecked).
+  Map surfaces share one friction. A Low preset computer (4 sub-steps) can draw the same body about 1 u from where a High one does (up to 12 u when a body tips off a ledge one way and not the other). [GD]
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
 - Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.

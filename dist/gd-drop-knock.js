@@ -13,8 +13,9 @@
 // NUMBERS (gd-plans/b9/spec.md §2):
 //   mass            CS2's weapon models, PHYS m_flMass (FILES): rifles 4, SG 553 4.5, snipers 5, MGs 6, shotguns 4, SMGs
 //                   3.5, pistols 3, Deagle / R8 / Dualies 4, C4 4, Zeus 3, every grenade 3 kg (AUG 4.5, MAG-7 4: OURS)
-//   bullet impulse  CS:GO cs_ammodef DamageForce per ammo (SDK, from memory): 2400 (50AE, 7.62, 5.56), 2800 (.338 —
-//                   the AWP), 2000 (9 mm, .357 SIG, 5.7 mm), 2100 (.45 ACP), 600 a buckshot pellet; Δv = J / m (in/s = HU/s)
+//   bullet impulse  per ammo (1.9.2: CS2's ammo_*_impulse convars [WEB-depot] on each gun's CS2 ammo type [CS2] — the
+//                   same numbers as CS:GO's): 2400 (50AE, 7.62, 5.56), 2800 (.338 — the AWP), 2000 (9 mm, .357 SIG — the
+//                   USP-S too —, 5.7 mm), 2100 (.45 ACP), 600 a buckshot pellet; Δv = J / m (in/s = HU/s)
 //   blast impulse   Source CalculateExplosiveDamageForce: min(damage × 300, 30000) × 0.85…1.15 (seeded by item and blast),
 //                   away from the blast, no falloff in range; HE in its 350 HU with line of sight; the C4 ignores walls
 //   caps            2000 HU/s (Source's default max velocity), 30 rad/s spin (gd-props MAX_W)
@@ -24,7 +25,7 @@
 // tick. No allocation per bullet.
 import { ARENA } from './facility-layout.js';
 import { ARENA_MAPS, mapBoxes, rayBoxes, segmentClear } from './arena-maps.js';
-import { weaponById, shotBase, isFirearm, accOf, shotOffsets, offsetDir } from './weapons-data.js';
+import { weaponById, shotBase, isFirearm, accOf, shotOffsets, offsetDir, AMMO_OF, AMMO_IMPULSE } from './weapons-data.js';
 import { NADES } from './arena-nades.js';
 import { itemAt } from './gd-use.js';
 import { knifeJ } from './gd-knife-fx.js';   // (b12 knife: a knife's swing pushes what it meets — CS:GO's melee force, damage × 300)
@@ -32,10 +33,10 @@ import { knifeJ } from './gd-knife-fx.js';   // (b12 knife: a knife's swing push
 export const HU = 2.54 / 16.5;
 export const MAX_V = 2000 * HU, MAX_W = 30, KNOCK_GAP_MS = 50, MIN_DV = 5 * HU, MAX_SHOT_GAP = 8;
 export const BLAST_J_PER_DMG = 300, BLAST_J_MAX = 30000;
-// Ammo impulse by weapon id (the gun's m_nPrimaryAmmoType → cs_ammodef DamageForce).
-export const AMMO_J = Object.freeze({ pistol: 2000, usps: 2100, p2000: 2000, p250: 2000, fiveseven: 2000, cz75: 2000, tec9: 2000, elite: 2000, deagle: 2400, revolver: 2400,
-  mac10: 2100, ump45: 2100, mp9: 2000, mp7: 2000, smg: 2000, bizon: 2000, p90: 2000, shotgun: 600, xm1014: 600, mag7: 600, sawedoff: 600,
-  galil: 2400, famas: 2400, ak: 2400, m4: 2400, m4s: 2400, sg553: 2400, aug: 2400, ssg08: 2400, sniper: 2800, scar20: 2400, g3sg1: 2400, lmg: 2400, negev: 2400 });
+// Ammo impulse by weapon id: the gun's CS2 ammo type → that ammo's impulse (weapons-data.js AMMO_OF / AMMO_IMPULSE:
+// CS2's weapons.vdata m_nPrimaryAmmoType [CS2] and the build's ammo_*_impulse convars [WEB-depot]; 1.9.2 ITEM 18 — the
+// USP-S was 2100, the .45's: its ammo is .357 SIG, 2000).
+export const AMMO_J = Object.freeze(Object.fromEntries(Object.keys(AMMO_OF).map(id => [id, AMMO_IMPULSE[AMMO_OF[id]]])));
 export const ammoJ = w => AMMO_J[w?.id] ?? (w?.pellets > 1 ? 600 : 2400);
 // Mass (kg) by item id.
 const KIND_KG = { rifle: 4, sniper: 5, lmg: 6, shotgun: 4, smg: 3.5, pistol: 3 };

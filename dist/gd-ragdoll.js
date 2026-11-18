@@ -24,20 +24,25 @@
 // boxes and ground; a sample never ends a step across a surface (each moving sample's step is swept, and undone if it
 // crossed). Living players are not collided with (CS2). Gravity: CS2's sv_gravity 800 HU/s².
 // Forces (seeded from the host's kill record — lan/combat state down[victim]: rg = the killing hit's point and
-// direction, z = its hit group — so every computer pushes the same way): the hit bone (head / chest / stomach / leg)
-// takes an impulse along the bullet, Source's bullet impulse (BULLET_IMPULSE, our number: CS2's files hold no force)
-// scaled by the weapon's own damage (weapons-data.js dmg: CS2's m_nDamage); a headshot pushes the head (12 kg) — it
-// snaps back; an HE or C4 blast pushes every part away from the blast point (the host's grenade record), less with
-// distance; fire and falls push nothing; the body keeps the speed it had when it died (its momentum).
-// Rest: a ragdoll whose parts all move slower than SLEEP_V for SLEEP_S sleeps — it stops, its pose stays (no creep, no
-// jitter); it is never simulated past MAX_S. CAP active at once (Low presets: CAP_LOW, sooner to sleep); a newer death
-// past the cap puts the slowest SETTLING one (every part under 4 × SLEEP_V: only a tremble left) to sleep, or — none
-// settling, all still falling — falls the old way (r2 fix: it used to freeze the oldest one older than 1.5 s, which on
-// Low was still falling 39 times in 40, up to 75 HU short of where it would have lain).
-// (r2 fix) ONE SOLVER ON EVERY PRESET: the same fixed step and SUB substeps everywhere (Low had 4: there a part ended
-// 0.68 of its radius inside an Inferno wall, a Mirage body slid through a gap, and Low and High computers drew the same
-// death up to 17 HU apart). "Simpler on Low" is fewer bodies (CAP_LOW) and sooner to sleep (SLEEP_S_LOW), not a looser
-// solver. SUB_LOW is kept as a name, equal to SUB.
+// direction, z = its hit group — so every computer pushes the same way): (1.9.2 ITEM 18) the hit bone takes CS2's bullet
+// impulse along the bullet — the gun's ammo impulse (weapons-data.js ammoImpulse: weapons.vdata ammo type [CS2] → the
+// ammo_*_impulse convar [WEB-depot]) × phys_pushscale 1 × phys_playerscale 10 (× phys_headshotscale 1.3 on a headshot: the
+// head snaps back) [WEB-depot convars.txt]; an HE or C4 blast throws every part away from the blast point with Source's
+// explosive force min(damage × 300, 30000) over the body's mass, the damage a living body would take there — and (1.9.2)
+// it throws bodies already down too, waking a sleeping one (scanBlasts); fire and falls push nothing; the body keeps the
+// speed it had when it died (its momentum).
+// Rest: a ragdoll whose parts all move slower than SLEEP_V for SLEEP_S, or slower than 4 × SLEEP_V for SETTLE_SLOW_S (CS2's
+// ragdoll_prop_sleepaftertime 4), sleeps — never before SLEEP_MIN_S (CS2's ragdoll_prop_sleepdisabletime 1.5) — it stops, its
+// pose stays (no creep, no jitter); it is never simulated past MAX_S. CAP active at once (Low presets: CAP_LOW, sooner to
+// sleep); a newer death past the cap puts the slowest SETTLING one (every part under 4 × SLEEP_V: only a tremble left) to
+// sleep, or — none settling, all still falling — falls the old way. (1.9.2) Shown at once: CS2's cl_ragdoll_limit 20 — past
+// it the oldest body at least ragdoll_lru_min_age 10 s old is hidden (rig.hidden) until its owner is back.
+// (1.9.2 ITEM 18) CHEAPER ON LOW: the Low / Very Low presets solve with SUB_LOW = 4 substeps a step (High / Medium 8) —
+// the owner's "cheaper solver iterations on Low". (r2 had one solver everywhere: with 4 a hand that started through a
+// thin wall stayed in it — fixed since by the FREE rule below, and every step of every part is still swept.) Measured on
+// 3 CS2 maps × 24 deaths (tests/gd-ragdoll.mjs): no part in a wall or under a floor, no step through a surface, all at rest
+// within 8 s; Low does 4 × ~130 substeps a death against High's 8 × ~155 (≈ 40 %); a Low computer draws a body ~1 u (up to
+// ~12 u off a ledge) from where a High one does.
 // (r2 fix) UNDER THE MAP: a converted CS2 map's triangles can have a gap (Mirage: a floorless strip ~3 × 9 u near game
 // (−81.6, −913)); CS2's own maps are sealed. The map's lowest surface (nadeMesh.minY) is a floor for ragdolls: a body that
 // finds a gap stops there instead of falling for MAX_S.
@@ -59,34 +64,52 @@
 // seen later (a soldier made mid-match) is warmed when its first rig is made, not at its first death.
 // A frame's ragdoll cost (r2): the due steps of every active body (≈ 0.2–0.3 ms a step on a CS2 map on this Mac): 10
 // falling at 30 fps ≈ 21 steps; the Low presets' cap of 4 keeps that to ~9.
-import { weaponById } from './weapons-data.js';
+import { weaponById, ammoImpulse, AMMO_IMPULSE } from './weapons-data.js';
+import { c4Raw, arriveAt, C4_RANGE_K, C4_DEFAULT_DMG } from './gd-c4-blast.js';
 import { boxesNear } from './box-grid.js';
 
 const HU = 2.54 / 16.5;                       // Hammer unit in game units
 export const GRAVITY = 800 * HU;              // CS2's sv_gravity (HU/s²) in game units
-export const STEP = 1 / 64, SUB = 8, SUB_LOW = SUB;   // fixed steps of CS2's 64 Hz tick, each in SUB substeps (every preset: see the top)
+export const STEP = 1 / 64, SUB = 8, SUB_LOW = 4;     // fixed steps of CS2's 64 Hz tick, each in SUB substeps — Low / Very Low presets SUB_LOW (1.9.2 ITEM 18: half the solver work; see the top)
 export const CAP = 10, CAP_LOW = 4;           // active ragdolls (spec: 10; Low / Very Low presets fewer)
 export const SLEEP_V = .8, SLEEP_S = .5, SLEEP_S_LOW = .3, MAX_S = 8;   // u/s (13 cm/s: every part slower than this — the solver's own tremble is ~0.2 mm a step), s (ours; Bullet's own default sleeps under 0.8 m/s)
-export const SETTLE_SLOW_S = 1.5;            // s under 4 × SLEEP_V (3.2 u/s): asleep (ours)
+export const SETTLE_SLOW_S = 4, SETTLE_SLOW_S_LOW = 1.5;   // s "basically stationary" (every part under 4 × SLEEP_V, 3.2 u/s): asleep — CS2's ragdoll_prop_sleepaftertime 4 [WEB-depot convars.txt]; Low presets 1.5 [GD]
+export const SLEEP_MIN_S = 1.5, SLEEP_MIN_STEPS = Math.round(SLEEP_MIN_S / STEP);               // no rest before 1.5 s after the death (CS2's ragdoll_prop_sleepdisabletime 1.5 [WEB-depot]): a body slow at the top of its topple is not frozen there
+export const RAGDOLL_LIMIT = 20, LRU_MIN_AGE_S = 10;   // ragdolls shown at most (CS2's cl_ragdoll_limit 20 [WEB-depot]); past it the oldest one at least ragdoll_lru_min_age 10 s old [WEB-depot] is hidden
 export const MAX_STEPS_FRAME = 8;             // a body following the clock takes at most 8 steps in a frame (125 ms: a long frame's catch-up)
 export const FRAME_BUDGET = 16, CATCH_STEPS = 4;   // catch-up steps per frame for ALL catching ragdolls together, and at most CATCH_STEPS each: a body
 // first seen long after its death (joined late, revealed from a smoke) catches up over several frames, hidden while it
 // does (rig.catching), instead of 320 steps in one frame. (r2 fix: the budget no longer limits bodies following the clock
 // — at 30 fps ten falling bodies want ~21 steps a frame; capped at 16 they fell behind, went "catching" and vanished for
 // seconds.)
-export const BULLET_IMPULSE = 2400 * HU;      // kg·u/s for 36 damage (Source's 7.62 mm ammo impulse, 2400 kg·HU/s — from memory, not in CS2's files), × the weapon's damage / 36
-export const BLAST_SPEED = { he: 240 * HU, c4: 500 * HU };   // u/s given to every part at the blast point, falling off to 0 at its radius (ours)
-export const FRICTION = .8;                   // contact friction against the map (ours: CS2's surface props hold friction per material; not read here)
+// 1.9.2 ITEM 18 · THE PUSH OF A KILL, CS2's numbers: a bullet's impulse is its ammo's (weapons-data.js ammoImpulse: CS2's
+// weapons.vdata ammo type [CS2] → the build's ammo_*_impulse convar [WEB-depot], kg·HU/s; a shotgun's every pellet)
+// × phys_pushscale 1 × phys_playerscale 10 ("multiplies the bullet impact impulse on players for more dramatic results when
+// players are shot") × phys_headshotscale 1.3 on a headshot ("modifier for the headshot impulse hits on players") — all three
+// the build's convar defaults [WEB-depot convars.txt]; on the hit bone (a headshot: the head). A knife: CS:GO's melee force,
+// damage × 300 (gd-knife-fx.js) [CS:GO SDK]. The Zeus's ammo has no impulse: the body only keeps its momentum.
+export const PHYS_PUSHSCALE = 1, PHYS_PLAYERSCALE = 10, PHYS_HEADSHOTSCALE = 1.3;
+export const BULLET_IMPULSE = AMMO_IMPULSE['762mm'] * HU;   // kg·u/s: one 7.62 bullet (the warm-up's push)
+// Blasts (an HE, the C4's wave) on a ragdoll, as on dropped items and props (gd-drop-knock.js, gd-props.js): Source's
+// explosive force min(damage × 300, 30000) kg·HU/s × phys_pushscale [CS:GO SDK], the damage the one a living body would
+// take there (HE 6.9: 99 × exp(−d² / 2σ²), σ = 350 / 3 HU, with a clear line; C4 7.4: c4Raw, through walls), shared by
+// every part (the whole body thrown), away from the blast and a little up.
+export const BLAST_J_PER_DMG = 300, BLAST_J_MAX = 30000, MELEE_J_PER_DMG = 300, HE_DMG = 99;
+export const blastJ = dmg => Math.min(Math.max(0, dmg) * BLAST_J_PER_DMG, BLAST_J_MAX) * PHYS_PUSHSCALE;   // kg·HU/s
+// Contact friction: the agents' surface property (CS2's PHYS m_surfacePropertyHashes → surfaceproperties.vsurf
+// "playerflesh", friction 0.8 [CS2]; the import records it) × ragdoll_friction_scale 0.6 [WEB-depot convars.txt]. Without
+// the import the same numbers. (The map's surfaces are not told apart: one friction for every surface.)
+export const FLESH_FRICTION = .8, RAGDOLL_FRICTION_SCALE = .6, FRICTION = FLESH_FRICTION * RAGDOLL_FRICTION_SCALE;
 const JOINT_FRICTION = 6;
 export const DEPEN_V = 6;                     // u/s (≈ 1 m/s): the fastest a part already inside a surface is pushed out of it (ours; PhysX's and Bullet's "max depenetration velocity" idea)
 const REST_LIN = 2, REST_ANG = 6;             // 1/s: extra damping on a part touching the world (ours)                     // 1/s per unit of CS2's m_flFriction: relative spin across a joint damped (our reading of the field)
 const MAXB = 16, MAXJ = 16, MAXS = 48;        // bodies, joints, collision samples per ragdoll
 
 // ── Our own ragdolls (no Valve data) ────────────────────────────────────────────────────────────────────────────────
-// FALLBACK_CS2: CS2's 15 simulated bones with our own human numbers — masses (kg), capsule radii (HU) and limits (rad);
+// FALLBACK_CS2: CS2's 15 simulated bones with CS2's masses (kg) and our own capsule radii (HU) and limits (rad);
 // the capsules and joint frames are measured from the agent's own skeleton when the rig is made (fallbackDef).
 export const FALLBACK_CS2 = {
-  bones: { pelvis: [14, 6.5], spine_2: [20, 6.5], head_0: [5, 4.6], arm_upper_l: [2.2, 2.8], arm_lower_l: [1.6, 2.4], hand_l: [.5, 2], arm_upper_r: [2.2, 2.8], arm_lower_r: [1.6, 2.4], hand_r: [.5, 2], leg_upper_l: [8, 3.8], leg_lower_l: [4, 3.2], ankle_l: [1.2, 2], leg_upper_r: [8, 3.8], leg_lower_r: [4, 3.2], ankle_r: [1.2, 2] },
+  bones: { pelvis: [50, 6.5], spine_2: [50, 6.5], head_0: [12, 4.6], arm_upper_l: [7, 2.8], arm_lower_l: [7, 2.4], hand_l: [3, 2], arm_upper_r: [7, 2.8], arm_lower_r: [7, 2.4], hand_r: [3, 2], leg_upper_l: [35, 3.8], leg_lower_l: [25, 3.2], ankle_l: [3, 2], leg_upper_r: [35, 3.8], leg_lower_r: [25, 3.2], ankle_r: [3, 2] },   // (1.9.2 ITEM 18: the masses CS2's agents' PHYS gives each bone, 272 kg in all [CS2] — a kill's push is CS2's impulse, so the body weighs what CS2's does; radii ours)
   // [parent, child, hinge?, swing, bendMin, bendMax] — the bend measured positive the way the joint bends (knees back, elbows forward)
   joints: [['pelvis', 'spine_2', 0, .25, -.15, .6], ['spine_2', 'head_0', 0, .45, -.6, .7], ['spine_2', 'arm_upper_l', 0, 1.1, -.6, 1.4], ['arm_upper_l', 'arm_lower_l', 1, 0, 0, 2.3], ['arm_lower_l', 'hand_l', 0, .3, -.7, .7],
     ['spine_2', 'arm_upper_r', 0, 1.1, -.6, 1.4], ['arm_upper_r', 'arm_lower_r', 1, 0, 0, 2.3], ['arm_lower_r', 'hand_r', 0, .3, -.7, .7], ['pelvis', 'leg_upper_l', 0, .45, -.4, 1.5], ['leg_upper_l', 'leg_lower_l', 1, 0, 0, 2.2],
@@ -98,13 +121,18 @@ export const FALLBACK_CS2 = {
 // SOLDIER: the shipped soldier (avatar.js parts, game units, y up, facing +z): bodies on its pivots, shapes in each
 // pivot's own frame; every joint bends about the pivot's x (lateral) — the frames turn x into the joints' z.
 const QX = [0, Math.SQRT1_2, 0, Math.SQRT1_2];   // turns z into x
+// (1.9.2 ITEM 18) the boot's sole: four small balls at its corners (the leg's mesh: ±0.55 across, 2.32 down, heel −0.47, toe
+// 1.03 — outside the leg's capsule, so a lying leg put a heel or toe 0.47–0.63 u under the floor); [x, y, z, r] in the leg's frame
+const SOLE = [[.4, -2.17, -.32, .15], [-.4, -2.17, -.32, .15], [.4, -2.17, .88, .15], [-.4, -2.17, .88, .15]];
 export const SOLDIER = {
   units: 'node', bodies: [
-    { part: 'torso', mass: 30, shape: { a: [0, .5, 0], b: [0, 3.2, 0], r: 1.55 } },
-    { part: 'head', mass: 5, shape: { a: [0, 2, 0], b: [0, 2, 0], r: 2.25 } },
-    { part: 'armL', mass: 3, shape: { a: [0, -.1, 0], b: [0, -1.1, 0], r: .55 } }, { part: 'elbowL', mass: 2.5, shape: { a: [0, -.2, 0], b: [0, -1.45, .04], r: .6 } },
-    { part: 'armR', mass: 3, shape: { a: [0, -.1, 0], b: [0, -1.1, 0], r: .55 } }, { part: 'elbowR', mass: 2.5, shape: { a: [0, -.2, 0], b: [0, -1.45, .04], r: .6 } },
-    { part: 'legL', mass: 12, shape: { a: [0, -.3, 0], b: [0, -1.8, .25], r: .55 } }, { part: 'legR', mass: 12, shape: { a: [0, -.3, 0], b: [0, -1.8, .25], r: .55 } }],
+    // (1.9.2 ITEM 18: CS2's agents' masses summed onto the soldier's parts — torso = pelvis + spine, forearm = lower arm + hand,
+    // leg = upper + lower leg + ankle: 272 kg as CS2's [CS2])
+    { part: 'torso', mass: 100, shape: { a: [0, .5, 0], b: [0, 3.2, 0], r: 1.55 } },
+    { part: 'head', mass: 12, shape: { a: [0, 2, 0], b: [0, 2, 0], r: 2.25 } },
+    { part: 'armL', mass: 7, shape: { a: [0, -.1, 0], b: [0, -1.1, 0], r: .55 } }, { part: 'elbowL', mass: 10, shape: { a: [0, -.2, 0], b: [0, -1.45, .04], r: .6 } },
+    { part: 'armR', mass: 7, shape: { a: [0, -.1, 0], b: [0, -1.1, 0], r: .55 } }, { part: 'elbowR', mass: 10, shape: { a: [0, -.2, 0], b: [0, -1.45, .04], r: .6 } },
+    { part: 'legL', mass: 63, shape: { a: [0, -.3, 0], b: [0, -1.8, .25], r: .55, extra: SOLE } }, { part: 'legR', mass: 63, shape: { a: [0, -.3, 0], b: [0, -1.8, .25], r: .55, extra: SOLE } }],
   // a, b: parent / child body; at: the child's pivot in the parent's frame (filled from the nodes at rest); bend about x (rad, negative = forward)
   joints: [{ a: 0, b: 1, swing: .45, twist: [-.6, .7] }, { a: 0, b: 2, swing: 1, twist: [-2.6, .7] }, { a: 2, b: 3, hinge: 1, twist: [-2.4, 0] }, { a: 0, b: 4, swing: 1, twist: [-2.6, .7] }, { a: 4, b: 5, hinge: 1, twist: [-2.4, 0] },
     { a: 0, b: 6, swing: .5, twist: [-1.6, .45] }, { a: 0, b: 7, swing: .5, twist: [-1.6, .45] }],
@@ -180,7 +208,7 @@ export const FLAT = { mesh: false, bounds: null, contact(x, y, z, r, out) { if (
 export function createSim(def) {
   const NB = def.bodies.length, NJ = def.joints.length; if (NB > MAXB || NJ > MAXJ) throw Error('ragdoll too big');
   const X = new Float64Array(NB * 3), Q = new Float64Array(NB * 4), V = new Float64Array(NB * 3), W = new Float64Array(NB * 3), Xp = new Float64Array(NB * 3), Qp = new Float64Array(NB * 4), Xs = new Float64Array(NB * 3), Qs = new Float64Array(NB * 4);
-  const invM = new Float64Array(NB), invI = new Float64Array(NB * 3), lin = new Float64Array(NB), ang = new Float64Array(NB);
+  const invM = new Float64Array(NB), invI = new Float64Array(NB * 3), lin = new Float64Array(NB), ang = new Float64Array(NB), MU = Number.isFinite(def.mu) ? def.mu : FRICTION;   // (MU: contact friction — the import's surface × ragdoll_friction_scale)
   const S = [], SB = []; def.bodies.forEach((b, i) => { invM[i] = 1 / b.mass; invI.set(b.invI, i * 3); lin[i] = b.linDamp || 0; ang[i] = b.angDamp || 0; for (const s of b.samples) { S.push(s); SB.push(i); } });
   const NS = S.length; if (NS > MAXS) throw Error('ragdoll samples');
   // each sample twice: slot s its nearest surface this step, slot s + NS a second one met once pushed off the first (a
@@ -193,7 +221,7 @@ export function createSim(def) {
   const C4 = new Float64Array(4), WA = new Float64Array(3), WB = new Float64Array(3), TOUCH = new Uint8Array(NB), LEV = new Float64Array(NB);
   for (let k = 0; k < NS; k++) { const i = SBI[k], o = k * 4; LEV[i] = Math.max(LEV[i], Math.hypot(SX[o], SX[o + 1], SX[o + 2]) + SX[o + 3]); }   // (each part's reach from its centre: its turn counted as the speed of its far end)
   const IN = new Float64Array(3), SPV = new Float64Array(3), PV = new Float64Array(3), NV = new Float64Array(3), DV = new Float64Array(3), RET = new Float64Array(2), HS = new Float64Array(1), P4 = new Float64Array(4), S6 = new Float64Array(6);   // (the registers: no double crosses a call)
-  const sim = { NB, NJ, NS, X, Q, V, W, steps: 0, still: 0, slowT: 0, asleep: false, forced: false, sub: SUB, sleepS: SLEEP_S, contacts: 0, speed: 0, freed: 0, checked: false };
+  const sim = { NB, NJ, NS, X, Q, V, W, steps: 0, still: 0, slowT: 0, asleep: false, forced: false, sub: SUB, sleepS: SLEEP_S, settleS: SETTLE_SLOW_S, limit: Math.round(MAX_S / STEP), mass: def.bodies.reduce((m, b) => m + b.mass, 0), mu: MU, root: def.root | 0, contacts: 0, speed: 0, freed: 0, checked: false };
   // (r2 fix) A part that STARTS on the far side of a surface from the body's root (the pelvis / torso) — a hand through a
   // thin wall or door the living player stood against — is not held by the world until it is back on the root's side:
   // before, every step that pulled it back crossed the wall and was undone, so it stayed pinned 0.68 of its radius in
@@ -248,7 +276,7 @@ export function createSim(def) {
       // too): its slide this substep undone while it is less than μ × the push
       const rr = SX[o + 3]; rot(Qp, i * 4, SX, o, WB, 0); rot(Q, i * 4, SX, o, WA, 0); WA[0] -= nx * rr; WA[1] -= ny * rr; WA[2] -= nz * rr; WB[0] -= nx * rr; WB[1] -= ny * rr; WB[2] -= nz * rr;
       let tx = X[i * 3] + WA[0] - Xp[i * 3] - WB[0], ty = X[i * 3 + 1] + WA[1] - Xp[i * 3 + 1] - WB[1], tz = X[i * 3 + 2] + WA[2] - Xp[i * 3 + 2] - WB[2]; const dn = tx * nx + ty * ny + tz * nz; tx -= nx * dn; ty -= ny * dn; tz -= nz * dn;
-      const tl = Math.sqrt(tx * tx + ty * ty + tz * tz); if (tl > 1e-9 && tl < FRICTION * c) { tx /= tl; ty /= tl; tz /= tl; DV[0] = tx; DV[1] = ty; DV[2] = tz; wPos(i, WA, 0, DV, 0); const wt = RET[0], lt = tl / wt; PV[0] = tx * lt; PV[1] = ty * lt; PV[2] = tz * lt; pushPos(i, WA, 0, -1); } } }
+      const tl = Math.sqrt(tx * tx + ty * ty + tz * tz), fl = MU * c; if (tl > 1e-9 && tl < fl) { tx /= tl; ty /= tl; tz /= tl; DV[0] = tx; DV[1] = ty; DV[2] = tz; wPos(i, WA, 0, DV, 0); const wt = RET[0], lt = tl / wt; PV[0] = tx * lt; PV[1] = ty * lt; PV[2] = tz * lt; pushPos(i, WA, 0, -1); } } }
   function substep() {
     const h = HS[0], gy = GRAVITY;   // (the substep's length: a register, not an argument)
     for (let i = 0; i < NB; i++) { const o = i * 3, q = i * 4; Xp[o] = X[o]; Xp[o + 1] = X[o + 1]; Xp[o + 2] = X[o + 2]; Qp[q] = Q[q]; Qp[q + 1] = Q[q + 1]; Qp[q + 2] = Q[q + 2]; Qp[q + 3] = Q[q + 3];
@@ -261,7 +289,7 @@ export function createSim(def) {
     // dynamic friction on the samples pushed this substep: their sliding speed taken down by μ × the push speed
     for (let s = 0; s < NS2; s++) { if (!(PL[s] > 0)) continue; const i = SBI[s], o = s * 4, b = i * 3; rot(Q, i * 4, SX, o, WA, 0); const nx = PN[o], ny = PN[o + 1], nz = PN[o + 2], rr = SX[o + 3]; WA[0] -= nx * rr; WA[1] -= ny * rr; WA[2] -= nz * rr;   // (at the touching point)
       let vx = V[b] + W[b + 1] * WA[2] - W[b + 2] * WA[1], vy = V[b + 1] + W[b + 2] * WA[0] - W[b] * WA[2], vz = V[b + 2] + W[b] * WA[1] - W[b + 1] * WA[0]; const vn = vx * nx + vy * ny + vz * nz; vx -= nx * vn; vy -= ny * vn; vz -= nz * vn;
-      const vt = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vt < 1e-9) continue; const dv = Math.min(vt, FRICTION * PL[s] / h); vx /= vt; vy /= vt; vz /= vt; DV[0] = vx; DV[1] = vy; DV[2] = vz; wPos(i, WA, 0, DV, 0); const wt = RET[0], l = dv / wt;
+      const vt = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vt < 1e-9) continue; const dv = Math.min(vt, MU * PL[s] / h); vx /= vt; vy /= vt; vz /= vt; DV[0] = vx; DV[1] = vy; DV[2] = vz; wPos(i, WA, 0, DV, 0); const wt = RET[0], l = dv / wt;
       V[b] -= vx * l * invM[i]; V[b + 1] -= vy * l * invM[i]; V[b + 2] -= vz * l * invM[i]; IN[0] = WA[1] * vz - WA[2] * vy; IN[1] = WA[2] * vx - WA[0] * vz; IN[2] = WA[0] * vy - WA[1] * vx; iw(i, IN, 0, T3b); W[b] -= T3b[0] * l; W[b + 1] -= T3b[1] * l; W[b + 2] -= T3b[2] * l; }
     // a part lying on something is slowed more (our rest damping: a heap of limbs at their limits comes to rest instead of creeping)
     for (let s = 0; s < NS2; s++) if (PL[s] > 0) TOUCH[SBI[s]] = 1;
@@ -301,8 +329,9 @@ export function createSim(def) {
     // is damped harder each step until it rests (ours: a body never trembles until the time limit)
     sim.slowT = e < SLEEP_V * 4 ? (sim.slowT || 0) + STEP : 0; if (sim.slowT > 1) { const f = .8; for (let i = 0; i < NB * 3; i++) { V[i] *= f; W[i] *= f; } }
     sim.speed = e; sim.still = e < SLEEP_V ? sim.still + STEP : 0;
-    if (sim.still >= sim.sleepS || sim.slowT >= SETTLE_SLOW_S) sim.asleep = true;   // (at rest; or slow for 1.5 s: only a tremble left — Bullet's own rule sleeps a body slower than 0.8 m/s for 2 s)
-    else if (sim.steps * STEP >= MAX_S - 1e-9) { sim.asleep = true; sim.forced = true; }   // (forced: stopped by the time limit, not at rest — a slide down a steep face, a fall into a hole; the tests count these)
+    const aged = sim.steps >= SLEEP_MIN_STEPS, calm = sim.still >= sim.sleepS, settled = sim.slowT >= sim.settleS;   // (all three every step: no comparison first met late, when the code is already optimised)
+    if (aged && (calm || settled)) sim.asleep = true;   // (at rest; or slow for settleS: only a tremble left — CS2's ragdoll_prop_sleepaftertime; never before SLEEP_MIN_S, CS2's ragdoll_prop_sleepdisabletime)
+    else if (sim.steps >= sim.limit) { sim.asleep = true; sim.forced = true; }   // (forced: stopped by the time limit, not at rest — a slide down a steep face, a fall into a hole; the tests count these)
   };
   // the deepest any sample is into the world now (tests: never in a wall or under a floor)
   sim.penetration = function (world) { let m = 0; for (let s = 0; s < NS; s++) { const i = SBI[s], o = s * 4; rot(Q, i * 4, SX, o, WA, 0); if (world.contact(X[i * 3] + WA[0], X[i * 3 + 1] + WA[1], X[i * 3 + 2] + WA[2], SX[o + 3] * .5, C4)) m = Math.max(m, C4[3]); } return m; };
@@ -311,8 +340,12 @@ export function createSim(def) {
   // the forces of a death: momentum (all parts), an impulse J (kg·u/s) along unit d at point p on body hb, a blast
   sim.kick = function (vx, vy, vz) { for (let i = 0; i < NB; i++) { V[i * 3] += vx; V[i * 3 + 1] += vy; V[i * 3 + 2] += vz; } sim.asleep = false; sim.still = 0; };
   sim.impulse = function (hb, px, py, pz, dx, dy, dz, J) { const o = hb * 3; V[o] += dx * J * invM[hb]; V[o + 1] += dy * J * invM[hb]; V[o + 2] += dz * J * invM[hb]; const rx = px - X[o], ry = py - X[o + 1], rz = pz - X[o + 2]; IN[0] = (ry * dz - rz * dy) * J; IN[1] = (rz * dx - rx * dz) * J; IN[2] = (rx * dy - ry * dx) * J; iw(hb, IN, 0, T3b); W[o] += T3b[0]; W[o + 1] += T3b[1]; W[o + 2] += T3b[2]; sim.asleep = false; sim.still = 0; };
-  sim.blast = function (bx, by, bz, R, speed) { for (let i = 0; i < NB; i++) { const o = i * 3; let dx = X[o] - bx, dy = X[o + 1] - by + R * .15, dz = X[o + 2] - bz; const d = Math.hypot(dx, dy, dz) || 1, f = Math.max(0, 1 - Math.hypot(X[o] - bx, X[o + 1] - by, X[o + 2] - bz) / R); dx /= d; dy /= d; dz /= d; V[o] += dx * speed * f; V[o + 1] += dy * speed * f; V[o + 2] += dz * speed * f; } sim.asleep = false; sim.still = 0; };
-  sim.reset = function () { V.fill(0); W.fill(0); FREE.fill(0); sim.freed = 0; sim.checked = false; sim.steps = 0; sim.still = 0; sim.slowT = 0; sim.asleep = false; sim.forced = false; };
+  // a blast at (bx, by, bz): every part given dv (u/s: the blast's impulse over the whole body's mass) away from it and a
+  // little up (lift: added to the way out's height, u — a body lying at the blast's own height is lifted, not slid)
+  sim.blast = function (bx, by, bz, lift, dv) { for (let i = 0; i < NB; i++) { const o = i * 3; let dx = X[o] - bx, dy = X[o + 1] - by + lift, dz = X[o + 2] - bz; const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; dx /= d; dy /= d; dz /= d; V[o] += dx * dv; V[o + 1] += dy * dv; V[o + 2] += dz * dv; } sim.asleep = false; sim.still = 0; sim.slowT = 0; };
+  sim.reset = function () { V.fill(0); W.fill(0); FREE.fill(0); sim.freed = 0; sim.checked = false; sim.steps = 0; sim.still = 0; sim.slowT = 0; sim.asleep = false; sim.forced = false; sim.limit = Math.round(MAX_S / STEP); };
+  // woken by a blast after it slept (or was stopped by the time limit): a fresh MAX_S from now, sleeping as soon as it rests
+  sim.wake = function () { sim.asleep = false; sim.forced = false; sim.still = 0; sim.slowT = 0; sim.limit = sim.steps + Math.round(MAX_S / STEP); };
   return sim;
 }
 
@@ -325,10 +358,12 @@ function resolveDef(def, k) {
     const m = b.mass, sc = b.inertia || def.inertiaScale || 1, u2 = ux * ux + uy * uy + uz * uz, ia = .5 * m * r * r, ip = m * (3 * r * r + L * L) / 12;
     const I = L > 0 ? [ux * ux / u2, uy * uy / u2, uz * uz / u2].map(u => (ip * (1 - u) + ia * u) * sc) : [0, 0, 0].map(() => .4 * m * r * r * sc);
     const samples = [[a[0], a[1], a[2]], ...(L > 0 ? [[e[0], e[1], e[2]], [c[0], c[1], c[2]]] : [])].map(p => [(p[0] - c[0]) * k, (p[1] - c[1]) * k, (p[2] - c[2]) * k, r]);
+    for (const x of b.shape.extra || []) samples.push([(x[0] - c[0]) * k, (x[1] - c[1]) * k, (x[2] - c[2]) * k, x[3] * k]);   // (extra collision balls: the soldier's soles)
     return { mass: m, invI: I.map(v => 1 / v), samples, linDamp: b.linDamp || 0, angDamp: b.angDamp ?? 2 }; });
   const joints = def.joints.map(j => ({ a: j.a, b: j.b, ra: [0, 1, 2].map(c => (j.f1[c] - com[j.a][c]) * k), rb: [0, 1, 2].map(c => (j.f2[c] - com[j.b][c]) * k), qa: j.f1.slice(3, 7), qb: j.f2.slice(3, 7), hinge: j.type === 'hinge', swing: j.swing ?? Math.PI, tmin: j.twist ? j.twist[0] : -Math.PI, tmax: j.twist ? j.twist[1] : Math.PI, fric: j.fric || 0 }));
   const root = Math.max(0, def.bodies.findIndex(b => /pelvis|torso/.test(b.bone || b.part || '')));   // (r2: the body's root — a part on the far side of a wall from it starts free)
-  return { com, bodies, joints, root };
+  const mu = Number.isFinite(def.surface?.friction) ? def.surface.friction * RAGDOLL_FRICTION_SCALE : FRICTION;   // (1.9.2: the import's surface property × ragdoll_friction_scale)
+  return { com, bodies, joints, root, mu };
 }
 // ── a rig: a ragdoll bound to a body's nodes (three.js Object3Ds: CS2 bones or the soldier's pivots) ──
 // def: CS2's (units 'hu', bodies on bones) or ours (FALLBACK_CS2 resolved by fallbackDef, SOLDIER on parts). nodeOf(name)
@@ -339,9 +374,9 @@ export function createRig(def, nodeOf, order, THREE) {
   const root = order[0]?.parent || nodes[0].parent; root?.updateWorldMatrix?.(true, true);
   const sv = new THREE.Vector3(), pv = new THREE.Vector3(), qv = new THREE.Quaternion(), M = new THREE.Matrix4(), Mi = new THREE.Matrix4();
   nodes[0].matrixWorld.decompose(pv, qv, sv); const ws = sv.x, k = def.units === 'hu' ? 2.54 / 100 * ws : ws;   // world units per def unit
-  const { com, bodies, joints, root: rootI } = resolveDef(def, k);
-  const sim = createSim({ bodies, joints, root: rootI }), comW = Float64Array.from(com.flatMap(c => c.map(v => v * k))), drive = new Map(nodes.map((n, i) => [n, i])), seq = order.filter(n => n), di = Int32Array.from(seq.map(n => drive.has(n) ? drive.get(n) : -1));
-  noteKind(def, bodies, joints, rootI);   // (r2: this kind of ragdoll warmed on the match's map — once per kind)
+  const { com, bodies, joints, root: rootI, mu } = resolveDef(def, k);
+  const sim = createSim({ bodies, joints, root: rootI, mu }), comW = Float64Array.from(com.flatMap(c => c.map(v => v * k))), drive = new Map(nodes.map((n, i) => [n, i])), seq = order.filter(n => n), di = Int32Array.from(seq.map(n => drive.has(n) ? drive.get(n) : -1));
+  noteKind(def, bodies, joints, rootI, mu);   // (r2: this kind of ragdoll warmed on the match's map — once per kind)
   const headI = Math.max(0, def.bodies.findIndex(b => /head/.test(b.bone || b.part)));
   const restL = nodes.map(n => [n.position.clone(), n.quaternion.clone(), n.scale.clone()]), autoL = nodes.map(n => n.matrixAutoUpdate);   // (each driven node's own pose at rest: given back when its owner stands up)
   // (r2 fix) the body lies in the WORLD: its nodes' local matrices are written against their holder's place at the time
@@ -349,7 +384,9 @@ export function createRig(def, nodeOf, order, THREE) {
   // host has the dead player (seen: a bot's group walked 42 u back to its spawn after its death on Dust II's stairs, and
   // its sleeping body went with it) — the pose is written again, so the body stays where it fell.
   const ANC = new Float64Array(16), SUBTREE = def.units === 'node';   // (SUBTREE: the soldier's parts hang off pivots that aren't driven — the hips — whose world matrices are brought up to date with the holder's; a CS2 skeleton's every bone is in order and posed below)
-  const rig = { sim, def, nodes, scale: k, head: headI, active: false, moved: false, catching: false, framed: -1, kind: null, t0: 0, key: null, since: 0,
+  const rig = { sim, def, nodes, scale: k, head: headI, active: false, moved: false, catching: false, culled: false, framed: -1, kind: null, t0: 0, died: 0, key: null, since: 0, pb: new Float64Array(6), pbOn: false,
+    // not drawn: catching up (first seen late) or past CS2's ragdoll limit (the oldest hidden)
+    get hidden() { return this.catching || this.culled; },
     anchorMoved() { if (!root) return false; root.updateWorldMatrix(true, false); const e = root.matrixWorld.elements; let ch = false; for (let i = 0; i < 16; i++) if (e[i] !== ANC[i]) { ch = true; ANC[i] = e[i]; } return ch; },
     // body index nearest to a world point (the hit bone)
     nearest(x, y, z) { let best = 0, bd = Infinity; for (let i = 0; i < NB; i++) { const d = (sim.X[i * 3] - x) ** 2 + (sim.X[i * 3 + 1] - y) ** 2 + (sim.X[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
@@ -400,21 +437,32 @@ export function soldierDef(parts) {
 // ── the forces of a kill, from the host's record (lan: combat.down[victim]) ──
 // dn: { by, wid, head, at, rg: [px, py, pz, dx, dy, dz] (the killing hit's point and direction), z (its hit group) };
 // ctx.nades: the host's grenade records (an HE's blast point: the one that went off nearest the body at the death);
-// ctx.bomb: where the bomb went off ({ x, y, z }). HE's damage radius 350 HU and C4's 1750 HU (CS2's weapons.vdata
-// hegrenade m_flRadius… are not read here: arena-nades.js / arena-defuse.js own them; these only scale the push).
-export const HE_R = 350 * HU, C4_R = 1750 * HU;
-export const HEAD_KICK = 1.6;   // (a headshot kill: × the bullet's impulse on the head — the light head took the body's share and barely snapped)
+// ctx.boom: the round's C4 blast record (arena-defuse.js r.boom: x, y, z, at, D), else ctx.bomb (the planted bomb).
+// HE's reach 350 HU (CS2's weapons.vdata hegrenade m_flRange; arena-nades.js NADES.he), the C4's 3.5 × D (gd-c4-blast.js).
+export const HE_R = 350 * HU, C4_R = C4_RANGE_K * C4_DEFAULT_DMG * HU;
+export const HEAD_KICK = PHYS_HEADSHOTSCALE;   // (the old name: a headshot kill's impulse × CS2's phys_headshotscale)
+// The impulse (kg·u/s) a killing hit from weapon wp gives the body: CS2's bullet impulse (top), 0 when it has none.
+export function killImpulse(wp, head = false) {
+  if (!wp) return 0; const a = ammoImpulse(wp);
+  const J = a > 0 ? a * (wp.pellets || 1) * PHYS_PLAYERSCALE : wp.kind === 'knife' ? Math.min((wp.dmg || 0) * MELEE_J_PER_DMG, BLAST_J_MAX) : 0;
+  return J * PHYS_PUSHSCALE * (head ? PHYS_HEADSHOTSCALE : 1) * HU; }
+// An HE's damage at dHU Hammer units (GAME-RULES 6.9, before armour and sight): its push follows it.
+export const heDmgAt = dHU => dHU > 350 ? 0 : HE_DMG * Math.exp(-dHU * dHU / (2 * (350 / 3) * (350 / 3)));
+// How hard a blast throws this body (u/s, every part): the blast's impulse over the body's mass; dHU from the blast to its root
+export const blastDv = (sim, dmg) => blastJ(dmg) * HU / (sim.mass || 1);
+const rootDistHU = (sim, x, y, z) => { const r = sim.root * 3; return Math.hypot(sim.X[r] - x, sim.X[r + 1] - y, sim.X[r + 2] - z) / HU; };
 export function applyKill(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
   const sim = rig.sim; sim.kick(vx, vy, vz);
   const w = dn?.wid, wp = w ? weaponById(w) : null;
   if (Array.isArray(dn?.rg) && dn.rg.length >= 6 && dn.rg.every(Number.isFinite) && wp) {
-    const [px, py, pz, dx, dy, dz] = dn.rg, dmg = (wp.dmg || 30) * (wp.pellets || 1), J = BULLET_IMPULSE * dmg / 36, hs = !!(dn.head || dn.z === 'head');
-    const hb = hs ? rig.head : rig.nearest(px, py, pz); sim.impulse(hb, px, py, pz, dx, dy, dz, hs ? J * HEAD_KICK : J); return 'hit';   // (a headshot: the head kicked HEAD_KICK × harder — CS2's head snaps back; the impulse is ours, not in CS2's files)
+    const [px, py, pz, dx, dy, dz] = dn.rg, hs = !!(dn.head || dn.z === 'head'), J = killImpulse(wp, hs);
+    if (J > 0) { const hb = hs ? rig.head : rig.nearest(px, py, pz); sim.impulse(hb, px, py, pz, dx, dy, dz, J); return 'hit'; }   // (on the hit bone; a headshot: the head, × phys_headshotscale — it snaps back)
   }
   if (w === 'he' && ctx?.nades) { let best = null, bd = Infinity; const X = sim.X;
     for (const g of ctx.nades) { if (!g || g.kind !== 'he' || !Number.isFinite(g.x) || (g.phase && g.phase !== 'boom' && g.phase !== 'gone')) continue; const d = Math.hypot(g.x - X[0], g.z - X[2]) + Math.abs((g.firedAt || g.at || 0) - (dn.at || 0)) / 50; if (d < bd) { bd = d; best = g; } }
-    if (best) { sim.blast(best.x, best.y, best.z, HE_R, BLAST_SPEED.he); return 'blast'; } }
-  if ((dn?.by === 'C4' || w === 'c4') && ctx?.bomb && Number.isFinite(ctx.bomb.x)) { sim.blast(ctx.bomb.x, ctx.bomb.y || 0, ctx.bomb.z, C4_R, BLAST_SPEED.c4); return 'blast'; }
+    if (best) { const by = best.y || 0; sim.blast(best.x, by, best.z, HE_R * .15, blastDv(sim, heDmgAt(rootDistHU(sim, best.x, by, best.z)))); return 'blast'; } }
+  const b = ctx?.boom && Number.isFinite(ctx.boom.x) ? ctx.boom : ctx?.bomb;
+  if ((dn?.by === 'C4' || w === 'c4') && b && Number.isFinite(b.x)) { const D = b.D ?? C4_DEFAULT_DMG, by = b.y || 0; sim.blast(b.x, by, b.z, HE_R * .15, blastDv(sim, c4Raw(rootDistHU(sim, b.x, by, b.z), D))); return 'blast'; }
   return 'fall';
 }
 
@@ -422,21 +470,53 @@ export function applyKill(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
 // setRagdollWorld({ world: () => mapWorld(…), quality: () => 'Low' | …, hostNow: () => ms, game: () => G }) once (lab.js).
 const ENV = { world: () => FLAT, quality: () => 'High', hostNow: () => Date.now(), game: () => null };
 const ACTIVE = [];   // rigs being simulated (≤ cap)
+const LIVE = [];     // (1.9.2) every rig ragdolled now — falling or asleep — until its owner is back: CS2's ragdoll limit counts these
 export function setRagdollWorld(env) { Object.assign(ENV, env); }
 export const envGame = () => ENV.game(), envNow = () => ENV.hostNow();   // (the same game and clock for gd-flinch.js: the hit flinch on the living — no hook of its own in lab.js)
 export const ragdollCap = () => /low/i.test(String(ENV.quality() || '')) ? CAP_LOW : CAP;
 export const activeRagdolls = () => ACTIVE.length;
+export const shownRagdolls = () => { let n = 0; for (let i = 0; i < LIVE.length; i++) if (!LIVE[i].culled) n++; return n; };
 // Start the rig's ragdoll for a death (dn: the host's down record; at: when, host ms; v: the body's speed then).
 // Returns false when it can't (over the cap with nobody settled): the caller falls the old way.
 export function startRagdoll(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
   if (rig.active) return true; const low = /low/i.test(String(ENV.quality() || '')), cap = low ? CAP_LOW : CAP;
+  if (!makeRoom(cap)) return false;
+  rig.read(); rig.sim.sub = low ? SUB_LOW : SUB; rig.sim.sleepS = low ? SLEEP_S_LOW : SLEEP_S; rig.sim.settleS = low ? SETTLE_SLOW_S_LOW : SETTLE_SLOW_S; rig.t0 = rig.died = Number.isFinite(dn?.at) ? dn.at : ENV.hostNow(); rig.active = true; rig.moved = true; rig.culled = false; rig.pbOn = false; rig.kind = applyKill(rig, dn, vx, vy, vz, ctx);
+  rig.sim.freeStart(ENV.world() || FLAT); NOW[0] = ENV.hostNow(); rig.catching = dueSteps(rig) > MAX_STEPS_FRAME; ACTIVE.push(rig); if (!LIVE.includes(rig)) LIVE.push(rig); limitShown(); return true;
+}
+// Room for one more simulated body under the cap (startRagdoll, a blast waking a sleeping one). False: none.
+function makeRoom(cap) {
   for (let i = ACTIVE.length - 1; i >= 0; i--) if (ACTIVE[i].sim.asleep || !ACTIVE[i].active) ACTIVE.splice(i, 1);   // (asleep: their pose kept, no longer counted)
   // (r2) past the cap: the slowest body that is only trembling (every part under 4 × SLEEP_V) is put to sleep where it
   // lies; none such — all still falling — and this death falls the old way (a body frozen mid-fall looks worse)
   if (ACTIVE.length >= cap) { let old = -1; for (let i = 0; i < ACTIVE.length; i++) { const sm = ACTIVE[i].sim; if (!ACTIVE[i].catching && sm.steps > 8 && sm.speed < SLEEP_V * 4 && (old < 0 || sm.speed < ACTIVE[old].sim.speed)) old = i; }
     if (old < 0) return false; ACTIVE[old].sim.asleep = true; ACTIVE[old].moved = true; ACTIVE[old].catching = false; ACTIVE.splice(old, 1); }
-  rig.read(); rig.sim.sub = SUB; rig.sim.sleepS = low ? SLEEP_S_LOW : SLEEP_S; rig.t0 = Number.isFinite(dn?.at) ? dn.at : ENV.hostNow(); rig.active = true; rig.moved = true; rig.kind = applyKill(rig, dn, vx, vy, vz, ctx);
-  rig.sim.freeStart(ENV.world() || FLAT); NOW[0] = ENV.hostNow(); rig.catching = dueSteps(rig) > MAX_STEPS_FRAME; ACTIVE.push(rig); return true;
+  return true;
+}
+// (1.9.2) CS2's ragdoll limit: more than RAGDOLL_LIMIT shown and the oldest one at least LRU_MIN_AGE_S old is hidden (and
+// no longer simulated) until its owner is back; none that old — all shown until one is. Called at a new ragdoll and each frame.
+function limitShown() {
+  if (LIVE.length <= RAGDOLL_LIMIT) return; const now = ENV.hostNow(); let shown = shownRagdolls();
+  while (shown > RAGDOLL_LIMIT) { let old = null; for (let i = 0; i < LIVE.length; i++) { const r = LIVE[i]; if (!r.culled && now - r.died >= LRU_MIN_AGE_S * 1000 && (!old || r.died < old.died)) old = r; }
+    if (!old) return; old.culled = true; old.pbOn = false; old.sim.asleep = true; old.moved = true; const k = ACTIVE.indexOf(old); if (k >= 0) ACTIVE.splice(k, 1); shown--; } }
+// (1.9.2) BLASTS ON BODIES ALREADY DOWN: each HE (as it goes off: the host's grenade record, phase 'boom', firedAt) and the
+// C4 (its blast record r.boom, when its wave reaches each body: gd-c4-blast.js arriveAt) pushes every ragdoll in reach that
+// died before it — an HE's with a clear line, the C4's through walls; a sleeping one wakes (within the cap: none free and it
+// lies still). The push is given at the first fixed step at or after the blast's host time, so every computer pushes it alike.
+const BOOMS = new Map(); let LAST_C4 = -1;
+function scanBlasts(world) {
+  const G = ENV.game(), C = G?.combat; if (!C) return; const now = NOW[0], nades = C.nades;
+  if (nades) for (let i = 0; i < nades.length; i++) { const g = nades[i]; if (!g || g.kind !== 'he' || g.phase !== 'boom' || !Number.isFinite(g.firedAt) || now - g.firedAt > 3000 || BOOMS.has(g.id)) continue;
+    BOOMS.set(g.id, g.firedAt); for (const [id, t] of BOOMS) if (now - t > 6000) BOOMS.delete(id);   // (once per grenade; forgotten once too old to be pushed again)
+    const gy = g.y || 0; for (let k = 0; k < LIVE.length; k++) { const rig = LIVE[k], sm = rig.sim; if (rig.culled || !rig.active || rig.died >= g.firedAt) continue; const d = rootDistHU(sm, g.x, gy, g.z); if (d > 350) continue;
+      const r = sm.root * 3; if (world.blocked(g.x, gy + HU, g.z, sm.X[r], sm.X[r + 1], sm.X[r + 2])) continue; queueBlast(rig, g.firedAt, g.x, gy, g.z, blastDv(sm, heDmgAt(d))); } }
+  const b = C.d?.round?.boom; if (b && Number.isFinite(b.at) && b.at !== LAST_C4 && now - b.at < 3000) { LAST_C4 = b.at; const D = b.D ?? C4_DEFAULT_DMG, by = b.y || 0;
+    for (let k = 0; k < LIVE.length; k++) { const rig = LIVE[k], sm = rig.sim; if (rig.culled || !rig.active || rig.died >= b.at) continue; const d = rootDistHU(sm, b.x, by, b.z), dmg = c4Raw(d, D); if (dmg <= 0) continue; queueBlast(rig, arriveAt(b.at, d), b.x, by, b.z, blastDv(sm, dmg)); } }
+}
+function queueBlast(rig, at, x, y, z, dv) {
+  if (!(dv > 0)) return; const sm = rig.sim;
+  if (sm.asleep) { const low = /low/i.test(String(ENV.quality() || '')); if (!makeRoom(low ? CAP_LOW : CAP)) return; sm.wake(); rig.t0 = at - sm.steps * STEP * 1000; rig.catching = false; ACTIVE.push(rig); }   // (its clock re-based: its next step falls at the blast)
+  const P = rig.pb; P[0] = at; P[1] = x; P[2] = y; P[3] = z; P[4] = HE_R * .15; P[5] = dv; rig.pbOn = true;
 }
 // Stepping (FINISH pass, after review): the steps a ragdoll is due follow the host's clock since the death (capped at
 // MAX_S), taken in ragdollFrame() — once a frame for every active ragdoll, whether or not its owner is drawn (a body
@@ -445,20 +525,21 @@ export function startRagdoll(rig, dn, vx = 0, vy = 0, vz = 0, ctx = null) {
 // Without ragdollFrame() being called (the node tests drive the owners only), updateRagdoll() steps its own rig on the
 // same rules, the budget per call.
 let FRAME_N = 0, BUDGET = FRAME_BUDGET; const NOW = new Float64Array(1);   // (NOW: the host's clock this frame — a register, so no number crosses a call)   // (ragdollFrame()'s count: a rig it stepped this frame carries it — rig.framed — and is not stepped again by its owner)
-const dueSteps = rig => Math.min(Math.floor((NOW[0] - rig.t0) / 1000 / STEP), Math.ceil(MAX_S / STEP)) - rig.sim.steps;
+const dueSteps = rig => Math.min(Math.floor((NOW[0] - rig.t0) / 1000 / STEP), rig.sim.limit) - rig.sim.steps;
 // (r2 fix) a body following the clock takes every step it is due (at most MAX_STEPS_FRAME: a long frame's lag is made
 // up over the next frames, the body drawn all along); only a body that STARTED behind (rig.catching, set by startRagdoll)
 // draws on BUDGET — the catch-up steps of all catching bodies this frame — and is hidden until it has caught up.
 function stepRig(rig, world) {
   const sim = rig.sim; if (!rig.active || sim.asleep) { rig.catching = false; return; }
   const behind = dueSteps(rig), n = rig.catching ? Math.min(behind, CATCH_STEPS, BUDGET > 0 ? BUDGET : 0) : Math.min(behind, MAX_STEPS_FRAME);
-  for (let i = 0; i < n && !sim.asleep; i++) { sim.step(world); if (rig.catching) BUDGET--; } if (n > 0) rig.moved = true;
+  for (let i = 0; i < n && !sim.asleep; i++) { if (rig.pbOn && rig.t0 + sim.steps * STEP * 1000 >= rig.pb[0] - 1e-6) { const P = rig.pb; rig.pbOn = false; sim.blast(P[1], P[2], P[3], P[4], P[5]); }   // (a queued blast: given at its step)
+    sim.step(world); if (rig.catching) BUDGET--; } if (n > 0) rig.moved = true;
   if (rig.catching) rig.catching = !sim.asleep && dueSteps(rig) > MAX_STEPS_FRAME;
   if (sim.asleep) { const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); }
 }
 // Once a frame (lab.js, before the bodies are updated): every active ragdoll stepped to now, within the frame's budget.
 export function ragdollFrame() {
-  FRAME_N++; BUDGET = FRAME_BUDGET; if (!ACTIVE.length) return; NOW[0] = ENV.hostNow(); const world = ENV.world() || FLAT;
+  FRAME_N++; BUDGET = FRAME_BUDGET; if (!LIVE.length) return; NOW[0] = ENV.hostNow(); const world = ENV.world() || FLAT; scanBlasts(world); limitShown(); if (!ACTIVE.length) return;
   for (let i = ACTIVE.length - 1; i >= 0; i--) { const rig = ACTIVE[i]; rig.framed = FRAME_N; stepRig(rig, world); }   // (from the end: a rig that falls asleep leaves the list)
 }
 // Each frame its owner is drawn: its nodes posed — only when the ragdoll moved since the last pose (a sleeping body
@@ -475,13 +556,13 @@ export function updateRagdoll(rig) {
 // within a jump's and a fall's speeds, 0 after a gap (a teleport, a body not updated for a while).
 export function trackVy(VY, g, dt) { const P = g?.parent; if (!P || P.isScene || !(dt > 0)) return; const y = P.position.y, v = (y - VY[0]) / dt; VY[0] = y; VY[1] = v > -120 && v < 60 && dt < .25 ? v : 0; }
 // The owner is alive again (a new round, a respawn) or gone: the ragdoll back in the pool, the nodes to their owner.
-export function stopRagdoll(rig) { if (!rig) return; if (rig.active) rig.restore(); rig.active = false; rig.catching = false; rig.moved = false; const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); }
+export function stopRagdoll(rig) { if (!rig) return; if (rig.active) rig.restore(); rig.active = false; rig.catching = false; rig.culled = false; rig.pbOn = false; rig.moved = false; const k = ACTIVE.indexOf(rig); if (k >= 0) ACTIVE.splice(k, 1); const l = LIVE.indexOf(rig); if (l >= 0) LIVE.splice(l, 1); }
 // The host's death record of a player (combat.down[key]) and what pushes a blast (the grenades, the planted bomb) — the
 // game state given to setRagdollWorld. Read once per death.
 const key = n => String(n || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer';
 export function deathOf(name) { return ENV.game()?.combat?.down?.[key(name)] || null; }
-const CTX = { nades: null, bomb: null };
-export function deathCtx() { const G = ENV.game(); CTX.nades = G?.combat?.nades || null; CTX.bomb = G?.combat?.d?.round?.planted || null; return CTX; }
+const CTX = { nades: null, bomb: null, boom: null };
+export function deathCtx() { const G = ENV.game(), r = G?.combat?.d?.round; CTX.nades = G?.combat?.nades || null; CTX.bomb = r?.planted || null; CTX.boom = r?.boom || null; return CTX; }
 // A rig for a CS2 agent's skeleton (body: its cloned scene): CS2's own ragdoll for its side when imported, else ours —
 // the def made once per skeleton template (tpl), the rig per agent. bones: name (lower case) → bone.
 const CS2_DEFS = {}; let CS2_LOADING = null; const FB_DEFS = new WeakMap();
@@ -503,7 +584,7 @@ export function agentRig(body, side, tpl, THREE) {
 // soldier joining mid-match) is warmed when its first rig is made (noteKind). Returns the steps run.
 const KINDS = new Map(), WARMED = new Set(); const LASTW = { world: null, x: 0, y: 0, z: 0 };
 const kindOf = (def, NB) => (def.units || '') + NB + (def.from || '');
-function noteKind(def, bodies, joints, root = 0) { const k = kindOf(def, bodies.length); if (KINDS.has(k)) return; KINDS.set(k, { bodies, joints, root }); if (LASTW.world) warmKind(k); }
+function noteKind(def, bodies, joints, root = 0, mu = FRICTION) { const k = kindOf(def, bodies.length); if (KINDS.has(k)) return; KINDS.set(k, { bodies, joints, root, mu }); if (LASTW.world) warmKind(k); }
 function warmKind(k) {
   const d = KINDS.get(k), w = LASTW.world; if (!d || !w) return 0; const wk = k + '@' + (WORLDS_ID.get(w) ?? (WORLDS_ID.set(w, WORLDS_ID.size + 1), WORLDS_ID.size)); if (WARMED.has(wk)) return 0; WARMED.add(wk);
   const sim = createSim(d), X = sim.X, Q = sim.Q, done = new Uint8Array(sim.NB); Q.fill(0); for (let i = 0; i < sim.NB; i++) Q[i * 4 + 3] = 1; done[0] = 1;
@@ -523,8 +604,8 @@ const WORLDS_ID = new WeakMap();
 export function warmRagdolls(world = null, x = 0, y = 0, z = 0) {
   const T0 = { mass: 20, invI: [1, 1, 1], samples: [[0, -.5, 0, .5], [0, .5, 0, .5]], linDamp: 0, angDamp: 2 };
   const sim = createSim({ bodies: [T0, { ...T0, mass: 5 }], joints: [{ a: 0, b: 1, ra: [0, 1, 0], rb: [0, -1, 0], qa: [0, 0, 0, 1], qb: [0, 0, 0, 1], hinge: false, swing: .5, tmin: -.5, tmax: .5, fric: .3 }] });
-  sim.X.set([0, 3, 0, 0, 5, 0]); sim.Q.set([0, 0, 0, 1, 0, 0, 0, 1]); sim.impulse(1, 0, 5, 0, 1, 0, 0, 20); for (let i = 0; i < 96 && !sim.asleep; i++) sim.step(FLAT); let n = sim.steps;
+  sim.X.set([0, 3, 0, 0, 5, 0]); sim.Q.set([0, 0, 0, 1, 0, 0, 0, 1]); sim.impulse(1, 0, 5, 0, 1, 0, 0, 20); for (let i = 0; i < 160 && !sim.asleep; i++) sim.step(FLAT); let n = sim.steps;   // (1.9.2: 160, to its rest — past SLEEP_MIN_S — so the sleep paths are compiled too)
   if (!world) return n; LASTW.world = world; LASTW.x = x; LASTW.y = y; LASTW.z = z;
-  for (const side in CS2_DEFS) { const def = CS2_DEFS[side], r = resolveDef(def, HU); noteKind(def, r.bodies, r.joints, r.root); }   // (CS2's, from the import: k = HU — 2.54 / 100 m a Hammer unit × the agent's 100 / 16.5)
+  for (const side in CS2_DEFS) { const def = CS2_DEFS[side], r = resolveDef(def, HU); noteKind(def, r.bodies, r.joints, r.root, r.mu); }   // (CS2's, from the import: k = HU — 2.54 / 100 m a Hammer unit × the agent's 100 / 16.5)
   for (const k of KINDS.keys()) n += warmKind(k); return n;
 }

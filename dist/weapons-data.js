@@ -346,6 +346,17 @@ export const RECOIL = { view: .45, kickBack: 18, scale: 2, velDecay: 4.5, blend:
 export const ARMOR = { kevlar: { name: 'Kevlar Vest', price: 650 }, helmet: { name: 'Kevlar + Helmet', price: 1000, upgrade: 350 } };
 const BY_ID = new Map([...WEAPONS, ...KNIVES, ...GRENADES, C4, DARJA_GUN, ZEUS].map(w => [w.id, w]));   // (v53 GUNS8: the Zeus x27)
 export const weaponById = id => BY_ID.get(id) || null;
+// 1.9.2 ITEM 18 · each gun's ammo type and that ammo's impulse (kg·HU/s: a bullet's push on what it hits — death ragdolls,
+// dropped items). The ammo type is the gun's m_nPrimaryAmmoType in CS2's scripts/weapons.vdata [CS2]; the impulse is the
+// build's ammo_<type>_impulse convar default (DumpSource2/convars.txt, SteamDatabase's mirror of Valve's files [WEB-depot]).
+// CS2's variants (BULLET_PLAYER_357SIG_SMALL — USP-S, _MIN — CZ75, _P250, 556MM_SMALL — M4A1-S) have no impulse convar of
+// their own: the base type's is used [GD reading]. The Zeus (AMMO_TYPE_TASERCHARGE), knives and grenades have none.
+export const AMMO_IMPULSE = Object.freeze({ '9mm': 2000, '357sig': 2000, '45acp': 2100, '57mm': 2000, '50ae': 2400, '556mm': 2400, '556mm_box': 2400, '762mm': 2400, '338mag': 2800, buckshot: 600 });
+export const AMMO_OF = Object.freeze({ pistol: '9mm', usps: '357sig', p2000: '357sig', p250: '357sig', cz75: '357sig', fiveseven: '57mm', tec9: '9mm', elite: '9mm', deagle: '50ae', revolver: '50ae',
+  mac10: '45acp', ump45: '45acp', mp9: '9mm', mp7: '9mm', smg: '9mm', bizon: '9mm', p90: '57mm', shotgun: 'buckshot', xm1014: 'buckshot', mag7: 'buckshot', sawedoff: 'buckshot',
+  galil: '556mm', famas: '556mm', m4: '556mm', m4s: '556mm', sg553: '556mm', aug: '762mm', ak: '762mm', ssg08: '762mm', scar20: '762mm', g3sg1: '762mm', sniper: '338mag', lmg: '556mm_box', negev: '556mm_box' });
+// One bullet's (one pellet's) impulse for weapon w, or 0 when its ammo has none (the Zeus, a knife, a grenade).
+export const ammoImpulse = w => AMMO_IMPULSE[AMMO_OF[w?.id]] || 0;
 export const isFirearm = w => !!w && ['rifle', 'smg', 'pistol', 'shotgun', 'sniper', 'lmg', 'taser'].includes(w.kind);   // (v53 GUNS8: the Zeus x27's 'taser' shoots like a gun)
 export const MAX_HP = 100, RESPAWN_MS = 5000;
 // Starting pistol for a team (deathmatch: the Glock).
