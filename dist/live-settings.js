@@ -11,9 +11,9 @@
 //    defaults stay as they were.
 import { loadPreferences, noteDisplayHz } from './player-preferences.js';
 import { probeRefresh } from './frame-gate.js';
-export const live = { detail: 1, rim: true, leftHand: false, blood: true, tracers: 'cs2', hitMarker: false };
+export const live = { detail: 1, rim: true, leftHand: false, blood: true, tracers: 'cs2', hitMarker: false, vmTier: 'medium' };   // (vmTier: ITEM 9 — the StatTrak / name tag faces' paint size by Graphics preset, gd-vm-modules.js)
 const DETAIL = { low: .6, medium: 1, high: 1.6 }, DETAIL_AUTO = { Low: .6, Medium: 1, High: 1.25, Ultra: 1.6 };
-function update(p) { live.detail = DETAIL[p.detail] || DETAIL_AUTO[p.graphics] || 1; live.rim = p.rim !== 'off'; live.leftHand = p.gunHand === 'left'; live.blood = p.blood !== false; live.tracers = p.tracers === 'every' ? 'every' : 'cs2'; live.hitMarker = p.hitMarker === 'on'; }
+function update(p) { live.detail = DETAIL[p.detail] || DETAIL_AUTO[p.graphics] || 1; live.rim = p.rim !== 'off'; live.leftHand = p.gunHand === 'left'; live.blood = p.blood !== false; live.tracers = p.tracers === 'every' ? 'every' : 'cs2'; live.hitMarker = p.hitMarker === 'on'; live.vmTier = p.graphics === 'Low' ? 'low' : p.graphics === 'Medium' ? 'medium' : 'high'; }
 update(loadPreferences()); globalThis.addEventListener?.('infra-preferences', e => update(e.detail || loadPreferences()));
 // The display refresh for the frame rate limit's Auto (player-preferences.js noteDisplayHz): the desktop app's (Electron's
 // displayFrequency of the window's screen: desktop:info, then desktop:hz when the window moves to another screen); in a

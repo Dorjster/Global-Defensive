@@ -18,6 +18,7 @@ import { DRAW_MS, VIEWMODEL } from './weapons.js';
 import { weaponById } from './weapons-data.js';
 import { applySkin } from './skin-render.js';
 import { live } from './live-settings.js';
+import { modulesFor, refreshModules } from './gd-vm-modules.js';   // (ITEM 9: the borrowed set shows the watched player's StatTrak / name tag, not yours)
 
 const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
 const GUN_KINDS = new Set(['pistol', 'smg', 'rifle', 'sniper', 'shotgun', 'lmg']);
@@ -29,7 +30,7 @@ const ownTint = () => false;   // (v52: every knife plain CS2 steel with no skin
 
 export function createSpectateView({ camera, scene }) {
   const hand = new THREE.Group(), view = new THREE.Group(); hand.name = 'spectate-hand'; view.name = 'spectate-view'; hand.add(view); hand.visible = false;
-  let who = null, weapon = null, model = null, team = null, set = null, plain = null, skinSeen = null, skinAt = 0;
+  let who = null, weapon = null, model = null, team = null, set = null, plain = null, skinSeen = null, skinAt = 0, vmSeen = null;
   let glovesSeen = null, gloveVSeen = -1;   // (the watched player's CS2 gloves as worn — their skins record 'gloves' — and glove-assets' version then)
   let knifeSeen = null, shotN = null, reloadN = null, reloadUntil = 0, actSeen = 0, holds = 0, fires = 0, reloads = 0, throws = 0;
   const now = () => performance.now();
@@ -42,7 +43,7 @@ export function createSpectateView({ camera, scene }) {
     const want = knifeFor(weapon, team, t.knife || null, true); wantFP(want);
     const kf = want !== weapon && want !== knifeFor(weapon, team) && !hasFP(want) ? knifeFor(weapon, team) : want, f = fpFor(weapon, kf);
     model = kf; skinSeen = t.skin || null; skinAt = now();
-    if (f) { set = f; view.add(f.root); f.root.traverse(onTopMesh); glovesSeen = t.gloves || null; gloveVSeen = gloveVersion(); f.hold(weapon, { draw, drawMs: DRAW_MS[weapon], model: kf, team, gloves: glovesSeen }); if (f.weaponMats) applySkin(f.weaponMats, skinSeen, ownTint(kf)); }
+    if (f) { set = f; view.add(f.root); f.root.traverse(onTopMesh); glovesSeen = t.gloves || null; gloveVSeen = gloveVersion(); f.hold(weapon, { draw, drawMs: DRAW_MS[weapon], model: kf, team, gloves: glovesSeen }); if (f.weaponMats) applySkin(f.weaponMats, skinSeen, ownTint(kf)); refreshModules(vmSeen = modulesFor(f, live.vmTier), skinSeen, t.mine !== false); f.root.traverse(onTopMesh); }
     else { const [x, y, z, sc] = VIEW[weapon] || VIEW.pistol, m = weaponModel(knifeFor(weapon, team), sc); for (const [ax, r] of VIEW_ROT[weapon] || VIEW_ROT[weaponById(weapon)?.model] || []) m.rotateOnWorldAxis(AXES[ax], r);
       plain = new THREE.Group(); plain.add(m); plain.position.set(x, y, z); plain.rotation.y = .04; plain.traverse(onTopMesh); view.add(plain); }
     holds++;
@@ -69,7 +70,7 @@ export function createSpectateView({ camera, scene }) {
       // Their grenade throw (multiplayer.js marks the thrower's model): the set's own throw clip.
       if (t.act === 'throw' && t.actUntil && t.actUntil !== actSeen && w?.kind === 'nade') { actSeen = t.actUntil; set?.throw?.('long'); throws++; }
       // Their skin changed (the menu, between rounds): shown at once, as your own.
-      if (set?.weaponMats && T - skinAt > 400) { skinAt = T; if ((t.skin || null) !== skinSeen) { skinSeen = t.skin || null; applySkin(set.weaponMats, skinSeen, ownTint(model)); } }
+      if (set?.weaponMats && T - skinAt > 400) { skinAt = T; if ((t.skin || null) !== skinSeen) { skinSeen = t.skin || null; applySkin(set.weaponMats, skinSeen, ownTint(model)); } const vm = modulesFor(set, live.vmTier); if (vm && vm !== vmSeen) { vmSeen = vm; vm.st?.traverse(onTopMesh); vm.nt?.traverse(onTopMesh); } refreshModules(vm, skinSeen, t.mine !== false); }   /* (ITEM 9: their kill counted — the record may keep its identity — or the gun changed hands: refreshModules repaints only on a change) */
       // Their gloves (a pick between rounds, or glove files arriving): worn at once — two comparisons a frame otherwise.
       if (set?.setGloves) { const gv = gloveVersion(); if ((t.gloves || null) !== glovesSeen || gv !== gloveVSeen) { glovesSeen = t.gloves || null; gloveVSeen = gv; set.setGloves(glovesSeen, team); } }
       fit(); set?.update?.(dt, t.speed || 0);

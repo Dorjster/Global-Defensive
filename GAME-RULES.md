@@ -1295,7 +1295,25 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - After a grenade throw (450 ms), another of the same kind is drawn if you have one, else the last weapon you held that was not a grenade or the bomb,
   else the primary, then the pistol, then the knife. The same goes when the bomb is planted or a weapon in hand is dropped by the host.
   That return is a switch, so Q afterwards goes back to grenades only if you still have one. (weapons.js · fallback, equip)
-- Inspect (F) has no gameplay effect. Any action cuts it. (weapons.js · inspectPress)
+- Inspect (F) has no gameplay effect; the host is not involved (purely your own view and sounds). (weapons.js · inspectPress)
+- Every weapon plays CS2's own inspect clips at their own length, with CS2's weighted variants, re-rolled on each new inspect [CS2 view-model graphs,
+  viewmodel_inspects / knife graphs; clips from the imported sets]. Lengths (s; weights): AK 4.57 / 7.60 (5 : 1); Deagle 5.67 / 8.50 spin (2 : 1);
+  Glock, USP-S, P2000, P250, Five-SeveN, CZ75, Zeus 6.43; Tec-9 4.83; Dualies 4.60; R8 5.83; M4A4, M4A1-S, SSG 08, SCAR-20 5.30; AWP 5.00; G3SG1 4.40;
+  Galil 4.57; FAMAS, AUG, SG 553, Bizon 4.33; MAC-10 5.27; MP9 7.33; MP7 6.67; MP5-SD 7.67; UMP-45 6.83; P90 5.33; Nova 5.60; XM1014 4.60; MAG-7 4.20;
+  Sawed-Off 5.77; M249, Negev 6.87; default knives, Bayonet, Flip, M9 6.20; Karambit 4.87; Butterfly 4.10 / 4.50 / 4.87 (2 : 1 : 1); Talon 4.87 / 2.70 (1 : 1);
+  Stiletto 4.00 / 5.00, Skeleton 6.13 / 2.23, Nomad 5.00 / 6.20 (2 : 1); HE 5.80 / 3.00, flashbang 5.80 / 4.43, smoke 7.07 / 3.07, decoy 7.03 / 4.03,
+  molotov 5.37 / 4.77, incendiary 5.27 / 3.53 (2 : 1); C4 4.10 / 4.10 / 3.87 (2 : 1 : 1). Blends, block windows, the draw / fix versions: (fp-view.js · INSPECT_PROFILES, inspectVariants)
+- F again while an inspect plays does not restart it: it sets CS2's inspect_should_loop, so the clip goes round its loop section once more
+  (F held: round and round until let go). A press inside a WPN_BLOCK_INSPECT window is ignored; one in a draw's block window waits for its end. (fp-view.js · INSPECT_REPRESS)
+- R with a full magazine, or with no reserve, is a fresh inspect press on a gun (not the Zeus, a knife, a grenade or the C4); a held R never is. (weapons.js · R_INSPECTS_WHEN_FULL)
+- Ends an inspect at once: a shot, a knife swing, scoping in (0 s cut), a reload, a weapon switch (number keys, Q, the wheel's invprev / invnext — a 0 s cut, the new weapon's draw takes over), a grenade's pin,
+  a mode switch (right click: Glock-18 / FAMAS burst, USP-S / M4A1-S silencer — the item's Inspect → Idle blend; a secondary attack, as fire and scope [GD]),
+  dropping the item (G), use (E: pick up, door, defuse) [GD: the owner's CS2 list], the plant or the defuse starting. Moving, walking, crouching, jumping and landing never end it. (weapons.js · endInspect, cancelInspect, equip, toggleMode; lab.js · adrop, ause)
+- Inspect works in freeze time (only firing is blocked there). No inspect while planting, while defusing, while E is held at the bomb, or while a silencer goes on or off. Dead or spectating, E and G end nothing (no hands). (weapons.js · inspectPress, busy; lab.js · adrop, ause)
+- Your skin, its StatTrak™ counter and its name tag stay on the weapon through every inspect. The counter module and the name plate hang at each weapon model's own
+  "stattrak" / "nametag" attachment [CS2: weapon .vmdl m_attachments]; knives show the display alone. The display shows the kill count in six digits
+  (leading zeros, 999999 at most) in orange dot cells; a StatTrak™ weapon in someone else's hands shows ERROR! [GD]. The module and plate are GD's own
+  models of CS2's sizes; their faces are painted only when the count, the name or the owner changes (Low / Medium / High: paint size and material). (gd-vm-modules.js · ATTACH, refreshModules)
 
 ### 5.10 Knife
 
@@ -2196,6 +2214,12 @@ Damage at distance (no armor / kevlar):
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
+- Inspect: E (use) ending an inspect follows the owner's CS2 list; CS2's game code is not in the extract to confirm it. A re-press latching the loop (not a fresh
+  restart, the graph-only reading) and R with a full magazine inspecting rest on the owner's CS2 observation (medium confidence). [GD]
+- StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
+  holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
+  player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
+  mirrored view mirrors their text too. [GD]
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
 - Weapon modes (1.9.2): the 3-round burst count, "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB];

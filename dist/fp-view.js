@@ -462,7 +462,8 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     if (k >= 1) { for (let i = 0; i < BL.A.length; i++) { BL.A[i].stop(); live.delete(BL.A[i]); } BL.A.length = BL.W.length = 0; BL.on = false; BL.to = null; BL.restart = false; } };
   const unlatch = () => { pending = false; shouldLoop = false; };
   return {
-    root, authored: true, get vfov() { return cs2Cam ? vmVfov() : rawVfov; }, rawVfov, textures, worn,   // (v53 GUNS G1: vfov — vertical degrees, the preset's live value in Global Defensive; rawVfov the file's, for the other modes: weapons.js fitHand)
+    root, authored: true, setId: id,   // (ITEM 9: the set's id — gd-vm-modules.js ATTACH, CS2's stattrak / nametag attachments)
+    get vfov() { return cs2Cam ? vmVfov() : rawVfov; }, rawVfov, textures, worn,   // (v53 GUNS G1: vfov — vertical degrees, the preset's live value in Global Defensive; rawVfov the file's, for the other modes: weapons.js fitHand)
     weaponMats: (prepareSkins(weaponMats), weaponMats),
     // gloves: the holder's CS2 gloves (skins record 'gloves') or null — the agent's own; setGloves: a pick or files arriving.
     setGloves(gloves, team = 'ct') { return wearSide(worn, team, gloves || null); },
@@ -574,7 +575,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     get inspectPending() { return pending; }, get inspectLatched() { return shouldLoop; }, get clock() { return clock; }, get blending() { return BL.on; },
     get liveActions() { return live; },   // (tests: the pooled actions with weight — their sum stays 1)
     cancelPending() { unlatch(); },
-    cancelInspect() { unlatch(); if (!isInsp(curName())) return false; until = 0; play(idleName(this), { fade: 0 }); return true; },
+    cancelInspect({ exit = false } = {}) { unlatch(); if (!isInsp(curName())) return false; until = 0; const ex = exit ? P.exit : null; play(idleName(this), ex ? { fade: ex[0], ease: ex[1] } : { fade: 0 }); return true; },   // (exit: ITEM 9 — E / G back to idle with the item's Inspect → Idle blend; scoped: 0 s)
     twirl() {},
     update(dt, speed = 0) {
       clock += dt; blendStep(dt);

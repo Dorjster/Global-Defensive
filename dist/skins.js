@@ -149,6 +149,8 @@ export const SNAPSHOT_SKINS = false;
 export const gunSlot = id => GUN_IDS.has(id) ? (weaponById(id).kind === 'pistol' ? 'secondary' : 'primary') : null;
 export function skinOwner(arena, holder, id, hint) { const sk = skinKeyOf(id); if (!sk) return null; const h = pk(holder); if (sk === 'knife') return h; if (hint !== undefined) return hint || null;
   const o = arena?.loadout?.[h]?.own?.[gunSlot(id)]; return o && o.w === id ? o.k || null : h; }
+// (ITEM 9) The weapon in the holder's hands is their own (a knife always): its StatTrak™ counts — gd-vm-modules.js shows ERROR! otherwise.
+export const skinMine = (arena, holder, id, hint) => { const o = skinOwner(arena, holder, id, hint); return !o || o === pk(holder); };
 export function skinFor(arena, holder, id, hint) { const o = skinOwner(arena, holder, id, hint); return o ? arena?.skins?.[o]?.[skinKeyOf(id)] || null : null; }
 export const groundSkin = (arena, it) => { const sk = skinKeyOf(it?.item); return sk && sk !== 'knife' && it.own ? arena?.skins?.[it.own]?.[sk] || null : null; };
 export const ownerIn = (l, id, holder) => { const o = l?.own?.[gunSlot(id)]; return o && o.w === id ? o.k ?? null : pk(holder); };

@@ -15,7 +15,7 @@
 import * as THREE from './three.module.js';
 import { isDown, hpOf, armorOf } from './combat-logic.js';
 import { weaponById, isFirearm, wholeMags, magsIn, reserveModeOf } from './weapons-data.js';
-import { skinFor } from './skins.js';
+import { skinFor, skinMine } from './skins.js';
 import { hostNow } from './host-clock.js';   // (who is down until when: the host's clock)
 import { createDeathCam } from './gd-deathcam.js';   // (v53 DEATH: CS2's death cam before spectating)
 import { gdWatch } from './gd-sounds.js';   // (v53 DETAILS, open-B#25: the watched player's clip sounds heard as your own)
@@ -94,7 +94,7 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
   const body = createBodyHider();
   // What the first-person view needs from them this frame (spectate-view.js), refilled.
   const skinFor_ = { id: null, w: null, at: -1e9 };
-  const VR = { key: null, weapon: null, team: null, knife: null, skin: null, gloves: null, shotN: 0, shotW: null, reloadN: 0, reloadW: null, speed: 0, act: null, actUntil: 0 };
+  const VR = { key: null, weapon: null, team: null, knife: null, skin: null, mine: true, gloves: null, shotN: 0, shotW: null, reloadN: 0, reloadW: null, speed: 0, act: null, actUntil: 0 };
   const g = () => world.operations.game;
   let nameSeen = null, nameKey = '';   // (v53 DEATH final: your key made again only when your name changes — no string made per frame)
   const myKey = () => { const n = name(); if (n !== nameSeen) { nameSeen = n; nameKey = key(n); } return nameKey; };
@@ -153,7 +153,7 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
         if (view) { const pose = t.p?.pose, sh = pose?.shot, dd = G.combat?.d, k = watched.key;
           VR.key = t.id; VR.weapon = t.weapon; VR.team = dd?.teams?.[k] || null; VR.knife = G.arena?.knives?.[k] || null;
           if (VR.key !== skinFor_.id || VR.weapon !== skinFor_.w || performance.now() - skinFor_.at > 250) { skinFor_.id = VR.key; skinFor_.w = VR.weapon; skinFor_.at = performance.now();   // (looked up when who or what changes, else 4× a second: skins.js makes keys as it looks)
-            VR.skin = t.weapon ? skinFor(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined) : null; VR.gloves = t.p?.bot ? null : G.arena?.skins?.[k]?.gloves || null; }   // (their CS2 gloves: the room's skins record — a bot wears its agent's own)
+            VR.skin = t.weapon ? skinFor(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined) : null; VR.mine = !t.weapon || skinMine(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined);   /* (ITEM 9: their StatTrak™ counts only on their own gun, else ERROR! — as in their own view) */ VR.gloves = t.p?.bot ? null : G.arena?.skins?.[k]?.gloves || null; }   // (their CS2 gloves: the room's skins record — a bot wears its agent's own)
           VR.shotN = sh?.n ?? 0; VR.shotW = sh?.w || null; VR.reloadN = sh?.rs ?? sh?.r ?? 0; VR.reloadW = Number.isInteger(sh?.rs) ? null : sh?.rw || null;   /* (v53 RELOAD: a reload seen from its start — the numbered start rs, with the gun in hand — not from its mag-in) */ VR.speed = t.m.speed || 0;
           VR.act = performance.now() < (t.m.actUntil || 0) ? t.m.act : null; VR.actUntil = t.m.actUntil || 0; view.show(VR, dt); }
       } else { gdWatch(null); cur = null; if (watching) release(); }   // (nobody left: the frozen death view — the last eye you watched from)
