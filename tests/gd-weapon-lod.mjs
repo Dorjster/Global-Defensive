@@ -52,7 +52,8 @@ const soup = g => g.index ? g.toNonIndexed() : g;
   cam.zoom = 1; cam.fov = 10; cam.updateProjectionMatrix(); ok(at(400).every(i => i < 2), 'scoped in (a narrow fov) the far gun gets its detail back', at(400) + ''); cam.fov = 73.74; cam.updateProjectionMatrix();
   clone.scale.setScalar(8); ok(at(400).every(i => i < 2), 'a model drawn 8× bigger keeps more detail at the same distance (the world scale counts)', at(400) + ''); clone.scale.setScalar(1); at(400);
   const swaps = probe.swaps; at(400); at(400); ok(probe.swaps === swaps, 'no swap while the level holds (the meshes are walked only on a change)');
-  const c2 = clone.clone(); ok(c2.children[0] instanceof L.LodProbe && c2.children[0].r === probe.r && c2.children[0].level === 0, 'a clone of a clone keeps its probe and radius');
+  const c2 = clone.clone(), g2 = () => [c2.getObjectByName('gd_silencer').geometry, c2.children[1].children[0].geometry].map(g => fam.indexOf(g)); ok(c2.children[0] instanceof L.LodProbe && c2.children[0].r === probe.r && c2.children[0].level === probe.level && probe.level === 2 && g2().every(i => i === 2), 'a clone of a far clone keeps its probe, radius and level (its meshes hold LOD2 as copied)');
+  c2.updateMatrixWorld(true); cam.position.set(0, 0, 5); cam.updateMatrixWorld(true); c2.children[0].update(cam); ok(g2().every(i => i === 0), 'that copy brought near swaps back to the full mesh (review fix: its level was reset to 0 while it held LOD2)', g2() + '');
   const plain = L.attachLod(new THREE.Group().add(new THREE.Mesh(soup(new THREE.BoxGeometry()), mat))); ok(!plain.children.some(c => c instanceof L.LodProbe), 'a model without levels gets no probe'); }
 
 { const g = soup(new THREE.TorusKnotGeometry(2, .5, 800, 48)), m = new THREE.Group().add(new THREE.Mesh(g, new THREE.MeshBasicMaterial()));

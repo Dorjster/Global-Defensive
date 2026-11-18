@@ -28,7 +28,12 @@ const pic = (W, H, f) => { const d = new Uint8Array(W * H * 4); for (let y = 0; 
   // UV coverage: the same triangles agree; V-flipped they agree only once flipped back
   const U = new Float32Array([.1, .1, .6, .1, .1, .4, .6, .6, .9, .6, .9, .95]), Uf = U.map((v, i) => i % 2 ? 1 - v : v);
   ok(T.iou(T.uvMask(U, null), T.uvMask(U, null)) === 1 && T.iou(T.uvMask(Uf, null, true), T.uvMask(U, null)) > .97 && T.iou(T.uvMask(Uf, null), T.uvMask(U, null)) < .5, 'uvMask / iou: a .bin\'s V-flipped UVs match CS2\'s once flipped (UV_SAME ' + T.UV_SAME + ')');
-  ok(T.MODELS.pistol?.glb === 'weapon_pist_glock18' && T.MODELS.pistol.at.length === 3, 'MODELS: the Glock-18\'s world model becomes CS2\'s own mesh, with its hand point'); }
+  ok(T.MODELS.pistol?.glb === 'weapon_pist_glock18' && T.MODELS.pistol.at.length === 3, 'MODELS: the Glock-18\'s world model becomes CS2\'s own mesh, with its hand point');
+  { // (review) seamFit: 400 seam points, each the same 3D point in two UV islands (left and right half); a picture whose halves agree fits, a picture laid out for other UVs (noise here) does not
+    const P = [], U = []; for (let k = 0; k < 400; k++) { const u = (k % 20 + .5) / 40, v = ((k / 20 | 0) + .5) / 20; P.push(k, 0, 0, k, 0, 0); U.push(u, v, u + .5, v); }
+    const fit = pic(128, 128, (x, y) => [(x % 64) * 4, y * 2, 100, 255]), misfit = pic(128, 128, (x, y) => { const h = Math.imul(x * 73856093 ^ y * 19349663, 2654435761) >>> 0; return [h & 255, h >> 8 & 255, h >> 16 & 255, 255]; });
+    const r1 = T.seamFit(Float32Array.from(P), Float32Array.from(U), null, fit), r2 = T.seamFit(Float32Array.from(P), Float32Array.from(U), null, misfit);
+    ok(r1 < T.SEAM_FIT && r2 > T.SEAM_BAD, 'seamFit: a picture that fits its UVs scores low, one laid out for other UVs ≈ 1 (the R8\'s)', `${r1.toFixed(2)} / ${r2.toFixed(2)}`); } }
 { // a tiny glb: one 'cs2_weapon' material with colour + normal, its pictures and UVs
   const img = Buffer.from([0xff, 0xd8, 1, 2, 3, 4, 5, 6]), nimg = Buffer.from([0x89, 0x50, 9, 9]), uv = Buffer.from(new Float32Array([0, 0, 1, 0, 0, 1]).buffer), idx = Buffer.from(new Uint16Array([0, 1, 2, 0]).buffer);
   const bin = Buffer.concat([img, nimg, Buffer.alloc(4), uv, idx]), json = { asset: { version: '2.0' }, buffers: [{ byteLength: bin.length }],
@@ -95,11 +100,19 @@ const pic = (W, H, f) => { const d = new Uint8Array(W * H * 4); for (let y = 0; 
   else { const man = JSON.parse(readFileSync(mf, 'utf8')), W = man.models.weapons, P = man.models.fpPbr || {}, guns = Object.keys(T.ITEMS).filter(k => W[k]);
     const noOrm = guns.filter(k => !(W[k].maps || []).includes('orm')), noNor = guns.filter(k => !(W[k].maps || []).includes('normal'));
     ok(!noOrm.length && !noNor.length, 'every audited world model lists CS2\'s ORM and normal', noOrm.concat(noNor).join(' ') || guns.length + ' models');
-    const KNOWN = new Set(['revolver-main-normal.jpg']), tiny = readdirSync(path.join(A, 'weapons')).filter(f => /-main-(base|orm|normal)\.jpg$/.test(f) && !KNOWN.has(f) && readFileSync(path.join(A, 'weapons', f)).length < 4096);   // (the R8's: its installed picture is not CS2's material's layout — left alone, an open issue)
-    ok(!tiny.length, 'no one-colour placeholder pictures left among the world models\' maps (each under 4 KB was one; the R8\'s normal excepted)', tiny.join(' '));
+    const KNOWN = new Set(), tiny = readdirSync(path.join(A, 'weapons')).filter(f => /-main-(base|orm|normal)\.jpg$/.test(f) && !KNOWN.has(f) && readFileSync(path.join(A, 'weapons', f)).length < 4096);   // (the R8's: its installed picture is not CS2's material's layout — left alone, an open issue)
+    ok(!tiny.length, 'no one-colour placeholder pictures left among the world models\' maps (each under 4 KB was one; the R8\'s too since the review)', tiny.join(' '));
     const sets = Object.keys(T.ITEMS).filter(k => existsSync(path.join(A, 'fp', `cs2_${k}.glb`))), miss = sets.filter(k => { const m = T.glbWeaponMaps(readFileSync(path.join(A, 'fp', `cs2_${k}.glb`))), e = P[k]; return !((m.mr || e?.orm || (W[k]?.maps || []).includes('orm')) && (m.normal || e?.normal)) || (e && e.len !== m.color.bytes.length); });
     ok(!miss.length, 'every audited first-person set has (or is given) an ORM and a normal map, for its own picture', miss.join(' ') || sets.length + ' sets');
     ok(W.pistol?.from?.startsWith('CS2:') && Array.isArray(W.pistol.at) && W.pistol.tris < 20000, 'the Glock-18 on the ground and in other hands is CS2\'s own mesh', `${W.pistol?.tris} tris`);
+    { // (review) every world gun's picture fits its own UVs (seamFit on the .bin, as loaded: V flipped) — the R8's did not (1.03) until CS2's own colour went on it
+      const { execFileSync } = await import('node:child_process'), { readPng } = await import('../tools/cs2-blood/png.mjs'), tmp = path.join(os.tmpdir(), `gd-seam-${process.pid}.png`), bad = [], rows = [];
+      for (const id of Object.keys(W).filter(k => !/^knife|^kit$|^c4$/.test(k) && existsSync(path.join(A, 'weapons', `${k}.bin`)) && existsSync(path.join(A, 'weapons', `${k}-main-base.jpg`)))) {
+        const b = readFileSync(path.join(A, 'weapons', `${id}.bin`)); execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-z', '512', '512', path.join(A, 'weapons', `${id}-main-base.jpg`), '--out', tmp], { stdio: 'pipe' });
+        const r = T.seamFit(T.binPos(b), T.binUv(b), null, readPng(readFileSync(tmp)), true); rows.push(`${id} ${r.toFixed(2)}`); if (!(r < T.SEAM_FIT)) bad.push(`${id} ${r.toFixed(2)}`); }
+      try { (await import('node:fs')).rmSync(tmp, { force: true }); } catch {}
+      ok(!bad.length && rows.length > 30, `every imported world gun's picture fits its UVs (seam / random < ${T.SEAM_FIT}; the knives' two-tone pictures are not measurable this way)`, bad.join(' ') || rows.length + ' guns, worst ' + rows.sort((a, b) => +b.split(' ')[1] - +a.split(' ')[1])[0]);
+      ok(P.revolver?.color === 'weapons/revolver-main-base.jpg' && P.revolver?.normal && P.revolver?.orm && W.revolver?.pbr?.includes('weapon_pist_revolver'), 'the R8 in your hands and on the ground: CS2\'s weapon_pist_revolver colour, ORM and normal', JSON.stringify(P.revolver)); }
     const cf = man.models.gunfx?.casings && path.join(A, man.models.gunfx.casings), cj = cf && existsSync(cf) ? JSON.parse(readFileSync(cf, 'utf8')) : null;
     ok(cj && ['glock_casing', 'ak47_casing', 'xm1014_casing'].every(k => Object.keys(cj.models).some(m => m.includes(k))), 'CS2\'s three casing models are imported (gunfx/casings.json)', cj ? Object.values(cj.models).map(m => m.idx.length / 3 + ' tris').join(' / ') : 'none'); } }
 

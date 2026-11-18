@@ -9,8 +9,8 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { decodeJpeg, anisotropy } from './texture-quality.js';
 import { prepareModel, prepareLike } from './skin-render.js';
 import { KNIFE_SKIN_IDS, knifeTitle } from './gd-knives.js';   // (v53 KNIVES)
-import { isSilencerGun } from './gd-weapon-modes.js';
-import { queueModelLods, attachLod } from './gd-weapon-lod.js';   // (1.9.2 ITEM 15: LODs for the world models — made at load, picked per draw)   // (1.9.2 stage 2 gap fix: the USP-S / M4A1-S silencer on or off in other players' hands and on the floor)
+import { isSilencerGun } from './gd-weapon-modes.js';   // (1.9.2 stage 2 gap fix: the USP-S / M4A1-S silencer on or off in other players' hands and on the floor)
+import { queueModelLods, attachLod } from './gd-weapon-lod.js';   // (1.9.2 ITEM 15: LODs for the world models — made at load, picked per draw)
 
 // Surface textures, drawn once at start (256 px, a few KB of GPU memory each): brushed steel, blued metal with
 // wear on the edges, stippled polymer, walnut grain. Each also drives roughness, so light catches the grain.

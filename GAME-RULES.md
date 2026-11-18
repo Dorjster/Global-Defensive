@@ -1386,7 +1386,9 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   TextureMetalness, TextureAmbientOcclusion) [CS2]. Before 1.9.2 the Galil AR, SG 553, SSG 08, MAC-10, UMP-45, P90, MP5-SD, XM1014, Nova, M249,
   Five-SeveN and the HE, flash and smoke grenades had no roughness / metal map (a flat metalness 0.3 / roughness 0.5), the Glock-18's and P250's world
   pictures were a 16 px single colour (the Glock's first-person picture too), and the G3SG1, MAG-7, P2000, Sawed-Off, SCAR-20 and Zeus had a
-  one-colour normal map (the R8 still has: its imported picture is not laid out as CS2's material — section 11). Made on the host's computer from the CS2 install into the app's data folder (tools/cs2-fp/weapon_pbr.mjs); a first-person
+  one-colour normal map. The R8 Revolver's imported picture (world and first person) was laid out for CS2's second UV set while its mesh — CS2's
+  body_hd — draws with the first, so it showed scrambled; it now has CS2's weapon_pist_revolver colour, ORM and normal (the tool checks that a
+  picture fits its own UVs: the colours on both sides of every UV seam must agree, seamFit). Made on the host's computer from the CS2 install into the app's data folder (tools/cs2-fp/weapon_pbr.mjs); a first-person
   set gets them only while its own picture is unchanged. The world model's ORM is also its AO now. The Glock-18 on the ground and in other hands is
   CS2's own mesh (weapon_pist_glock18, 15 263 triangles), held at CS2's hand bone moved as the other CS2 pistols' grips sit from theirs
   (2.3 cm up, 2.9 cm back) [GD].
@@ -2273,8 +2275,6 @@ Damage at distance (no armor / kevlar):
   with GD's spin, not CS2's physics. viewmodel_fov's 54–68 range is the public one [WEB] (the install lists the cvar's name only); GD's default is 68,
   measured, not CS2's 60. The Glock-18's world hand point is GD's estimate (5.14). The view model's light probes are GD's own bake of the map, not CS2's
   baked probes (item 12, the map's own textures and light, was dropped by the owner).
-- The R8 Revolver's normal map is still one flat colour: its imported picture's layout is not CS2's weapon_pist_revolver material's, so CS2's maps cannot be laid on it
-  (tools/cs2-fp/weapon_pbr.mjs leaves it; re-importing the R8 from the CS2 install would fix it).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
 - Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.

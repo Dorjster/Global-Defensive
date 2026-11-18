@@ -68,8 +68,8 @@ export function binUv(buf) { const ab = buf.buffer.slice(buf.byteOffset, buf.byt
 export function glbWeaponUv(buf) {
   const n = buf.readUInt32LE(12), j = JSON.parse(buf.subarray(20, 20 + n).toString('utf8')), bin = 20 + n + 8, mi = (j.materials || []).findIndex(m => m.name === 'cs2_weapon'); if (mi < 0) return null;
   const acc = i => { const a = j.accessors[i], bv = j.bufferViews[a.bufferView], off = bin + (bv.byteOffset || 0) + (a.byteOffset || 0), C = { 5126: Float32Array, 5123: Uint16Array, 5125: Uint32Array, 5121: Uint8Array }[a.componentType], k = { SCALAR: 1, VEC2: 2, VEC3: 3 }[a.type]; return new C(buf.buffer.slice(buf.byteOffset + off, buf.byteOffset + off + a.count * k * C.BYTES_PER_ELEMENT)); };
-  const U = [], I = []; let base = 0; for (const m of j.meshes || []) for (const p of m.primitives) if (p.material === mi && p.attributes.TEXCOORD_0 !== undefined) { const u = acc(p.attributes.TEXCOORD_0), ix = p.indices !== undefined ? acc(p.indices) : Uint32Array.from({ length: u.length / 2 }, (_, k) => k); for (const v of u) U.push(v); for (const v of ix) I.push(v + base); base += u.length / 2; }
-  return { U: Float32Array.from(U), I: Uint32Array.from(I) };
+  const U = [], I = [], P = []; let base = 0; for (const m of j.meshes || []) for (const p of m.primitives) if (p.material === mi && p.attributes.TEXCOORD_0 !== undefined) { const u = acc(p.attributes.TEXCOORD_0), ix = p.indices !== undefined ? acc(p.indices) : Uint32Array.from({ length: u.length / 2 }, (_, k) => k); for (const v of u) U.push(v); for (const v of ix) I.push(v + base); if (p.attributes.POSITION !== undefined) for (const v of acc(p.attributes.POSITION)) P.push(v); base += u.length / 2; }
+  return { U: Float32Array.from(U), I: Uint32Array.from(I), P: P.length === U.length / 2 * 3 ? Float32Array.from(P) : null };   // (P: for seamFit)
 }
 
 export const vmatPath = rel => { const p = rel.split('/'); return `weapons/models/${p.slice(0, -1).join('/')}/materials/${p.at(-1)}.vmat_c`; };
@@ -105,6 +105,23 @@ export function layoutCorr(a, b) {
   let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < n; i++) { const x = A[i] - ma, y = B[i] - mb; sab += x * y; saa += x * x; sbb += y * y; } return saa && sbb ? sab / Math.sqrt(saa * sbb) : 0;
 }
 export const LAYOUT_SAME = 0.6;
+// Does a picture fit a mesh's UVs? (review of ITEM 15: the R8's installed picture is laid out for CS2's second UV set,
+// TEXCOORD_1, while its mesh — world and first person — draws with the first, so it showed scrambled.) Every 3D vertex
+// that two UV islands share (a seam) should sample about the same colour on both sides when the picture fits; on a picture
+// laid out for other UVs the two sides differ as much as two random points do. Returns the mean seam difference over the
+// mean difference to a random vertex (0 … ~1): CS2's own pictures on their meshes 0.1–0.5, a misfit ≈ 1. P: positions,
+// U: uvs, I: triangle indices or null, im: RGBA8 picture, flipV: the .bin's V-flipped UVs.
+export function seamFit(P, U, I, im, flipV = false) {
+  const W = im.width, H = im.height, at = (v) => { let u = U[v * 2], w = U[v * 2 + 1]; if (flipV) w = 1 - w; u -= Math.floor(u); w -= Math.floor(w); return (Math.min(H - 1, w * H | 0) * W + Math.min(W - 1, u * W | 0)) * 4; };
+  const d = (a, b) => Math.abs(im.data[a] - im.data[b]) + Math.abs(im.data[a + 1] - im.data[b + 1]) + Math.abs(im.data[a + 2] - im.data[b + 2]);
+  const nV = P.length / 3, g = new Map(); for (let i = 0; i < nV; i++) { const k = P[i * 3].toFixed(4) + ',' + P[i * 3 + 1].toFixed(4) + ',' + P[i * 3 + 2].toFixed(4), a = g.get(k); if (!a) g.set(k, [i]); else if (a.length < 4) a.push(i); }
+  let sd = 0, rd = 0, c = 0, seed = 1; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x80000000;
+  for (const vs of g.values()) for (let k = 1; k < vs.length; k++) { const i = vs[0], j = vs[k]; if (Math.abs(U[i * 2] - U[j * 2]) + Math.abs(U[i * 2 + 1] - U[j * 2 + 1]) < 1e-4) continue; const a = at(i); sd += d(a, at(j)); rd += d(a, at(rnd() * nV | 0)); c++; }
+  return c >= 50 && rd > 0 ? sd / rd : NaN;
+}
+export const SEAM_FIT = 0.6, SEAM_BAD = 0.85;
+// The .bin's positions (its first part, as binUv).
+export function binPos(buf) { const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), hl = new DataView(ab).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, hl))), pt = head.parts[0]; return new Float32Array(ab.slice(4 + hl, 4 + hl + pt.count * 12)); }
 // One flat colour (a placeholder "ORM": the Glock's and P250's world pictures were all (254, 120, 199)).
 export function isFlat(im) { for (let i = 4; i < im.data.length; i += 4) for (let k = 0; k < 3; k++) if (Math.abs(im.data[i + k] - im.data[k]) > 2) return false; return true; }
 // A glb's 'cs2_weapon' material: { color, mr, normal } → { bytes, mime } | null (the set's own embedded pictures).
@@ -152,7 +169,11 @@ async function main() {
     if (hasWorld) {
       const base128 = wFlat.base ? null : decode(baseFile, 128), same = !!base128 && meanDiff(cs2.c128, base128) <= MATCH;
       // (CS2's colour on this model's UVs: the .bin's UVs are the set's CS2 mesh's, and the picture it shows now — or the set's, when the world one is a placeholder — has CS2's layout)
-      const ref = base128 || (fp?.color && !fFlat.color ? decode(fp.color.bytes, 128) : null), uvOk = same || (!!fpUv && !!ref && iou(uvMask(binUv(readFileSync(path.join(WD, `${id}.bin`))), null, true), uvMask(fpUv.U, fpUv.I)) >= UV_SAME && layoutCorr(cs2.c128, ref) >= LAYOUT_SAME);
+      const binBuf = readFileSync(path.join(WD, `${id}.bin`)), binU = binUv(binBuf), binP = binPos(binBuf);
+      // (review: a picture that does not fit its own mesh's UVs while CS2's colour does — the R8's — is replaced, whatever its layout says)
+      const fitNow = wFlat.base ? NaN : seamFit(binP, binU, null, decode(baseFile, 512), true), fitCs2 = seamFit(binP, binU, null, boxResize(col, 512), true), misfit = fitNow > SEAM_BAD && fitCs2 < SEAM_FIT;
+      if (Number.isFinite(fitNow)) console.log(`  world seam fit: its picture ${fitNow.toFixed(2)}, CS2's colour ${fitCs2.toFixed(2)}${misfit ? ' — its picture does not fit its UVs: CS2\'s instead' : ''}`);
+      const ref = base128 || (fp?.color && !fFlat.color ? decode(fp.color.bytes, 128) : null), uvOk = same || (!!fpUv && !!ref && iou(uvMask(binU, null, true), uvMask(fpUv.U, fpUv.I)) >= UV_SAME && (layoutCorr(cs2.c128, ref) >= LAYOUT_SAME || misfit));
       const m = maps2048(), e = worldEdit[id] = { maps: [...maps] };
       if (same) { if (!maps.includes('orm') || wFlat.orm) { put(m.orm, `${id}-main-orm.jpg`); e.maps.push('orm'); } if ((!maps.includes('normal') || wFlat.normal) && m.normal) { put(m.normal, `${id}-main-normal.jpg`); e.maps.push('normal'); } worldCs2 = true; console.log('  world: CS2\'s picture already — maps added'); }
       else if (uvOk) { const c = fpSame ? (writeFileSync(path.join(d, 'fpcolor.jpg'), fp.color.bytes), path.join(d, 'fpcolor.jpg')) : m.color; put(c, `${id}-main-base.jpg`); put(m.orm, `${id}-main-orm.jpg`); e.maps.push('orm'); if (m.normal) { put(m.normal, `${id}-main-normal.jpg`); e.maps.push('normal'); } worldCs2 = true; console.log(`  world: CS2's UVs, another picture (${wFlat.base ? 'a flat placeholder' : 'not CS2\'s'}) — CS2's colour${fpSame ? ' (the set\'s own bytes)' : ''}, ORM and normal`); }
@@ -162,7 +183,9 @@ async function main() {
       else { console.log('  world: other UVs, no CS2 mesh to swap in: skipped'); delete worldEdit[id]; }
     }
     // ── first person (the set's mesh is CS2's own) ──
-    const fpLayout = !!fp?.color && (fFlat.color || fpSame || layoutCorr(cs2.c128, decode(fp.color.bytes, 128)) >= LAYOUT_SAME);
+    const fpMisfit = !!fp?.color && !!fpUv?.P && !fFlat.color && !fpSame && seamFit(fpUv.P, fpUv.U, fpUv.I, decode(fp.color.bytes, 512)) > SEAM_BAD && seamFit(fpUv.P, fpUv.U, fpUv.I, boxResize(col, 512)) < SEAM_FIT;   // (review: the set's picture does not fit its own UVs, CS2's does — the R8)
+    const fpLayout = !!fp?.color && (fFlat.color || fpSame || fpMisfit || layoutCorr(cs2.c128, decode(fp.color.bytes, 128)) >= LAYOUT_SAME);
+    if (fpMisfit) console.log('  fp: its picture does not fit its UVs — CS2\'s colour, ORM and normal');
     if (fpNeeds && !fpLayout) console.log('  fp: its picture is not CS2\'s material\'s layout: left alone');
     else if (fpNeeds) { const e = { len: fp.color.bytes.length }, m = maps2048(), via = k => worldCs2 ? `weapons/${id}-main-${k}.jpg` : null;
       if (!fpSame) e.color = via('base') || put(m.color, `${id}-fp-color.jpg`);

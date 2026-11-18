@@ -60,9 +60,9 @@ export function runCommand(line, ctx) {
     case 'lineups': return { lines: ctx.lineups?.() || [] };
     // (v53 GUNS) sensitivity [v]: CS2's mouse sensitivity (the view turns v × 0.022° a count — gd-display.js); no value: the current one, CS2's way
     case 'sensitivity': { if (!args.length) return { lines: [`"sensitivity" = "${gdSens.v}" ( def. "${SENS_DEFAULT}" )`] }; const v = +args[0]; if (!Number.isFinite(v) || v <= 0) return err('sensitivity: a number above 0'); return { lines: [`sensitivity ${setSensitivity(v)}`] }; }
-    case 'fps_max': return fpsMaxCommand(args);
+    case 'fps_max': return fpsMaxCommand(args);   // (player-preferences.js: CS2's print + "min. 60" / "(auto)"; 0 unlimited; 60–1000 — below 60 set to 60 and said; auto)
     // (1.9.2 ITEM 15) viewmodel_fov [v]: CS2's view-model field of view, 54–68 (clamped); no value prints it, CS2's way
-    case 'viewmodel_fov': { if (!args.length) return { lines: [`"viewmodel_fov" = "${VM_FOV.h}" ( def. "${VM_FOV_DEFAULT}" ) min. ${VM_FOV_RANGE[0]} max. ${VM_FOV_RANGE[1]}`] }; const v = +args[0]; if (!Number.isFinite(v)) return err(`viewmodel_fov ${VM_FOV_RANGE[0]}–${VM_FOV_RANGE[1]}`); return { lines: [`viewmodel_fov ${setViewmodelFov(v)}`] }; }   // (player-preferences.js: CS2's print + "min. 60" / "(auto)"; 0 unlimited; 60–1000 — below 60 set to 60 and said; auto)
+    case 'viewmodel_fov': { if (!args.length) return { lines: [`"viewmodel_fov" = "${VM_FOV.h}" ( def. "${VM_FOV_DEFAULT}" ) min. ${VM_FOV_RANGE[0]} max. ${VM_FOV_RANGE[1]}`] }; const v = +args[0]; if (!Number.isFinite(v)) return err(`viewmodel_fov ${VM_FOV_RANGE[0]}–${VM_FOV_RANGE[1]}`); return { lines: [`viewmodel_fov ${setViewmodelFov(v)}`] }; }
     case 'echo': return { lines: [args.join(' ')] };
     case 'clear': return { lines: [], clear: true };
     case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v] · viewmodel_fov [54–68]'] };

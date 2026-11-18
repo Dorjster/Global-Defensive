@@ -120,7 +120,7 @@ const _c = new THREE.Vector3(), _p = new THREE.Vector3();
 // The probe: one per clone (weaponModel), its first child. r: the model's bounding radius in the clone's own units.
 export class LodProbe extends THREE.Object3D {
   constructor(r = 1) { super(); this.isLOD = true; this.autoUpdate = true; this.r = r; this.level = 0; this.name = 'gd_lod'; this.swaps = 0; }
-  copy(src, rec) { super.copy(src, rec); this.r = src.r; this.level = 0; return this; }
+  copy(src, rec) { super.copy(src, rec); this.r = src.r; this.level = src.level ?? 0; return this; }   // (the copied meshes keep the source's geometry pointers: its level, or a far source's copy would read 0 on LOD2 and never swap back near)
   update(camera) {
     const root = this.parent; if (!root) return; _c.setFromMatrixPosition(camera.matrixWorld); _p.setFromMatrixPosition(this.matrixWorld);
     const t = camera.isPerspectiveCamera ? Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) : 1, d = Math.max(1e-3, _c.distanceTo(_p));
