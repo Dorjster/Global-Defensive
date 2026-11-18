@@ -110,7 +110,10 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // gd1-3: Global Defensive 1.9.2 stage 2 (ITEM 10) — the pose's shot.wm (the burst / silencer mode of the gun in hand, the
 // host's word back) and combat.wm (every player's modes); a stage-1 (gd1-2) test build would ignore them and shoot in the
 // wrong mode, so it is told apart. One value for the stage.
-export const NET_PROTOCOL = 'gd1-3';
+// gd1-4: Global Defensive 1.9.2 stage 4 (ITEM 13 water) — no flame lights on water and a fire grenade bursting in water
+// fizzles (arena-nades.js infernoFlames / nadesTick, g.wf): every computer works a fire's flames out itself, so a gd1-3
+// page would draw flames on water the host never burns. One value for the stage.
+export const NET_PROTOCOL = 'gd1-4';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 // Built before play, not inside the host's 50 ms tick: the map's boxes for the host's checks, and on Defuse maps the bots'

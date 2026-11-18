@@ -1,6 +1,9 @@
 // CS2's water (b13 water): each map's func_water volumes as boxes on a 16-unit grid, [minX, minY, bottom, maxX, maxY, top]
 // in Hammer units, the water's surface at the top (tools/maps/cs2-water.mjs, measured from the user's own CS2 export:
-// the volumes' own collision). Dust II, Mirage, Cache and Overpass have none (their puddles are decals: no water). Read
+// the volumes' own collision). Dust II, Mirage, Cache and Overpass have none (b15 water scan of the
+// user's install: no func_water in their entities, no "water" surface in their physics; Overpass' canal is CS2's "wet",
+// "wet_mud" and "mud" ground — footsteps, not water — and its and Mirage's puddles are urban_puddle01a / puddle_sheet_001
+// render meshes with no collision: CS2 has no water there to wade in). Read
 // by dist/gd-water.js. Measurements only, as cs2-pane-rects.js.
 export default {
   ancient: [

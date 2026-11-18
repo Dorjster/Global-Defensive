@@ -55,7 +55,7 @@ const floor = [{ minX: -60, maxX: 60, minZ: -60, maxZ: 60, y0: -20, y1: 0 }];
   for (let i = 0; i < 64; i++) moveStep(s, { weapon: 'knife', jump: true }, world, TICK);
   check('jump held: swimming up', s.vy > 0, (s.vy / HU).toFixed(1));
   for (let i = 0; i < 128; i++) moveStep(s, { weapon: 'knife', wish: [1, 0] }, world, TICK);
-  const sp = Math.hypot(s.vx, s.vz) / HU; check('the wished speed × 0.8 in it (250 → 200 HU/s)', Math.abs(sp - 250 * SWIM.speed) < 2, sp.toFixed(1) + ' HU/s'); }
+  const sp = Math.hypot(s.vx, s.vz) / HU; check('the wished speed × sv_water_slow_amount 0.9 in it (250 → 225 HU/s)', Math.abs(sp - 250 * SWIM.speed) < 2, sp.toFixed(1) + ' HU/s'); }
 // 4. A dropped gun into water sinks to the bed slower than it falls on land, and says where it went in.
 { const def = bodyDef('ak', 'rifle'), fly = { x: 0, y: 12, z: 0, vx: 2, vy: 0, vz: 0, w: 0 };
   const dry = simDrop(wetWorld(Object.assign(floor.slice(), { water: null }), null), def, bodyStart(fly)), wet = simDrop(wetWorld(Object.assign(floor.slice(), { water: fakeWater(60) }), null), def, bodyStart(fly));

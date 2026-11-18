@@ -244,6 +244,7 @@ export function createNadeView({ scene, camera, world, boxes = () => [], bounds 
     if (g.phase === 'out' && g.airburst) { if (!snd(g.kind === 'incendiary' ? 'nade.incendiary.air' : 'nade.molotov.air', at, { key: 'fa:' + g.id })) { if (g.kind === 'incendiary') canPop(at); else rec('glass', { at, volume: .8 }); } FXP.spark(g.x, g.y, g.z, 30, { speed: 18, up: 6, life: .8 }); }   // a molotov that burst high in the air: CS2's Molotov.StartFailed, its fireball (gd-fire-view), no fire below
     else if (g.phase === 'out') { // put out by smoke (or broke inside it): CS2's Molotov.Extinguish, its dark swirl and embers (gd-fire-view.js) — never the smoke grenade's look or sound
       if (!snd('nade.fire.out', at, { key: 'fo:' + g.id })) { burst(at, { len: .5, decay: 3.5, freq: 900, vol: .4, type: 'lowpass' }); burst(at, { len: .3, decay: 4, freq: 2400, vol: .2, type: 'bandpass' }); }   // (ours: a dull wet thud and sizzle — the smoke's own hiss is a long bright highpass)
+      if (g.wf) nadeWater(g.x, g.y, g.z, 250); else   // (b15 water: burst in water — the extinguish and a splash where it went in; no embers out of the water)
       FXP.spark(g.x, g.y + .4, g.z, 16, { speed: 5, up: 7, life: 1.1, size: .6, gravity: 6 }); }
     return { fx, parts, start: performance.now(), phase: g.phase, crackle: 0, loop: fireLoop, loopCulled, loopTry: 0, at, slot, holeAt: [null, null], holeX: [null, null], v: slot >= 0 ? smokeVoxels(world.operations.game, g) : null };
   }

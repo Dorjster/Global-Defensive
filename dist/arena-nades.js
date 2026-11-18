@@ -59,7 +59,7 @@ import { hurt, applyHit, isDown, recording, statOf } from './combat-logic.js';
 import { lineOfSight, segmentClear, ARENA_MAPS, floorAt } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { boxesNear, boxesAlong } from './box-grid.js';
-import { waterTop, bedAt } from './gd-water.js';
+import { waterTop, bedAt, onWater } from './gd-water.js';
 // (b14 defuse: a defuser may throw — CS2 / SDK, the owner's list; b13's refusal here is gone)   // (b13 water: a grenade into CS2's water)
 const SO = [], FA = [], FB = [], GU = [];   // nearby boxes per query (box-grid.js)
 
@@ -922,7 +922,7 @@ const rng32 = s => () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>
 export function infernoFlames(boxes, x, z, y = 0, g = null) {
   const bvx = num(g?.bv?.[0]), bvz = num(g?.bv?.[1]), seed = g ? seedOf(g, x, z) : 1, mv = typeof g?.mv === 'string' ? g.mv : null;
   const k = x.toFixed(2) + ',' + z.toFixed(2) + ',' + y.toFixed(2) + ',' + seed + ',' + bvx + ',' + bvz + ',' + (boxes?.length || 0) + (boxes?.nadeMesh ? 'm' : '') + (mv === null ? '' : '|' + mv); const hit = fireCache.get(k); if (hit) return hit;
-  boxes ||= NONE; const M = boxes.nadeMesh, I = INFERNO, reach = I.range + I.spacing;
+  boxes ||= NONE; const M = boxes.nadeMesh, I = INFERNO, reach = I.range + I.spacing, WT = boxes.water || null;
   const stamp = mv === null ? null : new Set(mv ? mv.split('|') : NONE), off = stamp ? b => b.mover != null ? stamp.has(b.mover + ':' + b.role) : !!b.off : b => !!b.off;   // (g.mv: the doors as they were at the burst — once per new fire)
   const doors = M ? (boxes.movers || NONE).filter(b => !off(b) && b.mat !== 'glass' && b.maxX > x - reach && b.minX < x + reach && b.maxZ > z - reach && b.minZ < z + reach) : NONE;   // (the shut doors and whole crates within its reach: once)
   // The floor under (px, pz) near height ref: the highest top a step up or a drop down from it (the built maps' ground: 0).
@@ -945,6 +945,7 @@ export function infernoFlames(boxes, x, z, y = 0, g = null) {
       const lean = Math.min(.8, I.velFactor * sp * Math.pow(1 - I.velDecay, p[6])), fwd = rnd() < lean, a = fwd ? Math.atan2(lz, lx) + (rnd() * 2 - 1) * I.angle : rnd() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);   // (leaning: within inferno_spawn_angle of its way, that often)
       const cx = p[FL_X] + dx * I.spacing, cz = p[FL_Z] + dz * I.spacing; if (Math.hypot(cx - x, cz - z) > I.range) continue;
       const cy = floorNear(cx, cz, p[FL_Y]); if (!Number.isFinite(cy)) continue;
+      if (WT && onWater(WT, cx, cy, cz)) continue;   // (b15 water: no flame on water — CS2's inferno never lights on a water surface; the slot looks elsewhere)
       let near = false; for (const f of out) if (Math.hypot(f[FL_X] - cx, f[FL_Z] - cz) < minGap && Math.abs(f[FL_Y] - cy) < I.height) { near = true; break; } if (near) continue;
       if (!linked(p[FL_X], p[FL_Z], p[FL_Y], cx, cz, cy)) continue;
       out.push([+cx.toFixed(2), +cz.toFixed(2), +cy.toFixed(2), Math.round(t), Math.round(t) + I.life, p[FL_I], p[6] + 1, out.length]); break; } }
@@ -1010,9 +1011,11 @@ export function nadesTick(game, players, dt, now, { boxes = [], bounds = null } 
       g.phase = { he: 'boom', flash: 'pop', smoke: 'smoke', decoy: 'decoy', molotov: 'fire', incendiary: 'fire' }[g.kind]; g.firedAt = g.at + age; g.vx = g.vy = g.vz = 0;   // (firedAt: the step it went off on, not the tick that saw it)
       if (isFire(g.kind) || g.kind === 'smoke') { const fy = groundUnder(boxes, g.x, g.z, g.y);   // (the surface it lies on: CS2's triangles on a CS2 map — beside a wall, on a roof or a stair as they are)
         if (fy === null && !isFire(g.kind)) { logNade(game, g, 'out of the world', now); g.phase = 'gone'; continue; }   // (no surface under it at all: out of the world)
-        if (isFire(g.kind) && (fy === null || (!(hitFloor && lastNy >= FIRE_SLOPE_NY) && g.y - fy > N.airburst))) { g.phase = 'out'; g.airburst = true; }   // timed out high in the air (or over nothing at all): it bursts there, no fire (CS2)
+        if (isFire(g.kind) && boxes.water && onWater(boxes.water, g.x, g.y, g.z)) { if (fy !== null && fy <= g.y) g.y = fy; }   // (b15 water: under a surface it is never an air burst — Ancient's pools have no bed in the export: it fizzles below)
+        else if (isFire(g.kind) && (fy === null || (!(hitFloor && lastNy >= FIRE_SLOPE_NY) && g.y - fy > N.airburst))) { g.phase = 'out'; g.airburst = true; }   // timed out high in the air (or over nothing at all): it bursts there, no fire (CS2)
         else g.y = fy; }
       if (g.phase === 'smoke') smokeVoxels(game, g);   // its cells now, once, where it lies (every sightline after reads them)
+      if (isFire(g.kind) && g.phase === 'fire' && boxes.water && onWater(boxes.water, g.x, g.y, g.z)) { putOut(g, now); g.wf = 1; logNade(game, g, 'fizzled in water', now); }   // (b15 water: a fire grenade bursting in water fizzles — no fire, CS2's Molotov.Extinguish and a splash: arena-nades-view.js)
       if (isFire(g.kind) && g.phase === 'fire') { g.xm = 0; g.mv = fireStamp(boxes, g.x, g.z, g.y); g.fe = fireEnd(infernoFlames(boxes, g.x, g.z, g.y, g)); if (smokedAt(game, g.x, g.y, g.z, now)) putOut(g, now); }   // (its end: the last flame's; into smoke: it fizzles)
       if (g.kind === 'smoke') for (const f of C.nades) { if (f.phase !== 'fire') continue; const F = infernoFlames(boxes, f.x, f.z, f.y, f); let m = +f.xm || 0;   // popping in the flames: those round it out at once (then its volume reaches the rest)
         for (let i = 0; i < F.length; i++) if (Math.hypot(F[i][FL_X] - g.x, F[i][FL_Z] - g.z) < NADES.smoke.radius * .35 && Math.abs(F[i][FL_Y] - g.y) < 6) m |= 1 << i; f.xm = orphans(F, m, now - (f.firedAt || now)); if (allOut(f, F, now)) putOut(f, now); }   // popping in the flames: out at once (then its volume reaches the rest)

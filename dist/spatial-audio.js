@@ -22,7 +22,7 @@ function buses(c) {
   limiter = c.createDynamicsCompressor(); limiter.threshold.value = -1; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = .001; limiter.release.value = .05;
   masterG = c.createGain(); masterG.gain.value = vols.master; comp.connect(masterG).connect(limiter).connect(c.destination);
   worldIn = c.createGain(); duckF = c.createBiquadFilter(); duckF.type = 'lowpass'; duckF.frequency.value = c.sampleRate / 2; duckG = c.createGain();
-  const trim = c.createGain(); trim.gain.value = .7; bus = c.createGain(); bus.gain.value = vols.effects; worldIn.connect(duckF).connect(duckG).connect(bus).connect(trim).connect(comp); busUI = c.createGain(); busUI.gain.value = vols.ui; busUI.connect(masterG); busMusic = c.createGain(); busMusic.gain.value = vols.music; busMusic.connect(comp);
+  const trim = c.createGain(); trim.gain.value = .7; bus = c.createGain(); bus.gain.value = vols.effects; uwF = c.createBiquadFilter(); uwF.type = 'lowpass'; uwF.frequency.value = c.sampleRate / 2; uwF.Q.value = -3.0103; uwG = c.createGain(); worldIn.connect(duckF).connect(duckG).connect(uwF).connect(uwG).connect(bus).connect(trim).connect(comp); busUI = c.createGain(); busUI.gain.value = vols.ui; busUI.connect(masterG); busMusic = c.createGain(); busMusic.gain.value = vols.music; busMusic.connect(comp);
 }
 // ── (v53 HITS, open-B #8 and the audio audit) Global Defensive's last stage — only while a GD match is on (gd-sounds.js
 // gdAudio(true) turns it on, leaving turns it off; every other mode never reaches it: the chain ends at the limiter as
@@ -70,6 +70,13 @@ export function duck(depth, secs) { if (!duckF || !ctx) return; const d = Math.m
 // while it is up — c4.shockwave.boom / .hit set it): the world's input before the Effects bus, its gain through the points
 // [[s from now, gain]…] (linear between them). The shockwave's own sounds go to ringBus (after the duck), so they stay.
 export function duckLayer(points) { if (!duckG || !ctx || !points?.length) return false; const t = ctx.currentTime; duckG.gain.cancelScheduledValues(t); duckG.gain.setValueAtTime(duckG.gain.value, t); for (const [s, g] of points) duckG.gain.linearRampToValueAtTime(Math.max(0, Math.min(1, g)), t + Math.max(.005, s)); return true; }
+// (b15 water) Under water: the world through a low-pass (CS2 muffles it while your eye is under a surface — its dsp is not in
+// the sound events; gd-water.js UNDERWATER: OURS). on: true / false; hz / db / attack from UNDERWATER. Open: a low-pass at
+// Nyquist and unity gain pass everything. Only a change of state touches the nodes (a frame's call is a compare).
+let uwF = null, uwG = null, uwOn = false;
+export function underwater(on, hz = 700, db = -6, attack = .05) { on = !!on; if (on === uwOn || !uwF || !ctx) return uwOn = on && !!uwF && !!ctx; uwOn = on; const t = ctx.currentTime, ny = ctx.sampleRate / 2;
+  uwF.frequency.cancelScheduledValues(t); uwG.gain.cancelScheduledValues(t); uwF.frequency.setTargetAtTime(on ? Math.min(ny, hz) : ny, t, attack); uwG.gain.setTargetAtTime(on ? Math.pow(10, db / 20) : 1, t, attack); return on; }
+export const underwaterOn = () => uwOn;   // (tests)
 export const ducking = () => !!duckF && !!ctx && duckF.frequency.value < ctx.sampleRate / 2 - 1;   // (tests)
 export function uiBus(c) { buses(c); return busUI; }
 export function musicBus(c) { buses(c); return busMusic; }

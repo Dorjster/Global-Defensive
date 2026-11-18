@@ -13,7 +13,7 @@ import { joinRefusal } from '../dist/gd-menu.js';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' + d : '')); };
 
 // ── The verdict, on its own ──
-ok('a Global Defensive room: joined (no refusal)', joinRefusal({ protocol: 'gd-lan-v1', gd: 'gd1-3', app: 'global-defensive' }, true) === null);
+ok('a Global Defensive room: joined (no refusal)', joinRefusal({ protocol: 'gd-lan-v1', gd: 'gd1-4', app: 'global-defensive' }, true) === null);
 ok('…the full same-origin answer too', joinRefusal({ protocol: 'gd-lan-v1', app: 'global-defensive', roomCode: 'X', players: 2 }, true) === null);
 ok('an Infra Simulator room that says so: refused as Infra Simulator (by protocol)', joinRefusal({ protocol: 'infra-lan-v1' }, true) === 'infra');
 ok('…or by app id', joinRefusal({ protocol: 'x', app: 'infra-simulator' }, true) === 'infra');
