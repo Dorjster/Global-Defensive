@@ -611,6 +611,13 @@ export const shotBase = (pitch, yaw, puP, puY, out) => aimDir(pitch + puP * D2R,
 // slide's back more squarely). CS2's 'Desktop' viewmodel_offset 1 / 1 / −1 (from memory) in place of the sets' 2.5 / 2 /
 // −1.5 was tried and fits worse (60: 89 / 673 / 1217): the sets keep their own place.
 export const VM_FOV = { h: 68 };
+// 1.9.2 ITEM 15: CS2's viewmodel_fov as a console setting — the cvar is CS2's (its name is in the install's cvar whitelist,
+// scripts/workshop_cvar_whitelist [CS2]); its range 54–68 is the public one [WEB] (the install holds no range). Out of
+// range: clamped. Kept on this computer (localStorage gd.viewmodelFov); GD's default stays the measured 68 above. Your
+// own view only — nothing on the wire.
+export const VM_FOV_RANGE = Object.freeze([54, 68]), VM_FOV_DEFAULT = 68, VM_FOV_KEY = 'gd.viewmodelFov';
+export function setViewmodelFov(v, save = true) { const n = Math.round(+v * 100) / 100; if (!Number.isFinite(n)) return VM_FOV.h; VM_FOV.h = Math.max(VM_FOV_RANGE[0], Math.min(VM_FOV_RANGE[1], n)); if (save) try { globalThis.localStorage?.setItem(VM_FOV_KEY, String(VM_FOV.h)); } catch {} return VM_FOV.h; }
+try { const k = globalThis.localStorage?.getItem(VM_FOV_KEY); if (k != null && k !== '') setViewmodelFov(k, false); } catch {}
 export const vmVfov = (h = VM_FOV.h) => zoomVfov(h);
 export const zoomVfov = z => 2 * Math.atan(Math.tan(z * Math.PI / 360) * .75) * 180 / Math.PI;
 export const zoomSens = z => z / 90;

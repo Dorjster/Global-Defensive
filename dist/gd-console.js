@@ -24,9 +24,10 @@ import { radioCall } from './gd-radio.js';   // (CS2's classic radio commands, t
 import { formatPos, parsePos, fromLook, toLook, EYE_HU } from './gd-lineups.js';
 import { gdSens, setSensitivity, SENS_DEFAULT } from './gd-display.js';   // (v53 GUNS: CS2's sensitivity)
 import { fpsMaxCommand } from './player-preferences.js';   // (fps_max: the frame rate limit — a client's own, never the host's: drawing only)
+import { VM_FOV, VM_FOV_RANGE, VM_FOV_DEFAULT, setViewmodelFov } from './weapons-data.js';   // (1.9.2 ITEM 15: viewmodel_fov — your own view)
 
 const PRACTICE_ONLY = new Set(['setpos', 'setpos_exact', 'setang', 'setang_exact', 'noclip', 'god', 'sv_infinite_ammo', 'bot_kick', 'mp_roundtime', 'mp_freezetime', 'sv_rethrow_last_grenade', 'lineup_save']);
-export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity', 'fps_max'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2; fps_max neither)
+export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity', 'fps_max', 'viewmodel_fov'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2; fps_max neither)
 const LIMITS = { mp_roundtime: [0, 60], mp_freezetime: [0, 60] };   // (minutes / seconds; CS2's own ranges are wider — a practice clock needs no more)
 
 // The player's getpos, CS2's numbers: ctx.me() = { x, y (feet), z, duck (0…1), pitch, yaw (game radians) } and
@@ -59,10 +60,12 @@ export function runCommand(line, ctx) {
     case 'lineups': return { lines: ctx.lineups?.() || [] };
     // (v53 GUNS) sensitivity [v]: CS2's mouse sensitivity (the view turns v × 0.022° a count — gd-display.js); no value: the current one, CS2's way
     case 'sensitivity': { if (!args.length) return { lines: [`"sensitivity" = "${gdSens.v}" ( def. "${SENS_DEFAULT}" )`] }; const v = +args[0]; if (!Number.isFinite(v) || v <= 0) return err('sensitivity: a number above 0'); return { lines: [`sensitivity ${setSensitivity(v)}`] }; }
-    case 'fps_max': return fpsMaxCommand(args);   // (player-preferences.js: CS2's print + "min. 60" / "(auto)"; 0 unlimited; 60–1000 — below 60 set to 60 and said; auto)
+    case 'fps_max': return fpsMaxCommand(args);
+    // (1.9.2 ITEM 15) viewmodel_fov [v]: CS2's view-model field of view, 54–68 (clamped); no value prints it, CS2's way
+    case 'viewmodel_fov': { if (!args.length) return { lines: [`"viewmodel_fov" = "${VM_FOV.h}" ( def. "${VM_FOV_DEFAULT}" ) min. ${VM_FOV_RANGE[0]} max. ${VM_FOV_RANGE[1]}`] }; const v = +args[0]; if (!Number.isFinite(v)) return err(`viewmodel_fov ${VM_FOV_RANGE[0]}–${VM_FOV_RANGE[1]}`); return { lines: [`viewmodel_fov ${setViewmodelFov(v)}`] }; }   // (player-preferences.js: CS2's print + "min. 60" / "(auto)"; 0 unlimited; 60–1000 — below 60 set to 60 and said; auto)
     case 'echo': return { lines: [args.join(' ')] };
     case 'clear': return { lines: [], clear: true };
-    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v]'] };
+    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v] · viewmodel_fov [54–68]'] };
   }
   return err('?');
 }

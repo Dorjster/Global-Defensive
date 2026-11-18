@@ -137,7 +137,7 @@ const sent = new WeakMap();   // texture → its version when sent to the GPU
 function pump() {
   if (busy || !queue.length || !ctx) return; if (held()) { setTimeout(pump, 400); return; } busy = true; const [id, v] = queue.shift();
   gltfLoader().loadAsync(userAssetURL(ctx.ua, v.file)).then(async g => { const set = buildAuthored(g, ctx.glove, id, ctx.arms, await knifeBase(id), v), I = globalThis.__infra;   /* (v: its manifest entry — v53 INSPECT: its CS2 variants) */
-      await gunOrm(id, set, g, ctx.ua); await residency(id, set, g, userAssetURL(ctx.ua, v.file));   // (3b: its world model's ORM when it has none; its own pictures at standby — or full when carried — before any upload)
+      await fpPbr(id, set, g, ctx.ua); await gunOrm(id, set, g, ctx.ua); await residency(id, set, g, userAssetURL(ctx.ua, v.file));   // (1.9.2 ITEM 15: CS2's maps the set lacks first — fpPbr)   // (3b: its world model's ORM when it has none; its own pictures at standby — or full when carried — before any upload)
       await fitTextures([...set.textures], gdTexSize(1 << 15));   // (v53 stage 6: the gun's own 2048 pictures under the GD preset's cap — Low 1024, Very Low 512; none on Medium and up, as before)
       await I?.gfx?.compileFor(set.root).catch(() => {});   // (its shaders built off the frame, for where a frame draws: graphics.js; in a match's own lights by the arena's warm-up, lab.js)
       for (const t of set.textures) { if (sent.get(t) === t.version) continue; while (held()) await new Promise(r => setTimeout(r, 400)); I?.renderer?.initTexture(t); if (I?.renderer) sent.set(t, t.version); if (!behindCard()) await new Promise(r => setTimeout(r, 16)); }   // (its textures on the GPU, one per frame, between plays; the shared ones — CS2 arms, glove — once, not a frame's wait per set: V)
@@ -250,10 +250,32 @@ function queueRes(id) { if (!resQ.includes(id)) resQ.push(id); resPump(); }
 onGdPreset(() => { for (const id of RES.keys()) queueRes(id); });   // (another preset: its caps — each set checked, only a changed size does any work)
 function resPump() { if (resBusy || !resQ.length) return; resBusy = true; const e = RES.get(resQ.shift());
   (e && e.size !== wantSize(e.id) ? resize(e, wantSize(e.id)) : Promise.resolve()).catch(err => console.warn('first-person residency', err?.message)).finally(() => { resBusy = false; resPump(); }); }
-export const fpRegister = (id, set, gltf, url) => residency(id, set, gltf, url), fpGunOrm = (id, set, gltf, ua) => gunOrm(id, set, gltf, ua);   // (tests/gd-vm-textures.mjs)
+export const fpRegister = (id, set, gltf, url) => residency(id, set, gltf, url), fpGunOrm = (id, set, gltf, ua) => gunOrm(id, set, gltf, ua), fpPbrMaps = (id, set, gltf, ua) => fpPbr(id, set, gltf, ua);   // (tests/gd-vm-textures.mjs)
 export const fpResidencyIdle = () => !resBusy && !resQ.length;
 // The pictures' footprint on the GPU (RGBA8 with mips: × 4 / 3): per set and all — tests, the perf overlay.
 export function fpTexBytes() { let all = 0; const per = {}; for (const [id, e] of RES) { let b = 0; for (const it of e.items) { const i = it.t[0].image; b += (i?.width || 0) * (i?.height || 0) * 4 * 4 / 3; } per[id] = Math.round(b); all += b; } return { all: Math.round(all), per, carried: [...carried] }; }
+// 1.9.2 ITEM 15: CS2's PBR maps a set lacks or holds as a placeholder (tools/cs2-fp/weapon_pbr.mjs → manifest
+// models.fpPbr.<id> = { color?, orm?, normal?, len }: the Glock-18's set had a 16 px one-colour picture and a flat ORM, the
+// P250's, Galil's, SG 553's, SSG 08's, MAC-10's, UMP-45's, P90's, MP5-SD's, XM1014's, Nova's, M249's, Five-SeveN's and
+// the grenades' no roughness / metal map — a flat metalness 0.3 / roughness 0.5 — and seven sets a one-colour normal).
+// Only when the set's own colour picture still has `len` bytes (the UVs the maps were made for). Bound before the set's
+// first compile (no shader built twice); each picture decoded at the residency size, its file kept as its source.
+async function fpPbr(id, set, gltf, ua) {
+  const e = ua?.models?.fpPbr?.[id], m = set.weaponMats.find(x => x.name === 'cs2_weapon' && x.map); if (!e || !m || typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return 0;
+  const ref = glbRef(gltf, m.map); if (!ref || ref.len !== e.len) return 0;
+  const load = async (rel, data) => { const src = size => fetch(userAssetURL(ua, rel)).then(q => q.ok ? q.blob() : Promise.reject(Error(q.status + ' ' + rel))).then(b => decodeImage(b, data ? DATA_IMG : COLOR_IMG, size));
+    const t = new THREE.Texture(await src(wantSize(id))); t.flipY = false; t.colorSpace = data ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT; t.anisotropy = fpAnisotropy(); t.userData.fpSrc = src; t.needsUpdate = true; return t; };
+  const swap = (old, t) => { const i = set.textures.indexOf(old); if (i >= 0) set.textures.splice(i, 1); if (old && old !== t && ![m.map, m.normalMap, m.roughnessMap].includes(old)) old.dispose(); set.textures.push(t); };
+  let n = 0;
+  try { const [color, orm, normal] = await Promise.all([e.color && load(e.color, false), e.orm && load(e.orm, true), e.normal && load(e.normal, true)]);
+    if (color) { const old = m.map; m.map = color; swap(old, color); n++; }
+    if (orm) { const old = m.roughnessMap; m.roughnessMap = m.metalnessMap = m.aoMap = orm; m.roughness = m.metalness = 1; m.aoMapIntensity = 1; if (old) swap(old, orm); else set.textures.push(orm); n++; }   // (glTF's ORM: AO red, roughness green, metal blue)
+    if (normal) { const old = m.normalMap; if (!old) { let tan = false; set.root?.traverse?.(o => { if (o.material === m && o.geometry?.attributes?.tangent) tan = true; }); m.normalScale.set(1, tan ? 1 : -1); }   // (as GLTFLoader sets a glTF normal map up on a mesh without tangents: y turned)
+      m.normalMap = normal; if (old) swap(old, normal); else set.textures.push(normal); n++; }
+    if (n) m.needsUpdate = true; }
+  catch (err) { console.warn('first-person PBR', id, err?.message); }
+  return n;
+}
 // A gun set without an ORM: its world model's (see above) → the texture, bound to its 'cs2_weapon' material, or null.
 async function gunOrm(id, set, gltf, ua) {
   const w = ua?.models?.weapons?.[id], m = set.weaponMats.find(x => x.name === 'cs2_weapon' && x.map && !x.roughnessMap); if (!m || !w?.maps?.includes('orm') || typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
