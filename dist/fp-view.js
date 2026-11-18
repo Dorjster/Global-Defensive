@@ -380,7 +380,8 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
   let meter = null, meterStep = -1, meterTint = -1;
   const meterOf = m => { meter = m; m.userData.shared = true; m.transparent = true; m.depthWrite = false; m.blending = THREE.AdditiveBlending; m.toneMapped = false; m.fog = false;
     if (m.map) { m.map.wrapS = m.map.wrapT = THREE.ClampToEdgeWrapping; m.map.needsUpdate = true; } m.needsUpdate = true; };
-  sc.traverse(o => { if (o.isCamera && !cam) cam = o; if (o.name === 'muzzle') muzzle = o; if (o.isBone && /^hand_[rR]$/.test(o.name)) hand = o; if (/^sleeve_ctm/.test(o.name)) sleeves.ct = o; if (/^sleeve_tm/.test(o.name)) sleeves.t = o;
+  let silBone = null, silOn = true;   // (1.9.2 ITEM 10: the USP-S's / M4A1-S's 'silencer' bone — collapsed to nothing while it is off: setSilencer)
+  sc.traverse(o => { if (o.isCamera && !cam) cam = o; if (o.name === 'muzzle') muzzle = o; if (o.name === 'silencer' && !silBone) silBone = o; if (o.isBone && /^hand_[rR]$/.test(o.name)) hand = o; if (/^sleeve_ctm/.test(o.name)) sleeves.ct = o; if (/^sleeve_tm/.test(o.name)) sleeves.t = o;
     if (o.isMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = false; if (glove && o.material?.name === 'cs2_glove') { o.material.dispose(); o.material = leftHanded(o.geometry) ? leftGlove(glove.material) : glove.material; } else if (o.material?.name === 'cs2_sleeve') { o.material.dispose(); o.material = shirt(PACKS.cs2rifle.sleeve.from); }   // (the forearms in the black camo sleeve every other first-person view wears)
       if (o.material?.name === 'cs2_taser_meter') { meterOf(o.material); return; }   // (v53 ZEUS: CS2's chargemeter — its own unlit numerals, never a skin's or the residency's: setCharge)
       for (const m of [].concat(o.material)) { m.userData.shared = true; if (m !== glove?.material && m !== leftGloveMat && m !== shirts.get(PACKS.cs2rifle.sleeve.from) && m.map && !/glove|sleeve|arm|hand/i.test(m.name || '') && !weaponMats.includes(m)) weaponMats.push(m); if (m !== glove?.material && m !== leftGloveMat && m !== shirts.get(PACKS.cs2rifle.sleeve.from)) m.envMapIntensity = .35; for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t && !textures.includes(t)) textures.push(t); } } });
@@ -475,6 +476,10 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     // and a reload from 0 plays reloadempty (reload_empty_*: weapons.js picks it, its own sounds too). A set without them
     // (no CS2 empty clips: every rifle, a set built before v53 GUNS) plays fire / idle / reload as before.
     get meter() { return meter; },   // (v53 ZEUS: tests)
+    // (1.9.2 ITEM 10) The silencer shown or not (weapons.js, every frame for the USP-S / M4A1-S: a write only on a change; a
+    // set without the bone does nothing). CS2's own attach / detach clips are not in the sets: weapons.js dips the gun.
+    get hasSilencer() { return !!silBone; }, get silencerOn() { return silOn; },
+    setSilencer(on) { on = !!on; if (on === silOn) return; silOn = on; if (silBone) silBone.scale.setScalar(on ? 1 : 1e-4); },
     setCharge(f, ready = f >= 1) { if (!meter) return false; const st = ready ? 99.9 : Math.floor(Math.min(1, Math.max(0, +f || 0)) * 99), tint = ready ? 1 : Math.round((.7 + ((now() / 1000 * 6) % 1) * .3) * 50) / 50;
       if (st !== meterStep) { meterStep = st; if (meter.map) meter.map.offset.x = ready ? .9 : st / 128; }   // (offset only: the texture's matrix follows by itself — no upload)
       if (tint !== meterTint) { meterTint = tint; meter.color.setScalar(tint); } return true; },
@@ -581,7 +586,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
           if (t0 < L[1] && t1 >= L[1]) to = Math.max(0, L[0] + (t1 - L[1]) - dt * ts); else if (t0 >= L[1] && t0 < end) to = L[0];
           if (to >= 0) { cur.time = to; until = cnow() + ((cur.getClip().duration - INSPECT_COMPLETE - to) / ts - dt) * 1000; loops++; loopS = L[1] - L[0]; loopAt = L[0]; if (!inspHold) shouldLoop = false; } } }
       if (shellPlan.a) { if (cur !== shellPlan.a) shellPlan.a = null; else { const Q = shellPlan, e = (cnow() - Q.t0) / 1000; Q.a.time = e < Q.intro ? e : e < Q.intro + Q.n * Q.loop ? Q.intro + (e - Q.intro) % Q.loop : Math.min(Q.dur, e - (Q.n - 1) * Q.loop); } }   // (v53 GUNS8 final: intro, the loop once per shell, outro — at the clip's own speed)
-      mixer.update(dt); if (twists.length) forearmTwist(twists); fpLightTick(dt, root); vmProbeTick(dt, root);   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
+      mixer.update(dt); if (silBone && !silOn) silBone.scale.setScalar(1e-4); if (twists.length) forearmTwist(twists); fpLightTick(dt, root); vmProbeTick(dt, root);   // (1.9.2 ITEM 10: the silencer off — after the clips, which may pose the bone)   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
       // The end, on the animation clock (after the mixer: the clip's last frame is shown first): an inspect blends out
       // from WPN_ACTION_COMPLETE with its item's exit blend (F8); anything else as before (v53 GUNS: idleempty while empty).
       if (until && cnow() >= until) { const ex = isInsp(curName()) ? P.exit : EXIT_OTHER; until = 0; shouldLoop = false; play(idleName(this), { fade: ex[0], ease: ex[1] }); }

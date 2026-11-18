@@ -74,6 +74,8 @@ export const fx = (name, opts) => { if (route) { const r = route.fx(name, opts);
 // Gunshot per weapon: every gun has its own real firearm recording (tools/pack-gunshots.mjs), close up and from mid
 // distance: [recording, playback rate, suppressed]. Suppressed guns are muffled (low-pass) and quieter.
 const SHOT = Object.fromEntries(GUNS.map(id => [id, [id, 1, ['m4s', 'usps', 'smg'].includes(id)]]));
+// (1.9.2 ITEM 10) The USP-S and M4A1-S with the silencer off (gd-weapon-modes fxId): their own recording, unmuffled.
+SHOT.usps_off = ['usps', 1, false]; SHOT.m4s_off = ['m4s', 1, false];
 // Each recording's loudness evened out (they're all peak-normalised, but their average level spreads over 10 dB: some
 // guns sounded three times louder than others); the Negev's 800 rounds a minute a little further down. The Desert
 // Eagle and the AWP keep their punch.

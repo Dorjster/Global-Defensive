@@ -13,7 +13,8 @@ import { ARENA_MAPS, mapBoxes, walkable, lineOfSight, segmentClear, spawnSlots, 
 import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullAmmoFor, reserveModeOf, cleanReserveMode, RESERVE_MODES, reserveFor, seatAmmo, defaultPistol, ARMOR, NADE_SLOT, nadeRefusal, nadeSideRefusal } from './weapons-data.js';
 import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
 import { cleanSkinNote, skinTitle, skinKeyOf, skinKindOf, putSkin, stageSkin, flushSkins, ownerIn, setOwner, catalogHash, gloveTitle, gloveCatalogHash, knifeLacks, finishName } from './skins.js';
-import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext } from './combat-logic.js';
+import { modeOf, modeDefault } from './gd-weapon-modes.js';
+import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, weaponMode, setWeaponMode } from './combat-logic.js';   // (weaponMode / setWeaponMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
 // (v53 RESERVE: a gun's full ammo in this game's reserve model — the host's choice, weapons-data reserveModeOf.)
 const fullAmmo = (game, id) => fullAmmoFor(id, reserveModeOf(game));
 import { NADES, NADE_IDS, canCarry, nadesOf, throwNade, nadesTick, holdNades, clearView, fireCells, warmFire, inFire, smokeBlocks, smokeHides, setSmokeSolids, tossFlight, floorUnder } from './arena-nades.js';
@@ -106,6 +107,8 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // protocol 'gd-lan-v1', app 'global-defensive', so an Infra Simulator room and page never take each other for theirs.
 // gd1-2: Global Defensive 1.9.2 — the pose carries the mover's state bits (mv) and the host's landing count (lc): others'
 // footsteps, landings and ladder rungs come from them (gd-step-state.js), a 1.9.1 page would guess them from snapshots.
+// Also gd1-2 (1.9.2 unreleased when it changed, so no gd1-2 page is out there without it — ITEM 10): the pose's shot.wm
+// (the burst / silencer mode of the gun in hand, the host's word back) and combat.wm (every player's modes).
 export const NET_PROTOCOL = 'gd1-2';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
@@ -290,7 +293,8 @@ const botFloor = (game, b) => Number.isFinite(b.y) ? b.y : floorAt(ARENA_MAPS[ga
 // This round's purchases per player (for refunds), newest last.
 function bought(game, name, b) { const d = game.combat.d; ((d.bought ??= {})[key(name)] ??= []).push(b); }
 // Take a gun out of a player's hands onto the ground (with its rounds); forgets their ammo for it.
-function dropFrom(game, name, item, x, z, y, now, fly = null) { const k = key(name), a = ammoOf(game, name, item), l = game.arena.loadout[k], own = ownerIn(l, item, name); if (game.combat.ammo?.[k]) delete game.combat.ammo[k][item]; setOwner(l, item, k, name); return dropItem(game, item, x, z, y, name, now, a, fly, own); }   // (its owner goes with it: the slot is the holder's again)
+function dropFrom(game, name, item, x, z, y, now, fly = null) { const k = key(name), a = ammoOf(game, name, item), l = game.arena.loadout[k], own = ownerIn(l, item, name), wm = modeOf(item) ? weaponMode(game, name, item) : undefined; if (game.combat.ammo?.[k]) delete game.combat.ammo[k][item]; setWeaponMode(game, name, item, undefined); setOwner(l, item, k, name);
+  const id = dropItem(game, item, x, z, y, name, now, a, fly, own); if (wm !== undefined && wm !== modeDefault(item)) { const it = game.combat.ground.find(g => g.id === id); if (it) it.wm = wm; } return id; }   // (1.9.2 ITEM 10: a detached silencer / burst mode lies with the gun — it.wm; the default isn't written)   // (its owner goes with it: the slot is the holder's again)
 // b11 KIT: a dead CT's defuse kit falls from the body (CS2 CCSPlayer::DropWeapons: an item_defuser made at the body's middle,
 // pushed 200 HU/s along its facing and up to 50 to a side) — a toss like a dropped gun's (fly: every client replays it).
 // The side push is seeded by the drop (no Math.random: the host's other draws stay as they were).
@@ -521,7 +525,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const old = l[slot]; if (old && (a.walk || !(a.swap || use))) throw Error('Slot taken · E to swap');   // (a walk-over never swaps)
     // Claimed: off the ground first (a second claim finds it gone), then the old gun leaves your hands as G throws it (b6 ITEMS: CS2 drops it with the same toss — it used to appear at your feet).
     C.ground.splice(i, 1); if (old) dropFrom(game, name, old, p ? p.x : it.x, p ? p.z : it.z, p ? Math.max(0, (p.y ?? EYE) - EYE) : it.y, now, p ? tossOf(p, a) : null);
-    l[slot] = it.item; setOwner(l, it.item, it.own ?? null, name); setAmmo(game, name, it.item, it.ammo || fullAmmo(game, it.item));   // (the owner's skin comes with it)
+    l[slot] = it.item; setOwner(l, it.item, it.own ?? null, name); setAmmo(game, name, it.item, it.ammo || fullAmmo(game, it.item)); setWeaponMode(game, name, it.item, it.wm);   // (the owner's skin comes with it; 1.9.2 ITEM 10: and its mode)
     const am = it.ammo || fullAmmo(game, it.item); return 'Picked up ' + itemName(it.item) + (am ? ' · ' + am[0] + ' / ' + am[1] : '');
   }
   // Plant / defuse: where the client says it stands (the host's copy of its position is a few frames old and a
@@ -554,7 +558,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const p = poseOf(players, name) || (a.x !== undefined ? { x: +a.x, z: +a.z, y: +a.y } : null);
     for (const [slot, item] of buys) { const old = l[slot], had = old && ammoOf(game, name, old), was = old ? ownerIn(l, old, name) : null; let ground = null;
       if (old && item) { if (p) ground = dropFrom(game, name, old, p.x, p.z, Math.max(0, (p.y ?? EYE) - EYE), now, tossOf(p));   /* (b11 DROP: the gun a buy replaces leaves your hands as G throws it — CS2) */ else if (game.combat.ammo?.[key(name)]) delete game.combat.ammo[key(name)][old]; dropped.push(weaponById(old).name); }
-      l[slot] = item; if (item || old) setOwner(l, item || old, key(name), name); if (item) setAmmo(game, name, item, fullAmmo(game, item));   // (bought: yours, your skin on it)
+      l[slot] = item; if (item || old) setOwner(l, item || old, key(name), name); if (item) { setAmmo(game, name, item, fullAmmo(game, item)); setWeaponMode(game, name, item, undefined); }   // (bought: yours, your skin on it; 1.9.2 ITEM 10: in its default mode — the silencer on)
       if (isDefuse(game) && item) bought(game, name, { kind: 'gun', item, slot, price: PRICE[item] ?? 0, prev: old ? { item: old, ammo: had, ground, ...(was !== key(name) ? { own: was } : {}) } : null }); }
     return (isDefuse(game) ? 'Bought ' : 'Loadout · ') + [l.primary && weaponById(l.primary).name, l.secondary && weaponById(l.secondary).name].filter(Boolean).join(' + ') + (dropped.length ? ' · dropped your ' + dropped.join(' and ') : '');
   }
@@ -859,7 +863,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
       if (l.zeus) { const id = dropItem(game, 'zeus', at.x, at.z, fy0, p.name, now, ammoOf(game, p.name, 'zeus') || null, deathToss(i++)), it = C.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady; } }
     // Everything else is gone with them right away (pistol, grenades, armor, kit), so nothing old shows while dead or
     // at the next round: they come back with the team's starting pistol only (CS2).
-    A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
+    A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.wm) delete C.wm[k];   /* (1.9.2 ITEM 10: the new pistol in its default mode — the silencer on) */ if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
   if (C.d && bombKeep(game, players, now)) changed = true;   // (b13 BOMB: a dropped bomb no Terrorist can reach goes back to where one last held it)
   // Walking over a dropped gun with that slot empty picks it up (CS2): a rifle into an empty primary, a pistol into an
   // empty secondary; grenades while there's room; the bomb (Terrorists). An occupied slot is never replaced (E or the
@@ -871,7 +875,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
       else if (slot === 'kit') { if (C.d && teamOf(game, p.name) === 'ct' && !(C.d.kits ??= {})[k]) { C.d.kits[k] = true; took = true; } }   // (b11 KIT: CS2's item_defuser is taken by touch — a living CT without one)
       else if (slot === 'nades') { if (canCarry(l.nades ??= [], it.item) && !nadeRefusal(l.nades, it.item)) { l.nades.push(it.item); took = true; } }
       else if (slot === 'zeus') { if (!l.zeus) { takeZeus(game, p.name, l, it, now); took = true; } }   // (one fire grenade: a CT walking over a T's molotov with an incendiary leaves it)
-      else if (slot === 'primary' ? !l.primary : slot === 'secondary' && l.secondary === null) { l[slot] = it.item; setOwner(l, it.item, it.own ?? null, p.name); setAmmo(game, p.name, it.item, it.ammo || fullAmmo(game, it.item)); took = true; }
+      else if (slot === 'primary' ? !l.primary : slot === 'secondary' && l.secondary === null) { l[slot] = it.item; setOwner(l, it.item, it.own ?? null, p.name); setAmmo(game, p.name, it.item, it.ammo || fullAmmo(game, it.item)); setWeaponMode(game, p.name, it.item, it.wm); took = true; }
       if (took) { C.ground.splice(i, 1); (C.picked ??= {})[k] = { item: it.item, at: now, ammo: it.ammo || null }; A.dirty = true; changed = true; } } }
   if (C.d?.paused ? holdNades(game, now) : nadesTick(game, present(game, players), dt, now, g, (x, y, z, r, dmg) => { if (blastMovers(game, x - ARENA.cx, y, z - ARENA.cz, r, dmg)) changed = true; }, id => { if (breakPane(game, id)) changed = true; })) changed = true;   // (a grenade through a pane breaks it; a paused match holds every grenade where it is, its times moving on with the pause)
   if (C.ground?.length && !C.d) { const n = C.ground.length; C.ground = C.ground.filter(it => it.item === 'c4' || it.item === 'kit' || now - (it.b0 ?? it.at) < GROUND_MS);   /* (b11 KIT: a kit lies until the round ends, as the bomb) */ if (C.ground.length !== n) changed = true; }

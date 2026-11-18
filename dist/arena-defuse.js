@@ -557,7 +557,7 @@ export function releaseCtl(game, k, how = 'back', players = [], now = Date.now()
   if (d.kits[k]) d.kits[bk] = true; else delete d.kits[bk]; if (d.bomb.carrier === k) d.bomb.carrier = bk;
   if (C.dmg?.[k]) { C.dmg[bk] = C.dmg[k]; delete C.dmg[k]; }   // (who hurt the body: back on the bot — their assists if it dies later)
   (C.down ??= {})[k] = b.ctlDown || { until: 4e15, by: '', weapon: 'bot takeover', at: now }; b.ctlDown = null; C.hp[k] = 0;
-  A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] }; if (C.ammo) delete C.ammo[k]; if (C.armor) delete C.armor[k]; delete d.kits[k];
+  A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] }; if (C.ammo) delete C.ammo[k]; if (C.wm) delete C.wm[k]; if (C.armor) delete C.armor[k]; delete d.kits[k];   /* (C.wm: 1.9.2 ITEM 10 — the guns' modes go with them) */
   A.dirty = true; return true;
 }
 // Every control ends (a new round); bots that died while controlled are back next round.

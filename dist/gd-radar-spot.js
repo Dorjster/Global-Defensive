@@ -15,12 +15,16 @@
 // Dead players spot nobody; spectators are on no side.
 // Firing: an enemy who fires an unsuppressed gun within HEAR of a living player of the other side shows for HEARD_MS
 // (OURS: v51's 90-unit "heard" rule, now judged by the host for the whole side; the suppressed M4A1-S, USP-S and MP5-SD
-// — sound-bank.js SHOT[id][2] — never reveal).
+// — sound-bank.js SHOT[id][2] — never reveal; the first two only with the silencer on: quietPose).
+import { isSilencerGun, poseModeOf } from './gd-weapon-modes.js';
 export const HU = 2.54 / 16.5;                       // game units per Hammer unit
 export const RADARVIS_DISTANCE = 1000 * HU;          // radarvisdistance 1000 HU (≈ 154 game units)
 export const RADARVIS_MAXDOT = .996;                 // radarvismaxdot
 export const HEAR = 90, HEARD_MS = 600, SPOT_MS = 66, JUMP = 3;   // (JUMP: game units moved since the last answer that force a fresh one — a run covers ~1.1 in 66 ms)
 export const QUIET = new Set(['m4s', 'usps', 'smg']);
+// (1.9.2 ITEM 10) The USP-S and M4A1-S are quiet only with the silencer on — the mode the pose shows, the host's word
+// (combat-logic poseMode writes shot.wm; none: the default, on). With it off, a shot is heard as any other.
+export const quietPose = o => QUIET.has(o?.weapon) && !(isSilencerGun(o.weapon) && poseModeOf(o) === 0);
 const EYE = 9.7, DUCK_EYE = 46 * 2.54 / 16.5;
 const key = n => String(n || '').trim().toLowerCase().slice(0, 40);
 
@@ -50,7 +54,7 @@ export function createSpotter(sight) {
         if (!spotAngleOk(e.x, e.z, e.yaw, o.x, o.z)) continue;
         if (sight(e.x, e.y, e.z, o.x, oy, o.z, fy, cr) || sight(e.x, e.y, e.z, o.x, chest, o.z, fy, cr)) seen = true; }
       if (!near && !seen) for (let j = 0; j < ne; j++) { const e = eyes[j]; if (e.s !== s && Math.hypot(e.x - o.x, e.z - o.z) < HEAR) { near = true; break; } }
-      const n = o.shot?.n, ls = lastShot.get(k); if (ls !== undefined && n !== ls && near && !QUIET.has(o.weapon)) heardUntil.set(k, now + HEARD_MS); lastShot.set(k, n);
+      const n = o.shot?.n, ls = lastShot.get(k); if (ls !== undefined && n !== ls && near && !quietPose(o)) heardUntil.set(k, now + HEARD_MS); lastShot.set(k, n);
       out.set(k, seen ? 1 : (heardUntil.get(k) || 0) > now ? 2 : 0); const q = posAt.get(k) || posAt.set(k, { x: 0, z: 0 }).get(k); q.x = o.x; q.z = o.z; }
     return out; }
   function jumped(players) { for (const p of players) { const o = p.pose, q = o && posAt.get(key(p.name)); if (q && Math.abs(o.x - q.x) + Math.abs(o.z - q.z) > JUMP) return true; } return false; }

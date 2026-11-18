@@ -889,6 +889,13 @@ Full rules are in sections 6 and 7.
   shotguns 120 u (780 HU), Sawed-Off 100 u. (combat-logic.js · combatApply)
 - Fire-rate gate: n shots apart must be ≥ n × cycle × 0.8 − 25 ms on the shooter's trigger clock
   (× 0.5 − 25 ms by arrival time without trigger stamps; 0.6 × cycle without shot numbers). (combat-logic.js · combatApply)
+  1.9.2: in burst mode the time is the burst cadence's shortest span instead (Glock-18: 1 round 50 ms, 2 rounds 100, 3 rounds 500, 4 rounds 550 …),
+  checked against the last 4 accepted rounds of the gun; a mode switched in between takes the shorter of the two. (gd-weapon-modes.js · minSpanMs; combat-logic.js · modeSpan)
+- Weapon mode (1.9.2) [GD]: a hit with the Glock-18, FAMAS, USP-S or M4A1-S is traced in the host's mode, not the hit's claim.
+  A hit with no mode at all (older callers) is traced in the host's mode. A hit claiming a mode the host never saw asked for is taken as that switch. With the silencer guns, a hit in the new mode is refused
+  until the switch's time (3.267–3.433 s) less 600 ms has passed since the host saw the switch ("Still attaching the silencer" / "Still detaching the silencer");
+  a hit in the old mode up to 1 s after the switch still counts (fired before it). A switch undone before its moment is a cancel (no wait).
+  (combat-logic.js · shotMode, takeMode, MODE_SWITCH_SLACK_MS, MODE_LATE_MS)
 - One shot number counts once per body ("Already counted"); the room keeps the last 96. (combat-logic.js; lan/room.mjs)
 - Ammo is host state: one round per new shot number; a hit from a shot fired with an empty magazine is refused ("Out of ammo");
   shots arriving during the freeze are not charged. (combat-logic.js · takeShots)
@@ -1027,7 +1034,7 @@ Recover = spray index wind-down in bullets per second [GD].
 
 | Gun | Mode | Cycle ms | RPM | Mag | Reserve B / M | No-fire ms | Mag-in ms | Deploy ms | Run | Scoped | Recover |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Glock-18 | semi | 150 | 400 | 20 | 120 / 60 | 2267 | 933 (1267) | 1000 | 240 | — | 5 |
+| Glock-18 | semi / burst | 150 (burst: 3 × 50, 500 a burst) | 400 | 20 | 120 / 60 | 2267 | 933 (1267) | 1000 | 240 | — | 5 |
 | USP-S | semi | 170 | 353 | 12 | 24 / 24 | 2200 | 900 (1000) | 1000 | 240 | — | 5 |
 | P2000 | semi | 170 | 353 | 13 | 52 / 52 | 2267 | 933 (1200) | 1000 | 240 | — | 5 |
 | Dual Berettas | semi | 120 | 500 | 30 | 120 / 60 | 3767 | 2933 (2933) | 1000 | 240 | — | 5 |
@@ -1049,7 +1056,7 @@ Recover = spray index wind-down in bullets per second [GD].
 | MAG-7 | pump, magazine | 850 | 71 | 5 | 32 / 15 | 2500 | 1067 | 1000 | 225 | — | 5 |
 | Sawed-Off | pump | 850 | 71 | 7 | 32 shells | 467 | intro 400, loop 533, add 267, outro 800 | 1000 | 210 | — | 5 |
 | Galil AR | auto | 90 | 667 | 35 | 90 / 140 | 3033 | 1167 | 1100 | 215 | — | 12 |
-| FAMAS | auto | 90 | 667 | 25 | 90 / 100 | 3300 | 1667 | 1000 | 220 | — | 12 |
+| FAMAS | auto / burst | 90 (burst: 3 × 75, 550 a burst) | 667 | 25 | 90 / 100 | 3300 | 1667 | 1000 | 220 | — | 12 |
 | AK-47 | auto | 100 | 600 | 30 | 90 / 90 | 2467 | 1100 | 1000 | 215 | — | 12 |
 | M4A4 | auto | 90 | 667 | 30 | 90 / 120 | 3067 | 1367 | 1133 | 225 | — | 12 |
 | M4A1-S | auto | 100 | 600 | 20 | 80 / 60 | 3067 | 1367 | 1133 | 225 | — | 12 |
@@ -1085,8 +1092,26 @@ Recover = spray index wind-down in bullets per second [GD].
   A semi, pump or bolt gun that fires its last round auto-reloads one cycle later if still in hand. (weapons.js · fire)
 - You can hit only with a weapon you own. (combat-logic.js · ownedWeapons)
 - Random numbers are seeded by the shot number, so the host recomputes the exact same bullets. (weapons-data.js · shotRand)
-- No burst fire: Glock-18 and FAMAS have no burst mode; right click does nothing on them. (weapons.js · button)
-- No silencer toggle: USP-S and M4A1-S are always silenced and use CS2's silencer-on stats. MP5-SD is built-in suppressed. (weapons-data.js)
+- Burst fire (1.9.2): right click on the Glock-18 or FAMAS toggles burst mode, with CS2's hint "Switched to burst-fire mode" /
+  "Switched to semi-automatic" [CS2 csgo_english] in the centre bar for 2 s [GD]. Bought and spawned guns start in their normal mode.
+  A click in burst mode fires 3 rounds [WEB, CS:GO code] m_flTimeBetweenBurstShots apart (Glock-18 50 ms, FAMAS 75 ms) [CS2];
+  the next burst comes no sooner than m_flCycleTimeWhenInBurstMode after the burst's first round (Glock-18 500 ms, FAMAS 550 ms) [CS2].
+  One burst per click: the FAMAS is not automatic in burst mode [WEB]. A burst stops when the magazine runs dry. Burst rounds use
+  the burst's stats (Table C "burst" rows, CS2's second weapon mode). A new toggle is ignored within 300 ms of the last one or while a burst fires [WEB].
+  (gd-weapon-modes.js · BURST, burstSpanMs; weapons.js · toggleMode, fire)
+- Silencer (1.9.2): right click on the USP-S or M4A1-S detaches or attaches the silencer. Bought and spawned guns have it on [CS2 default].
+  The switch is CS2's first-person clip (silencer_attach_* / silencer_detach_*, 4.833 s at 30 fps) [CS2]: the mode changes at its
+  WPN_SILENCER_ATTACH / _DETACH event — M4A1-S attach 3.433 s, detach 3.267 s; USP-S 3.367 s both [CS2].
+  No shot, reload or inspect until then [GD: CS2's trigger lock is in its code, not its files]. The next switch is allowed once the mode has changed.
+  Drawing another weapon before that moment cancels the switch: the gun keeps its old mode [GD]. With the silencer off the gun uses
+  CS2's silencer-off stats (Table C), sound (Weapon_USP.Single / Weapon_M4A1.Single with its distant layer), muzzle flash, tracers
+  (M4A1-S every 3rd, USP-S every shot) and a muzzle 6.88 / 7.78 HU nearer (m_vecMuzzlePos0 vs Pos1) [CS2]; it is heard on the radar (10.1).
+  Damage, armour penetration, range and cycle are single values in CS2's weapons.vdata, so they do not change with the silencer [CS2].
+  The MP5-SD is built-in suppressed. (gd-weapon-modes.js · SILENCER; weapons.js · toggleMode, cancelSwitch; weapons-data.js · CS2 usps / m4s)
+- The silencer and burst state are the host's: the pose asks for the mode of the gun in hand (shot.wm), the host stamps the switch
+  on its clock and sends its own mode back to everyone (pose shot.wm, combat.wm). Hits are traced in the host's mode (4.10).
+  The mode stays with the gun: dropped, it lies with it; picked up, the new holder has it; a bought gun and the pistol after a death
+  start in the default mode. (combat-logic.js · poseMode, shotMode, weaponMode; arena-logic.js · dropFrom, pickup, buy; lan/room.mjs · /api/pose)
 - Dual Berettas: one 30-round magazine, one 120 ms cadence; the "dual" flag does nothing. (weapons-data.js · WEAPONS elite)
 - R8 primary: holding the trigger pulls the hammer; the shot leaves 234 ms after the press [CS:GO code value]. Letting go earlier fires nothing.
   Cycle 500 ms; a held trigger keeps cocking and firing. (weapons-data.js · REVOLVER.prepMs)
@@ -1115,12 +1140,15 @@ Values are in tangent units (0.01 = 1 unit off per 100 units of distance). Times
   When scoping in, the penalty drops by the difference between the unscoped and scoped floors, so a re-scoped AWP is accurate at once [GD reading]. (weapons.js · scopedMode)
 - The movement-spread multiplier in arena-move.js (× 1–6) is unused. (arena-move.js · moveSpread)
 
-Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = recovery time (first → final).
+Table C — accuracy [CS2 weapons.vdata]. "Z" = the second mode (scoped; the R8's fan; 1.9.2: the Glock-18 / FAMAS burst and the USP-S / M4A1-S silencer on). Rec = recovery time (first → final).
+Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 20 ± 1 both; USP-S off 29 / on 23; M4A1-S off 25 ± 3 / on 21.
 
 | Gun | Spread | Stand | Crouch | Move | Jump | Jump init | Land | Ladder | Fire | Rec stand | Rec crouch | Trans. bullets |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Glock-18 | .002 | .0056 | .0042 | .01 | .08787 | .09662 | .000185 | .137 | .056 | .2→.33 | .2→.33 | 0–5 |
-| USP-S | .0015 | .0049 | .00368 | .01387 | .09448 | .0966 | .000198 | .1199 | .052 | .3495 | .2913 | 3–10 |
+| Glock-18 burst (Z) | .015 | .0056 | .003 | .01295 | .08787 | .09662 | .000185 | .11925 | .045 | .2→.33 | .2→.33 | 0–5 |
+| USP-S silencer off | .0025 | .0049 | .00368 | .01387 | .09448 | .0966 | .000191 | .13832 | .071 | .3495 | .2913 | 3–10 |
+| USP-S silencer on (Z, default) | .0015 | .0049 | .00368 | .01387 | .09448 | .0966 | .000198 | .1199 | .052 | .3495 | .2913 | 3–10 |
 | P2000 | .002 | .0049 | .00368 | .013 | .09448 | .0966 | .000191 | .13832 | .05 | .3495 | .2913 | 3–10 |
 | Dual Berettas | .002 | .007 | .00525 | .01785 | .15842 | .09586 | .000255 | .102 | .01116 | .525 | .4375 | 3–10 |
 | P250 | .002 | .0091 | .00683 | .02 | .09296 | .09662 | .00019 | .138 | .05245 | .3454 | .2878 | 3–10 |
@@ -1143,9 +1171,11 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 | Sawed-Off | .062 | .007 | .00525 | .0168 | .0577 | .05012 | .000108 | .036 | .00972 | .4605 | .3289 | 2–5 |
 | Galil AR | .0006 | .00877 | .00658 | .12356 | .14978 | .10539 | .000256 | .11358 | .007 | .3→.5 | .15→.47 | 2–5 |
 | FAMAS | .0006 | .00759 | .0055 | .09934 | .11039 | .09477 | .000205 | .1187 | .00605 | .25→.5 | .12→.48 | 2–5 |
+| FAMAS burst (Z) | .0006 | .00369 | .00325 | .09934 | .11039 | .09477 | .000205 | .1187 | .00335 | .25→.5 | .12→.48 | 2–5 |
 | AK-47 | .0006 | .00641 | .00481 | .17506 | .14076 | .10094 | .000242 | .14 | .0078 | .368→.506 | .3053→.4197 | 2–5 |
 | M4A4 | .0006 | .0049 | .0041 | .13788 | .09727 | .09441 | .000192 | .111 | .007 | .3389→.466 | .2421→.3329 | 2–5 |
-| M4A1-S | .0005 | .0049 | .0041 | .122 | .0997 | .09677 | .000197 | .1137 | .007 | .3389→.466 | .2421→.3329 | 2–5 |
+| M4A1-S silencer off | .0006 | .0049 | .0041 | .09288 | .0997 | .09677 | .000197 | .111 | .012 | .3389→.466 | .2421→.3329 | 2–5 |
+| M4A1-S silencer on (Z, default) | .0005 | .0049 | .0041 | .122 | .0997 | .09677 | .000197 | .1137 | .007 | .3389→.466 | .2421→.3329 | 2–5 |
 | SG 553 | .0006 | .00581 | .00381 | .13601 | .109 | .07879 | .000188 | .08366 | .00795 | .4529 | .3792 | 2–5 |
 | SG 553 Z | .0003 | .00381 | .00305 | .13601 | .109 | .07879 | .000188 | .1388 | .0092 | .4529 | .3792 | 2–5 |
 | AUG | .0005 | .0049 | .00368 | .13545 | .10599 | .10156 | .000208 | .11004 | .00729 | .4297 | .3055 | 2–5 |
@@ -1173,6 +1203,8 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
   SG 553 8.84/4.37, AUG 7.8/3.99, MAC-10 4.81/6.46, MP9 6.24/3.8, MP7 5.2/2.85, MP5-SD 4.55/2.47, PP-Bizon 5.46/3.04,
   UMP-45 6.76/2.66, P90 5.07/3.04, M249 8.32/2.47, Negev 7.02/2.28 (settles to a 5.85° beam from bullet 16),
   SCAR-20 / G3SG1 6.76/1.14 (mirror images), XM1014 4.8/0.4. (weapons-data.js · pattern)
+- 1.9.2: the USP-S / M4A1-S patterns are tuned for the silencer on; with it off each step is × CS2's recoil-magnitude ratio (USP-S 29 / 23, M4A1-S 25 / 21).
+  The Glock-18 in burst mode × 30 / 18; the FAMAS × 1. The host's spray bound takes the larger mode. [CS2 ratio, GD pattern] (gd-weapon-modes.js · sprayK; weapons-data.js · recoilShot)
 - Each shot moves the aim punch one pattern step and the spray index by 1 (capped at pattern length + 2; past the end the last step repeats). (weapons-data.js · recoilShot)
 - Bullets land at the full aim punch; the camera follows only 45% of it, so a spray climbs above the crosshair. [CS:GO view_recoil_tracking 0.45] (weapons-data.js · RECOIL.view)
 - Visual view punch (camera only, never bullets): 0.055 × recoil magnitude, capped at 4° [GD], decays at 18/s. (weapons-data.js · viewKick)
@@ -1698,6 +1730,7 @@ Damage at distance (no armor / kevlar):
 - G drops the item in hand: primary, pistol, a grenade (one at a time), the Zeus (with its charge) or the bomb.
   Never the knife ("You can't drop the knife") or the kit ("You can't drop the defuse kit"). The dead cannot drop. (arena-logic.js · 'drop')
 - A dropped gun keeps its rounds [magazine, reserve] and its owner (whose skin it shows) wherever it goes.
+  1.9.2: it also keeps its burst / silencer mode (ground item wm, only when not the default). (arena-logic.js · dropFrom)
   Anyone can pick it up. It refills to full only if it had no rounds. Bot-owned guns show no skin. (arena-logic.js · dropItem; skins.js · setOwner)
 - Dropping has no money effect; you can give guns to teammates.
 - The toss [CS:GO SDK CSWeaponDrop / VecCheckToss]: released 12 HU under the eye, aimed at a point 100 HU along the view from the body's centre,
@@ -2003,7 +2036,7 @@ Damage at distance (no armor / kevlar):
   beyond that only when the spotter looks within ≈ 5.1° of him (dot 0.996), at any range. [WEB radar cvars] (gd-radar-spot.js)
 - The line of sight is the host's (map sight lines; smoke hiding the whole body blocks), to the eye, else the chest. Dead players spot nobody. (gd-radar-spot.js)
 - Heard firing: an enemy who fires an unsuppressed gun within 90 u (≈ 585 HU) of any living opponent shows for 600 ms.
-  M4A1-S, USP-S and MP5-SD never reveal. [GD 90 u] (gd-radar-spot.js · HEAR, QUIET)
+  The MP5-SD never reveals; the M4A1-S and USP-S only with the silencer on (1.9.2: the host's mode in the pose). [GD 90 u] (gd-radar-spot.js · HEAR, QUIET, quietPose)
 - A spotted enemy is shown where he is, with a ring when first spotted. Lost, he stays 2 s as a faded "?" at his last spot. A killed enemy shows a red ✕. (gd-radar.js · LINGER)
 - Teammates always show (with facing); dead teammates as ✕. (gd-radar.js)
 
@@ -2049,7 +2082,9 @@ Damage at distance (no armor / kevlar):
 - Ladder rungs every ≈ 0.4 s while climbing faster than 40 HU/s, not while walking (Shift). [GD] (lab.js; gd-step-state.js · ladderAudible)
 - Water has its own step, wade and splash sounds. Going into or out of water splashes, except while walking or ducked. [GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove)
 - Walls muffle sounds: up to −24 dB and a low-pass down to 500 Hz, by the thickness crossed (one 26 HU concrete wall ≈ −9.6 dB). (gd-sounds.js)
-- Suppressed guns (USP-S, M4A1-S, MP5-SD) have no distant sound layer. (gd-sounds.js)
+- Suppressed guns (USP-S and M4A1-S with the silencer on, MP5-SD) have no distant sound layer. With the silencer off the USP-S plays Weapon_USP.Single
+  (CS2 gives it no distant layer either) and the M4A1-S Weapon_M4A1.Single with Weapon_M4A1.SingleDistant [CS2]. Everyone hears the host's mode. (gd-sounds.js · gun.usps_off / gun.m4s_off; multiplayer.js)
+- The silencer switch's screw sounds (CS2's clip events, ClientOnly) and the burst toggle (Weapon.AutoSemiAutoSwitch [GD pick]) are heard only by you. (weapons.js; gd-weapon-modes.js · SILENCER_SND)
 - Bullet crack: an enemy bullet whose path (eye to where it stopped) passes within 72 HU of a short upright segment from your eye down 24 HU,
   without hitting you, cracks at its nearest point, at most once per 0.1 s. Worked out on your own computer from the shots it already draws.
   [CS2 sound BulletBy.Supersonic.Crack; the rule is Source's FX_TracerSound, from memory] (gd-nearmiss.js)
@@ -2063,7 +2098,6 @@ Damage at distance (no armor / kevlar):
 ### Not in GD
 
 - No Casual, Wingman, Arms Race or Retakes mode; no map rotation beyond the host's single "next match map".
-- No burst fire (Glock-18, FAMAS) and no silencer on/off (USP-S and M4A1-S are always silenced).
 - No "last weapon" (Q) key and no mouse-wheel weapon switch.
 - No healing of any kind, no drowning, no environmental damage besides falls, fire and the bomb.
 - No flash assists; no CS2 scoreboard score column.
@@ -2110,6 +2144,12 @@ Damage at distance (no armor / kevlar):
 - The jump-apex inaccuracy term is GD's reading of the field name.
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
+- Weapon modes (1.9.2): the 3-round burst count, "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB];
+  the silencer switch's fire lock ends at the clip's WPN_SILENCER_* event [GD reading]; the first-person sets carry no attach / detach clip,
+  so the gun dips while the silencer is screwed on or off and the silencer appears or vanishes on the gun at the mode change [GD].
+  Others still see the silencer on a third-person USP-S / M4A1-S (the world models are one mesh), and the HUD keeps the silencer-on icon.
+  CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
+  The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
 - Beep timing and the 1 s trip / warning sounds are CS:GO values, unverified.
 - "On the ground" for plant and defuse is checked only on the client; a client on a ladder may plant. The C4 deploy (1233 ms) is not waited for.
