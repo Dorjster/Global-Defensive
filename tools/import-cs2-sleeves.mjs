@@ -22,7 +22,8 @@
 //    knife, grenade, the bomb: POSE_IDS, through cs2-agents' setWeapon — items with one pose share it) standing and
 //    crouched — the pose every other player sees — with what the look's pitch needs (the spine_1..3 pivots, the axis,
 //    each capsule's level: aimOfPose), and written in the body's frame (feet at the origin, facing −z, game units ÷ HU =
-//    HU) to user-assets/hitboxes/cs2-hitboxes-<sha8>.json (file version 2; manifest models.hitboxes) with the raw set
+//    HU) to user-assets/hitboxes/cs2-hitboxes-<sha8>.json (file version 3 — 1.9.2 ITEM 14: with the moving body's samples,
+//    poseLoco; manifest models.hitboxes) with the raw set
 //    and each box bone's bind matrix (m_invBindPose) for the tests. dist/gd-hitboxes.js installs it on the host and
 //    every page.
 //    The glb bones are CS2's bone frames in metres (checked: pelvis 42.82 HU = 1.08775 m, head_0 5.76 HU along x).
@@ -99,15 +100,57 @@ export function aimOfPose(THREE, agent, boxes) {
 export function poseOne(THREE, { makeAgent }, side, boxes, id, crouch, weaponById, pitch = 0, frames = 90) {
   const a = makeAgent({ name: 'hitboxes-' + side }, side); a.setWeapon(id); const aim = aimOf(weaponById, id);
   for (let i = 0; i < frames; i++) a.update(1 / 60, { speed: 0, crouch, aim, dead: false, pitch });
-  const caps = hangBoxes(THREE, a, boxes), A = aimOfPose(THREE, a, boxes); a.dispose?.(); return { caps, piv: A.piv, axis: A.axis, lvl: A.lvl };
+  const caps = hangBoxes(THREE, a, boxes), A = aimOfPose(THREE, a, boxes), lo = locoSample(a); a.dispose?.(); return { caps, piv: A.piv, axis: A.axis, lvl: A.lvl, lo };   // (lo: the legs' bones in this still hold — 1.9.2 ITEM 14, poseLoco)
 }
 export async function poseAll(THREE, CA, side, boxes, ids = null) {
   const { weaponById } = await import('../dist/weapons-data.js'), out = { lvl: null, poses: {}, ids: {} }, seen = new Map();
   for (const id of ids || await POSE_IDS()) { const st = poseOne(THREE, CA, side, boxes, id, 0, weaponById), cr = poseOne(THREE, CA, side, boxes, id, 1, weaponById);
     if (!out.lvl) out.lvl = st.lvl; if (st.lvl.join() !== out.lvl.join() || cr.lvl.join() !== out.lvl.join()) throw Error('the capsules\' spine levels differ between poses');
     const key = [st, cr].map(p => p.caps.map(c => c.slice(0, 6).map(v => v.toFixed(2)).join(',')).join(';')).join('|');
-    let k = seen.get(key); if (!k) { k = id; seen.set(key, k); out.poses[k] = { stand: { caps: st.caps, piv: st.piv, axis: st.axis }, crouch: { caps: cr.caps, piv: cr.piv, axis: cr.axis } }; }
+    let k = seen.get(key); if (!k) { k = id; seen.set(key, k); out.poses[k] = { stand: { caps: st.caps, piv: st.piv, axis: st.axis, lo: st.lo }, crouch: { caps: cr.caps, piv: cr.piv, axis: cr.axis, lo: cr.lo } }; }
     out.ids[id] = k; }
+  return out;
+}
+// (1.9.2 ITEM 14) The hit boxes on the moving body. CS2 poses its capsules from the animated skeleton; cs2-agents draws
+// the legs from CS2's locomotion clips blended by the mixer (bone rotations slerped by weight). So the file keeps, for the
+// bones the legs' capsules hang on (LOCO_BONES: pelvis, spine_0, both legs — every capsule not under spine_1, level 0 —
+// and spine_1's place, which carries the hold above it), the local rotations cs2-agents' own animator gives them: per
+// locomotion class (rifle, pistol, knife: the clips an item walks with — gd-agent-anim.js locoClassOf), gait (walk at
+// 130 HU/s, run at 250, crouch walk), each of CS2's eight directions and LOCO_P phases of the cycle; in the air (the
+// class's in-air pose) and on a ladder (its climb at LOCO_P phases) when the clips are there; and each item's still hold
+// (poseOne `lo`). gd-hitboxes.js animPose blends them as the mixer does and walks the bones down from the root, so the
+// capsules sit where the drawn legs are. Per sample (LOCO_K numbers): pelvis' place (3), spine_1's place (3), the
+// rotations of pelvis, spine_0 and the six leg bones (8 × 4). Bone places other than those never change (the clips
+// carry no such track: checked here) and are kept once (rest); root: root_motion's frame in the body's (3 × 4, game
+// units); caps: per level-0 capsule its bone and its end points in that bone's frame (metres).
+export const LOCO_P = 24, LOCO_ITEMS = Object.freeze({ rifle: 'ak', pistol: 'pistol', knife: 'knife' });
+export const LOCO_BONES = Object.freeze(['pelvis', 'spine_0', 'spine_1', 'leg_upper_l', 'leg_lower_l', 'ankle_l', 'leg_upper_r', 'leg_lower_r', 'ankle_r']), LOCO_PARENT = Object.freeze([-1, 0, 1, 0, 3, 4, 0, 6, 7]), LOCO_K = 38;
+const bonesOf = a => { const by = {}; a.g.traverse(o => { if (o.isBone && !by[o.name.toLowerCase()]) by[o.name.toLowerCase()] = o; }); return LOCO_BONES.map(n => { if (!by[n]) throw Error('the agent has no bone ' + n); return by[n]; }); };
+export function locoSample(a) {
+  const B = bonesOf(a), r5 = x => Math.round(x * 1e5) / 1e5, out = [...B[0].position.toArray(), ...B[2].position.toArray()];
+  for (let i = 0; i < B.length; i++) if (i !== 2) { const q = B[i].quaternion; out.push(q.x, q.y, q.z, q.w); }
+  return out.map(r5);
+}
+export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder = true } = {}) {
+  const { WALK, RUN, HU: H } = await import('../dist/gd-agent-anim.js'), { weaponById } = await import('../dist/weapons-data.js');
+  const lo = lvl.map((L, i) => L === 0 ? i : -1).filter(i => i >= 0), out = { P: LOCO_P, lo, bones: [...LOCO_BONES], parent: [...LOCO_PARENT], cls: {} };
+  const ref = makeAgent({ name: 'loco-ref-' + side }, side); ref.setWeapon('ak'); ref.update(1 / 60, { speed: 0, aim: 'rifle' }); ref.g.updateMatrixWorld(true); const RB = bonesOf(ref);
+  out.rest = RB.map(b => b.position.toArray().map(v => Math.round(v * 1e6) / 1e6));
+  const M = new THREE.Matrix4().copy(ref.g.matrixWorld).invert().multiply(RB[0].parent.matrixWorld), e = M.elements; out.root = [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]].map(v => Math.round(v * 1e6) / 1e6);   // (row-major 3 × 4)
+  out.caps = lo.map(i => { const b = boxes[i], k = LOCO_BONES.indexOf(b.bone); if (k < 0 || k === 2) throw Error('a level-0 capsule on ' + b.bone + ': not a leg bone'); return [k, ...b.a.map(v => v * .0254), ...b.b.map(v => v * .0254)].map((v, j) => j ? Math.round(v * 1e6) / 1e6 : v); });
+  ref.dispose?.(); const still = new Set([1, 3, 4, 5, 6, 7, 8]);   // (bones whose place must never move: their rest is kept once)
+  for (const [cls, item] of Object.entries(LOCO_ITEMS)) {
+    const a = makeAgent({ name: 'loco-' + side }, side); a.setWeapon(item); const aim = aimOf(weaponById, item), C = {}, B = bonesOf(a);
+    const st = (gp, vx, vz, crouch, air = false, lad = false) => ({ speed: Math.hypot(vx, vz), crouch, aim, dead: false, pitch: 0, an: { on: true, gp, vx, vz, ly: 0, air, lad } });
+    const run = (n, s) => { for (let i = 0; i < n; i++) a.update(1 / 60, s); };
+    const take = () => { for (const i of still) if (B[i].position.distanceTo(new THREE.Vector3().fromArray(out.rest[i])) > 1e-4) throw Error(LOCO_BONES[i] + ' moved off its rest place: the samples need its place too'); return locoSample(a); };
+    for (const [g, sp, crouch] of [['walk', WALK, 0], ['run', RUN, 0], ['crouch', 85 * H, 1]]) {
+      run(90, st(0, 0, -sp, crouch)); const arr = [];
+      for (let d = 0; d < 8; d++) { const A = d * Math.PI / 4, vx = sp * Math.sin(A), vz = -sp * Math.cos(A); for (let k = 0; k < LOCO_P; k++) { run(2, st(k / LOCO_P, vx, vz, crouch)); arr.push(...take()); } }
+      C[g] = arr; }
+    run(60, st(0, 0, 0, 0, true)); C.air = take();
+    C.ladder = null; if (ladder) { run(60, st(0, 0, 0, 0, false, true)); const arr = []; for (let k = 0; k < LOCO_P; k++) { run(2, st(k / LOCO_P, 0, 0, 0, false, true)); arr.push(...take()); } C.ladder = arr; }
+    a.dispose?.(); out.cls[cls] = C; }
   return out;
 }
 // Node stand-ins so three.js' GLTFLoader and dist/cs2-agents.js load here (pictures are not drawn), as tests/gd-agent-hold.mjs.
@@ -221,9 +264,10 @@ async function main() {
   if (!has('--sleeves-only')) {
     const sets = {}; for (const a of agents.concat(Object.values(drawn).filter(Boolean))) if (!sets[a]) try { sets[a] = hitboxSetOf(s2v(['-i', raw(a), '-b', 'MDAT'], 'utf8'), vmdlOf(a)); } catch (e) { console.warn('  hit boxes', a, e.message); }
     const ref = sets[drawn.ct] || sets[drawn.t], same = Object.entries(sets).filter(([, s]) => JSON.stringify(s.boxes) === JSON.stringify(ref.boxes)).map(([a]) => a), differ = Object.keys(sets).filter(a => !same.includes(a));
-    hb = { version: 2, from: 'CS2: m_hitboxsets "cstrike" of ' + Object.values(drawn).map(vmdlOf).join(' and ') + ' (MDAT), posed on user-assets/agents with cs2_anims.glb hold clips, every item', units: 'hu', made: new Date().toISOString(),
-      agents: drawn, sameIn: same, differIn: differ, pitch: 'cs2-agents.js: ±1.2 rad, a third on each of spine_1..3 about axis through piv (gd-hitboxes.js)', sides: {}, raw: {} };
-    for (const side of ['ct', 't']) { const s = sets[drawn[side]]; if (!s) throw Error('no hit box set for the ' + side + ' agent ' + drawn[side]); hb.raw[side] = s; hb.sides[side] = await poseAll(THREE, CA, side, s.boxes);
+    const hasLadder = !!CA.agentClipNames?.().includes('rifle/ladder');   // (tools/import-cs2-agent-clips.mjs)
+    hb = { version: 3, from: 'CS2: m_hitboxsets "cstrike" of ' + Object.values(drawn).map(vmdlOf).join(' and ') + ' (MDAT), posed on user-assets/agents with cs2_anims.glb hold clips, every item', units: 'hu', made: new Date().toISOString(),
+      agents: drawn, sameIn: same, differIn: differ, pitch: 'cs2-agents.js: ±1.2 rad, a third on each of spine_1..3 about axis through piv (gd-hitboxes.js)', loco: 'cs2-agents.js animator: per class, gait, direction and phase (gd-agent-anim.js; gd-hitboxes.js animPose)', sides: {}, raw: {} };
+    for (const side of ['ct', 't']) { const s = sets[drawn[side]]; if (!s) throw Error('no hit box set for the ' + side + ' agent ' + drawn[side]); hb.raw[side] = s; hb.sides[side] = await poseAll(THREE, CA, side, s.boxes); hb.sides[side].loco = await poseLoco(THREE, CA, side, s.boxes, hb.sides[side].lvl, { ladder: hasLadder });
       console.log(`  hit boxes ${side}: ${Object.keys(hb.sides[side].ids).length} items in ${Object.keys(hb.sides[side].poses).length} distinct holds (standing and crouched)`); }
     report.hitboxes = { boxes: ref.boxes.length, groups: [...new Set(ref.boxes.map(b => b.group))].sort(), sameIn: same.length, differIn: differ };
     console.log(`hit boxes: ${ref.boxes.length} capsules, groups ${report.hitboxes.groups.join(' ')}; identical in ${same.length} of ${Object.keys(sets).length} agents${differ.length ? ' (differ: ' + differ.join(', ') + ')' : ''}`);

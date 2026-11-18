@@ -24,3 +24,10 @@ export function createViewTest(camera) {
     seen(x, y, z) { sp.center.set(x, y + 5.5, z); return fr.intersectsSphere(sp); },
   };
 }
+// (1.9.2 ITEM 14) Which of an agent's three levels of detail to draw (tools/make-cs2-agent-lods.mjs: LOD0 CS2's own mesh,
+// LOD1 half its triangles, LOD2 a fifth to a third (UV seams never move) — the same vertices, textures and skin) by its distance to the camera
+// (game units) [GD]: the full mesh within 12 m, LOD1 to 30 m, LOD2 beyond — at 30 m one pixel of a 1080p view (74° up
+// and down) is ~4 cm, LOD2's largest deviation ~10 cm. On the Low / Very Low presets (lodM: 15 m) each step comes at half
+// the distance (6 m / 15 m). Agents without levels (the fallback models) ignore it.
+export const AGENT_LOD_M = Object.freeze([12, 30]);
+export function agentLodOf(far) { const low = gdPresetNow().lodM > 0, m = far / UNITS_PER_M * (low ? 2 : 1); return m < AGENT_LOD_M[0] ? 0 : m < AGENT_LOD_M[1] ? 1 : 2; }

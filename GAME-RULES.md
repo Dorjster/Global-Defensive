@@ -733,6 +733,30 @@ Bots use a much simpler mover on the host (3.16).
   bots cannot jump back up, and a step round a corner once left one in a pit on Inferno that no route leaves. [GD] (arena-logic.js · tryMove)
 - Bots do not use the ladders. A defusing or planting bot holds still. With practice "bots stand", bots do not move. (arena-logic.js)
 
+### 3.17 Others' bodies in 3D (1.9.2)
+
+Applies with the imported CS2 agents (the built-in soldiers are posed by GD's own IK, unchanged).
+
+- The animation state is the moving player's own: each page advances its third-person cycle from its own mover's real velocity
+  and sends it in every pose (`ga`: the cycle's phase, the velocity, the legs' yaw) with the mover bits (in the air, on a ladder).
+  Everyone draws, and the host hits (4.9), that same state at the same moment, interpolated with the position (phase the short way round). Bots get theirs from their own steps, once a tick. The host caps the velocity at 600 HU/s and the legs' yaw at ±45°. NET_PROTOCOL gd1-4. [GD] (gd-agent-anim.js · stepGait, gaWire, gaCheck, animBetween; multiplayer.js · place; lan/room.mjs · /api/pose; arena-logic.js · botGait)
+- Walk / run / crouch walk: CS2's 8-way locomotion clips of the item's class (rifle, pistol, knife: grenades and the bomb walk with the knife's),
+  the two nearest directions blended, walk ↔ run by speed (130 → 250 HU/s), standing below 26 HU/s. (cs2-agents.js · animator update)
+- No foot sliding: CS2's world clips are authored in place (vnmclip m_rootMotion zero). Each is played at the rate at which its planted foot keeps pace with the ground,
+  from its own measured foot speed: walk 93–114 HU/s, run 180–229, crouch walk 88 (by direction; clip lengths 1.0 / 0.733 / 0.8 s) [CS2 clips, measured: tests/gd-agent-anim.mjs].
+  Before 1.9.2 the clips were assumed authored at 130 / 250 / 85 HU/s. Measured planted-foot slide: walk 6.8 HU/s (was 21.0), run 22.6 HU/s (was 42.7; the rest is CS2's run clip's own uneven feet, which CS2 hides with foot IK). (gd-agent-anim.js · GAIT, cycleRate)
+- Aim yaw layer: standing still, the legs keep their facing while the look turns, up to 45° either way, then they are dragged along.
+  Moving, in the air or on a ladder they turn back under the look (8/s). The chest, arms, gun and head always face the look. [GD: CS2's limit is in its animation graph, not in the install's text files] (gd-agent-anim.js · LEG_MAX; cs2-agents.js · root_motion turn)
+- Aim pitch layer: the chest bends where the player looks, as before (±1.2 rad over spine_1..3).
+- In the air: CS2's jump clip of the class from the take-off (0.4 s), then its in-air pose; crouched in the air, the crouch's legs. A landing bends the knees for 0.25 s. (cs2-agents.js)
+- On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
+  The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)
+- Plant, defuse, reload, shot, throw, knife swing and draw clips are played over the walk as before (b12–b14).
+- Others' shots, muzzle flashes and tracers leave the drawn gun's own muzzle on the agent (the gun as it hangs on CS2's weapon bone that frame; a silencer off: CS2's m_vecMuzzlePos0), not a fixed spot off the eye. (cs2-agents.js · muzzleAt; multiplayer.js)
+- Levels of detail: CS2 ships its agents with one level (model_lod_count 0) [CS2]. GD makes two more [GD] (tools/make-cs2-agent-lods.mjs):
+  LOD1 half the triangles, LOD2 a fifth to a third (UV seams and borders never move). They share the agent's vertices, skin and PBR pictures (base colour, normal, ORM).
+  Used beyond 12 m (LOD1) and 30 m (LOD2); on Low / Very Low at half those distances. Measured on SAS: 16 470 → 8 232 → 6 092 triangles; LOD1 within 2.1 cm of the full mesh, LOD2 within 10 cm (≈ 2 px at 30 m in 1080p). (gd-anim-lod.js · agentLodOf; cs2-agents.js · setLod)
+
 ---
 
 ## 4. Health, armor and damage
@@ -861,8 +885,12 @@ Full rules are in sections 6 and 7.
 
 ### 4.9 Hit boxes
 
-- With the imported CS2 agents: CS2's 19 capsules per agent [CS2], in a fixed idle pose for the held item,
-  standing or crouched, turned by yaw and bent by pitch (±1.2 rad). Walking, reloading and jumping do not move them. Host and client use the same shapes. (gd-hitboxes.js)
+- With the imported CS2 agents: CS2's 19 capsules per agent [CS2] follow the animated pose (1.9.2), on the host and every page alike:
+  the legs, pelvis and spine_0 hang on the leg bones posed from the body's animation state (3.17: walk / run / crouch cycle, direction, in the air, on a ladder, the legs' yaw),
+  blended as the drawn clips are; everything above spine_1 keeps the held item's hold (standing or crouched) and moves with spine_1; then the yaw and the pitch (±1.2 rad) as before.
+  The host poses the target at the moment the shooter saw (lag-comp keeps the state with each pose). Measured against the drawn agent: median 0.02 HU, worst 1.2 HU
+  (before 1.9.2, the still hold: median 20 HU, worst 40 HU). Host and client use the same shapes.
+  The samples come from the import (tools/import-cs2-sleeves.mjs, hit box file version 3); a version 2 file keeps the still hold. (gd-hitboxes.js · animPose; combat-logic.js · traceShot)
 - Without the import, GD's own body [GD]: torso cylinder radius 1.5 u (9.75 HU) from feet to 9.4 u (61.1 HU);
   head sphere radius 0.7 u (≈ 4.55 HU) centred at 10.25 u (66.6 HU), top ≈ 71 HU.
   Torso zones: chest above 6.85 u (44.5 HU), stomach above 4.77 u (31 HU), legs below. Crouched heights × 0.78. (weapons-data.js · rayBody, zoneAt)
@@ -2218,6 +2246,9 @@ Damage at distance (no armor / kevlar):
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule.
+- Hit boxes on a moving body (4.9): the arms of a reload, shot, throw, swing or draw clip, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip and
+  a plant / defuse clip's whole body are drawn but not followed by the capsules; a crouch switches the capsules at once while the drawn body eases down (0.2 s). [GD]
+- The legs' 45° turn limit standing still and the ladder clip's 2.5 cycles a second cap are GD's (3.17). The agents' second and third levels of detail are GD's own (CS2 has one).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
 - The Zeus 30 s recharge is about 75% sure.

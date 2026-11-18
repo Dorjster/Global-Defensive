@@ -32,7 +32,8 @@ import { fitImage, anisotropy, textureSize } from './texture-quality.js';
 import { deathFall, DEATH_FALL_S } from './phys-smooth.js';
 import { gloveLook, gloveMaterial, gloveVersion } from './glove-assets.js';   // (the death fall's curve: package P)
 import { agentRig, startRagdoll, updateRagdoll, stopRagdoll, deathOf, deathCtx, loadCs2Ragdolls, trackVy } from './gd-ragdoll.js';   // (v53 DEATH: the death ragdoll — CS2's own when imported)
-import { useHitboxes } from './gd-hitboxes.js';   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
+import { useHitboxes } from './gd-hitboxes.js';
+import { gaitOf, cycleRate, wrapPhase } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
 import { flinchOf, flinchBuf, flinchTurn, FH, FS3, FS2, FS1, FS0, FP } from './gd-flinch.js';   // (2d: the hit flinch on the living — visual only, the hit boxes keep their pose)
 
 const templates = {}; let loading = null;
@@ -40,7 +41,7 @@ const templates = {}; let loading = null;
 export function loadAgents() {
   return loading ??= userAssets().then(ua => { const json = f => ua.models.agents ? fetch(userAssetURL(ua, f)).then(r => r.ok ? r.json() : null).catch(() => null) : null, holds = json('holds/holds.json'), holdClips = json('holds/holds-clips.json');   // (CS2's hold data, if exported on the host: tools/export-cs2-holds.mjs; none → the palm grip below)
     return Promise.all([...Object.entries(ua.models.agents || {}).map(([side, a]) =>
-    gltfLoader().loadAsync(userAssetURL(ua, a.file)).then(async g => { await fitTextures(g.scene); templates[side] = prepare(g.scene); }, e => console.warn('agent', side, e?.message))),
+    gltfLoader().loadAsync(userAssetURL(ua, a.file)).then(async g => { await fitTextures(g.scene); await attachLods(g).catch(e => console.warn('agent levels', side, e?.message)); templates[side] = prepare(g.scene); }, e => console.warn('agent', side, e?.message))),
     ua.models.agentAnims ? gltfLoader().loadAsync(userAssetURL(ua, ua.models.agentAnims.file)).then(g => { CLIPS = splitClips(g.animations); }, e => console.warn('agent animations', e?.message)) : null,
     ua.models.agents ? loadCs2Ragdolls(json) : null,
     ua.models.agents && ua.models.hitboxes?.file ? json(ua.models.hitboxes.file).then(useHitboxes) : null /* (v53 AGENTS H8: the host's CS2 hit capsules — this page's hit prediction then matches the host's trace, gd-hitboxes.js) */]).then(async () => { if (useHolds(await holds, await holdClips)) loadRealWeapons().then(() => { const ids = Object.keys(HOLDS || {}), next = () => { if (ids.length) { warmHolds([ids.shift()]); setTimeout(next, 0); } }; next(); }, () => {}); return Object.keys(templates); }); });   // (each item's model measured once, now, not at its first equip)
@@ -62,6 +63,7 @@ function splitClips(list) { const m = new Map(); for (const c of list) { const u
   m.set(c.name, { full: c, upper: new THREE.AnimationClip(c.name + '#up', c.duration, up), lower: new THREE.AnimationClip(c.name + '#lo', c.duration, lo) }); } return m; }
 export const hasAgent = side => !!templates[side];
 // The same from files read elsewhere (tests/gd-agent-hold.mjs parses user-assets' agents and clips in node): sides { ct, t } → scenes, clips → the animations file's.
+export const agentClipNames = () => CLIPS ? [...CLIPS.keys()] : [];   // (1.9.2 ITEM 14: which clips are in — tools/import-cs2-sleeves.mjs bakes the ladder's hit boxes only with its clip)
 export function useAgents(sides = {}, clips = null, holds = undefined) { for (const [side, sc] of Object.entries(sides)) templates[side] = prepare(sc); if (clips) CLIPS = splitClips(clips); if (holds !== undefined) useHolds(holds?.holds, holds?.clips); return Object.keys(templates); }   // (holds: { holds: holds.json, clips: holds-clips.json }, null to drop them)
 // Its pictures at the size Settings → Texture quality asks for (stored at 2048), filtered as set.
 // (b12 AGENTS) The ORM picture (tools/upgrade-cs2-agent-textures.mjs: AO / roughness / metal, stored at half the normal's
@@ -73,6 +75,16 @@ async function fitTextures(root) { const ts = new Map(); root.traverse(o => { if
 export const CURL = { axis: 'z', sign: 1, fingers: [.75, .9, .6], thumb: [.3, .4, .35] };   // ~125°: round a grip, not a clenched fist
 const FINGERS = ['index', 'middle', 'ring', 'pinky', 'thumb'].flatMap(f => [0, 1, 2].flatMap(k => ['l', 'r'].map(sd => `finger_${f}_${k}_${sd}`)));
 const POSED0 = ['pelvis', 'spine_0', 'spine_1', 'spine_2', 'spine_3', 'neck_0', 'head_0', 'clavicle_l', 'clavicle_r', 'arm_upper_l', 'arm_upper_r', 'arm_lower_l', 'arm_lower_r', 'hand_l', 'hand_r', 'leg_upper_l', 'leg_upper_r', 'leg_lower_l', 'leg_lower_r', 'ankle_l', 'ankle_r'], TWIST = ['arm_lower_l_twist', 'arm_lower_l_twist1', 'arm_lower_r_twist', 'arm_lower_r_twist1'], POSED = [...POSED0, ...TWIST, ...FINGERS];
+// (1.9.2 ITEM 14) The agent's levels of detail (tools/make-cs2-agent-lods.mjs: mesh.extras.gdLods — index lists over the
+// part's own vertices): each part's geometry gets geometry.userData.lods = [itself, LOD1, LOD2], geometries that share
+// every attribute (no copy) with their own index. A file without them: none (always the full mesh).
+async function attachLods(g) {
+  const J = g.parser?.json, A = g.parser?.associations; if (!J || !A) return; const jobs = [];
+  g.scene.traverse(o => { if (!o.isMesh) return; const a = A.get(o), accs = a && Number.isInteger(a.meshes) ? J.meshes[a.meshes]?.extras?.gdLods?.prims?.[a.primitives ?? 0] : null; if (!Array.isArray(accs) || !accs.length) return;
+    jobs.push(Promise.all(accs.map(i => g.parser.getDependency('accessor', i))).then(list => { const base = o.geometry; if (!base.boundingSphere) base.computeBoundingSphere();
+      base.userData.lods = [base, ...list.map(ix => { const q = new THREE.BufferGeometry(); for (const k in base.attributes) q.setAttribute(k, base.attributes[k]); q.setIndex(ix); q.boundingSphere = base.boundingSphere; q.boundingBox = base.boundingBox; q.userData.shared = true; return q; })]; })); });
+  await Promise.all(jobs);
+}
 // Rest measurements of a template (model space, metres): bone positions, limb lengths, the scale to game units.
 function prepare(scene) {
   scene.updateMatrixWorld(true); const bones = {}; scene.traverse(o => { if (o.isBone && !bones[o.name.toLowerCase()]) bones[o.name.toLowerCase()] = o;   /* (either case: CS2 names them _L / _R) */ if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; o.geometry.userData.shared = true; for (const m of [].concat(o.material)) m.userData.shared = true; } });
@@ -307,7 +319,15 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     else dgMesh.material = glTint ? gloveMaterial(L.fb, 'tptint:' + team, () => { const m = dgOrig.clone(); m.color.set(L.fb.color); m.onBeforeCompile = dgOrig.onBeforeCompile; m.customProgramCacheKey = dgOrig.customProgramCacheKey; m.userData = { shared: true }; return m; }) : dgOrig;
     return shown ? (L.tex.state === 'ready' ? 'glove' : 'fallback') : glTint ? 'tint' : 'agent';
   }
-  return { g, team, update, setWeapon, setWeaponMode, get weaponMode() { return wmNow; }, get gunModel() { return gun; }, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, get clip() { return A?.clip ?? null; }, dispose };   // (clip: b13 plantdefuse tests — the plant / defuse clip others see)   // (ragdoll: its rig — v53 DEATH, the tests)
+  // (1.9.2 ITEM 14) The drawn gun's muzzle (world): the model's own muzzle point (weapon-models MUZZLE: the bore's end in its
+  // frame) through the gun as it hangs on CS2's weapon bone this frame — where others' shots, flashes and tracers leave.
+  // false without a gun (or a knife, the bomb, a grenade).
+  // (1.9.2 ITEM 14) Its level of detail (gd-anim-lod.js agentLodOf: 0 the full mesh, 1, 2): each part drawn with that
+  // level's index list (shared geometry, no copy; the shadow pass draws the same).
+  const lodParts = []; body.traverse(o => { if (o.isMesh && o.geometry.userData.lods) lodParts.push([o, o.geometry.userData.lods]); }); let lodNow = 0;
+  function setLod(level) { level = Math.max(0, Math.min(2, level | 0)); if (level === lodNow) return; lodNow = level; for (const [o, L] of lodParts) o.geometry = L[Math.min(level, L.length - 1)]; }
+  function muzzleAt(out) { if (!gun || !gunId || (kind !== 'rifle' && kind !== 'pistol') || !MUZZLE[gunId] || !gun.visible || (A && !A.turn.visible)) return false; gun.updateWorldMatrix(true, false); out.fromArray(MUZZLE[gunId]).applyMatrix4(gun.matrixWorld); return Number.isFinite(out.x + out.y + out.z); }
+  return { g, team, update, setWeapon, setWeaponMode, muzzleAt, setLod, get lod() { return lodNow; }, get lodLevels() { return lodParts.length ? Math.max(...lodParts.map(p => p[1].length)) : 1; }, get weaponMode() { return wmNow; }, get gunModel() { return gun; }, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, get clip() { return A?.clip ?? null; }, dispose };   // (clip: b13 plantdefuse tests — the plant / defuse clip others see)   // (ragdoll: its rig — v53 DEATH, the tests)
 }
 // The animated agent (CS2's clips; see CLIPS): legs from the walking / running / crouching clips of the gun's class
 // (rifle, pistol, knife), blended by the speed and the direction moved relative to the facing (CS2's eight
@@ -315,7 +335,8 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
 // throw or a knife swing played over it once; a plant or a defuse moves the whole body. The gun rides CS2's weapon
 // bone (wpn). Allocation-free per frame.
 const DIR8 = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'], U = 2.54 / 16.5, KNIFE_ID = /knife|karambit|butterfly|stiletto|^m9$|^(bayonet|skeleton|talon|flip|nomad)$/;   // (the chosen star knives are knives too: their hold, not a rifle's; v53 KNIVES: the five new ones — gd-knives.js)
-const WALK = 130 * U, RUN = 250 * U, CROUCH = 85 * U;   // CS2's speeds (u/s) in game units: the clips' own pace
+// (1.9.2 ITEM 14) The cycle's pace: gd-agent-anim.js (each clip's planted-foot speed measured from CS2's clips; before,
+// the clips were assumed to be authored at 130 / 250 / 85 HU/s and the feet slid up to ~30 % at a run).
 const NADE_IDS = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'incgrenade', 'decoy']);   // game kind ids ('incendiary'); 'incgrenade' = CS2's own name
 const ikT = new THREE.Vector3(), ikA = new THREE.Vector3(), ikB = new THREE.Vector3(), ikD = new THREE.Vector3(), ikQ = new THREE.Quaternion(), ikM = new THREE.Matrix3(), ikLen = [0, 0];   // (the left hand's IK: shared scratch, frame code)
 const fq = new THREE.Quaternion(), fv = new THREE.Vector3(), aq = new THREE.Quaternion(), aq2 = new THREE.Quaternion(), gm = new THREE.Matrix4(), gp = new THREE.Vector3(), IDQ = new THREE.Quaternion(), ZERO3 = [0, 0, 0];
@@ -450,9 +471,15 @@ export function deploySOf(id) { const w = weaponById(id === 'knife-t' ? 'knife' 
 function animator(body, T) {
   const mixer = new THREE.AnimationMixer(body), acts = new Map();
   const get = (name, part) => { const c = CLIPS.get(name); if (!c) return null; const k = name + '|' + part; let a = acts.get(k); if (!a) { a = mixer.clipAction(c[part]); a.enabled = true; a.setEffectiveWeight(0); a.play(); acts.set(k, a); } return a; };
-  const loco = {}; for (const cls of ['rifle', 'pistol', 'knife']) { loco[cls] = { idle: get(cls + '/idle', 'lower'), idleC: get(cls + '/idle_crouch', 'lower'), walk: DIR8.map(d => get(`${cls}/walk_${d}`, 'lower')), run: DIR8.map(d => get(`${cls}/run_${d}`, 'lower')), crouch: DIR8.map(d => get(`${cls}/crouch_${d}`, 'lower')) };
-    for (const a of [loco[cls].idle, loco[cls].idleC, ...loco[cls].walk, ...loco[cls].run, ...loco[cls].crouch]) if (a) a.timeScale = 0; }   // (time set here, in step with the feet)
-  const all = Object.values(loco).flatMap(L => [L.idle, L.idleC, ...L.walk, ...L.run, ...L.crouch]).filter(Boolean);
+  const loco = {}; for (const cls of ['rifle', 'pistol', 'knife']) { loco[cls] = { idle: get(cls + '/idle', 'lower'), idleC: get(cls + '/idle_crouch', 'lower'), walk: DIR8.map(d => get(`${cls}/walk_${d}`, 'lower')), run: DIR8.map(d => get(`${cls}/run_${d}`, 'lower')), crouch: DIR8.map(d => get(`${cls}/crouch_${d}`, 'lower')), jump: get(cls + '/jump', 'lower'), air: get(cls + '/air', 'lower'), ladder: get(cls + '/ladder', 'lower') };
+    for (const a of [loco[cls].idle, loco[cls].idleC, ...loco[cls].walk, ...loco[cls].run, ...loco[cls].crouch, loco[cls].jump, loco[cls].air, loco[cls].ladder]) if (a) a.timeScale = 0; }   // (time set here, in step with the feet)
+  const all = Object.values(loco).flatMap(L => [L.idle, L.idleC, ...L.walk, ...L.run, ...L.crouch, L.jump, L.air, L.ladder]).filter(Boolean);
+  // (1.9.2 ITEM 14) The legs' own yaw (CS2's aim yaw layer): root_motion (the skeleton's root, at the feet, level) turned
+  // by it about the body's up, and the chest turned back by it at spine_1 (below) — so the upper body, the gun and the
+  // look stay where the player aims while the feet stay planted. In the air (CS2's jump then in-air clips, the class's
+  // own) and a landing's knee dip; on a ladder the class's ladder clip at the climb's own cycle.
+  const rootB = body.getObjectByName('root_motion'), rootQ0 = rootB ? rootB.quaternion.clone() : null, lyQ = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0), GW = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
+  let airW = 0, ladW = 0, jumpT = 9, landT = 9, wasAir = false, legY = 0;
   let phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
   const wpn = body.getObjectByName('wpn'), carry = new THREE.Group(), turn = new THREE.Group(); carry.name = 'wpn-carry'; turn.name = 'wpn-turn'; carry.add(turn); if (wpn) {   /* (named: tests read the gun's own frame, under turn) */ wpn.add(carry); carry.scale.setScalar(1 / T.k); carry.quaternion.copy(WPN_CARRY); }   // the gun in game units, its muzzle along the bone's x (WPN_CARRY), its grip in the palm (setGun)
   // The chest on the hips as the gun's hold has it (CS2 points the gun where the player looks). The legs come from the
@@ -526,14 +553,16 @@ function animator(body, T) {
   function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0; oneD = a.getClip().duration; drawA = null; oneName = name;
     if (oneFull) oneFull.setEffectiveWeight(0); oneFull = full ? get(name, 'lower') : null; if (oneFull) { oneFull.reset(); oneFull.setLoop(THREE.LoopOnce, 1); oneFull.clampWhenFinished = true; oneFull.timeScale = 1; } }
   function update(dt, s, g, fl = null) {   // (fl: the hit flinch, gd-flinch.js — null without one)
-    // Moving which way, relative to where the agent faces (−z in g)?
-    const sp = s.speed || 0; g.getWorldQuaternion(fq); fv.set(0, 0, -1).applyQuaternion(fq);
-    const fwd = (s.vx || 0) * fv.x + (s.vz || 0) * fv.z, right = -(s.vx || 0) * fv.z + (s.vz || 0) * fv.x, dirA = Math.atan2(right, fwd);
-    let k = (dirA / (Math.PI / 4) + 8) % 8, i0 = Math.floor(k) % 8, i1 = (i0 + 1) % 8, f = k - Math.floor(k); if (!(sp > .5)) { i0 = 0; i1 = 1; f = 0; }
-    cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = Math.min(1, sp / 4), run = Math.min(1, Math.max(0, (sp - WALK) / (RUN - WALK)));
-    // In step: the walk at its pace, the run at its own, a crouch walk at its; the phase is shared, so blends don't slide.
-    const L = loco[cls] || loco.rifle, dw = L.walk[0]?.getClip().duration || 1, dr = L.run[0]?.getClip().duration || 1, dc = L.crouch[0]?.getClip().duration || 1;
-    const rate = cr > .5 ? sp / (CROUCH * dc) : (1 - run) * sp / (WALK * dw) + run * sp / (RUN * dr); phase = (phase + dt * rate) % 1;
+    // (1.9.2 ITEM 14) The animation state: the body's own (s.an, gd-agent-anim.js animOf: the phase, velocity and legs' yaw
+    // its player sent, at the same moment as its position) — else from what the page sees (its speed and way moved).
+    const an = s.an && s.an.on ? s.an : null, vx = an ? an.vx : (s.vx || 0), vz = an ? an.vz : (s.vz || 0); legY = an && !s.dead ? an.ly : 0;
+    // Moving which way, relative to where the legs face (−z in g, turned by the legs' yaw)?
+    g.getWorldQuaternion(fq); fv.set(0, 0, -1).applyQuaternion(fq); gaitOf(vx, vz, Math.atan2(-fv.x, -fv.z) + legY, GW); const sp = an ? GW.sp : (s.speed || 0), i0 = GW.i0, i1 = GW.i1, f = GW.f;
+    cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = an ? GW.moving : Math.min(1, sp / 4), run = GW.run; if (!an) GW.sp = sp;
+    // In step: the planted foot keeps pace with the ground (gd-agent-anim cycleRate: each clip's own measured pace); the phase is shared, so blends don't slide.
+    const L = loco[cls] || loco.rifle; phase = an ? an.gp : wrapPhase(phase + dt * cycleRate(GW, cr > .5));
+    const inAir = !!an?.air && !s.dead, onLad = !!an?.lad && !s.dead && !!L.ladder; if (inAir && !wasAir) jumpT = 0; else if (!inAir && wasAir) landT = 0; wasAir = inAir; jumpT += dt; landT += dt;
+    airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10);
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
     const act = s.act || null; if (act !== lastAct) { const prevAct = lastAct; lastAct = act; if (prevAct === 'throw' && drawPend) startDraw();
       if ((prevAct === 'defuse' || prevAct === 'plant') && one && oneName && /^(defuse|c4)\//.test(oneName)) oneT = Math.max(oneT, oneD - .15);   // (b13 plantdefuse review: a plant / defuse that ends or is broken off lets go of its clip in 0.15 s — it played on, up to 2 s)
@@ -548,9 +577,15 @@ function animator(body, T) {
     for (const a of all) a.setEffectiveWeight(0);
     const lw = 1 - fw, set = (list, w) => { if (w <= 0) return; const a0 = list[i0], a1 = list[i1]; if (a0) { a0.setEffectiveWeight(w * (1 - f)); a0.time = phase * a0.getClip().duration; } if (a1) { a1.setEffectiveWeight(w * f); a1.time = phase * a1.getClip().duration; } };
     // Standing still: the hold's own legs (CS2's per-gun idle is the whole body), else the class idle.
-    const still = lw * (1 - moving), lo = holdLo || L.idle, loC = holdLoC && holdLoC !== holdLo ? holdLoC : L.idleC; if (holdLo) holdLo.setEffectiveWeight(0); if (holdLoC) holdLoC.setEffectiveWeight(0);
+    // (1.9.2 ITEM 14) In the air standing: CS2's jump clip from the take-off, then its in-air pose (crouched in the air: the
+    // crouch's legs, as the hit boxes); a landing bends the knees for 0.25 s; on a ladder its climb clip at the climb's cycle.
+    const aOK = !!L.air, aw = aOK ? airW * (1 - cr) : 0, lad = L.ladder ? ladW : 0, dip = !inAir && landT < .25 && L.idleC ? .45 * (1 - landT / .25) * (1 - cr) * (1 - lad) : 0, gnd = lw * (1 - aw) * (1 - lad) * (1 - dip);
+    const still = gnd * (1 - moving), lo = holdLo || L.idle, loC = holdLoC && holdLoC !== holdLo ? holdLoC : L.idleC; if (holdLo) holdLo.setEffectiveWeight(0); if (holdLoC) holdLoC.setEffectiveWeight(0);
     if (lo) lo.setEffectiveWeight(still * (1 - cr)); if (loC) loC.setEffectiveWeight(loC === lo ? still : still * cr);
-    set(L.walk, lw * moving * (1 - cr) * (1 - run)); set(L.run, lw * moving * (1 - cr) * run); set(L.crouch, lw * moving * cr);
+    set(L.walk, gnd * moving * (1 - cr) * (1 - run)); set(L.run, gnd * moving * (1 - cr) * run); set(L.crouch, gnd * moving * cr);
+    if (aw > 0) { const J = L.jump, jd = J ? J.getClip().duration : 0, w = lw * aw * (1 - lad); if (J && jumpT < jd) { J.setEffectiveWeight(w); J.time = jumpT; } else { L.air.setEffectiveWeight(w); L.air.time = 0; } }
+    if (dip > 0) L.idleC.setEffectiveWeight(L.idleC.getEffectiveWeight() + lw * dip);
+    if (lad > 0) { L.ladder.setEffectiveWeight(lw * lad); L.ladder.time = phase * L.ladder.getClip().duration; }
     // Upper body: the gun's hold (crouched: its crouched hold), under whatever plays once.
     if (hold) hold.setEffectiveWeight((1 - ow) * (holdC === hold ? 1 : 1 - cr)); if (holdC && holdC !== hold) holdC.setEffectiveWeight((1 - ow) * cr);
     // (three.js writes a bone only when its blended value changes: a one-frame hold leaves spine_1 as last set — with last
@@ -558,6 +593,8 @@ function animator(body, T) {
     if (s1Kept) { spine.quaternion.copy(s1clip); for (let i = 0; i < upKept.length; i++) upKept[i][0].quaternion.copy(upKept[i][1]); if (pivot) { pivot.position.copy(pvClipP); pivot.quaternion.copy(pvClipQ); pivot.scale.copy(pvClipS); } }   // (the gun's pivot too: set from the hand below)
     mixer.update(s.dead ? 0 : dt); if (spine) { s1clip.copy(spine.quaternion); s1Kept = true; for (let i = 0; i < upKept.length; i++) upKept[i][1].copy(upKept[i][0].quaternion); if (pivot) { pvClipP.copy(pivot.position); pvClipQ.copy(pivot.quaternion); pvClipS.copy(pivot.scale); } }
     if (baseOn && pelvis && spine0 && spine && !s.dead && fw < .5) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion).invert(); aq2.copy(cr > .5 ? holdBaseC : holdBase); spine.quaternion.premultiply(aq.multiply(aq2)); }   // (the chest as the hold has it on its hips; not while a plant / defuse moves the whole body)
+    if (rootB) { rootB.quaternion.copy(rootQ0); if (legY) { lyQ.setFromAxisAngle(UPV, legY); rootB.quaternion.premultiply(lyQ);   // (1.9.2 ITEM 14: the legs' yaw at the root — about the feet, the body's up)
+      if (spine && pelvis && spine0) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion); aq2.copy(aq).invert(); lyQ.setFromAxisAngle(UPV, -legY); spine.quaternion.premultiply(aq2.multiply(lyQ).multiply(aq)); } } }   // (and the chest turned back by it: spine_1 ← (hips·spine_0)⁻¹ · turn(−yaw) · (hips·spine_0) · spine_1 — the chest, arms, gun and head where the player aims)
     // Aim pitch (CS2 layers its aim poses over the hold): the chest bends up / down where the player looks, a third at each
     // of spine_1, _2, _3 about the agent's right — the arms, hands and gun (it rides the right hand, next) go with it, so the
     // hold itself never changes. (Their clip values are put back before the next mixer pass: upKept.)

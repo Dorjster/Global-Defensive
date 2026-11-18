@@ -1,0 +1,103 @@
+// Global Defensive 1.9.2 ITEM 14 — the third-person animation state every body is drawn and hit with.
+//
+// One rule, no three.js (the host loads it too): the walking / running / crouching cycle's phase, the direction moved
+// relative to the legs, the walk ↔ run blend, the legs' own yaw (CS2's aim yaw layer: standing still the feet stay
+// planted while the upper body turns with the look), in the air, on a ladder. The moving player's own page advances the
+// phase from its own real velocity (the mover's, never a guess from snapshots) and sends it in its pose with that
+// velocity and the legs' yaw (multiplayer.js `ga`); the host keeps them in its pose history (lag-comp.js) and bots get
+// theirs from their own steps (arena-logic.js). Everybody then draws (cs2-agents.js) and hits (gd-hitboxes.js rayHit,
+// combat-logic.js traceShot) the same pose at the same moment — CS2's server poses the hit boxes from the animated body.
+//
+// No foot sliding: CS2's world locomotion clips are authored in place (vnmclip m_rootMotion: zero, m_flAverageLinearVelocity
+// 0), their feet moving under the body at their own pace; the game plays them at the rate that makes the planted foot
+// keep pace with the ground. Measured from CS2's own clips (cs2_anims.glb, the agents' skeleton at true size: the median
+// speed of the lowest 5 % of each foot's path over 480 samples a cycle; tests/gd-agent-anim.mjs re-measures it when the
+// clips are on this computer): a walk's planted foot moves 93–114 HU/s, a run's 180–229, a crouch walk's 88 — not CS2's
+// 130 / 250 / 85 movement speeds that GD played them at before 1.9.2 (a run's feet slid ~30 %). [CS2 clips, measured]
+export const HU = 2.54 / 16.5;                            // game units per Hammer unit
+export const DIR8 = Object.freeze(['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']);
+// Each gait's clip length (s: CS2 vnmclip m_flDuration, the same for rifle, pistol and knife) and its planted foot's
+// speed per direction (HU/s, DIR8 order).
+export const GAIT = Object.freeze({
+  walk: Object.freeze({ dur: 1.0, hu: Object.freeze([108.5, 106.1, 102.0, 93.3, 114.1, 111.7, 100.3, 95.5]) }),
+  run: Object.freeze({ dur: 0.7333, hu: Object.freeze([196.8, 187.2, 187.1, 229.0, 193.9, 225.0, 179.7, 219.5]) }),
+  crouch: Object.freeze({ dur: 0.8, hu: Object.freeze([88.3, 87.8, 87.8, 88.1, 87.9, 87.8, 88.5, 88.0]) }),
+});
+// Blend anchors (game units/s): the walk clip at CS2's walk speed, the run clip from the run speed up (CS2 sv_walkspeed
+// 130 [WEB] / the knife's 250); the body counts as moving in full from 4 u/s (26 HU/s), standing below (as before 1.9.2).
+export const WALK = 130 * HU, RUN = 250 * HU, MOVING = 4;
+// The legs' yaw (aim yaw layer) [GD]: standing still the feet keep their facing while the look turns, up to LEG_MAX
+// (rad) either way, then they are dragged along; moving, on a ladder or in the air they turn back under the look at
+// LEG_BACK /s. CS2's own limit is in its animation graph, not in the install's text files; 45° is GD's.
+export const LEG_MAX = Math.PI / 4, LEG_BACK = 8;
+// A ladder's climb cycle: CS2's ladder clip (<class>/ladder: ladder_facing_fast_<class>, 1.6 s, in place) moves each foot
+// 24 HU up and down once a cycle [CS2 clip, measured]: one cycle per 24 HU climbed — but at most LADDER_RATE cycles a
+// second [GD]: GD climbs at 200 HU/s (8 cycles a second would be a blur of limbs).
+export const LADDER_CYCLE = 24 * HU, LADDER_RATE = 2.5;
+const MV_GROUND = 8, MV_LADDER = 32;                      // (gd-step-state.js MV.ground / MV.ladder: not imported — no cycle)
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+export const wrapPhase = p => { p %= 1; return p < 0 ? p + 1 : p; };
+// The way a body moves relative to where its legs face, as two of the eight directions and the blend between them, and
+// how much it walks, runs, moves. vx / vz: world velocity (units/s); yaw: the legs' facing (the look's yaw + the legs'
+// offset: forward is (−sin yaw, −cos yaw), cs2-agents' −z). → out { sp, i0, i1, f, moving, run }.
+export function gaitOf(vx, vz, yaw, out) {
+  vx = +vx || 0; vz = +vz || 0; const sp = Math.hypot(vx, vz), c = Math.cos(+yaw || 0), s = Math.sin(+yaw || 0);
+  const fwd = -vx * s - vz * c, right = vx * c - vz * s, dirA = Math.atan2(right, fwd);
+  let k = (dirA / (Math.PI / 4) + 8) % 8, i0 = Math.floor(k) % 8, i1 = (i0 + 1) % 8, f = k - Math.floor(k); if (!(sp > .5)) { i0 = 0; i1 = 1; f = 0; }
+  out.sp = sp; out.i0 = i0; out.i1 = i1; out.f = f; out.moving = Math.min(1, sp / MOVING); out.run = Math.min(1, Math.max(0, (sp - WALK) / (RUN - WALK)));
+  return out;
+}
+// Units a gait's clip covers in one cycle in the blended direction.
+const cycleLen = (g, o) => (GAIT[g].hu[o.i0] * (1 - o.f) + GAIT[g].hu[o.i1] * o.f) * HU * GAIT[g].dur;
+// Cycles a second for that gait blend (crouched: the crouch walk) — the rate at which the planted foot keeps pace.
+export function cycleRate(o, crouched) {
+  if (!(o.sp > 0)) return 0;
+  return crouched ? o.sp / cycleLen('crouch', o) : (1 - o.run) * o.sp / cycleLen('walk', o) + o.run * o.sp / cycleLen('run', o);
+}
+// The moving player's own state, advanced each frame from its real movement (lab.js → multiplayer.js `ga`).
+// st { gp: phase 0..1, ly: legs' yaw offset (rad), yaw: the look's yaw last step }. vy: vertical speed (ladder),
+// mv: the mover's state bits (gd-step-state.js; undefined: on the ground).
+const GO = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
+export function createGait() { return { gp: 0, ly: 0, yaw: NaN, vx: 0, vz: 0 }; }
+export function stepGait(st, dt, vx, vz, vy, yaw, crouched, mv) {
+  st.vx = +vx || 0; st.vz = +vz || 0; if (!(dt > 0)) return st; dt = Math.min(dt, .25); yaw = +yaw || 0;
+  const onLadder = Number.isInteger(mv) && (mv & MV_LADDER) !== 0, inAir = Number.isInteger(mv) && !onLadder && (mv & MV_GROUND) === 0;
+  // the legs' yaw: kept planted while standing (the look turns away from them), else back under the look
+  if (Number.isFinite(st.yaw)) st.ly = wrap(st.ly - wrap(yaw - st.yaw)); st.yaw = yaw;
+  gaitOf(vx, vz, yaw + st.ly, GO);
+  if (onLadder || inAir || GO.moving > .5) st.ly *= Math.exp(-dt * LEG_BACK);
+  st.ly = Math.max(-LEG_MAX, Math.min(LEG_MAX, st.ly)); if (Math.abs(st.ly) < 1e-4) st.ly = 0;
+  // the cycle: on a ladder by the climb, in the air held, else at the planted foot's pace
+  if (onLadder) st.gp = wrapPhase(st.gp + dt * Math.min(LADDER_RATE, Math.abs(+vy || 0) / LADDER_CYCLE));
+  else if (!inAir) st.gp = wrapPhase(st.gp + dt * cycleRate(GO, !!crouched));
+  return st;
+}
+// The pose's wire form: [phase, vx, vz, legs' yaw] rounded (multiplayer.js) — and the host's check of one (lan/room.mjs):
+// numbers in range or null.
+export const gaWire = st => [Math.round(wrapPhase(+st.gp || 0) * 1000) / 1000 % 1, Math.round((+st.vx || 0) * 100) / 100, Math.round((+st.vz || 0) * 100) / 100, Math.round((+st.ly || 0) * 1000) / 1000];
+export const GA_VMAX = 600 * HU;                          // (faster than anyone moves — the host's 500 HU/s gate — clamped)
+export function gaCheck(v) {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every(Number.isFinite)) return null;
+  const sp = Math.hypot(v[1], v[2]), k = sp > GA_VMAX ? GA_VMAX / sp : 1;
+  return [wrapPhase(v[0]), Math.round(v[1] * k * 100) / 100, Math.round(v[2] * k * 100) / 100, Math.max(-LEG_MAX, Math.min(LEG_MAX, v[3]))];
+}
+// Between two poses (k 0..1): the phase the short way round the cycle, forward (a cycle never runs backwards).
+export function lerpPhase(a, b, k) { const d = wrapPhase(b - a); return wrapPhase(a + (d > .5 ? d - 1 : d) * k); }
+// The body's animation state for the hit test / the drawn agent: from a pose's `ga` and mover bits. → out
+// { gp, vx, vz, ly, air, lad, on } (on: false — no state sent: the still pose, as before 1.9.2).
+export function animOf(ga, mv, out) {
+  out.on = Array.isArray(ga) && ga.length === 4; if (!out.on) { out.gp = 0; out.vx = 0; out.vz = 0; out.ly = 0; out.air = false; out.lad = false; return out; }
+  out.gp = +ga[0] || 0; out.vx = +ga[1] || 0; out.vz = +ga[2] || 0; out.ly = +ga[3] || 0;
+  out.lad = Number.isInteger(mv) && (mv & MV_LADDER) !== 0; out.air = Number.isInteger(mv) && !out.lad && (mv & MV_GROUND) === 0; return out;
+}
+// The class of locomotion clips an item walks with (cs2-agents.js makeAgent / animator setGun): a pistol the pistol's,
+// a knife, grenade or the bomb the knife's, anything else the rifle's.
+const KNIFE_ID = /knife|karambit|butterfly|stiletto|^m9$|^(bayonet|skeleton|talon|flip|nomad)$/, ITEMS = new Set(['he', 'flash', 'smoke', 'molotov', 'c4', 'incendiary', 'incgrenade', 'decoy']);
+export const locoClassOf = (id, isPistol) => !id ? 'knife' : KNIFE_ID.test(id) || ITEMS.has(id) ? 'knife' : isPistol ? 'pistol' : 'rifle';
+// Between two poses' `ga` (k 0..1) with the mover bits of the pose nearer (k < .5: the first — as lag-comp.js's crouch):
+// the state a body is drawn and hit with at that moment. → out (as animOf).
+export function animBetween(a, b, k, mva, mvb, out) {
+  const okA = Array.isArray(a) && a.length === 4, okB = Array.isArray(b) && b.length === 4;
+  if (!okA || !okB) return animOf(okB && k >= .5 || !okA ? b : a, k < .5 ? mva : mvb, out);
+  animOf(a, k < .5 ? mva : mvb, out); out.gp = lerpPhase(+a[0] || 0, +b[0] || 0, k); out.vx = a[1] + (b[1] - a[1]) * k; out.vz = a[2] + (b[2] - a[2]) * k; out.ly = a[3] + (b[3] - a[3]) * k; return out;
+}
