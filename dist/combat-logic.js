@@ -11,7 +11,7 @@
 // v53 RESERVE: the reserve follows the host's model (weapons-data reserveModeOf(game): Bullets, a pool of rounds; or
 // Magazines, a reload takes one whole magazine and drops the old one's rounds) — full ammo and every reload here.
 import { skinKeyOf, skinOwner, touchSkin } from './skins.js';
-import { REVOLVER } from './weapons-data.js';   // (v53 GUNS8: the R8's hammer, r8Cycle)
+import { REVOLVER, punchBound } from './weapons-data.js';   // (v53 GUNS8: the R8's hammer, r8Cycle)
 import { seatAmmo, reserveModeOf, cleanReserveMode, magInMinMs, weaponById, MAX_HP, RESPAWN_MS, hitDamage, damageFor, HIT_GROUPS, isFirearm, fullAmmo, defaultPistol, KNIFE, EYE, HEAD_KILL_HP, CROUCH_H, NADE_ORDER, BODY_R, accOf, shotBase, shotOffsets, offsetDir, rayBody, pelletDamage, HU, JUMP_IMPULSE, FLINCH } from './weapons-data.js';
 import { defuseDamage, defuseKill, defuseHurt, defuseAssist, pairDamage, ctlBy } from './arena-defuse.js';
 import { ARENA_MAPS, mapBoxes, segmentClear, bulletPath, BulletPath } from './arena-maps.js';
@@ -376,8 +376,9 @@ const SIDE = new WeakMap(), sideOf = c => { let s = SIDE.get(c); if (!s) SIDE.se
 // looked' whenever the hit beat the pose that showed the turn); between two poses it is judged against either one's
 // facing (a flick between them faces anywhere along the turn). Approximations, ours.
 export const SHOT_TOL = { eye: 4, look: 1.2, pad: .35, run: .06, lead: 200 };
-// The biggest aim punch a gun's spray reaches (°), plus the flinch's.
-const PUNCH = new Map(), punchMax = w => { let m = PUNCH.get(w.id); if (!m) { m = { p: 0, y: 0 }; for (const [p, y] of w.pattern || []) { m.p = Math.max(m.p, p); m.y = Math.max(m.y, Math.abs(y)); } PUNCH.set(w.id, m); } return m; };
+// The biggest aim punch a gun's spray reaches (°: weapons-data punchBound — CS2's recoil at 0.75 of the cycle, both
+// modes, × 1.2), plus the flinch's.
+const punchMax = w => punchBound(w);
 // The least inaccuracy the host is sure of: the gun's lower floor (standing or crouched: the pose's crouch may lag), and —
 // only when its poses show it clearly — running (over 85 % of the gun's speed) or a fast rise / fall (over 300 HU/s,
 // faster than stairs), each counted at 30 % (poses are coarse). The speed is lag-comp vel(): the slower of the windows
@@ -404,7 +405,7 @@ export function traceShot(game, wpn, a, n, from, to, who = null) {
   if (from && Math.hypot(eye[0] - from.x, eye[1] - (from.y ?? EYE), eye[2] - from.z) > SHOT_TOL.eye + lead * SHOT_TOL.run) throw Error('Not where you stood');
   if (from && Number.isFinite(from.yaw) && !(from.lead > 0)) { let dv = Math.abs(wrapA(look[1] - from.yaw)); if (Number.isFinite(from.ya)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.ya))); if (Number.isFinite(from.yb)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.yb)));
     if (dv > SHOT_TOL.look) throw Error('Not where you looked'); }
-  const pm = punchMax(wpn), fl = 2 * FLINCH.max + 1; if (pu[0] < -fl || pu[0] > pm.p + fl + 1 || Math.abs(pu[1]) > pm.y + fl + 1) throw Error('Recoil out of bounds');
+  const pm = punchMax(wpn), fl = 2 * FLINCH.max + 1; if (pu[0] < pm.lo - fl || pu[0] > pm.p + fl + 1 || Math.abs(pu[1]) > pm.y + fl + 1) throw Error('Recoil out of bounds');
   const ia = Math.min(1, Math.max(minInaccuracy(wpn, acc, from, sc), Number.isFinite(+a.ia) ? +a.ia : 0)), reach = wpn.reach ?? wpn.range, boxes = to ? boxesOf(game) : [];
   if (!to) return { hits: [{ zone: HIT_GROUPS[a.zone] ? a.zone : 'chest', f: 1 }], dist: 0, factor: 1 };   // (no pose for the target: nothing to trace against)
   const fx = to.x, fy = poseFeet(to), fz = to.z, cr = !!to.crouched, hits = [], dir = [0, 0, 0], tyaw = Number.isFinite(to.yaw) ? to.yaw : 0, hbOn = hitboxesOn(), B = bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB), tside = B.side, theld = B.held, tpitch = B.pitch; let dist = Infinity, factor = 1;

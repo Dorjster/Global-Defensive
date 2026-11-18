@@ -43,6 +43,8 @@ check('one round per shot: 28 / 90', await p.evaluate(() => __infra.lab.pistol.a
 // Spray: 10 bullets climb (pattern), the crosshair follows the next bullet; then recovers.
 const spray = await p.evaluate(async () => { const P = __infra.lab.pistol, out = []; P.button(0, true); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 100)); out.push(P.lastShot?.dir.y); } P.button(0, false); const climbed = out.at(-1) - out[0]; await new Promise(r => setTimeout(r, 1500)); return { climbed, recovered: Math.abs(P.punch.pitch) < .002, ammo: P.ammo }; });
 check('spray climbs, then recovers when you stop', spray.climbed > .03 && spray.recovered, JSON.stringify(spray));
+// ITEM 11: CS2's AK-47 spray (weapons-data sprayPattern from weapons.vdata's recoil fields): about 10° up by the 11th–12th bullet (sin 10° ≈ 0.17).
+check('the AK climbs as CS2\'s seeded spray does (≈ 10° by bullet 12)', spray.climbed > .12 && spray.climbed < .24, JSON.stringify(spray));
 // Host ammo agrees once it has seen our shots.
 await p.waitForTimeout(800);
 const host = await p.evaluate(() => { const C = __infra.lab.world.operations.game.combat, k = 'tester'; return { host: C.ammo?.[k]?.ak, mine: [__infra.lab.pistol.ammo, __infra.lab.pistol.reserve] }; });

@@ -856,7 +856,7 @@ Full rules are in sections 6 and 7.
 
 - Each hit kicks your view and bullets up by min(4°, damage × 0.06° × (0.15 if you have any kevlar)). [GD approximation] (weapons-data.js · FLINCH, flinchPunch)
 - "Armored" means any kevlar at all, not the part hit. Total flinch is capped at 2 × punch + 1°. The camera shows 45% of it. (weapons.js · flinch)
-- It decays like spray punch (exponential 8/s + linear 18°/s). A burn tick never gives aim punch. (weapons-data.js · RECOIL_DECAY; lab.js · onHurt)
+- It decays exponentially 8/s + linearly 18°/s, always (the spray punch's decay constants, 5.6; it has no velocity). A burn tick never gives aim punch. (weapons-data.js · RECOIL_DECAY; lab.js · onHurt)
 - It runs on the victim's computer only. The third-person flinch is cosmetic. (gd-flinch.js)
 
 ### 4.9 Hit boxes
@@ -879,7 +879,9 @@ Full rules are in sections 6 and 7.
   A shot that misses on the host is refused ("Missed"). (combat-logic.js · traceShot)
 - Tolerances [GD]: eye within 4 u of the pose (+0.06 u/ms of lead, up to 200 ms); look yaw within 1.2 rad of the pose
   (judged once a later pose arrives); body padded 0.35 u for near misses. (combat-logic.js · SHOT_TOL)
-- Aim punch must be within the gun's max spray + 2 × 4° flinch + 2° ("Recoil out of bounds"). (combat-logic.js · punchMax)
+- Aim punch must be within the gun's bound + 2 × 4° flinch + 2° ("Recoil out of bounds"). The bound [GD]: the highest and lowest pitch
+  and widest yaw the punch reaches (read every 1/128 s) firing CS2's recoil at 0.75 × the cycle (both modes, a magazine or 66 rounds,
+  whichever is longer), × 1.2. (weapons-data.js · punchBound; combat-logic.js · punchMax)
 - Inaccuracy is never accepted below min(stand, crouch) × 0.999,
   plus 30% of the move term when poses show over 85% of max speed, plus 30% of the jump term when vertical speed is over 300 HU/s. (combat-logic.js · minInaccuracy)
 - Lag compensation: poses are kept 1000 ms; a hit is judged where the shooter saw the target, at most 400 ms behind the newest pose.
@@ -916,7 +918,8 @@ Full rules are in sections 6 and 7.
 Per-gun numbers below are the merged values the game uses.
 weapons-data.js holds a CS2 table [CS2 weapons.vdata] that overwrites the older rows for:
 price, kill award, damage, armor ratio, range modifier, cycle, reach, head multiplier, penetration, deploy, reload, flinch, accuracy, recoil and zoom.
-Not overwritten (GD literals): run speed, scoped speed, spray pattern, legacy range, pellets, fire mode and side. (weapons-data.js · withCS2)
+Not overwritten (GD literals): run speed, scoped speed, legacy range, pellets, fire mode and side. (weapons-data.js · withCS2)
+The spray pattern is made from the CS2 recoil fields (5.6). (weapons-data.js · sprayPattern)
 
 ### 5.1 Roster, sides and slots
 
@@ -1164,21 +1167,35 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 
 ### 5.6 Recoil and spray
 
-- Spray = a fixed per-gun pattern of [pitch°, yaw°] offsets; the first bullet is exactly [0, 0].
-  The patterns are GD's own hand-made shapes [GD], not CS2's seeded patterns.
-  Automatic non-shotgun patterns are scaled × 1.3 in pitch and × 1.9 in yaw to CS2's spray size. (weapons-data.js · pattern, SPRAY_SCALE)
-- Semi-automatic, pump and bolt guns kick k° per quick follow-up (× (1 − 0.03 × shot)), with a small alternating sideways drift.
-  k: Glock-18 0.55, USP-S 0.7, Desert Eagle 2.6, R8 2.6, AWP 4, SSG 08 3.2, Nova / MAG-7 / Sawed-Off 3. (weapons-data.js · kick)
-- Spray size (max pitch° / max |yaw|°): AK-47 9.75/4.94, M4A4 7.93/4.18, M4A1-S 5.85/2.66, Galil AR 7.41/4.18, FAMAS 6.37/2.85,
-  SG 553 8.84/4.37, AUG 7.8/3.99, MAC-10 4.81/6.46, MP9 6.24/3.8, MP7 5.2/2.85, MP5-SD 4.55/2.47, PP-Bizon 5.46/3.04,
-  UMP-45 6.76/2.66, P90 5.07/3.04, M249 8.32/2.47, Negev 7.02/2.28 (settles to a 5.85° beam from bullet 16),
-  SCAR-20 / G3SG1 6.76/1.14 (mirror images), XM1014 4.8/0.4. (weapons-data.js · pattern)
-- Each shot moves the aim punch one pattern step and the spray index by 1 (capped at pattern length + 2; past the end the last step repeats). (weapons-data.js · recoilShot)
-- Bullets land at the full aim punch; the camera follows only 45% of it, so a spray climbs above the crosshair. [CS:GO view_recoil_tracking 0.45] (weapons-data.js · RECOIL.view)
-- Visual view punch (camera only, never bullets): 0.055 × recoil magnitude, capped at 4° [GD], decays at 18/s. (weapons-data.js · viewKick)
-- Recovery: after cycle × 1.1 with no shot (bolt and pump guns: 60 ms), the aim punch decays straight to the crosshair
-  at exponential 8/s + linear 18°/s [CS:GO-era defaults], and the spray index winds down at the Recover rate in 5.3.
-  Bolt and pump guns wind down one step per 0.6 cycle. (weapons-data.js · RECOIL_DECAY, RECOVER)
+- Spray patterns are CS2's, made from weapons.vdata's recoil fields [CS2]: m_nRecoilSeed, m_flRecoilAngle ± m_flRecoilAngleVariance,
+  m_flRecoilMagnitude ± m_flRecoilMagnitudeVariance (the scoped / second-mode values when scoped, and for the R8's fan).
+  The M4A1-S and USP-S (always silenced) use CS2's silenced values. (weapons-data.js · CS2, recoilTable)
+- The recoil table: 64 entries [angle°, magnitude] per gun and mode, drawn from the Source engine's random stream
+  (CUniformRandomStream, seeded with m_nRecoilSeed afresh for each mode) [WEB: Source SDK 2013 vstdlib random.cpp].
+  Each entry draws its angle, then its magnitude, uniformly within ± the variance. On an automatic gun (m_bIsFullAuto) each entry
+  after the first moves 55 % of the way from the last one to the new draw, and the first 4 magnitudes are × 0.75 → 1 (0.75, 0.8125,
+  0.875, 0.9375). Semi-automatic, pump and bolt guns use each draw as it is. The index wraps after 64. [WEB: CS:GO recoil code and
+  weapon_recoil_variance / _suppression_shots / _suppression_factor defaults; CS2 has no such cvars] (weapons-data.js · uniformStream, recoilTable, RECOIL)
+- Each shot (after its bullets) pushes the aim punch's velocity by 2 × the entry's magnitude (weapon_recoil_scale 2 [CS2 whitelist names it; value WEB]),
+  straight up turned by the entry's angle (positive angle = left). The first bullet from rest is exactly on the crosshair.
+  The recoil index then moves on one bullet (capped at magazine + 2). (weapons-data.js · recoilShot)
+- The punch always decays, firing or not, in fixed 1/128 s steps of the clock (the same at any frame rate) [WEB: CS:GO DecayAimPunchAngle]:
+  first it shrinks along its own line, × e^(−8 × dt), then 18°/s × dt shorter (36°/s of the bullets' punch), never past the crosshair;
+  then it moves by its velocity, which decays × e^(−4.5 × dt). (weapon_recoil_decay2_exp 8, _decay2_lin 18, weapon_recoil_vel_decay 4.5:
+  CS:GO defaults; CS2's convar dump has no weapon_recoil_* cvar, so they are compiled in) (weapons-data.js · RECOIL_DECAY, recoilAdvance)
+- Checked against CS2 [WEB: csstats.gg CS2 spray measurements, 22 Aug 2023]: spray height × width, GD / CS2 —
+  AK-47 11.40° × 7.20° / 11.06° × 7.14°, M4A4 9.29° × 6.38° / 9.06° × 6.29°, M4A1-S 6.15° × 4.72° / 5.93° × 4.62°,
+  Galil AR 7.57° × 7.19° / 7.31° × 7.06°, FAMAS 7.23° × 4.97° / 6.96° × 4.89° (all within 4 %; tests/gd-spray.mjs).
+  The shapes: AK-47 climbs almost straight for 8 bullets, swings left (bullets 10–15), then right; M4A4 climbs, goes right, then left.
+- Spray size (max pitch° / max |yaw|° of a full-cadence magazine): see tests/gd-spray.mjs and weapons-data.js · sprayPattern (pattern, patternZ).
+  The MP7 and MP5-SD have identical recoil fields and cadence in CS2, so they share one spray. The Negev (angle variance 0) climbs straight and levels into a beam.
+  Bolt and pump guns (and the autosnipers at 250 ms) are back near the crosshair by their next shot: their kick is felt per shot.
+- Bullets land at the full aim punch; the camera follows only 45 % of it, so a spray climbs above the crosshair.
+  [WEB: CS:GO view_recoil_tracking 0.45; CS2 has no such cvar and the install cannot show the value] (weapons-data.js · RECOIL.view)
+- Visual view punch (camera only, never bullets): 0.055 × recoil magnitude, capped at 4° [GD], decays at 18/s [CS2 view_punch_decay 18]. (weapons-data.js · viewKick)
+- Recoil index wind-down: after cycle × 1.1 with no shot (bolt and pump guns: 60 ms) the index winds down at the Recover rate in 5.3
+  [GD]; bolt and pump guns wind down one step per 0.6 cycle. (weapons-data.js · RECOIL_REST, recoilRest)
+- Switching weapons or respawning drops the punch and its velocity (5.9). (weapons.js · resetAim)
 
 ### 5.7 Scopes
 
@@ -1213,7 +1230,7 @@ Table C — accuracy [CS2 weapons.vdata]. "Z" = scoped (second) mode. Rec = reco
 ### 5.9 Switching, deploy and inspect
 
 - No shot, slash or throw until the deploy time ends (5.3). (weapons.js · DRAW_MS)
-- Switching resets the aim state (penalty, spray index, aim punch, R8 hammer / fan), unscopes,
+- Switching resets the aim state (penalty, spray index, aim punch and its velocity, R8 hammer / fan), unscopes,
   and cancels inspect, a knife swing, a re-scope, a half-pulled grenade (pin back, nothing thrown) and a reload (a seated magazine is kept). (weapons.js · equip, resetAim)
 - After a grenade throw (450 ms), another of the same kind is drawn if you have one, else your previous weapon, else your best. (weapons.js · fallback)
 - Inspect (F) has no gameplay effect. Any action cuts it. (weapons.js · inspectPress)
@@ -2098,8 +2115,11 @@ Damage at distance (no armor / kevlar):
 - Fall damage (580 / 1024 HU/s) is CS:GO's, unverified; armor does not reduce it.
 - Tagging (the slow rule and 0.4/s recovery) is CS:GO's, unverified. SMGs' 0/0 values use GD's 0.5. Tagging and aim punch run only on the victim's computer.
 - Aim punch from being hit (0.06°/HP, × 0.15 with any armor, 4° cap) and the 4° view-punch cap are GD's approximations.
-- Recoil decay (8/s + 18°/s), 45% recoil tracking and 0.055 view punch are CS:GO-era defaults.
-- Spray patterns are GD's own hand-made shapes, not CS2's seeded patterns.
+- Spray patterns are made from CS2's weapons.vdata recoil fields, but the table and decay rules around them (random stream, 55 % blend,
+  4-shot suppression, decay 8/s + 18°/s, velocity 4.5/s, scale 2) are the Source SDK's and CS:GO's [WEB]: CS2's binaries are not in the install.
+  Measured result: sprays within 4 % of CS2's measured sizes (5.6). The yaw direction is set from CS2 descriptions of the AK-47 and M4A4.
+- 45 % recoil tracking and the 0.055 view punch are CS:GO values; CS2 has no such cvars and the install cannot show the values.
+  CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule.
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.

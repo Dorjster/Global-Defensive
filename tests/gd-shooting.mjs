@@ -12,7 +12,7 @@ let T = 1000; globalThis.performance = { now: () => T, mark() {}, measure() {}, 
 const THREE = await import('../dist/three.module.js');
 const { createWeapons, shotDirs } = await import('../dist/weapons.js');
 const W = await import('../dist/weapons-data.js');
-const { weaponById, accOf, createAim, accuracyDecay, inaccuracyOf, movePenalty, recoilShot, recoilRest, restAfterMs, sprayAt, shotRand, shotOffsets, shotBase, offsetDir, rayBody, pelletDamage, damageFor, zoomVfov, zoomSens, nextFireAt, HU, BODY_H } = W;
+const { weaponById, accOf, createAim, accuracyDecay, inaccuracyOf, movePenalty, recoilShot, recoilRest, recoilAdvance, restAfterMs, sprayAt, shotRand, shotOffsets, shotBase, offsetDir, rayBody, pelletDamage, damageFor, zoomVfov, zoomSens, nextFireAt, HU, BODY_H } = W;
 const { startArena, arenaApply } = await import('../dist/arena-logic.js');
 const { epochError } = await import('../dist/arena-logic.js');
 const { combatApply, ammoOf, takeShots, takeReload, poseAmmo, hpOf, armorOf, traceShot } = await import('../dist/combat-logic.js');
@@ -80,15 +80,21 @@ function frames(P, fps, ms, seed = 1, each = null) { let s = seed, left = ms; wh
     mv = { ...mv, onGround: false, vy: 302 * HU }; T += 16; P.update(.016); const i1 = P.inaccuracy; mv = { ...mv, onGround: true, vy: 0, landedAgo: 0, landSpeed: 400 }; T += 16; P.update(.016); const i2 = P.inaccuracy;
     mv = { ...mv, landedAgo: 1 }; frames(P, 60, 2000, 3); ok('weapons.js: a jump costs JumpInitial at once, a landing more, then back to the floor', close(i0, a.stand) && i1 > a.stand + .1 && i2 > a.stand + .05 && close(P.inaccuracy, a.stand, 1e-4), [i0, i1, i2, P.inaccuracy].map(x => x.toFixed(4)).join(' ')); } }
 
-// ── SHOOT-10: the spray recovers straight back, never along the pattern ──
-{ const ak = weaponById('ak'), s = createAim(); let follows = true; for (let i = 0; i < 30; i++) { const [p, y] = sprayAt(ak, i); follows &&= close(s.aimP, p, 1e-9) && close(s.aimY, y, 1e-9); recoilShot(s, ak); }
-  ok('a continuous spray follows the gun\'s pattern exactly (the learned spray)', follows);
-  const s2 = createAim(); for (let i = 0; i < 20; i++) recoilShot(s2, ak); const r0 = Math.hypot(s2.aimP, s2.aimY), ratio = s2.aimY / s2.aimP; let mono = true, straight = true, last = r0, t = 0;
-  for (let i = 0; i < 70; i++) { recoilRest(s2, ak, .01); t += .01; const r = Math.hypot(s2.aimP, s2.aimY); mono &&= r <= last + 1e-12; if (r > 1e-6) straight &&= close(s2.aimY / s2.aimP, ratio, 1e-9); last = r; }
-  ok('at rest the punch only shrinks, along its own line (no S-curve back)', mono && straight); ok('…and is gone within 0.7 s (exp 8 /s + 18 °/s)', last < .1, last);
-  const ng = weaponById('negev'), s3 = createAim(); for (let i = 0; i < 40; i++) recoilShot(s3, ng); let up = false, p = s3.aimP; for (let i = 0; i < 300; i++) { recoilRest(s3, ng, .01); up ||= s3.aimP > p + 1e-12; p = s3.aimP; } ok('the Negev never climbs while recovering', !up);
-  const s4 = createAim(), s5 = createAim(); for (let i = 0; i < 10; i++) { recoilShot(s4, ak); recoilShot(s5, ak); } recoilRest(s4, ak, .3); for (let i = 0; i < 37; i++) recoilRest(s5, ak, .3 / 37); ok('rest decay is the same in one step or many', close(s4.aimP, s5.aimP, 1e-9) && close(s4.ri, s5.ri, 1e-9));
-  ok('the rest starts after 1.1 cycles (single-shot guns 60 ms)', close(restAfterMs(ak), 110) && restAfterMs(weaponById('sniper')) === 60); }
+// ── SHOOT-10 / ITEM 11: CS2's spray (velocity impulses from the seeded table; the punch always decays) ──
+{ const ak = weaponById('ak'), cyc = ak.rateMs, s = createAim(); s.rt = 0; let follows = true; for (let i = 0; i < 30; i++) { recoilAdvance(s, i * cyc); const [p, y] = sprayAt(ak, i); follows &&= close(s.aimP, p, 2e-3) && close(s.aimY, y, 2e-3); recoilShot(s, ak); }
+  ok('a continuous spray at the gun\'s cadence follows its pattern (the learned spray)', follows);
+  // frame-rate independent: the same shots with the time split into irregular frames give the same punch
+  const s2 = createAim(), s3 = createAim(); s2.rt = s3.rt = 1000; let t3 = 1000, frame = 0; for (let i = 0; i < 20; i++) { const ts = 1000 + i * cyc; recoilAdvance(s2, ts); while (t3 < ts) { t3 = Math.min(ts, t3 + [3, 16.7, 7.1, 33][frame++ % 4]); recoilAdvance(s3, t3); } recoilShot(s2, ak); recoilShot(s3, ak); }
+  ok('the same spray at any frame rate (fixed 1/128 s steps on the clock)', close(s2.aimP, s3.aimP, 1e-9) && close(s2.aimY, s3.aimY, 1e-9) && close(s2.vP, s3.vP, 1e-9), s2.aimP + ' ' + s3.aimP);
+  // after the last shot: the punch still rises a little (its velocity), then decays to the crosshair, never past it
+  let t = 1000 + 19 * cyc, peak = 0, below = false; const p0 = s2.aimP; for (let k = 0; k < 150; k++) { t += 1000 / 128; recoilAdvance(s2, t); peak = Math.max(peak, s2.aimP); below ||= s2.aimP < -1e-9; }
+  ok('at rest the punch settles back (gone within 1.2 s), never below the crosshair', Math.hypot(s2.aimP, s2.aimY) < .05 && !below && peak >= p0, [p0, peak, s2.aimP].map(x => x.toFixed(3)).join(' '));
+  // the punch decays while firing too (CS: DecayAimPunchAngle every tick): a slow tap pattern climbs far less than a spray
+  const tap = createAim(); tap.rt = 0; for (let i = 0; i < 10; i++) { recoilAdvance(tap, i * 400); recoilShot(tap, ak); } recoilAdvance(tap, 10 * 400);
+  ok('taps 0.4 s apart barely climb (the punch decays between them)', tap.aimP < sprayAt(ak, 10)[0] * .25, tap.aimP.toFixed(3));
+  const ng = weaponById('negev'), s4 = createAim(); s4.rt = 0; for (let i = 0; i < 40; i++) { recoilAdvance(s4, i * ng.rateMs); recoilShot(s4, ng); } recoilAdvance(s4, 40 * ng.rateMs + 200); let up = false, p = s4.aimP; for (let k = 0; k < 300; k++) { recoilAdvance(s4, 40 * ng.rateMs + 200 + k * 10); up ||= s4.aimP > p + 1e-12; p = s4.aimP; } ok('the Negev never climbs again once its kick is spent', !up);
+  const s5 = createAim(), s6 = createAim(); for (let i = 0; i < 10; i++) { recoilShot(s5, ak); recoilShot(s6, ak); } recoilRest(s5, ak, .3); for (let i = 0; i < 37; i++) recoilRest(s6, ak, .3 / 37); ok('the recoil index winds down the same in one step or many', close(s5.ri, s6.ri, 1e-9) && s5.ri < 10);
+  ok('the index winds down after 1.1 cycles (single-shot guns 60 ms)', close(restAfterMs(ak), 110) && restAfterMs(weaponById('sniper')) === 60); }
 
 // ── SHOOT-07: the seeded spread — the same bullets on the shooter, the host and the other players ──
 { ok('shotRand: pure integer hashing (fixed values: any change would split host and clients)', shotRand(1, 0) === 0.7503997390158474 && shotRand(2, 0) === 0.503355290973559 && shotRand(123456789, 5) === shotRand(123456789, 5) && shotRand(1001, 0) !== shotRand(1002, 0));
