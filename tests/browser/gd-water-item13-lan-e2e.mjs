@@ -73,11 +73,13 @@ try {
   check('W4 the underwater muffle: on with the eye under the surface, off above it', uw.on === true && uw.off === false, JSON.stringify(uw));
   // W5: swimming — crouched where it is waist deep for a crouched body (deeper than 27 HU)
   if (!(W.d > 27 * HU)) console.log('INFO W5 skipped: no water deeper than a crouched body\'s middle on ' + MAP + ' (' + (W.d / HU).toFixed(1) + ' HU)'); else {
-    await host.evaluate(([x, f, z]) => { const eye = f + 9.7; __infra.lab.look(x, z, x + 50, eye, z, eye); }, [W.x, W.f, W.z]); await host.waitForTimeout(600); await taps(host);   // (as gd-water-lan-e2e.mjs place: the practice look-at puts you there)
+    await host.evaluate(([x, f, z]) => { __infra.lab.teleport(x, f, z, 0, 0); }, [W.x, W.f, W.z]); await host.waitForTimeout(600); await taps(host);   // (review: lab.look only turns the view (pitch, yaw) — lab.teleport(x, floor, z, pitch, yaw) puts you in the water)
     await host.evaluate(async () => { const kd = (key, code) => window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true })), ku = (key, code) => window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true }));
       kd('Control', 'ControlLeft'); kd('w', 'KeyW'); await new Promise(r => setTimeout(r, 2200)); ku('w', 'KeyW'); ku('Control', 'ControlLeft'); });
     const ts = await taps(host); check('W5 swimming crouched in the deepest water: CS2\'s Player.Swim (water.swim)', ts.includes('water.swim'), JSON.stringify(ts)); }
-  await host.evaluate(() => __infra.lab.graphics?.setPreset?.('High')).catch(() => {}); await host.waitForTimeout(600);
+  await host.evaluate(async ([x, f, z]) => { (await import('/gd-preset.js')).setGdPresetNow('High', true); __infra.lab.teleport(x, f, z, -0.45, 0.8); }, [W.x, W.f, W.z]); await host.waitForTimeout(1500);
+  const rf = await host.evaluate(async () => { const R = await import('/cs2-render.js'); return { refr: R.waterRefractionOn(), glErr: __infra.renderer.getContext().getError() }; });
+  check('W6a High in the water: refraction on, no GL error', rf.refr === true && rf.glErr === 0, JSON.stringify(rf));
   await host.screenshot({ path: path.join(out, 'water13-' + MAP + '-refraction-high.png') });
   check('W6 no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('the run finished', false, (e.stack || e.message) + ' · page errors: ' + errs.slice(0, 3).join(' | ')); }

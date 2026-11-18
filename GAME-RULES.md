@@ -656,7 +656,7 @@ Bots use a much simpler mover on the host (3.16).
 - Level ≥ 2, not on a ladder: wish speed × sv_water_slow_amount 0.9 (was 0.8), also when standing on the bed. [WEB-depot, CS2 cvar] (gd-water.js · SWIM.speed)
 - Swimming (level ≥ 2, off the ground, not on a ladder): friction 1/s, acceleration 10 with no air cap, no gravity;
   vertical speed eases to +100 HU/s with jump held, else to −60 HU/s (sinking). [CS:GO SDK] (gd-water.js · SWIM)
-- On the bed, normal ground rules apply (with the × 0.8) and you can jump. (arena-move.js · moveStep)
+- On the bed, normal ground rules apply (with the × 0.9) and you can jump. (arena-move.js · moveStep)
 - Landing with your feet in water costs no fall damage; checked on the client and the host. [CS:GO SDK] (arena-move.js · landWet, fallCheck)
 - Level 3 (eyes under) has no effect: no drowning or breath. On CS2's maps no reachable water is eye deep: the walkable floors inside
   the volumes lie at most 25 HU (Ancient) and 31 HU (Anubis) under the surface, against a 46 HU crouched eye; CS2 has no drowning cvar,
@@ -2173,7 +2173,7 @@ Damage at distance (no armor / kevlar):
   0.4 at a step-off, rising to full at 500 HU/s. [WEB: CS2's shift-walk in water is meant to be silent (a 2024 bug report) and its silent
   drops into water were fixed; the gain curve GD] (multiplayer.js; lab.js; gd-step-state.js · quietMove; gd-water.js · splashGain)
 - Swimming (waist deep or more, level ≥ 2, moving over 40 HU/s): CS2's Player.Swim (water_wade_01…06, volume 0.55, heard to 620 HU) at once,
-  then once a second; silent while walking (Shift). [CS2 sound; cadence CS:GO m_flSwimSoundTime; the rest GD] (gd-water.js · swimDue, SWIM_SND; gd-water-fx.js · waterSwim)
+  then once a second, never sooner after the last stroke (a stalled frame or a flicker at the waist line does not restart it); silent while walking (Shift). [CS2 sound; the 1 s cadence, the speed floor and the rest GD: CS2's swim cadence is not in its files] (gd-water.js · swimDue, SWIM_SND; gd-water-fx.js · waterSwim)
 - With your eye under a water surface the world sounds muffled: a low-pass at 700 Hz and −6 dB, eased in over 50 ms.
   CS2's Player.AmbientUnderWater is at volume 0 and its underwater dsp is not in the files. [GD] (spatial-audio.js · underwater; gd-water.js · UNDERWATER)
 - Bullets into water: CS2's splash and Water.BulletImpact where the bullet meets the surface; no decal on water (CS2's "water" impact has no

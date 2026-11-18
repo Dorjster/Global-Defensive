@@ -93,13 +93,15 @@ export const UNDERWATER = { hz: 700, db: -6, attack: .05 };
 // SWIM_SND.every s while waist deep or more (level ≥ 2) and moving faster than minSpeed, not walking (Shift: CS2's quiet
 // walk in water). Ducked swimming is heard: in CS2's maps a body only gets waist deep ducking in the deepest reachable water
 // (Anubis' canal: ~31 HU over its bed, a crouched body's middle 27), and the water moving round it is not a footstep.
-// The cadence is CS:GO's m_flSwimSoundTime (1 s, from memory), the speed floor and the ducked choice OURS [GD].
+// The 1 s cadence (CS2's is not in its files), the speed floor and the ducked choice are OURS [GD].
 export const SWIM_SND = { every: 1, minSpeed: 40 * HU };
 // st: the caller's state ({ swimOn, swimT }); dt in s; level: waterLevel; speed: horizontal (game units / s); quiet: walking. Returns true when a swim sound is due now.
-export function swimDue(st, dt, level, speed, quiet) {
-  if (level < 2 || quiet || !(speed > SWIM_SND.minSpeed)) { st.swimOn = false; st.swimT = 0; return false; }
-  if (!st.swimOn) { st.swimOn = true; st.swimT = 0; return true; }   // (the first stroke at once)
-  st.swimT += dt; if (st.swimT < SWIM_SND.every) return false; st.swimT -= SWIM_SND.every; return true; }
+// The clock runs on while not swimming (capped at one period), so a stroke is never sooner than SWIM_SND.every after the
+// last one: a frame with no movement (a remote body's stalled snapshot) or a level flicker at the waist line does not
+// start the stroke again (b15 water review: 30 strokes in 5 s with a stalled frame in 10 before).
+export function swimDue(st, dt, level, speed, quiet) { const E = SWIM_SND.every, t0 = Number.isFinite(st.swimT) ? st.swimT : E, t = t0 >= E ? E : t0 + (dt > 0 ? dt : 0);
+  if (level < 2 || quiet || !(speed > SWIM_SND.minSpeed)) { st.swimOn = false; st.swimT = Math.min(E, t); return false; }
+  st.swimOn = true; if (t < E) { st.swimT = t; return false; } st.swimT = Math.min(E, t - E); return true; }   // (the first stroke at once: a fresh clock is full)
 // A landing's splash by its speed (HU/s, as arena-move.js landSpeed): CS2's Land_WaterVol / Water.PlayerEnter are one
 // level, scaled here by how hard the body hit the water — 0.4 at a step-off, full from 500 HU/s (OURS [GD]).
 export const splashGain = (speedHU) => Math.max(.4, Math.min(1, (+speedHU || 0) / 500));

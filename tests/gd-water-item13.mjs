@@ -83,6 +83,10 @@ check('Player.Swim registered (water.swim) with CS2\'s event name; the ref has i
   const r = {}; let kf = 0; for (let i = 0; i < 300; i++) if (swimDue(r, dt, 1, 30, false)) kf++;
   const s = {}; let ks = 0; for (let i = 0; i < 300; i++) if (swimDue(s, dt, 3, SWIM_SND.minSpeed * .5, false)) ks++;
   check('…silent while walking (Shift: CS2\'s quiet walk in water), feet deep (level 1: those are wade steps) or nearly still', kw === 0 && kf === 0 && ks === 0, [kw, kf, ks].join(',')); }
+{ const dt = 1 / 60, a = {}, b = {}, c = {}; let ka = 0, kb = 0, kc = 0;   // (review: a remote body's stalled frame / a flicker at the waist line must not restart the stroke)
+  for (let i = 0; i < 300; i++) { if (swimDue(a, dt, 2, i % 10 === 9 ? 0 : 30, false)) ka++; if (swimDue(b, dt, i % 20 === 19 ? 1 : 2, 30, false)) kb++; }
+  for (let i = 0; i < 300; i++) if (swimDue(c, dt, i < 30 || i >= 60 ? 2 : 1, 30, false)) kc++;   // (out for half a second, back in: the next stroke when a second has passed since the last)
+  check('swim strokes keep their second through a stalled frame (1 in 10) or a waist-line flicker (5 s → 5 each)', ka === 5 && kb === 5 && kc === 5, [ka, kb, kc].join(',')); }
 check('a landing splash by its speed: 0.4 at a step-off, louder to full at 500 HU/s and over', splashGain(0) === .4 && splashGain(250) === .5 && splashGain(500) === 1 && splashGain(900) === 1 && splashGain(300) > splashGain(200));
 check('the underwater muffle: a low-pass well under the voice band and a level cut (OURS), only while the eye is under a surface',
   UNDERWATER.hz <= 1000 && UNDERWATER.db < 0 && eyeUnder(W, -10, top - 1, 0) && !eyeUnder(W, -10, top + 1, 0) && !eyeUnder(W, 10, 1, 0) && !eyeUnder(W, -10, NaN, 0));
