@@ -37,6 +37,11 @@ try {
   const rA = await act(B, { type: 'skin', weapon: 'aug', skin: { finish: 'cs2:' + AUG, wear: .1, seed: 321, st: true, name: 'Bobs AUG' } });
   const rZ = await act(B, { type: 'skin', weapon: 'zeus', skin: { finish: 'cs2:' + ZEUS, wear: .2, seed: 17, st: true, name: 'Bobs Zeus' } });
   check('the host accepts CS2 finishes on the AUG and the Zeus', !/error/i.test(say(rA)) && !/error/i.test(say(rZ)), say([rA, rZ]));
+  // (reviewer: with freeze 0 the round is already live — a pick made now waits for the next round (arena-logic skinsLive) and
+  // the pictures wait for a quiet moment (lab.js skin gate): the host starts a new match, both pages open the gate as at a freeze)
+  if (/next round/i.test(say([rA, rZ]))) { await act(D, { type: 'restart' }); await D.waitForTimeout(2500); }
+  check('Bob\'s AUG and Zeus finishes reach the host\'s table', await B.waitForFunction(([a, z]) => { const S = __infra.lab.world.operations.game.arena?.skins?.bob; return S?.aug?.finish === a && S?.zeus?.finish === z; }, ['cs2:' + AUG, 'cs2:' + ZEUS], { timeout: 30000 }).then(() => true, () => false));
+  for (const p of [D, B]) await p.evaluate(async () => (await import('/skin-textures.js')).setSkinGate(() => true));
   check('a grenade takes no skin (host refuses)', /error|no skin|cannot|unknown/i.test(say(await act(B, { type: 'skin', weapon: 'he', skin: { finish: 'fade' } }))));
   await act(B, { type: 'buy', primary: 'aug' }); await act(B, { type: 'buy-zeus' }); await B.waitForTimeout(1500);
   await hold(B, 'aug'); const hA = await hands(B); check('Bob\'s first-person AUG is drawn from its CS2 bake (mode 3) with its StatTrak module', hA.id === 'aug' && hA.mode === 3 && hA.st && hA.name === 'Bobs AUG', say(hA)); await B.screenshot({ path: path.join(out_dir, 'bob-aug.png') });
