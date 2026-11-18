@@ -3,6 +3,7 @@
 // size on every wall. One merged mesh per material keeps the whole map to a dozen draw calls.
 import * as THREE from './three.module.js';
 import { ARENA } from './facility-layout.js';
+import { walkWhenMoved } from './render-optimizer.js';
 import { ARENA_MAPS, MAP_LIST, mapBoxes, walkable, applyMapState, DOOR_SWING, bodyInBox } from './arena-maps.js';
 import { createCollisionView, COLLISION_VIEW } from './gd-collision-view.js';
 import { fx } from './sound-bank.js';
@@ -166,11 +167,11 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
       // doorway: their glass is another material) still breaks from a shot or a knife: an empty group stands for it
       // (glass collision round a tree trunk or a lamp — thick, not pane-shaped — doesn't).
       (map.movers || []).forEach((m, id) => { let G = builtLook.userData.movers?.get(m.e); if (!G && paneShaped(m, map.hammer.U) && builtLook.userData.movers) { G = new THREE.Group(); G.name = 'mover_e' + m.e; builtLook.add(G); builtLook.userData.movers.set(m.e, G); } if (!G) return; const pv = new THREE.Group(); pv.userData.cs2Mover = true; pv.userData.home = builtLook;
-        if (m.kind === 'rotdoor') pv.position.set(cx + m.hinge[0], m.hinge[1], cz + m.hinge[2]); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); G.userData.setBroken?.(false); movers.push({ id, m, g: pv, base: pv.position.clone(), at: 0, broken: false, hook: G.userData.setBroken || null }); });   // (hook: a window pane folds its triangles in the look — cs2-render.js)
+        if (m.kind === 'rotdoor') pv.position.set(cx + m.hinge[0], m.hinge[1], cz + m.hinge[2]); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); if (!globalThis.GD_PERF_AB?.noSleepWalk) walkWhenMoved(pv); G.userData.setBroken?.(false); movers.push({ id, m, g: pv, base: pv.position.clone(), at: 0, broken: false, hook: G.userData.setBroken || null }); });   // (hook: a window pane folds its triangles in the look — cs2-render.js)
       // Its physics props (pots, cans, stools): each on a pivot at its foot, pushed, knocked and tipped over in play
       // (arena-physprops.js); on leaving they go back into the look where they stood, as the doors do.
       const pivots = new Map(); for (const p of map.physProps || []) { const G = builtLook.userData.props?.get(p.i); if (!G) continue; const pv = new THREE.Group(); pv.userData.cs2Mover = true; pv.userData.home = builtLook;
-        pv.position.set(cx + p.x, p.y, cz + p.z); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); pivots.set(p.i, pv); }
+        pv.position.set(cx + p.x, p.y, cz + p.z); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); if (!globalThis.GD_PERF_AB?.noSleepWalk) walkWhenMoved(pv); pivots.set(p.i, pv); }   // (b15 ITEM 20: walked only when moved — render-optimizer.js walkWhenMoved)
       // The doors, panes and props that move cast the sun's live shadows too (sun-shadows.js; the map's own tiles: cs2-render.js).
       for (const M of movers) M.g.traverse(o => { if (o.isMesh) o.layers.enable(CASTER); });
       for (const pv of pivots.values()) pv.traverse(o => { if (o.isMesh) o.layers.enable(CASTER); });

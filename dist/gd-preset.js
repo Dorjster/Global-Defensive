@@ -68,11 +68,11 @@
 export const PRESET_NAMES = Object.freeze(['Ultra', 'High', 'Medium', 'Low', 'Very Low']);
 const row = o => Object.freeze(o);
 export const GD_PRESETS = Object.freeze({
-  Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
-  High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
-  Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
-  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 0, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
-  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 0, fpCap: 512, fpStandby: 256, armsCap: 512 }),
+  Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
+  High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
+  Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, dynRes: true, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
+  Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 0, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
+  'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 0, fpCap: 512, fpStandby: 256, armsCap: 512 }),
 });
 // The render scale is of the screen's own pixels, but never more than a 1080p screen's (a Retina laptop on Low would
 // otherwise draw 2.6 Mpx × 0.8): Low on a 1920×1080 display at 150 % Windows scaling draws 1536 × 864. And never more
@@ -188,6 +188,13 @@ export function presetRatio(row, dpr, cssW, cssH, resScale = 1, which = 'scale')
   const base = Math.min(dpr, MEDIUM_RATIO, Math.sqrt(LOW_PIXEL_CAP / Math.max(1, cssW * cssH)));
   return Math.max(.25, base * k * (+resScale || 1));
 }
+
+// b15 ITEM 20: the Dynamic resolution setting (Settings → Video, saved as `dynRes`: 'auto' | 'on' | 'off'). Auto follows the preset
+// (its `dynRes`): ON for Very Low, Low and Medium — the render scale steps down between rounds to hold the fps target on a
+// weak GPU — and OFF for High and Ultra, which draw at their own fixed resolution (CS2 has no dynamic resolution on PC: OURS).
+// Off: the game draws at the preset's full render scale (graphicsCeiling) and never changes it on its own. [GD]
+export const DYNRES_CHOICES = Object.freeze(['auto', 'on', 'off']);
+export function dynResOn(prefs, row) { const v = prefs?.dynRes; if (v === 'on' || v === true) return true; if (v === 'off' || v === false) return false; return row ? row.dynRes !== false : true; }
 
 // ── 4. The runtime state (app.js sets it; GD modules read it) ──
 let now = GD_PRESETS.Medium, active = false;

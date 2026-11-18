@@ -31,4 +31,4 @@ export function vsyncState(info, free = false) {
 }
 // Live state for Settings (app.js fills it): info — the desktop app's desktop:info (null in a browser); gate — app.js's frame gate
 // (gate.free: rAF seen running free, i.e. VSync off however it was started).
-export const VSYNC_LIVE = { info: null, gate: null, get free() { return !!this.gate?.free; } };
+export const VSYNC_LIVE = { info: null, gate: null, get free() { return !!(this.gate?.looksFree ?? this.gate?.free); } };   // (stage 3 gap: looksFree — also a free run seen by the start-up probe or a sustained tick rate above the display's refresh; shown only)

@@ -29,6 +29,29 @@ function fixedWalk(force) {
 export function walkFixed(group) { if (!group || group.updateMatrixWorld === fixedWalk) return group; group.__fixed = { at: new THREE.Matrix4().set(NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), key: {} }; group.updateMatrixWorld = fixedWalk; return group; }
 export function unwalkFixed(group) { if (group?.updateMatrixWorld === fixedWalk) { delete group.updateMatrixWorld; delete group.__fixed; } return group; }   // (the prototype's again)
 
+// b15 ITEM 20 (Medium = 60 fps on weak hardware): a map's movers at rest out of the per-frame walk. A CS2 map's physics props
+// and doors stand on pivots (arena-scene.js: cs2Mover groups — Inferno has 430, each a prop group with its meshes under it)
+// that three.js walked every frame like anything that moves: measured (tools/gd-benchmark.mjs census, Inferno, 10 bots)
+// ~1350 of the frame's ~3300 updateMatrixWorld calls, while none of them moved (the props only move when shot, knocked or
+// blown, the doors when used). A pivot's subtree is walked only when the pivot's position, rotation, scale or visibility
+// changed, its parent's world matrix changed, it was flagged (matrixWorldNeedsUpdate), or its or its children's child
+// lists changed in length; else its world matrices are still the ones the last walk made — the same numbers. A child's own
+// position under the pivot is NOT watched: move the pivot (or flag it), never the look under it.
+// Nothing is ever attached under a pivot after the map is built (arena-scene.js), and code that moves one sets its
+// position / quaternion (arena-physprops.js, the doors), which this sees. [GD] (tests/gd-medium60.mjs)
+const SLEEP_WALK = THREE.Object3D.prototype.updateMatrixWorld;   // (three.js's own walk, for a pivot that moved)
+function kidsSig(o) { let n = o.children.length; for (let i = 0; i < o.children.length; i++) n = n * 31 + o.children[i].children.length | 0; return n; }
+function sleepWalk(force) {
+  const S = this.__sleep, k = S.k, p = this.position, q = this.quaternion, sc = this.scale, pw = this.parent ? this.parent.matrixWorld.elements : null;
+  let same = !this.matrixWorldNeedsUpdate && k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z && k[6] === q.w && k[7] === sc.x && k[8] === sc.y && k[9] === sc.z && S.vis === this.visible && S.sig === kidsSig(this);
+  if (same && pw) for (let i = 0; i < 16; i++) if (S.at[i] !== pw[i]) { same = false; break; }
+  if (same) { S.skipped++; return; }
+  k[0] = p.x; k[1] = p.y; k[2] = p.z; k[3] = q.x; k[4] = q.y; k[5] = q.z; k[6] = q.w; k[7] = sc.x; k[8] = sc.y; k[9] = sc.z; S.vis = this.visible; S.sig = kidsSig(this); if (pw) S.at.set(pw);
+  S.walked++; SLEEP_WALK.call(this, true);
+}
+export function walkWhenMoved(o) { if (!o || o.updateMatrixWorld === sleepWalk) return o; o.__sleep = { k: new Float64Array(10).fill(NaN), at: new Float64Array(16).fill(NaN), vis: null, sig: -1, skipped: 0, walked: 0 }; o.updateMatrixWorld = sleepWalk; return o; }
+export const isWalkWhenMoved = o => o?.updateMatrixWorld === sleepWalk;
+
 function mergeGeometries(list) {
   let vertices = 0, indices = 0; const hasUV = list.every(({ g }) => g.attributes.uv);
   for (const { g } of list) { vertices += g.attributes.position.count; indices += g.index ? g.index.count : g.attributes.position.count; }

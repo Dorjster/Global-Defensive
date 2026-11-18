@@ -34,10 +34,17 @@
 // waits for the display's tick (fps_max 120 drew 44–50 fps). wait(now, cap) says how long until the next frame; app.js sleeps that
 // long (setTimeout) and draws from the timer (rafSleep / rafWake): measured 120.3 fps on a bare page, 84–92 in a Low match (GPU-bound).
 export const FREE_GAP = 2, FREE_SEEN = 4;
+// Stage 3 gap (ITEM 19 overlay): Chrome started by hand with the two switches at fps_max 0 draws 5–9 ms frames — never a gap under
+// 2 ms, so `free` above is never seen and the overlay said "VSync on". looksFree (for what is SHOWN only — the overlay, Settings;
+// the schedule still follows `free`) is also true when (a) probeRefresh's bare rAF loop at start-up saw free run (PROBE.free), or
+// (b) the display's refresh is known (display(hz) with hz > 0) and FAST_SEEN of the last 32 tick gaps are under 3/4 of its period:
+// a vsync-locked rAF never ticks faster than its display. [GD]
+export const FAST_SEEN = 28, PROBE = { free: false };
 export function createFrameGate(size = 32) {
-  const gaps = new Float32Array(size), short = new Uint8Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false, sAt = 0, shortN = 0, free = false, forced = false, disp = 1000 / 60, busyMode = false;
+  const gaps = new Float32Array(size), short = new Uint8Array(size); let n = 0, at = 0, last = 0, next = 0, vsync = 1000 / 60, seeded = false, sAt = 0, shortN = 0, free = false, forced = false, disp = 1000 / 60, busyMode = false, dispKnown = false, fastN = 0;
+  const fast = new Uint8Array(size);
   function tick(now) {
-    if (last) { const d = now - last, sh = d >= 0 && d < FREE_GAP ? 1 : 0; shortN += sh - short[sAt]; short[sAt] = sh; sAt = (sAt + 1) % size; if (shortN >= FREE_SEEN) free = true;
+    if (last) { const d = now - last, sh = d >= 0 && d < FREE_GAP ? 1 : 0; shortN += sh - short[sAt]; short[sAt] = sh; const fs = dispKnown && d >= 0 && d < disp * .75 ? 1 : 0; fastN += fs - fast[sAt]; fast[sAt] = fs; sAt = (sAt + 1) % size; if (shortN >= FREE_SEEN) free = true;
       if (!free && d > 2 && d < 100) { gaps[at] = d; at = (at + 1) % size; if (n < size) n++; } }   // (a hidden tab's or a stall's gap is no refresh)
     last = now; if (free) { vsync = disp; return; } if (!n) return; let v = Infinity; for (let i = 0; i < n; i++) if (gaps[i] < v) v = gaps[i];
     if (!seeded || v <= vsync) { vsync = v; seeded = true; return; }
@@ -48,9 +55,10 @@ export function createFrameGate(size = 32) {
     get vsync() { return vsync; },
     // free run (VSync off): rAF not tied to the display — known (setFree) or seen
     get free() { return free; },
+    get looksFree() { return free || PROBE.free || fastN >= FAST_SEEN; },
     setFree(v) { forced = !!v; if (forced) { free = true; vsync = disp; } },
     // the display's refresh (Hz) for free run, where the ticks can't tell it (0 / unknown: 60)
-    display(hz) { hz = +hz; disp = hz > 0 && Number.isFinite(hz) ? 1000 / hz : 1000 / 60; if (free) vsync = disp; },
+    display(hz) { hz = +hz; dispKnown = hz > 0 && Number.isFinite(hz); disp = dispKnown ? 1000 / hz : 1000 / 60; if (free) vsync = disp; },
     // the frame interval aimed at under `cap` fps (0: none): the cap's, or the refresh when that is slower (or, auto, not much faster)
     interval(cap, auto = false) { if (free) return cap > 0 ? Math.max(1000 / cap, disp) : disp; return cap > 0 && vsync < 1000 / cap && !slack(cap, auto) ? 1000 / cap : vsync; },
     // this rAF tick (its timestamp): draw a frame now?
@@ -73,7 +81,7 @@ export function createFrameGate(size = 32) {
     // rAF's own back-pressure paces them as with fps_max 0 — a timer draw on a busy GPU only stalls the main thread. (Not judged on the
     // drawn spacing: the empty ticks themselves make that slow.)
     ahead(now, cap, busy = 0) { if (!free || !(cap > 0) || !Number.isFinite(cap)) return 0; const I = 1000 / cap; if (busy > I * .8) busyMode = true; else if (busy < I * .6) busyMode = false; return busyMode ? 0 : Math.max(0, next - .5 - now); },
-    reset() { busyMode = false; n = at = last = next = sAt = shortN = 0; short.fill(0); vsync = 1000 / 60; seeded = false; free = forced; if (free) vsync = disp; }
+    reset() { busyMode = false; n = at = last = next = sAt = shortN = fastN = 0; short.fill(0); fast.fill(0); vsync = 1000 / 60; seeded = false; free = forced; if (free) vsync = disp; }
   };
 }
 // Thresholds for the dynamic resolution's frame-time test (app.js scaleResolution, Global Defensive) from the frame interval
@@ -223,6 +231,6 @@ export function refreshFromGaps(gaps, n = gaps.length, fallback = 0) {
 }
 export function probeRefresh(cb, ticks = 64, raf = globalThis.requestAnimationFrame) {
   if (typeof raf !== 'function') return false; const g = createFrameGate(), gaps = new Float32Array(ticks); let k = 0, n = 0, last = 0;
-  const f = now => { g.due(now, 0); if (last) { const d = now - last; if (d > 2 && d < 100 && n < ticks) gaps[n++] = d; } last = now; if (++k <= ticks) raf(f); else { const ms = g.free ? 0 : refreshFromGaps(gaps, n, g.vsync); cb(ms > 0 ? snapHz(1000 / ms) : 0); } };   // (VSync off — free run: the ticks are no refresh, 0 = unknown)
+  const f = now => { g.due(now, 0); if (last) { const d = now - last; if (d > 2 && d < 100 && n < ticks) gaps[n++] = d; } last = now; if (++k <= ticks) raf(f); else { if (g.free) PROBE.free = true; const ms = g.free ? 0 : refreshFromGaps(gaps, n, g.vsync); cb(ms > 0 ? snapHz(1000 / ms) : 0); } };   // (VSync off — free run: the ticks are no refresh, 0 = unknown)
   raf(f); return true;
 }

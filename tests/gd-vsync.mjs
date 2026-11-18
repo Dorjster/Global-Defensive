@@ -43,7 +43,7 @@ check('the file is video.json in the app data folder', VSYNC_FILE === 'video.jso
   check('app.js: GPU tail probe — only with the overlay on in a GD match, no fresh timer result, one frame in 60; its waits not counted as CPU',
     /function gpuTailDue\(\)\{if\(!gdFrame\|\|!perfOverlay\?\.on\|\|\(gpuN>=20&&performance\.now\(\)-gpuFresh<2000\)\|\|frame-gpuTailFrame<60\)return false;/.test(app) && /const c=performance\.now\(\)-frameStart-tailPre-tailMs;/.test(app));
   check('app.js: a tick the cap skips in free run sleeps until the frame is due and the timer draws it; a drawn frame sleeps straight away for the next (review fix: frame-gate.js ahead) (a no-damage rAF tick waits for the display: 44–50 fps at fps_max 120 measured before)', /function rafSleep\(id,ms\)\{if\(!frameGate\.free\|\|!\(ms>\.5\)\)return;cancelAnimationFrame\(id\);setTimeout\(rafWake,ms\);\}/.test(app) && /function rafWake\(\)\{animate\(performance\.now\(\)\);\}/.test(app) && /if\(!frameGate\.due\(now,cap\)\)return rafSleep\(rafId,frameGate\.wait\(now,cap\)\);rafSleep\(rafId,frameGate\.ahead\(now,cap,cpuSmoothed\)\);\/\*[^*]*\*\/\}else if\(cap&&now-lastDrawn<1000\/cap-2\)return rafSleep\(rafId,/.test(app));
-  check('app.js: the overlay gets the GPU tail and VSync / display', /gpuTail:\(\)=>globalThis\.__infra\.gpuTailMs,vsync:\(\)=>\(\{free:frameGate\.free,hz:displayHz\(\)/.test(app));
+  check('app.js: the overlay gets the GPU tail and VSync / display', /gpuTail:\(\)=>globalThis\.__infra\.gpuTailMs,vsync:\(\)=>\(\{free:frameGate\.looksFree,hz:displayHz\(\)/.test(app));
   check('gd-menu.js: the VSync select beside Maximum FPS in game; a change saves through desktop:vsync; Restart relaunches', /Maximum FPS in game<select data-set="fpsCap">\$\{fpsOptionsHTML\(p\)\}<\/select><\/label>\s*\$\{vsyncHTML\(\)\}/.test(menu) && /if \(k === 'vsync'\) \{ const D = globalThis\.infraDesktop; if \(D\?\.vsync\) D\.vsync\(e\.target\.value === 'on'\)/.test(menu) && /\[data-vsync-restart\]'\)\) globalThis\.infraDesktop\?\.relaunch\?\.\(\)/.test(menu));
   check('main.mjs: VSync from video.json, the switches before the first window (tests/desktop-flags.mjs checks the order too)', main.indexOf('switchesFor(videoCfg)') > 0 && main.indexOf('switchesFor(videoCfg)') < main.indexOf('function createWindow')); }
 // the defaults stay safe for laptops
@@ -54,6 +54,21 @@ check('the file is video.json in the app data folder', VSYNC_FILE === 'video.jso
   const a = P.showFpsCommand([]), on = P.showFpsCommand(['1']), saved1 = P.loadPreferences().gdPerf, two = P.showFpsCommand(['2']), off = P.showFpsCommand(['0']), e = P.showFpsCommand(['x']);
   check('cl_showfps: prints CS2\'s way (def. 0); 1 / 2 → overlay on (saved), 0 → off; junk → an error', a.lines[0] === '"cl_showfps" = "0" ( def. "0" )' && on.lines[0] === 'cl_showfps 1' && saved1 === true && two.lines[0] === 'cl_showfps 1' && off.lines[0] === 'cl_showfps 0' && P.loadPreferences().gdPerf === false && e.error, [a.lines[0], on.lines[0], off.lines[0]].join(' | '));
   check('cl_showfps is a console command anywhere (not practice-only)', Array.isArray(COMMANDS) && COMMANDS.includes('cl_showfps') && /case 'cl_showfps': return showFpsCommand\(args\);/.test(src('dist/gd-console.js'))); }
+// stage 3 gap: the overlay / Settings see VSync off in Chrome started by hand with the switches at fps_max 0 (frames 5–9 ms, no gap under 2 ms)
+{ const FG = await import('../dist/frame-gate.js');
+  const feed = (g, gap, k) => { let t = 1000; for (let i = 0; i < k; i++) { t += gap; g.due(t, 0); } return g; };
+  const g1 = FG.createFrameGate(); g1.display(60); feed(g1, 8.4, 40);
+  check('free-running 119 fps on a known 60 Hz display → looksFree (shown "VSync off"); the schedule\'s free is untouched', g1.looksFree === true && g1.free === false);
+  const g2 = FG.createFrameGate(); g2.display(60); feed(g2, 16.7, 40); const g3 = FG.createFrameGate(); g3.display(120); feed(g3, 8.33, 40);
+  check('vsync-locked ticks (60 Hz at 60, 120 Hz at 120) → not looksFree', !g2.looksFree && !g3.looksFree);
+  const g4 = FG.createFrameGate(); g4.display(0); feed(g4, 8.33, 40);
+  check('display refresh unknown (a 120 Hz screen not yet probed) → not looksFree from the tick rate', !g4.looksFree);
+  const g5 = FG.createFrameGate(); g5.display(60); feed(g5, 8.4, 20); feed(g5, 16.7, 32);
+  check('a short fast burst does not stick: 32 vsync ticks after → not looksFree', !g5.looksFree);
+  const ticks = []; FG.probeRefresh(() => {}, 64, f => ticks.push(f)); let t = 0; while (ticks.length) { t += .3; ticks.shift()(t); }
+  const g6 = FG.createFrameGate(); check('the start-up probe saw free run (bare rAF 0.3 ms) → every gate looksFree, VSYNC_LIVE.free', FG.PROBE.free === true && g6.looksFree === true && (VSYNC_LIVE.gate = g6, VSYNC_LIVE.free === true));
+  FG.PROBE.free = false; VSYNC_LIVE.gate = null;
+  check('app.js: the overlay\'s VSync line reads frameGate.looksFree', /vsync:\(\)=>\(\{free:frameGate\.looksFree,/.test(src('dist/app.js'))); }
 // CS2's convar defaults, from the build's dump when it is at hand (scratch, not in the repo)
 { const dump = process.env.GD_CS2_CONVARS; if (dump) { const t = readFileSync(dump, 'utf8'); check('CS2 dump: fps_max 120, fps_max_ui 0, cl_showfps 0', /^fps_max 120 /m.test(t) && /^fps_max_ui 0 /m.test(t) && /^cl_showfps 0 /m.test(t)); } }
 console.log(`${bad ? 'FAIL' : 'PASS'}: gd-vsync · ${n - bad}/${n} (VSync setting + switches, Settings select, app / main wiring, safe defaults)`); process.exit(bad ? 1 : 0);
