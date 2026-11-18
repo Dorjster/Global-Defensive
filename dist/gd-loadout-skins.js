@@ -6,7 +6,7 @@
 //   Rarity colours: the CS2 item rarity colours (items_game.txt "rarities" → "colors": desc_common #b0c3d9, uncommon
 // #5e98d9, rare #4b69ff, mythical #8847ff, legendary #d32ce6, ancient #eb4b4b, contraband #e4ae39 — the same table
 // arena-ui.js and glove-assets.js RARITY_COLOR use).
-import { FINISHES } from './skins.js';
+import { FINISHES, WEAR_SHORT } from './skins.js';
 import { skinManifest, skinIconURL } from './skin-textures.js';
 import { gloveManifest, gloveTypeList, gloveFinishes, gloveFinish, gloveIconURL, RARITY_COLOR } from './glove-assets.js';
 import { KNIFE_IDS, knifeTitle, isStarKnife } from './gd-knives.js';
@@ -70,10 +70,10 @@ export function skinsPanelHTML(s) {
   const def = `<button class="lk-tile${on ? '' : ' on'}" data-lk-finish="" title="Default"><i class="bg"></i>${s.defaultIcon ? `<img src="${esc(s.defaultIcon)}" alt="" draggable="false">` : '<i class="sw" style="background:#3a3f44"></i>'}<i class="rb" style="background:${STOCK_RC}"></i><span class="nm">Default</span><span class="ra">${target === 'gloves' ? "The agent's own" : 'Stock'}</span>${on ? '' : '<i class="ck"></i>'}</button>`;
   const tiles = def + list.map(f => `<button class="lk-tile${f.id === on ? ' on' : ''}" data-lk-finish="${esc(f.id)}" title="${esc(targetName(target, knife) + ' | ' + f.name + (f.rarity ? ' · ' + f.rarity : ''))}"><i class="bg"></i>${pic(f)}<i class="rb" style="background:${esc(f.color)}"></i><span class="nm">${esc(f.name)}</span><span class="ra" style="color:${esc(f.color)}">${esc(f.rarity)}</span>${f.id === on ? '<i class="ck"></i>' : ''}</button>`).join('');
   const big = on ? (wornIcon(target, rec, knife) || null) : s.defaultIcon || null, w = +rec?.wear || 0;
-  const wears = on ? wearChoices(info.wear).map(c => `<button class="lk-w${w >= c.from && w < c.to ? ' on' : ''}" data-lk-wear="${c.wear}">${esc(c.name)}</button>`).join('') : '';
+  const wears = on ? wearChoices(info.wear).map(c => `<button class="lk-w${w >= c.from && w < c.to ? ' on' : ''}" data-lk-wear="${c.wear}" title="${esc(c.name)}">${esc(c.name)} <small>${esc(c.short)}</small></button>`).join('') : '';
   return `<div class="lk"><div class="lk-bar"><button class="lk-back" data-lk-act="back">‹ Items</button><b class="lk-t">${esc(targetName(target, knife))}</b><span class="lk-c">${list.length} finish${list.length === 1 ? '' : 'es'}</span><span class="sp"></span><input class="lk-q" data-lk-q type="search" placeholder="Search" value="${esc(s.q || '')}" aria-label="Search finishes"></div>`
     + `<div class="lk-body"><div class="lk-prev" style="--rc:${esc(info.color)}"><div class="lk-big">${big ? `<img src="${esc(big)}" alt="" draggable="false">` : on ? swatch({ fb: rec.fb }) : ''}</div><i class="rb" style="background:${esc(info.color)}"></i>`
-    + `<div class="lk-nm">${esc(targetName(target, knife))}${on ? ' | ' + esc(info.name) : ''}</div><div class="lk-ra" style="color:${esc(info.color)}">${esc(info.rarity)}${on ? ' · ' + esc(wearNameOf(w)) + ` <small>${w.toFixed(4)}</small>` : ''}</div>`
+    + `<div class="lk-nm">${esc(targetName(target, knife))}${on ? ' | ' + esc(info.name) : ''}</div><div class="lk-ra" style="color:${esc(info.color)}">${esc(info.rarity)}${on ? ' · ' + esc(wearNameOf(w)) + ` (${esc(WEAR_SHORT[wearNameOf(w)])}) <small>${w.toFixed(4)}</small>` : ''}</div>`
     + (wears ? `<div class="lk-ws">${wears}</div>` : '') + `<p class="lk-hint">Equipped at once · used in first and third person, on the guns you drop, and seen by everyone in your LAN game.</p></div>`
     + `<div class="lk-right">${head}${none}<div class="lk-grid" role="list">${tiles}</div></div></div></div>`;
 }

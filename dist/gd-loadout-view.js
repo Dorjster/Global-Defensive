@@ -157,7 +157,7 @@ function rowsHTML(m, team) {
   const row = (k, t, inner) => `<button class="lo-row" data-lo-row="${k}" title="${esc(t)}" tabindex="-1">${inner}<i class="rb"></i></button>`, mk = n => `<i class="ic" style="--m:${(uiMask(n) || '').replace(/"/g, '&quot;')}"></i>`;
   const c4 = cs2Icon('c4');
   return `<div class="lo-rows">${row('agent', 'Agent', m.agentSq?.[team] ? `<img src="${esc(m.agentSq[team])}" alt="" draggable="false">` : mk('agent'))}${row('gloves', 'Gloves · finishes', (() => { const g = wornIcon('gloves', m.skins?.gloves); return g ? `<img class="sk" src="${esc(g)}" alt="" draggable="false">` : mk('gloves'); })())}${row('knife', targetName('knife', m.knifeModel || 'default') + ' · finishes', (() => { const k = wornIcon('knife', m.skins?.knife, m.knifeModel); return `<img${k ? ' class="sk"' : ''} src="${esc(k || loImg(m.knife?.[team] || (m.knifeModel === 'karambit' ? 'karambit' : 'knife')))}" alt="" draggable="false">`; })())}`
-    + `${row('zeus', 'Zeus x27', `<img src="${loImg('zeus')}" alt="" draggable="false">`)}${team === 't' ? row('c4', 'C4 Explosive', c4 ? `<i class="ic" style="--m:url('${esc(c4)}')"></i>` : mk('c4')) : ''}${row('music', 'Music Kit · Settings → Audio', mk('music'))}</div>`;
+    + `${row('zeus', 'Zeus x27 · finishes', (() => { const z = wornIcon('zeus', m.skins?.zeus); return `<img${z ? ' class="sk"' : ''} src="${esc(z || loImg('zeus'))}" alt="" draggable="false">`; })())}${team === 't' ? row('c4', 'C4 Explosive', c4 ? `<i class="ic" style="--m:url('${esc(c4)}')"></i>` : mk('c4')) : ''}${row('music', 'Music Kit · Settings → Audio', mk('music'))}</div>`;
 }
 function teamHTML(m, team) {
   const T = LO_TEAM[team], on = team === m.side;
@@ -248,7 +248,7 @@ export function mountLoadout(root, opts = {}) {
     if (D.loSide) { setSide(D.loSide); return; }
     const team = b.closest('[data-team]')?.dataset.team; if (team && team !== m.side) { setSide(team); return; }   // (the dim side: clicking it switches — CS2 ChangeSelectedTeam)
     if (D.loRow === 'music') { opts.onMusicKit?.(); return; }
-    if (D.loRow === 'knife' || D.loRow === 'gloves') { openSkins(D.loRow); return; }   // (CS2: the knife and glove slots open their items: here, their finishes — and the knife's kind)
+    if (D.loRow === 'knife' || D.loRow === 'gloves' || D.loRow === 'zeus') { openSkins(D.loRow); return; }   /* (1.9.2 ITEM 16: the Zeus x27 takes finishes too, as in CS2) */   // (CS2: the knife and glove slots open their items: here, their finishes — and the knife's kind)
     if (D.loGroup) { m.group = m.group === D.loGroup ? 'all' : D.loGroup; m.def = ''; m.sel = null; render(); return; }
     if (D.loSlot) { const k = D.loSlot; if (m.pick && slotChoices(k, m.side).includes(m.pick)) { equip(k, m.pick); return; } m.pick = null; m.sel = m.sel === k ? null : k; if (m.sel) { m.group = slotGroup(k); m.def = ''; } render(); return; }
     if (D.loItem) { const id = D.loItem; if (m.sel && slotChoices(m.sel, m.side).includes(id)) { const k = m.sel; m.sel = null; equip(k, id); return; } m.sel = null; m.pick = m.pick === id ? null : id; render(); return; }

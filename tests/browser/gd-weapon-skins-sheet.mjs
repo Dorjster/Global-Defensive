@@ -4,20 +4,22 @@
 // Battle-Scarred next to their icons. Checks: every CS2 cell drawn from its baked pictures (mode 3) or its built-in
 // stand-in where the knife has no bake, no shader error, the program count the same before and after every skin, no
 // page errors. Skipped without the CS2 finishes / first-person sets on this computer.
-//   node tests/browser/gd-weapon-skins-sheet.mjs <repo-root> <out-dir> [before=<dir of v51 frames <knife>_<finish>_best.jpg>] [map=mirage] [only=knives|guns] [desktop=1]
+//   node tests/browser/gd-weapon-skins-sheet.mjs <repo-root> <out-dir> [before=<dir of v51 frames <knife>_<finish>_best.jpg>] [map=mirage] [only=knives|guns] [guns=aug,zeus] [desktop=1]
+// (GD_ASSETS_DIR / GD_MAPS_DIR: the app's own imported assets, as the room reads them)
 // desktop=1 writes ~/Desktop/GD-v52-knife-skins-vs-CS2-1.jpg (karambit, butterfly), -2.jpg (M9, stiletto) and GD-v52-gun-skins-vs-CS2.jpg.
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-weapon-skins-sheet'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const opt = Object.fromEntries(rest.map(a => a.split('=')));
-const man = (() => { try { return JSON.parse(readFileSync(path.join(root, 'user-assets', 'skins', 'skins.json'), 'utf8')); } catch { return null; } })();
-const ua = (() => { try { return JSON.parse(readFileSync(path.join(root, 'user-assets', 'manifest.json'), 'utf8')); } catch { return null; } })();
+const ASSETS = process.env.GD_ASSETS_DIR || path.join(root, 'user-assets');   // (1.9.2: the app's own assets folder when the room is pointed at it)
+const man = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'skins', 'skins.json'), 'utf8')); } catch { return null; } })();
+const ua = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'manifest.json'), 'utf8')); } catch { return null; } })();
 if (!man?.knives || !ua?.models?.viewmodels?.cs2_karambit) { console.log('SKIP: no imported CS2 finishes (tools/import-cs2-skins.mjs) or first-person sets on this computer'); process.exit(0); }
 // [CS2 family, label, the v51 built-in finish nearest to it (its before frame), the built-in stand-in]
 const FIN = [['none', 'no skin', 'none', 'none'], ['am_ruby_marbleized', 'Doppler Ruby', 'doppler', 'doppler'], ['am_doppler_phase2', 'Doppler P2', 'doppler', 'doppler'], ['aa_fade', 'Fade', 'fade', 'fade'], ['am_marble_fade', 'Marble Fade', 'marble', 'marble'],
   ['an_tiger_orange', 'Tiger Tooth', 'tiger', 'tiger'], ['aq_oiled', 'Case Hardened', 'casehardened', 'casehardened'], ['hy_webs', 'Crimson Web', 'web', 'web'], ['am_zebra', 'Slaughter', null, 'web'], ['cu_lore', 'Lore', null, 'gold'],
   ['gs_autotronic', 'Autotronic', null, 'asiimov'], ['aq_damascus', 'Damascus Steel', null, 'none'], ['aq_blued', 'Blue Steel', null, 'none'], ['so_night', 'Night', null, 'none']].filter(f => f[0] === 'none' || man.knives[f[0]]);
 const KNIVES = ['karambit', 'butterfly', 'm9', 'stiletto'];
-const GUNS = ['ak', 'sniper', 'm4s', 'usps', 'deagle', 'pistol'].filter(g => man.weapons?.[g]);
+const GUNS = (opt.guns ? opt.guns.split(',') : ['ak', 'sniper', 'm4s', 'usps', 'deagle', 'pistol']).filter(g => man.weapons?.[g]);   // (guns=aug,zeus: 1.9.2 ITEM 16's two new ones)
 const servers = []; process.on('exit', () => { for (const s of servers) try { s.kill(); } catch {} });
 async function serve(dir) { const s = spawn(process.execPath, ['lan/server.mjs'], { cwd: dir, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSKSH', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gss-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] }); servers.push(s);
   return new Promise(r => s.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); })); }
@@ -62,7 +64,7 @@ if (opt.only !== 'guns') for (const knife of KNIVES) {
     const c = await shoot(fam === 'none' ? null : { finish: 'cs2k:' + fam, fb, wear: .02, seed: 400, stickers: [] }, 'inspect', 1500);
     modes.push([knife, fam, has, c.mode]); cells[knife + '|' + fam] = { now: c.img, before: old && opt.before ? fileURL(path.join(opt.before, `${knife}_${old}_best.jpg`)) : null, icon: iconURL(fam === 'none' ? null : man.knives[fam].icon?.[knife]), t: c.t, note: fam !== 'none' && !has ? 'no CS2 bake: built-in ' + fb : '' }; } }
 if (opt.only !== 'knives') for (const g of GUNS) {
-  const kind = g === 'usps' || g === 'deagle' || g === 'pistol' ? 'secondary' : 'primary'; await act({ type: 'loadout', [kind]: g });
+  const kind = ['usps', 'deagle', 'pistol', 'p2000', 'p250', 'fiveseven', 'cz75', 'tec9', 'elite', 'revolver'].includes(g) ? 'secondary' : 'primary'; console.log(g, await act(g === 'zeus' ? { type: 'buy-zeus' } : { type: 'loadout', [kind]: g }));
   await p.evaluate(async id => { const P = __infra.lab.pistol; P.equip(null); await new Promise(r => setTimeout(r, 100)); for (let i = 0; i < 50 && !(P.current?.id === id && P.viewInfo.authored); i++) { P.equip(id); await new Promise(r => setTimeout(r, 200)); } }, g);
   for (const kit of Object.keys(man.weapons[g].finishes).slice(0, 2)) { const f = man.weapons[g].finishes[kit];
     for (const wear of [Math.max(f.wear?.[0] ?? 0, .02), Math.min(f.wear?.[1] ?? 1, .8)]) { const c = await shoot({ finish: 'cs2:' + kit, fb: f.fbId, wear, seed: 1, stickers: [] }, 'inspect', 1500); modes.push([g, kit, true, c.mode]);   // (inspect: the gun fills the frame — wear and pattern placement can be judged; §14.2)

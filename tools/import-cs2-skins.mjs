@@ -112,6 +112,7 @@ for (const [gid, g] of Object.entries(catalog.weapons)) {
     const one = ranked.filter(e => !seen.has(base(e)) && seen.add(base(e)));   // one of each finish (not four Gamma Doppler phases)
     fins = [...fins.filter(e => must.has(e.kit)), ...one.slice(0, Math.max(0, TOP - must.size))];
   }
+  if (fins.some(e => e.legacy) && !g.legacy) { console.warn(`  ${gid}: no legacy composite inputs: its legacy finishes are skipped`); fins = fins.filter(e => !e.legacy); }   // (1.9.2 ITEM 16: the Zeus)
   if (fins.some(e => e.legacy) && !existsSync(path.join(EXPORT, g.model + '.glb'))) { console.warn(`  ${gid}: no ${g.model}.glb in ${EXPORT}: its legacy finishes are skipped`); fins = fins.filter(e => !e.legacy); }
   if (fins.length) plan.guns[gid] = fins;
 }

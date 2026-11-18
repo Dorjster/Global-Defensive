@@ -13,11 +13,13 @@ import { KNIFE_IDS as KNIFE_CHOICES } from './gd-knives.js';   // (v53 KNIVES: e
 // Every gun takes a skin (CS2), kept per player per gun (game.arena.skins[player][gun id]); the one knife skin is worn by
 // whichever knife you carry (default, one Darja gave you, her karambit). A gun shows its OWNER's skin (CS2: the buyer,
 // whoever picks it up — skinFor). The key a weapon's skin is kept under, or null (grenades, the bomb).
-const GUN_IDS = new Set(WEAPONS.map(w => w.id));
-export const skinKeyOf = id => id === 'knife' || id === 'karambit' ? 'knife' : GUN_IDS.has(id) ? id : null;
-export const SKIN_SLOTS = ['knife', ...GUN_IDS];
+// (1.9.2 ITEM 16) The Zeus x27 takes a skin too, as in CS2 (items_game weapon_taser_prefab: paintable, nameable,
+// StatTrak, stickers — its finishes Thunder God, Tosai, Standard Issue…); grenades, the bomb and the kit take none.
+const GUN_IDS = new Set(WEAPONS.map(w => w.id)), SKIN_GUNS = new Set([...GUN_IDS, 'zeus']);
+export const skinKeyOf = id => id === 'knife' || id === 'karambit' ? 'knife' : SKIN_GUNS.has(id) ? id : null;
+export const SKIN_SLOTS = ['knife', ...SKIN_GUNS];
 // The kind cleanSkin checks a slot by (sticker slots): the knife, or the gun's own kind.
-export const skinKindOf = sk => sk === 'knife' ? 'knife' : sk === 'gloves' ? 'gloves' : GUN_IDS.has(sk) ? weaponById(sk).kind : null;   // ('gloves': the one glove slot — cleanGloveNote)
+export const skinKindOf = sk => sk === 'knife' ? 'knife' : sk === 'gloves' ? 'gloves' : SKIN_GUNS.has(sk) ? weaponById(sk).kind : null;   // ('gloves': the one glove slot — cleanGloveNote)
 export const FINISHES = {
   none: { name: 'Default', pattern: 'none', colors: [] },
   fade: { name: 'Fade', pattern: 'fade', colors: ['#f6d24a', '#e2459a', '#5b4bd8'], rarity: 'Covert', wear: [0, .08] },
@@ -46,10 +48,14 @@ export const STICKERS = {
   gg: { name: 'GG', glyph: 'GG', fg: '#121212', bg: '#38f080' }, ace: { name: 'Ace', glyph: 'A♠', fg: '#111111', bg: '#f4f4f4' },
 };
 export const STICKER_IDS = Object.keys(STICKERS);
-// Sticker slots: rifles, SMGs, heavies and snipers take five; pistols four; knives none (as in CS2).
-export const stickerSlots = kind => kind === 'knife' ? 0 : kind === 'pistol' ? 4 : ['rifle', 'smg', 'sniper', 'shotgun', 'lmg'].includes(kind) ? 5 : 0;
+// Sticker slots: rifles, SMGs, heavies and snipers take five; pistols four; knives none (as in CS2). The Zeus four [GD: CS2
+// lets it take stickers (weapon_supports_stickers) but keeps the count per model, not in items_game: a pistol's].
+export const stickerSlots = kind => kind === 'knife' ? 0 : kind === 'pistol' || kind === 'taser' ? 4 : ['rifle', 'smg', 'sniper', 'shotgun', 'lmg'].includes(kind) ? 5 : 0;
 // Wear names (CS2's ranges).
 export const wearName = w => w < .07 ? 'Factory New' : w < .15 ? 'Minimal Wear' : w < .38 ? 'Field-Tested' : w < .45 ? 'Well-Worn' : 'Battle-Scarred';
+// (1.9.2 ITEM 16) The exterior's short form, as CS2's inventory tiles and the market write it: FN, MW, FT, WW, BS.
+export const WEAR_SHORT = { 'Factory New': 'FN', 'Minimal Wear': 'MW', 'Field-Tested': 'FT', 'Well-Worn': 'WW', 'Battle-Scarred': 'BS' };
+export const wearShort = w => WEAR_SHORT[wearName(w)];
 // A pattern seed → where on the pattern this gun is cut from: an offset and a turn (CS2 moves its pattern textures the
 // same way per seed — two guns with one seed look the same).
 export const patternOf = seed => { const s = Math.max(1, Math.min(1000, seed | 0)); return { u: (s * .12345) % 1, v: (s * .6789) % 1, rot: ((s * 37) % 360) * Math.PI / 180, scale: .9 + ((s * 7) % 23) / 60 }; };
@@ -146,7 +152,7 @@ export const lookKey = s => !s ? '' : s.finish + '|' + (s.fb || s.finish) + '|' 
 // SNAPSHOT_SKINS = false: the owner is a key, not a copy of the skin — an owner's change (at the next freeze) shows on
 // the gun a team mate still carries (a per-gun copy would cost bytes in every combat frame).
 export const SNAPSHOT_SKINS = false;
-export const gunSlot = id => GUN_IDS.has(id) ? (weaponById(id).kind === 'pistol' ? 'secondary' : 'primary') : null;
+export const gunSlot = id => id === 'zeus' ? 'zeus' : GUN_IDS.has(id) ? (weaponById(id).kind === 'pistol' ? 'secondary' : 'primary') : null;   // (1.9.2 ITEM 16: the Zeus keeps its owner too — its own slot)
 export function skinOwner(arena, holder, id, hint) { const sk = skinKeyOf(id); if (!sk) return null; const h = pk(holder); if (sk === 'knife') return h; if (hint !== undefined) return hint || null;
   const o = arena?.loadout?.[h]?.own?.[gunSlot(id)]; return o && o.w === id ? o.k || null : h; }
 // (ITEM 9) The weapon in the holder's hands is their own (a knife always): its StatTrak™ counts — gd-vm-modules.js shows ERROR! otherwise.
@@ -154,7 +160,7 @@ export const skinMine = (arena, holder, id, hint) => { const o = skinOwner(arena
 export function skinFor(arena, holder, id, hint) { const o = skinOwner(arena, holder, id, hint); return o ? arena?.skins?.[o]?.[skinKeyOf(id)] || null : null; }
 export const groundSkin = (arena, it) => { const sk = skinKeyOf(it?.item); return sk && sk !== 'knife' && it.own ? arena?.skins?.[it.own]?.[sk] || null : null; };
 export const ownerIn = (l, id, holder) => { const o = l?.own?.[gunSlot(id)]; return o && o.w === id ? o.k ?? null : pk(holder); };
-export function setOwner(l, id, owner, holder) { const s = gunSlot(id); if (!s || !l) return; if (owner === pk(holder)) { if (l.own) { delete l.own[s]; if (!l.own.primary && !l.own.secondary) delete l.own; } } else (l.own ??= {})[s] = { w: id, k: owner ?? null }; }
+export function setOwner(l, id, owner, holder) { const s = gunSlot(id); if (!s || !l) return; if (owner === pk(holder)) { if (l.own) { delete l.own[s]; if (!l.own.primary && !l.own.secondary && !l.own.zeus) delete l.own; } } else (l.own ??= {})[s] = { w: id, k: owner ?? null }; }
 
 // ── The host's side: changes, the change log the room sends (its own 'skins' message, by srev), the save ──
 // arena.srev rises with every change (a page re-applies skins only then); arena.skinsDirty: which (player, slot) changed

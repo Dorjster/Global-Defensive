@@ -26,7 +26,7 @@ import { dropSpin, spinTime, DROP, tumbleStart, tumbleQuat, restShape, liftOf, l
 import { dropSim, bodyDef, bodyStart, itemBoxes, poseAt, mapWorld, wetWorld, BODY } from './gd-drop-body.js'; import { waterDrop } from './gd-water-fx.js'; const HU_W = 2.54 / 16.5;   // (b13 water: a dropped item's splash)
    // (b13 GUN DROP: the host's rigid-body flight replayed a step or two a frame)   // (b12 DROP: the 3D tumble, touch-down and topple)   // (b5 DROP: the item's tumble — the same on every screen, from its id)   // (THROW_DELAY: v53 S2)
 import { replay } from './phys-smooth.js';   // (a dropped gun's toss drawn between its steps)
-import { FINISHES, STICKERS, STICKER_IDS, stickerSlots, wearName, skinTitle, SKIN_SLOTS, groundSkin, hasCatalog, isCs2, lookKey as skinLookKey } from './skins.js';
+import { FINISHES, STICKERS, STICKER_IDS, stickerSlots, wearName, wearShort, skinTitle, SKIN_SLOTS, groundSkin, hasCatalog, isCs2, lookKey as skinLookKey } from './skins.js';
 import { finishSwatch, skinObject, unskinObject } from './skin-render.js';
 import { skinManifest, skinIconURL, finishFiles } from './skin-textures.js';
 import { gloveManifest, loadGloveManifest, gloveTypeList, gloveFinishes, gloveFinish, gloveIconURL, RARITY_COLOR, onGloves } from './glove-assets.js';
@@ -441,10 +441,10 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   // (the list, the grid or the detail: search keeps its focus, the lists keep their scroll); keys typed here never
   // move the player (lab.js: inputs are skipped), Esc closes.
   let skinDraft = null, skCat = 'knives', skSrc = '', skQ = '', skRar = '', skPage = 0, skSrev = -1;
-  const SK_CATS = [['knives', 'Knives'], ['pistol', 'Pistols'], ['smg', 'SMGs'], ['rifle', 'Rifles'], ['heavy', 'Heavy']], SK_PAGE = 12;
+  const SK_CATS = [['knives', 'Knives'], ['pistol', 'Pistols'], ['smg', 'SMGs'], ['rifle', 'Rifles'], ['heavy', 'Heavy'], ['gear', 'Gear']], SK_PAGE = 12;   // (1.9.2 ITEM 16: Gear — the Zeus x27, as CS2's inventory files it)
   const SK_RAR = ['Covert', 'Classified', 'Restricted', 'Mil-Spec Grade', 'Mil-Spec', 'Industrial Grade', 'Consumer Grade'], SK_RC = { Covert: '#eb4b4b', Classified: '#d32ce6', Restricted: '#8847ff', 'Mil-Spec Grade': '#4b69ff', 'Mil-Spec': '#4b69ff', 'Industrial Grade': '#5e98d9', 'Consumer Grade': '#b0c3d9' };
   const KNIFE_NAMES = Object.fromEntries(KNIFE_IDS.map(k => [k, knifeTitle(k) || 'Default knife']));   // (v53 KNIVES: gd-knives.js)
-  const skCatOf = id => id === 'knife' ? 'knives' : { pistol: 'pistol', smg: 'smg', rifle: 'rifle', sniper: 'rifle', shotgun: 'heavy', lmg: 'heavy' }[weaponById(id)?.kind] || 'rifle';
+  const skCatOf = id => id === 'knife' ? 'knives' : { pistol: 'pistol', smg: 'smg', rifle: 'rifle', sniper: 'rifle', shotgun: 'heavy', lmg: 'heavy', taser: 'gear' }[weaponById(id)?.kind] || 'rifle';
   const skKnife = () => g().arena?.knives?.[me()] || (/^darja$/.test(me()) ? 'karambit' : 'default');
   // (v53 KNIVES) A KNIFE row button: CS2's own equipment icon (the kill feed's, when imported: knife_flip,
   // knife_widowmaker…; the default: the side's knife), its name, and how many CS2 finishes this host baked for it (the
@@ -480,7 +480,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     const others = /^darja$/.test(me()) ? names().filter(x => key(x) !== me() && !/^BOT /.test(x)) : [];
     return `${skThumb(d.weapon, f, 200, 100, d.seed).replace('<img ', '<img class="big" ').replace('<canvas ', '<canvas class="big" ')}<div class="sk-title" id="sk-title">${esc(skinTitle(skName(d.weapon), d.finish === 'none' && !d.st && !d.name ? null : skRec(d)))}</div>
       <small class="note" id="sk-cur">${esc(have ? 'Equipped: ' + skinTitle(skName(d.weapon), have) + (have.st ? ' · ' + (have.kills | 0) + ' kills' : '') : 'Equipped: default look')}</small>${n ? `<small class="note fbn">${n}</small>` : ''}
-      <label class="sk-l">Wear <b id="sk-wear-t">${d.wear.toFixed(3)} · ${wearName(d.wear)}</b><input id="sk-wear" type="range" min="${lo}" max="${hi}" step="0.001" value="${d.wear}"></label>
+      <label class="sk-l">Wear <b id="sk-wear-t">${d.wear.toFixed(3)} · ${wearName(d.wear)} (${wearShort(d.wear)})</b><input id="sk-wear" type="range" min="${lo}" max="${hi}" step="0.001" value="${d.wear}"></label>
       <div class="row"><label>Seed <input id="sk-seed" type="number" min="1" max="1000" step="1" value="${d.seed}"></label><button data-sk-dice title="a random seed">🎲</button></div>${cs ? '<small class="note">The seed is not used by imported finishes (one pattern placement).</small>' : ''}
       <div class="row"><label><input id="sk-st" type="checkbox"${d.st ? ' checked' : ''}> StatTrak™</label><label>Name tag <input id="sk-name" maxlength="20" value="${esc(d.name)}" placeholder="none"></label></div>
       ${max ? `<details${d.stickers.length ? ' open' : ''}><summary>Stickers (${d.stickers.length}/${max})</summary>${d.stickers.length < max ? `<div class="row"><select id="sk-add"><option value="">＋ Add a sticker…</option>${STICKER_IDS.map(i => `<option value="${i}">${esc(STICKERS[i].name)}</option>`).join('')}</select></div>` : ''}
@@ -551,7 +551,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     root.addEventListener('input', e => { const t = e.target;
       if (t.id === 'sk-q') { skQ = t.value; skPage = 0; skPart('sk-grid', glOn() ? glGrid() : skGrid()); }
       else if (t.id === 'gl-wear') { d().wear = +t.value; const w = $('sk-wear-t'); if (w) w.textContent = d().wear.toFixed(3) + ' · ' + wearName(d().wear); const ti = $('sk-title'); if (ti) ti.textContent = glTitle(d()); }
-      else if (t.id === 'sk-wear') { d().wear = +t.value; const w = $('sk-wear-t'); if (w) w.textContent = d().wear.toFixed(3) + ' · ' + wearName(d().wear); title(); }
+      else if (t.id === 'sk-wear') { d().wear = +t.value; const w = $('sk-wear-t'); if (w) w.textContent = d().wear.toFixed(3) + ' · ' + wearName(d().wear) + ' (' + wearShort(d().wear) + ')'; title(); }
       else if (t.id === 'sk-name') { d().name = t.value; title(); }
       else if (t.dataset.skSt !== undefined) { const x = d().stickers[+t.dataset.skSt]; if (x) x[t.dataset.k] = +t.value; } });
     root.addEventListener('change', e => { const t = e.target;

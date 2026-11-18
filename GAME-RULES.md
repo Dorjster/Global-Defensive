@@ -418,6 +418,28 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
   - So M249, Negev, MAG-7, Sawed-Off, UMP-45, PP-Bizon, MP7, CZ75-Auto, R8, P2000, SCAR-20, G3SG1 and M4A4
     need a loadout change before they can be bought.
 
+### 2.6a Skins (finishes)
+
+- Every gun and the Zeus x27 take a finish, kept per player per weapon; one knife finish is worn by whichever knife you carry.
+  Grenades, the C4 and the defuse kit take none. [CS2: items_game.txt weapon_taser_prefab is paintable, nameable, StatTrak and sticker-capable;
+  grenades are not paintable] (skins.js · skinKeyOf, SKIN_SLOTS, skinKindOf)
+- The finishes are CS2's own paint kits, imported from this computer's CS2 install (items_game.txt, the paint materials, the econ icons):
+  per gun the 12 best known (rarest first; the Zeus has 6: Olympus, Dragon Snore, Charged Up, Tosai, Electric Blue, Swamp DDPAT) and every
+  knife family CS2 makes for each star knife — at least 5 for every gun and every star knife. Without the import every weapon offers GD's 14
+  built-in finishes. Valve's pictures stay on the computer (user-assets/skins), never in GD. [CS2] (tools/import-cs2-skins.mjs; tools/cs2-skins/models.mjs · GUNS)
+- Wear float 0–1, kept inside the kit's own wear range: Factory New (FN) below 0.07, Minimal Wear (MW) below 0.15, Field-Tested (FT) below 0.38,
+  Well-Worn (WW) below 0.45, Battle-Scarred (BS) up to 1. The paint wears off where the kit's wear rank is under the float. [CS2]
+  (skins.js · wearName, wearShort, cleanSkinNote; gd-skin-prefs.js · WEAR_CONDITIONS)
+- Pattern seed 1–1000 (it moves and turns the built-in finishes' pattern), StatTrak™ (counts kills only in the owner's hands; a count can only be
+  earned, never sent), a name tag (20 characters) and stickers: 5 on rifles, SMGs, shotguns, machine guns and snipers, 4 on pistols and the Zeus [GD for the Zeus],
+  none on knives. [CS2] (skins.js · cleanSkinNote, stickerSlots)
+- A gun or Zeus shows its OWNER's finish (the player who bought it), whoever holds it: in first person, in the inspect (with its StatTrak™
+  counter and name tag), in other players' hands, on the ground after a drop or a death, and in the loadout preview. A bot's own guns show none.
+  [CS2] (skins.js · skinFor, setOwner, gunSlot; arena-logic.js · takeZeus, drop 'zeus', death drops)
+- The host checks every pick (unknown finish, out-of-range numbers, a CS2 finish it has not imported → its built-in look) and sends everyone's
+  finishes in the room's own 'skins' message; a pick made in a live round applies from the next freeze. Each page loads a CS2 finish's pictures
+  between rounds only (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted)
+
 ### 2.7 Refunds ("sell back")
 
 - Allowed only while you may buy: buy time, in your spawn, alive. (arena-logic.js · arenaApply 'refund')
@@ -2221,6 +2243,9 @@ Damage at distance (no armor / kevlar):
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
 - The Zeus 30 s recharge is about 75% sure.
+- Skins: the pattern seed moves only GD's built-in finishes; a CS2 finish is drawn from one bake per kit (CS2's own pattern placement for one seed), so two
+  CS2 finishes of one kit look the same whatever their seeds (a Case Hardened's blue share does not change) [GD]. The Zeus takes 4 stickers as a pistol: CS2 lets
+  it take stickers (weapon_supports_stickers) but keeps the count per model, not in items_game [GD].
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.

@@ -302,7 +302,7 @@ function dropFrom(game, name, item, x, z, y, now, fly = null) { const k = key(na
 function dropKit(game, by, at, fy, now) { const yaw = +at.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw), s = ((((game.combat.groundSeq || 0) + 1) * 7919) % 101 / 50 - 1) * 50;
   return dropItem(game, 'kit', at.x, at.z, fy, by, now, null, { x: at.x, y: fy + 36 * HU_, z: at.z, vx: (fx * 200 + fz * s) * HU_, vy: 0, vz: (fz * 200 - fx * s) * HU_ }); }
 // A Zeus x27 off the ground (b5 DROP): its round, or the moment it is full again (combat-logic recharges it then).
-function takeZeus(game, name, l, it, now) { l.zeus = true; delete l.zeusSpent; if (it.zr > now) { l.zeusReady = it.zr; setAmmo(game, name, 'zeus', [0, 0]); } else { delete l.zeusReady; setAmmo(game, name, 'zeus', [1, 0]); }   /* (empty only while its recharge is still to come) */ game.arena.dirty = true; }
+function takeZeus(game, name, l, it, now) { l.zeus = true; delete l.zeusSpent; setOwner(l, 'zeus', it.own ?? null, name);   /* (1.9.2 ITEM 16: its owner's skin comes with it, as a gun's) */ if (it.zr > now) { l.zeusReady = it.zr; setAmmo(game, name, 'zeus', [0, 0]); } else { delete l.zeusReady; setAmmo(game, name, 'zeus', [1, 0]); }   /* (empty only while its recharge is still to come) */ game.arena.dirty = true; }
 // A toss (CS2's drop): from the hands, forward where you face at 200 u/s and up at 100, plus your own run.
 // b5 DROP: CS2's own toss (gd-drop-phys dropToss — Source's CSWeaponDrop / VecCheckToss: from the hands 12 u under the
 // eye towards 100 u along your view from your middle: ≈ 190 u/s ahead and 180 up looking level; look up and it goes up)
@@ -484,7 +484,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
       // (fly.q: a quiet landing — a dropped bomb made no sound in v51 and sound is closed; arena-ui flyGround skips it)
       dropItem(game, 'c4', pp.x, pp.z, Math.max(0, (pp.y ?? EYE) - EYE), name, now, null, { ...tossOf(pp, a), q: 1 }); return 'Dropped the bomb'; }
     if (a.slot === 'zeus') { const l = loadoutOf(game, name), k = key(name); if (!l.zeus) throw Error('Nothing to drop'); const pp = poseOf(players, name); if (!pp) throw Error('Not in position yet · try again');   // (b5 DROP: the Zeus x27 — its charge goes with it: one round in it, or the time it is full again)
-      const id = dropItem(game, 'zeus', pp.x, pp.z, Math.max(0, (pp.y ?? EYE) - EYE), name, now, ammoOf(game, name, 'zeus') || null, tossOf(pp, a)), it = game.combat.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady;
+      const id = dropItem(game, 'zeus', pp.x, pp.z, Math.max(0, (pp.y ?? EYE) - EYE), name, now, ammoOf(game, name, 'zeus') || null, tossOf(pp, a), ownerIn(l, 'zeus', name)), it = game.combat.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady; setOwner(l, 'zeus', key(name), name);   /* (1.9.2 ITEM 16: its owner's skin lies with it) */
       l.zeus = false; delete l.zeusReady; delete l.zeusSpent; if (game.combat.ammo?.[k]) delete game.combat.ammo[k].zeus; game.arena.dirty = true; return 'Dropped Zeus x27'; }
     const l = loadoutOf(game, name), slot = a.slot === 'secondary' ? 'secondary' : a.slot === 'nades' ? 'nades' : 'primary', item = slot === 'nades' ? (nadesOf(l).includes(a.kind) ? a.kind : null) : l[slot];
     if (!item) throw Error('Nothing to drop');
@@ -569,7 +569,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // loadout.zeus (true); arena.slots[name] { ct: { s0: 'usps', … }, t: { … } } (host only: not in arenaView).
   if (a.type === 'buy-zeus') { const l = loadoutOf(game, name); if (l.zeus) throw Error('You already have a Zeus x27');
     if (isDefuse(game)) { const e = buyError(game, name, poseOf(players, name), now); if (e) throw Error(e); if ((game.combat.d.money[key(name)] ?? rulesOf(game).start) < PRICE.zeus) throw Error('Not enough money ($' + PRICE.zeus + ')'); pay(game, name, 'zeus'); bought(game, name, { kind: 'zeus', item: 'zeus', price: PRICE.zeus }); }
-    l.zeus = true; delete l.zeusSpent; delete l.zeusReady; delete l.zeusFired; setAmmo(game, name, 'zeus', null); return 'Bought Zeus x27'; }   // (v53 ZEUS: a new one, full — no recharge pending)
+    l.zeus = true; delete l.zeusSpent; delete l.zeusReady; delete l.zeusFired; setOwner(l, 'zeus', key(name), name); setAmmo(game, name, 'zeus', null); return 'Bought Zeus x27'; }   // (v53 ZEUS: a new one, full — no recharge pending)
   if (a.type === 'slots') { const sl = cleanSlots(a.slots); (A.slots ??= {})[key(name)] = sl; A.dirty = true; return 'Loadout saved'; }
   if (a.type === 'buy-armor') {
     const kind = a.kind === 'helmet' ? 'helmet' : 'kevlar', C = game.combat, k = key(name), arm = (C.armor ??= {})[k] ??= { kevlar: 0, helmet: false };
@@ -861,7 +861,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     // b11 DROP: CS2's mp_death_drop_grenade 2 (the grenade in hand, else the best one — the order OURS: fire, smoke, HE,
     // flash, decoy) and mp_death_drop_taser 1 (the Zeus, its charge with it) — the rest of the grenades go with them.
     { let i = slot ? 1 : 0; const ns = nadesOf(l), nd = ns.includes(at.weapon) ? at.weapon : ['molotov', 'incendiary', 'smoke', 'he', 'flash', 'decoy'].find(n => ns.includes(n)); if (nd) dropItem(game, nd, at.x, at.z, fy0, p.name, now, null, deathToss(i++));
-      if (l.zeus) { const id = dropItem(game, 'zeus', at.x, at.z, fy0, p.name, now, ammoOf(game, p.name, 'zeus') || null, deathToss(i++)), it = C.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady; } }
+      if (l.zeus) { const id = dropItem(game, 'zeus', at.x, at.z, fy0, p.name, now, ammoOf(game, p.name, 'zeus') || null, deathToss(i++), ownerIn(l, 'zeus', p.name)), it = C.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady; } }
     // Everything else is gone with them right away (pistol, grenades, armor, kit), so nothing old shows while dead or
     // at the next round: they come back with the team's starting pistol only (CS2).
     A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.wm) delete C.wm[k];   /* (1.9.2 ITEM 10: the new pistol in its default mode — the silencer on) */ if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
