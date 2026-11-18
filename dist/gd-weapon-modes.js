@@ -45,13 +45,12 @@ export const BURST = Object.freeze({
   pistol: Object.freeze({ n: 3, gapMs: 50, cycleMs: 500 }),
   famas: Object.freeze({ n: 3, gapMs: 75, cycleMs: 550 }),
 });
-// kind · def (the mode a bought / spawned gun has) · pat (the mode our hand-made spray pattern was tuned for: the
-// silencer guns' patterns were made for the silencer-on gun, the burst guns' for mode 0).
+// kind · def (the mode a bought / spawned gun has).
 export const WEAPON_MODES = Object.freeze({
-  usps: Object.freeze({ kind: 'silencer', def: 1, pat: 1 }),
-  m4s: Object.freeze({ kind: 'silencer', def: 1, pat: 1 }),
-  pistol: Object.freeze({ kind: 'burst', def: 0, pat: 0 }),
-  famas: Object.freeze({ kind: 'burst', def: 0, pat: 0 }),
+  usps: Object.freeze({ kind: 'silencer', def: 1 }),
+  m4s: Object.freeze({ kind: 'silencer', def: 1 }),
+  pistol: Object.freeze({ kind: 'burst', def: 0 }),
+  famas: Object.freeze({ kind: 'burst', def: 0 }),
 });
 // CS2's hint lines (resource/csgo_english.txt: Cstrike_TitlesTXT_Switch_To_SemiAuto / _Switch_To_BurstFire) [CS2].
 export const MODE_HINT = Object.freeze({ burst: Object.freeze(['Switched to semi-automatic', 'Switched to burst-fire mode']) });
@@ -81,10 +80,9 @@ export const quietShot = (w, alt = modeDefault(w?.id)) => isSilencerGun(w?.id) ?
 // silencer off is '<id>_off' (gd-sounds gun.usps_off.fire = CS2's Weapon_USP.Single, gd-tracers TRACER_FREQ m4s_off 3…).
 export const fxId = (w, alt = modeDefault(w?.id)) => isSilencerGun(w?.id) && !alt ? w.id + '_off' : w?.id ?? null;
 export const fxBase = id => typeof id === 'string' && id.endsWith('_off') && isSilencerGun(id.slice(0, -4)) ? id.slice(0, -4) : id;
-// The spray's size in a mode: our pattern scaled by CS2's m_flRecoilMagnitude of the mode over that of the mode it was
-// tuned for (the M4A1-S 25 / 21 off, the Glock 30 / 18 in bursts) [CS2 ratio · GD pattern]. 1 for any other gun.
-export function sprayK(w, alt) { const M = modeOf(w?.id); if (!M || !(w.recoil?.mag > 0) || !(w.recoilZ?.mag > 0)) return 1; const tuned = M.pat ? w.recoilZ.mag : w.recoil.mag; return (alt ? w.recoilZ.mag : w.recoil.mag) / tuned; }
-export const sprayKMax = w => Math.max(sprayK(w, 0), sprayK(w, 1));
+// The spray in a mode (stage 2 merge with ITEM 11): CS2's own recoil table of the mode — weapons-data recoilTable(w, alt)
+// takes recoilZ (the arrays' [1]: the Glock-18 / FAMAS burst, the USP-S / M4A1-S silencer on) for mode 1 and recoil ([0])
+// for mode 0, so the silencer off kicks with CS2's 29 / 25 and the Glock's bursts with its 30 [CS2]. Nothing to scale here.
 // The mode a pose shows for the gun in its hands (shot.wm, the host's word: lan/room.mjs → combat-logic poseMode), the
 // gun's default when it carries none (a bot's, an older pose).
 export const poseModeOf = (pose) => { const id = pose?.weapon; return modeOf(id) ? cleanMode(id, pose?.shot?.wm) : 0; };

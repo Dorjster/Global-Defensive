@@ -43,6 +43,12 @@ check('one round per shot: 28 / 90', await p.evaluate(() => __infra.lab.pistol.a
 // Spray: 10 bullets climb (pattern), the crosshair follows the next bullet; then recovers.
 const spray = await p.evaluate(async () => { const P = __infra.lab.pistol, out = []; P.button(0, true); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 100)); out.push(P.lastShot?.dir.y); } P.button(0, false); const climbed = out.at(-1) - out[0]; await new Promise(r => setTimeout(r, 1500)); return { climbed, recovered: Math.abs(P.punch.pitch) < .002, ammo: P.ammo }; });
 check('spray climbs, then recovers when you stop', spray.climbed > .03 && spray.recovered, JSON.stringify(spray));
+// ITEM 11: CS2's AK-47 spray (weapons-data sprayPattern from weapons.vdata's recoil fields): about 10° up by the 11th–12th bullet (sin 10° ≈ 0.17).
+check('the AK climbs as CS2\'s seeded spray does (≈ 10° by bullet 12)', spray.climbed > .12 && spray.climbed < .24, JSON.stringify(spray));
+// ITEM 11 review: and it turns the CS2 way — after the climb the AK swings RIGHT (bullets 10–16, ≈ +3–4°): yaw of the ~14th
+// bullet against the 1st (three.js: a right turn makes cross(d1, d14).y < 0). 13 waits of 100 ms: ~14 of the 16 rounds left.
+const swing = await p.evaluate(async () => { const P = __infra.lab.pistol; await new Promise(r => setTimeout(r, 1200)); const d = []; P.button(0, true); for (let i = 0; i < 13; i++) { await new Promise(r => setTimeout(r, 100)); const v = P.lastShot?.dir; d.push(v ? [v.x, v.y, v.z] : null); } P.button(0, false); const a = d[0], b = d.at(-1); if (!a || !b) return { d }; const cy = a[2] * b[0] - a[0] * b[2]; return { rightDeg: -Math.asin(Math.max(-1, Math.min(1, cy / Math.hypot(a[0], a[2]) / Math.hypot(b[0], b[2])))) * 180 / Math.PI }; });
+check('the AK swings right after its climb (CS2: bullets 10–16)', swing.rightDeg > 1, JSON.stringify(swing));
 // Host ammo agrees once it has seen our shots.
 await p.waitForTimeout(800);
 const host = await p.evaluate(() => { const C = __infra.lab.world.operations.game.combat, k = 'tester'; return { host: C.ammo?.[k]?.ak, mine: [__infra.lab.pistol.ammo, __infra.lab.pistol.reserve] }; });

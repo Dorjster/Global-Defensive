@@ -8,8 +8,9 @@
 //    running, jumping, landing, ladders) and spread, drawn from the shot number, so the host recomputes the very same
 //    bullets (combat-logic.js) and other players see them (shotDirs).
 //  · The camera follows RECOIL.view (45 %) of `punch` and the bullets go all the way, so a spray climbs above the fixed
-//    crosshair and you pull down to hold it. `shake` is the per-shot visual view punch (camera only). When you stop
-//    firing the punch decays straight back (never along the pattern) and the spray position winds down.
+//    crosshair and you pull down to hold it. `shake` is the per-shot visual view punch (camera only). The punch is CS2's
+//    (weapons-data recoilShot / recoilAdvance): each shot pushes its velocity by the gun's seeded recoil table and it
+//    always decays toward the crosshair; when you stop firing the spray position (recoil index) winds down.
 //  · The trigger keeps the gun's exact cadence at any frame rate (a held trigger: one cycle after the last shot);
 //    a semi-automatic click while the gun isn't ready fires the moment it is, if still held (CS2).
 //  · Hits are tested along that same ray: against the players' bodies (gd-hitboxes rayHit: CS2's capsules from the agents'
@@ -21,14 +22,14 @@
 import * as THREE from './three.module.js';
 import { audioCtx, outAt } from './spatial-audio.js';
 import { vmVfov, REVOLVER, HU } from './weapons-data.js';   // (v53 GUNS G1; v53 GUNS8: the R8's hammer)
-import { bestPick, seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
+import { bestPick, seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, recoilAdvance, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
 import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
 import { bombSelf, plantPose, PLANT_DONE_MS } from './gd-bomb-anim.js';
 import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b15: live CS2's 150 ms — a held trigger fires 150 ms after the defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
 import { synthWhoosh, gdOwnShot, gdOn, gdClip, gdPlay } from './gd-sounds.js';
-import { modeOf, modeDefault, cleanMode, isSilencerGun, isBurstGun, BURST, SILENCER, WEAPON_MODES, switchMs, silencerSounds, sprayK, quietShot, fxId, MODE_HINT } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer)   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
+import { modeOf, modeDefault, cleanMode, isSilencerGun, isBurstGun, BURST, SILENCER, WEAPON_MODES, switchMs, silencerSounds, quietShot, fxId, MODE_HINT } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer)   // (gdPlay: v53 ZEUS — CS2's Weapon_Taser.ChargeReady / ChargeNotReady, yours only)   // (gdOwnShot: v53 GUNS8 — the Negev's pitch, Default.NearlyEmpty)
 import { applySkin, skinObject, unskinObject } from './skin-render.js';
 import { live } from './live-settings.js';
 // The view model's own field of view (vertical degrees; 0: the world's). v53 GUNS G1: in Global Defensive CS2's
@@ -154,11 +155,12 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   const readMove = () => { const m = move() || {}; MV.speed = +m.speed || 0; MV.max = m.max > 0 ? m.max : 1; MV.onGround = m.onGround !== false; MV.vy = +m.vy || 0; MV.ladder = !!m.ladder; MV.ducked = !!m.ducked; MV.landedAgo = Number.isFinite(m.landedAgo) ? m.landedAgo : 9; MV.landSpeed = +m.landSpeed || 0; return MV; };
   // Scoped accuracy once the zoom has settled (CS2 m_flZoomTime of the level); a gun without a scope: its own.
   const scopedMode = () => scope > 0 && !!current?.accZ && now() - scopeAt >= (current.zoomMs?.[scope] ?? 0);
-  // The aim state moved on to moment t (ms): the penalty toward its floor, the spray at rest past RECOIL_REST, the flinch.
+  // The aim state moved on to moment t (ms): the penalty toward its floor, the aim punch (CS2: always decaying, on its
+  // own 1/128 s steps), the recoil index at rest past RECOIL_REST, the flinch.
   // (Scoping in: the unscoped floor isn't carried into the scope — the zoom time gates it instead; what is left of the
   // shots' fire penalty still is. Our reading of CS2: an AWP re-scoped after its bolt is accurate again, not 0.5 s later.)
   let lastZs = false;
-  function advance(t) { const dt = (t - A.t) / 1000; if (!(dt > 0)) return; const w = current, zs = scopedMode() || !!altNow(), a = isFirearm(w) ? accOf(w, zs) : null;
+  function advance(t) { const dt = (t - A.t) / 1000; if (!(dt > 0)) return; recoilAdvance(A, t); const w = current, zs = scopedMode() || !!altNow(), a = isFirearm(w) ? accOf(w, zs) : null;
     if (zs !== lastZs) { if (zs && a && w.acc) { const f0 = accFloor(w.acc, MV.ducked, MV.ladder), f1 = accFloor(a, MV.ducked, MV.ladder); A.pen = Math.max(f1, A.pen - Math.max(0, f0 - f1)); } lastZs = zs; }
     if (a) { accuracyDecay(A, a, dt, MV.ducked, MV.ladder); const rest = (t - A.lastShot - restAfterMs(w)) / 1000; if (rest > 0) recoilRest(A, w, Math.min(dt, rest)); }
     flinchRest(A, dt); A.t = t; }
@@ -168,7 +170,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   // click's (mouse moves turn the view in their own handlers, before the click). Never before the aim state's last update
   // (A.t), never in the future, never older than 100 ms (else now).
   const clickAt = at => { const n = now(); return Number.isFinite(at) && at <= n && n - at < 100 ? Math.max(A.t, at) : n; };
-  function resetAim() { A.pen = 0; A.ri = 0; A.aimP = A.aimY = 0; A.nextAt = 0; A.lastShot = -1e9; A.t = now(); wantShot = false; hammer = 0; fanHeld = false; altMode = false; }   // (v53 GUNS8: the R8's hammer let go, and its fan — a right button held over a weapon switch fires nothing when the R8 comes back)
+  function resetAim() { A.pen = 0; A.ri = 0; A.aimP = A.aimY = A.vP = A.vY = 0; A.rt = NaN; A.nextAt = 0; A.lastShot = -1e9; A.t = now(); wantShot = false; hammer = 0; fanHeld = false; altMode = false; }   // (v53 GUNS8: the R8's hammer let go, and its fan — a right button held over a weapon switch fires nothing when the R8 comes back)
   let fireHoldUntil = 0, wasTied = false;   // (b15: no primary attack before this — CS2's 150 ms after a defuse ends)
   const busy = () => defusing || !!tied();
   function syncDefuse() { const bs = bombSelf(), df = !!bs && bs.defuse >= 0, tt = !!tied(); if (wasTied && !tt) fireHoldUntil = now() + DEFUSE_FIRE_DELAY_MS; wasTied = tt;   /* (b15: E let go at the bomb — the client's own end of the defuse — holds the trigger too) */
@@ -438,7 +440,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // Each body hit: the shot's whole record (the host traces it again itself: eye, raw look, aim punch, inaccuracy,
     // shot number; ft the trigger's moment on this page's clock) — zone and pellets only as hints.
     for (const [target, h] of hits) report({ type: 'hit', target, seen: h.seen, weapon: id, pellets: h.pellets, zones: h.zones, zone: h.zone, head: h.zone === 'head', n: shots, ft: Math.round(t), eye: [o.x, o.y, o.z], look: [a.pitch, a.yaw], pu: [puP, puY], ia, sc: zs ? 1 : 0, ...how });
-    A.pen += acc.fire; recoilShot(A, current, sprayK(current, mode));   // (1.9.2 ITEM 10: the mode's spray size)   // (after the shot, as CS: the first shot from rest has only the floor)
+    A.pen += acc.fire; recoilShot(A, current, zs);   // (after the shot, as CS: the first shot from rest has only the floor; zs: the scoped / fan mode's recoil table — and 1.9.2 ITEM 10's second mode: the Glock-18 / FAMAS burst, the USP-S / M4A1-S silencer on — CS2's [1] recoil fields)
     // Bolt-action rifles: the scope drops at once for the bolt; it comes back after the bolt if Auto re-scope is on (Settings).
     if (current.mode === 'pump') clipStart('fire');   // (a pump gun's pump after the shot, as CS2's clip has it)
     if (current.mode === 'bolt') { if (scope) rescope = { id, level: scope, at: now() + current.rateMs * .9, manual: false }; scope = 0; if (!clipStart('fire')) setTimeout(() => current?.id === id && sounds.bolt(null, id), current.rateMs * .4); }

@@ -3,26 +3,22 @@
 // Stats follow CS2's values (damage, armor penetration, fire rate, magazine/reserve, reload, speed, prices, kill
 // rewards); damage, armor ratio, range modifier, cycle time, range, head-shot multiplier, deploy time, accuracy
 // (spread, inaccuracy, recovery), recoil magnitude/angle, zoom and flinch come from CS2's weapons.vdata (table CS2
-// below, the user's CS2 install, read for reference). Spray patterns are our own, tuned to be learnable (CS2 builds
-// its from m_nRecoilSeed with its own random stream, which we cannot reproduce verifiably: see SPRAY_SCALE).
+// below, the user's CS2 install, read for reference). Spray patterns are CS2's: generated from the same vdata recoil
+// fields (m_nRecoilSeed, m_flRecoilAngle/Magnitude and their variances) the way the engine does (recoilTable, below).
 //
 // Fields: id · name · kind (rifle | sniper | smg | shotgun | pistol | lmg | knife | nade | bomb) · team ('t' | 'ct' |
 // null = both) · price ($) · reward (kill $) · dmg (per bullet; per pellet for shotguns) · ap (armor penetration:
 // share of the damage that still goes to health on an armored body) · rangeMod (damage ×rangeMod per 500 HU) ·
 // rateMs (between shots) · mode (auto | semi | pump | bolt) · mag / reserve (rounds) · reloadMs · speed (HU/s run) ·
-// range (game units, max distance a hit counts) · pellets / pelletSpread (rad, shotguns) · pattern (spray: [pitch°,
-// yaw°] of bullet n relative to your aim; first bullet [0, 0]) · recover (pattern bullets recovered per second
-// when you stop firing) · zoom (scope FOVs: CS2's, horizontal degrees on 4:3 — zoomVfov converts; right click
+// range (game units, max distance a hit counts) · pellets / pelletSpread (rad, shotguns) · pattern (spray, made
+// from CS2's recoil fields — sprayPattern: [pitch°, yaw°] of bullet n relative to your aim in a full-cadence spray;
+// first bullet [0, 0]) · recover (recoil-index bullets recovered per second when you stop firing) · zoom (scope FOVs: CS2's, horizontal degrees on 4:3 — zoomVfov converts; right click
 // cycles) · suppressed · silencer (1.9.2: detachable — right click; suppressed is then the silencer-on default) · burst
 // (1.9.2: right click toggles CS2's burst mode — gd-weapon-modes.js) · model (base model + look, weapon-models.js) · desc (buy menu).
 // From CS2 (merged below): acc / accZ (unscoped / scoped accuracy, tangent units and seconds: ACC_KEYS) · recoil /
 // recoilZ { mag, magVar, angle, angleVar } (degrees) · reach (game units: m_flRange) · hs (head-shot multiplier) ·
 // deployMs · reloadStartMs (no attack for this long after a reload starts; a shotgun's first shell) · zoomMs (per
 // level) · flinch [large, small] (m_flFlinchVelocityModifier*) · recoilSeed.
-// Spray from key points [bullet, pitch°, yaw°], linearly interpolated (pitch up, yaw right).
-const spray = (n, keys) => { const out = []; for (let i = 0; i < n; i++) { let k = 0; while (k < keys.length - 2 && keys[k + 1][0] <= i) k++; const [a, p0, y0] = keys[k], [b, p1, y1] = keys[k + 1] || keys[k], t = b === a ? 0 : Math.min(1, (i - a) / (b - a)); out.push([+(p0 + (p1 - p0) * t).toFixed(3), +(y0 + (y1 - y0) * t).toFixed(3)]); } return out; };
-// Semi-automatic kick: each quick follow-up shot climbs `k` degrees, with a small alternating drift.
-const kick = (n, k, drift = .15) => Array.from({ length: n }, (_, i) => [+(k * i * (1 - .03 * i)).toFixed(3), +(i ? (i % 2 ? drift : -drift) * Math.min(1, i / 3) : 0).toFixed(3)]);
 const RECOVER = { rifle: 12, smg: 15, pistol: 5, shotgun: 5, sniper: 4, lmg: 10 };
 // Wallbang power (arena-maps.js bulletPath, v53): every gun's `pen` is CS2's m_flPenetration (the CS2 table's cpen,
 // weapons.vdata) and a wall costs CS2's damage loss (gd-surface-props.js). The per-gun `pen` literals and this table by
@@ -154,61 +150,56 @@ const CS2 = {
 };
 export const ACC_KEYS = ['spread', 'stand', 'crouch', 'move', 'jump', 'jumpInit', 'jumpApex', 'land', 'ladder', 'fire', 'recStand', 'recCrouch', 'recStandFinal', 'recCrouchFinal', 'trStart', 'trEnd'];
 const accFrom = v => v ? Object.fromEntries(ACC_KEYS.map((k, i) => [k, v[i]])) : null, recoilFrom = v => v ? { mag: v[16], magVar: v[17], angle: v[18], angleVar: v[19] } : null;
-// Automatic guns' sprays at CS2 proportions: each gun's own shape (above), opened wider sideways and a little taller.
-// (Kept as our own tables: CS2 generates its per-gun recoil table from m_nRecoilSeed, m_flRecoilAngle/Magnitude and
-// their variances with the engine's own seeded random stream and smoothing, which we can't reproduce verifiably — so
-// the shapes are hand-made, scaled here to CS2's spray size; recoil.mag still drives the visual view punch.)
-export const SPRAY_SCALE = { pitch: 1.3, yaw: 1.9 };
 export const WEAPONS = [
   // Pistols (slot 2). T start with the Glock-18, CTs with the USP-S.
-  G({ id: 'pistol', name: 'Glock-18', kind: 'pistol', team: 't', dmg: 30, ap: .47, rangeMod: .85, rateMs: 150, mag: 20, reserve: 120, reloadMs: 2270, speed: 240, range: 450, burst: true, pattern: kick(20, .55, .12), model: 'pistol', desc: 'Terrorist starting pistol. Big magazine, fast fire, weak against armor. Right click switches to three-round bursts.' }),
-  G({ id: 'usps', name: 'USP-S', kind: 'pistol', team: 'ct', dmg: 35, ap: .505, rangeMod: .91, rateMs: 170, mag: 12, reserve: 24, reloadMs: 2200, speed: 240, range: 500, suppressed: true, silencer: true, pattern: kick(12, .7, .08), model: 'pistol', desc: 'Counter-Terrorist starting pistol. Suppressed and accurate at range; small magazine. Right click detaches or attaches the silencer.' }),
-  G({ id: 'p250', name: 'P250', kind: 'pistol', dmg: 38, ap: .64, rangeMod: .9, rateMs: 150, mag: 13, reserve: 26, reloadMs: 2200, speed: 240, range: 450, pattern: kick(13, .8, .2), model: 'luger', desc: 'Cheap upgrade that punches through armor better than the starting pistols.' }),
-  G({ id: 'fiveseven', name: 'Five-SeveN', kind: 'pistol', team: 'ct', dmg: 32, ap: .911, rangeMod: .81, rateMs: 150, mag: 20, reserve: 100, reloadMs: 2200, speed: 240, range: 450, pattern: kick(20, .75, .25), model: 'pistol', desc: 'Armor-piercing pistol with a 20-round magazine. Strong in eco rounds.' }),
-  G({ id: 'cz75', name: 'CZ75-Auto', kind: 'pistol', dmg: 31, ap: .776, rangeMod: .85, rateMs: 100, mode: 'auto', mag: 12, reserve: 12, reloadMs: 2700, speed: 240, range: 420, pattern: kick(12, 1.05, .35), model: 'pistol', desc: 'Fully automatic pistol: twelve rounds in a second, then a long reload. Deadly up close.' }),
-  G({ id: 'tec9', name: 'Tec-9', kind: 'pistol', team: 't', dmg: 33, ap: .906, rangeMod: .79, rateMs: 120, mag: 18, reserve: 90, reloadMs: 2500, speed: 240, range: 440, pattern: kick(18, .8, .3), model: 'pistol', desc: 'Terrorist pistol for running and gunning: 18 rounds, strong against armor, accurate on the move.' }),
-  G({ id: 'deagle', name: 'Desert Eagle', kind: 'pistol', pen: 6, dmg: 53, ap: .932, rangeMod: .85, rateMs: 225, mag: 7, reserve: 35, reloadMs: 2200, speed: 230, range: 500, pattern: kick(7, 2.6, .35), recover: 3, desc: 'Hand cannon. Heavy kick: take one aimed shot at a time.' }),
+  G({ id: 'pistol', name: 'Glock-18', kind: 'pistol', team: 't', dmg: 30, ap: .47, rangeMod: .85, rateMs: 150, mag: 20, reserve: 120, reloadMs: 2270, speed: 240, range: 450, burst: true, model: 'pistol', desc: 'Terrorist starting pistol. Big magazine, fast fire, weak against armor. Right click switches to three-round bursts.' }),
+  G({ id: 'usps', name: 'USP-S', kind: 'pistol', team: 'ct', dmg: 35, ap: .505, rangeMod: .91, rateMs: 170, mag: 12, reserve: 24, reloadMs: 2200, speed: 240, range: 500, suppressed: true, silencer: true, model: 'pistol', desc: 'Counter-Terrorist starting pistol. Suppressed and accurate at range; small magazine. Right click detaches or attaches the silencer.' }),
+  G({ id: 'p250', name: 'P250', kind: 'pistol', dmg: 38, ap: .64, rangeMod: .9, rateMs: 150, mag: 13, reserve: 26, reloadMs: 2200, speed: 240, range: 450, model: 'luger', desc: 'Cheap upgrade that punches through armor better than the starting pistols.' }),
+  G({ id: 'fiveseven', name: 'Five-SeveN', kind: 'pistol', team: 'ct', dmg: 32, ap: .911, rangeMod: .81, rateMs: 150, mag: 20, reserve: 100, reloadMs: 2200, speed: 240, range: 450, model: 'pistol', desc: 'Armor-piercing pistol with a 20-round magazine. Strong in eco rounds.' }),
+  G({ id: 'cz75', name: 'CZ75-Auto', kind: 'pistol', dmg: 31, ap: .776, rangeMod: .85, rateMs: 100, mode: 'auto', mag: 12, reserve: 12, reloadMs: 2700, speed: 240, range: 420, model: 'pistol', desc: 'Fully automatic pistol: twelve rounds in a second, then a long reload. Deadly up close.' }),
+  G({ id: 'tec9', name: 'Tec-9', kind: 'pistol', team: 't', dmg: 33, ap: .906, rangeMod: .79, rateMs: 120, mag: 18, reserve: 90, reloadMs: 2500, speed: 240, range: 440, model: 'pistol', desc: 'Terrorist pistol for running and gunning: 18 rounds, strong against armor, accurate on the move.' }),
+  G({ id: 'deagle', name: 'Desert Eagle', kind: 'pistol', pen: 6, dmg: 53, ap: .932, rangeMod: .85, rateMs: 225, mag: 7, reserve: 35, reloadMs: 2200, speed: 230, range: 500, recover: 3, desc: 'Hand cannon. Heavy kick: take one aimed shot at a time.' }),
   // SMGs (slot 1).
-  G({ id: 'mac10', name: 'MAC-10', kind: 'smg', team: 't', dmg: 29, ap: .575, rangeMod: .8, rateMs: 75, mode: 'auto', mag: 30, reserve: 100, reloadMs: 2600, speed: 240, range: 380, pattern: spray(30, [[0, 0, 0], [1, .3, 0], [5, 1.8, -.4], [9, 2.8, -1.4], [13, 3.2, -2.6], [17, 3.4, -3.4], [21, 3.5, -2.6], [25, 3.6, -1.4], [29, 3.7, -.4]]), model: 'greasegun', desc: 'Very fast fire and run speed. Deadly close, sprays wide.' }),
-  G({ id: 'mp9', name: 'MP9', kind: 'smg', team: 'ct', dmg: 26, ap: .6, rangeMod: .87, rateMs: 70, mode: 'auto', mag: 30, reserve: 120, reloadMs: 2100, speed: 240, range: 380, pattern: spray(30, [[0, 0, 0], [1, .35, 0], [5, 2.4, .7], [9, 3.7, 1.4], [13, 4.2, .2], [17, 4.4, -1.3], [21, 4.6, -2], [25, 4.7, -.4], [29, 4.8, 1]]), model: 'smg', desc: 'Light, fast-firing CT SMG. Keep moving and fight close.' }),
-  G({ id: 'mp7', name: 'MP7', kind: 'smg', dmg: 30, ap: .625, rangeMod: .87, rateMs: 80, mode: 'auto', mag: 30, reserve: 120, reloadMs: 3100, speed: 220, range: 400, pattern: spray(30, [[0, 0, 0], [1, .3, 0], [5, 2, -.3], [9, 3.1, .6], [13, 3.5, 1.5], [17, 3.7, .5], [21, 3.8, -.9], [25, 3.9, -1.4], [29, 4, -.3]]), model: 'smg', desc: 'Balanced SMG with a gentle spray. Good armor penetration for its class.' }),
-  G({ id: 'smg', name: 'MP5-SD', kind: 'smg', dmg: 28, ap: .625, rangeMod: .87, rateMs: 80, mode: 'auto', mag: 30, reserve: 120, reloadMs: 3000, speed: 235, range: 400, suppressed: true, pattern: spray(30, [[0, 0, 0], [1, .25, 0], [5, 1.6, .3], [9, 2.6, .9], [13, 3, .2], [17, 3.2, -.9], [21, 3.3, -1.3], [25, 3.4, -.2], [29, 3.5, .8]]), model: 'smg', desc: 'Suppressed SMG: quiet shots, easy spray.' }),
-  G({ id: 'bizon', name: 'PP-Bizon', kind: 'smg', dmg: 27, ap: .63, rangeMod: .8, rateMs: 80, mode: 'auto', mag: 64, reserve: 120, reloadMs: 2400, speed: 240, range: 360, pattern: spray(64, [[0, 0, 0], [1, .3, 0], [5, 1.9, .5], [9, 3, 1.1], [13, 3.4, .2], [17, 3.6, -1], [21, 3.7, -1.6], [25, 3.8, -.6], [29, 3.9, .6], [37, 4, -.4], [45, 4.1, .8], [63, 4.2, 0]]), model: 'greasegun', desc: 'A 64-round helical magazine: keeps spraying when others reload. Weak against armor.' }),
-  G({ id: 'ump45', name: 'UMP-45', kind: 'smg', dmg: 35, ap: .65, rangeMod: .75, rateMs: 90, mode: 'auto', mag: 25, reserve: 100, reloadMs: 3500, speed: 230, range: 380, pattern: spray(25, [[0, 0, 0], [1, .45, 0], [4, 2.4, .2], [8, 4, .5], [12, 4.6, -.7], [16, 4.9, -1.4], [20, 5.1, -.2], [24, 5.2, 1.1]]), model: 'suomi', desc: 'Hard-hitting SMG; loses damage quickly over distance.' }),
-  G({ id: 'p90', name: 'P90', kind: 'smg', dmg: 26, ap: .69, rangeMod: .86, rateMs: 70, mode: 'auto', mag: 50, reserve: 100, reloadMs: 3300, speed: 230, range: 400, pattern: spray(50, [[0, 0, 0], [1, .25, 0], [6, 1.8, -.2], [12, 2.9, .6], [18, 3.3, 1.5], [24, 3.5, .6], [30, 3.6, -.8], [36, 3.7, -1.6], [42, 3.8, -.6], [49, 3.9, .7]]), model: 'suomi', desc: '50-round magazine and an easy spray. Expensive for an SMG.' }),
+  G({ id: 'mac10', name: 'MAC-10', kind: 'smg', team: 't', dmg: 29, ap: .575, rangeMod: .8, rateMs: 75, mode: 'auto', mag: 30, reserve: 100, reloadMs: 2600, speed: 240, range: 380, model: 'greasegun', desc: 'Very fast fire and run speed. Deadly close, sprays wide.' }),
+  G({ id: 'mp9', name: 'MP9', kind: 'smg', team: 'ct', dmg: 26, ap: .6, rangeMod: .87, rateMs: 70, mode: 'auto', mag: 30, reserve: 120, reloadMs: 2100, speed: 240, range: 380, model: 'smg', desc: 'Light, fast-firing CT SMG. Keep moving and fight close.' }),
+  G({ id: 'mp7', name: 'MP7', kind: 'smg', dmg: 30, ap: .625, rangeMod: .87, rateMs: 80, mode: 'auto', mag: 30, reserve: 120, reloadMs: 3100, speed: 220, range: 400, model: 'smg', desc: 'Balanced SMG with a gentle spray. Good armor penetration for its class.' }),
+  G({ id: 'smg', name: 'MP5-SD', kind: 'smg', dmg: 28, ap: .625, rangeMod: .87, rateMs: 80, mode: 'auto', mag: 30, reserve: 120, reloadMs: 3000, speed: 235, range: 400, suppressed: true, model: 'smg', desc: 'Suppressed SMG: quiet shots, easy spray.' }),
+  G({ id: 'bizon', name: 'PP-Bizon', kind: 'smg', dmg: 27, ap: .63, rangeMod: .8, rateMs: 80, mode: 'auto', mag: 64, reserve: 120, reloadMs: 2400, speed: 240, range: 360, model: 'greasegun', desc: 'A 64-round helical magazine: keeps spraying when others reload. Weak against armor.' }),
+  G({ id: 'ump45', name: 'UMP-45', kind: 'smg', dmg: 35, ap: .65, rangeMod: .75, rateMs: 90, mode: 'auto', mag: 25, reserve: 100, reloadMs: 3500, speed: 230, range: 380, model: 'suomi', desc: 'Hard-hitting SMG; loses damage quickly over distance.' }),
+  G({ id: 'p90', name: 'P90', kind: 'smg', dmg: 26, ap: .69, rangeMod: .86, rateMs: 70, mode: 'auto', mag: 50, reserve: 100, reloadMs: 3300, speed: 230, range: 400, model: 'suomi', desc: '50-round magazine and an easy spray. Expensive for an SMG.' }),
   // Shotguns (slot 1): a fixed pellet pattern around your aim.
-  G({ id: 'shotgun', name: 'Nova', kind: 'shotgun', dmg: 26, ap: .5, rangeMod: .7, rateMs: 880, mode: 'pump', pellets: 9, pelletSpread: .05, mag: 8, reserve: 32, reloadMs: 3000, speed: 220, range: 120, pattern: kick(8, 3), desc: 'Pump-action. One close shot can kill; useless at range.' }),
-  G({ id: 'xm1014', name: 'XM1014', kind: 'shotgun', dmg: 20, ap: .8, rangeMod: .7, rateMs: 350, mode: 'auto', pellets: 6, pelletSpread: .055, mag: 7, reserve: 32, reloadMs: 3200, speed: 215, range: 120, pattern: spray(7, [[0, 0, 0], [1, 1.6, .2], [3, 3.6, -.3], [6, 4.8, .4]]), recover: 6, model: 'shotgun', desc: 'Automatic shotgun. Holds close angles against rushes.' }),
+  G({ id: 'shotgun', name: 'Nova', kind: 'shotgun', dmg: 26, ap: .5, rangeMod: .7, rateMs: 880, mode: 'pump', pellets: 9, pelletSpread: .05, mag: 8, reserve: 32, reloadMs: 3000, speed: 220, range: 120, desc: 'Pump-action. One close shot can kill; useless at range.' }),
+  G({ id: 'xm1014', name: 'XM1014', kind: 'shotgun', dmg: 20, ap: .8, rangeMod: .7, rateMs: 350, mode: 'auto', pellets: 6, pelletSpread: .055, mag: 7, reserve: 32, reloadMs: 3200, speed: 215, range: 120, recover: 6, model: 'shotgun', desc: 'Automatic shotgun. Holds close angles against rushes.' }),
   // Rifles (slot 1).
-  G({ id: 'galil', name: 'Galil AR', kind: 'rifle', team: 't', dmg: 30, ap: .775, rangeMod: .98, rateMs: 90, mode: 'auto', mag: 35, reserve: 90, reloadMs: 3000, speed: 215, range: 600, pattern: spray(35, [[0, 0, 0], [1, .4, 0], [5, 2.6, -.3], [10, 4.6, -.6], [14, 5, 1.2], [18, 5.2, 2.2], [22, 5.4, .6], [26, 5.5, -1.6], [30, 5.6, -.4], [34, 5.7, 1.4]]), model: 'ak', desc: 'Cheap Terrorist rifle with 35 rounds. Two body shots fewer than an AK at range.' }),
-  G({ id: 'famas', name: 'FAMAS', kind: 'rifle', team: 'ct', dmg: 30, ap: .7, rangeMod: .96, rateMs: 90, mode: 'auto', mag: 25, reserve: 90, reloadMs: 3300, speed: 220, range: 600, burst: true, pattern: spray(25, [[0, 0, 0], [1, .4, 0], [4, 2, .4], [8, 3.8, .8], [11, 4.3, -.5], [14, 4.5, -1.5], [18, 4.7, -.2], [21, 4.8, 1.2], [24, 4.9, .4]]), model: 'm4', desc: 'Cheap CT rifle. Short magazine; right click switches to three-round bursts for range.' }),
-  G({ id: 'ak', name: 'AK-47', kind: 'rifle', pen: 7.5, team: 't', dmg: 36, ap: .775, rangeMod: .98, rateMs: 100, mode: 'auto', mag: 30, reserve: 90, reloadMs: 2500, speed: 215, range: 600, pattern: spray(30, [[0, 0, 0], [1, .6, .1], [3, 2.2, .3], [6, 4.6, .5], [9, 6.2, .7], [11, 6.6, -.6], [14, 6.9, -2.6], [17, 7.1, -1.2], [20, 7.2, 1.4], [23, 7.3, 2.6], [26, 7.4, .8], [29, 7.5, -1.6]]), desc: 'The Terrorist rifle. Hard-hitting; climbs, then pulls left and right.' }),
-  G({ id: 'm4', name: 'M4A4', kind: 'rifle', pen: 6.5, team: 'ct', dmg: 33, ap: .7, rangeMod: .97, rateMs: 90, mode: 'auto', mag: 30, reserve: 90, reloadMs: 3100, speed: 225, range: 600, pattern: spray(30, [[0, 0, 0], [1, .45, 0], [4, 2.2, -.15], [8, 4.6, -.2], [11, 5.3, .9], [14, 5.6, 2], [17, 5.8, 1], [20, 5.9, -1], [24, 6, -2.2], [27, 6.1, -1], [29, 6.1, .2]]), desc: 'The CT rifle: 30 rounds, fast fire, controllable climb.' }),
-  G({ id: 'm4s', name: 'M4A1-S', kind: 'rifle', pen: 6.5, team: 'ct', dmg: 38, ap: .7, rangeMod: .94, rateMs: 100, mode: 'auto', mag: 20, reserve: 80, reloadMs: 3100, speed: 225, range: 600, suppressed: true, silencer: true, pattern: spray(20, [[0, 0, 0], [1, .35, 0], [4, 1.9, .1], [8, 3.6, .3], [11, 4.1, -.6], [14, 4.3, -1.4], [17, 4.4, -.3], [19, 4.5, .7]]), model: 'm4', desc: 'Suppressed CT rifle: precise and quiet, 20 rounds. Right click detaches or attaches the silencer.' }),
-  G({ id: 'sg553', name: 'SG 553', kind: 'rifle', pen: 8, team: 't', dmg: 30, ap: 1, rangeMod: .98, rateMs: 110, mode: 'auto', mag: 30, reserve: 90, reloadMs: 2800, speed: 210, range: 650, zoom: [45], pattern: spray(30, [[0, 0, 0], [1, .5, 0], [5, 3, .5], [9, 5.2, 1.3], [12, 5.8, .3], [15, 6.1, -1.4], [19, 6.4, -2.3], [23, 6.6, -.6], [26, 6.7, 1.3], [29, 6.8, 2]]), model: 'ak', desc: 'Scoped Terrorist rifle (right click). Full armor penetration.' }),
-  G({ id: 'aug', name: 'AUG', kind: 'rifle', team: 'ct', dmg: 28, ap: .9, rangeMod: .98, rateMs: 100, mode: 'auto', mag: 30, reserve: 90, reloadMs: 3800, speed: 220, range: 650, zoom: [45], pattern: spray(30, [[0, 0, 0], [1, .45, 0], [5, 2.6, -.6], [9, 4.6, -1.2], [12, 5.1, 0], [15, 5.4, 1.4], [19, 5.6, 2.1], [23, 5.8, .4], [26, 5.9, -1.2], [29, 6, -.6]]), model: 'm4', desc: 'Scoped CT rifle (right click). Precise bursts at long range.' }),
+  G({ id: 'galil', name: 'Galil AR', kind: 'rifle', team: 't', dmg: 30, ap: .775, rangeMod: .98, rateMs: 90, mode: 'auto', mag: 35, reserve: 90, reloadMs: 3000, speed: 215, range: 600, model: 'ak', desc: 'Cheap Terrorist rifle with 35 rounds. Two body shots fewer than an AK at range.' }),
+  G({ id: 'famas', name: 'FAMAS', kind: 'rifle', team: 'ct', dmg: 30, ap: .7, rangeMod: .96, rateMs: 90, mode: 'auto', mag: 25, reserve: 90, reloadMs: 3300, speed: 220, range: 600, burst: true, model: 'm4', desc: 'Cheap CT rifle. Short magazine; right click switches to three-round bursts for range.' }),
+  G({ id: 'ak', name: 'AK-47', kind: 'rifle', pen: 7.5, team: 't', dmg: 36, ap: .775, rangeMod: .98, rateMs: 100, mode: 'auto', mag: 30, reserve: 90, reloadMs: 2500, speed: 215, range: 600, desc: 'The Terrorist rifle. Hard-hitting; climbs, then pulls left and right.' }),
+  G({ id: 'm4', name: 'M4A4', kind: 'rifle', pen: 6.5, team: 'ct', dmg: 33, ap: .7, rangeMod: .97, rateMs: 90, mode: 'auto', mag: 30, reserve: 90, reloadMs: 3100, speed: 225, range: 600, desc: 'The CT rifle: 30 rounds, fast fire, controllable climb.' }),
+  G({ id: 'm4s', name: 'M4A1-S', kind: 'rifle', pen: 6.5, team: 'ct', dmg: 38, ap: .7, rangeMod: .94, rateMs: 100, mode: 'auto', mag: 20, reserve: 80, reloadMs: 3100, speed: 225, range: 600, suppressed: true, silencer: true, model: 'm4', desc: 'Suppressed CT rifle: precise and quiet, 20 rounds. Right click detaches or attaches the silencer.' }),
+  G({ id: 'sg553', name: 'SG 553', kind: 'rifle', pen: 8, team: 't', dmg: 30, ap: 1, rangeMod: .98, rateMs: 110, mode: 'auto', mag: 30, reserve: 90, reloadMs: 2800, speed: 210, range: 650, zoom: [45], model: 'ak', desc: 'Scoped Terrorist rifle (right click). Full armor penetration.' }),
+  G({ id: 'aug', name: 'AUG', kind: 'rifle', team: 'ct', dmg: 28, ap: .9, rangeMod: .98, rateMs: 100, mode: 'auto', mag: 30, reserve: 90, reloadMs: 3800, speed: 220, range: 650, zoom: [45], model: 'm4', desc: 'Scoped CT rifle (right click). Precise bursts at long range.' }),
   // Sniper rifles (slot 1): right click scopes in, again for more zoom, again out. Unscoped they spray wide.
-  G({ id: 'ssg08', name: 'SSG 08', kind: 'sniper', pen: 9, dmg: 88, ap: .85, rangeMod: .98, rateMs: 1250, mode: 'bolt', mag: 10, reserve: 90, reloadMs: 3700, speed: 230, range: 1000, zoom: [40, 15], pattern: kick(10, 3.2, .2), model: 'sniper', desc: 'Light bolt-action. One-shot head shots, mobile and cheap.' }),
-  G({ id: 'sniper', name: 'AWP', kind: 'sniper', dmg: 115, ap: .975, rangeMod: .99, rateMs: 1455, mode: 'bolt', mag: 5, reserve: 30, reloadMs: 3600, speed: 200, scopedSpeed: 100, range: 1000, zoom: [40, 10], pattern: kick(5, 4, .2), desc: 'One body shot kills. Slow to move and to fire; useless unscoped.' }),
+  G({ id: 'ssg08', name: 'SSG 08', kind: 'sniper', pen: 9, dmg: 88, ap: .85, rangeMod: .98, rateMs: 1250, mode: 'bolt', mag: 10, reserve: 90, reloadMs: 3700, speed: 230, range: 1000, zoom: [40, 15], model: 'sniper', desc: 'Light bolt-action. One-shot head shots, mobile and cheap.' }),
+  G({ id: 'sniper', name: 'AWP', kind: 'sniper', dmg: 115, ap: .975, rangeMod: .99, rateMs: 1455, mode: 'bolt', mag: 5, reserve: 30, reloadMs: 3600, speed: 200, scopedSpeed: 100, range: 1000, zoom: [40, 10], desc: 'One body shot kills. Slow to move and to fire; useless unscoped.' }),
   // Machine gun.
-  G({ id: 'lmg', name: 'M249', kind: 'lmg', dmg: 32, ap: .8, rangeMod: .97, rateMs: 80, mode: 'auto', mag: 100, reserve: 200, reloadMs: 5700, speed: 195, range: 550, pattern: spray(100, [[0, 0, 0], [1, .45, 0], [6, 3, .4], [12, 4.6, -.8], [20, 5.2, 1.2], [30, 5.6, -1.3], [45, 5.9, 1], [60, 6.1, -.9], [80, 6.3, .8], [99, 6.4, 0]]), desc: '100 rounds of suppressing fire. Slow to move and to reload.' }),
-  G({ id: 'negev', name: 'Negev', kind: 'lmg', dmg: 35, ap: .71, rangeMod: .97, rateMs: 75, mode: 'auto', mag: 150, reserve: 300, reloadMs: 5700, speed: 150, range: 550, pattern: spray(150, [[0, 0, 0], [1, .7, 0], [3, 2.4, .8], [6, 4.4, -1], [9, 5.4, 1.2], [12, 5.2, -.4], [16, 4.7, 0], [24, 4.5, 0], [149, 4.5, 0]]), model: 'lmg', desc: '150 rounds: wild for the first shots, then a steady beam that holds a corner. Cheap for a machine gun; very slow to move.' }),
+  G({ id: 'lmg', name: 'M249', kind: 'lmg', dmg: 32, ap: .8, rangeMod: .97, rateMs: 80, mode: 'auto', mag: 100, reserve: 200, reloadMs: 5700, speed: 195, range: 550, desc: '100 rounds of suppressing fire. Slow to move and to reload.' }),
+  G({ id: 'negev', name: 'Negev', kind: 'lmg', dmg: 35, ap: .71, rangeMod: .97, rateMs: 75, mode: 'auto', mag: 150, reserve: 300, reloadMs: 5700, speed: 150, range: 550, model: 'lmg', desc: '150 rounds: wild for the first shots, then a steady beam that holds a corner. Cheap for a machine gun; very slow to move.' }),
   // v53 GUNS8 (CS2's eight missing guns; every number is replaced by the CS2 row above / RELOAD_REF — the literals are
   // only the layout, the spray shape and the fallback model). Teams: items_game.txt used_by_classes (the P2000, MAG-7 and
   // SCAR-20 Counter-Terrorist; the Sawed-Off and G3SG1 Terrorist; the Dual Berettas and R8 both).
-  G({ id: 'p2000', name: 'P2000', kind: 'pistol', team: 'ct', dmg: 35, rateMs: 170, mag: 13, reserve: 52, speed: 240, range: 500, pattern: kick(13, .7, .1), model: 'pistol', desc: 'Counter-Terrorist starting pistol (the USP-S\'s loadout alternative): 13 rounds, accurate and steady.' }),
-  G({ id: 'elite', name: 'Dual Berettas', kind: 'pistol', dmg: 38, rateMs: 120, mag: 30, reserve: 120, speed: 240, range: 450, dual: true, pattern: kick(30, .75, .3), model: 'pistol', desc: 'Two pistols, fired one barrel after the other: 30 rounds of fast, loose fire.' }),
+  G({ id: 'p2000', name: 'P2000', kind: 'pistol', team: 'ct', dmg: 35, rateMs: 170, mag: 13, reserve: 52, speed: 240, range: 500, model: 'pistol', desc: 'Counter-Terrorist starting pistol (the USP-S\'s loadout alternative): 13 rounds, accurate and steady.' }),
+  G({ id: 'elite', name: 'Dual Berettas', kind: 'pistol', dmg: 38, rateMs: 120, mag: 30, reserve: 120, speed: 240, range: 450, dual: true, model: 'pistol', desc: 'Two pistols, fired one barrel after the other: 30 rounds of fast, loose fire.' }),
   // (v53 GUNS8 final: the R8's m_flMaxSpeed [180, 220] — [0] its primary mode, [1] its secondary (the fan), read the way
   // the autosnipers' [215, 120] is read for scoped: movement takes [1] while the last shot was fanned — weapons.js altMode)
-  G({ id: 'revolver', name: 'R8 Revolver', kind: 'pistol', dmg: 86, rateMs: 500, mode: 'auto', mag: 8, reserve: 8, speed: 180, scopedSpeed: 220, range: 500, revolver: true, pattern: kick(8, 2.6, .35), recover: 3, model: 'deagle', desc: 'Hold to pull the hammer back, then it fires; right click fans the hammer: fast and wild. The Desert Eagle\'s loadout alternative.' }),
-  G({ id: 'mag7', name: 'MAG-7', kind: 'shotgun', team: 'ct', dmg: 30, rateMs: 850, mode: 'pump', pellets: 8, mag: 5, reserve: 32, speed: 225, range: 120, pattern: kick(5, 3), model: 'shotgun', desc: 'Counter-Terrorist magazine-fed shotgun: a heavy close hit, a quick magazine reload.' }),
-  G({ id: 'sawedoff', name: 'Sawed-Off', kind: 'shotgun', team: 't', dmg: 32, rateMs: 850, mode: 'pump', pellets: 8, mag: 7, reserve: 32, speed: 210, range: 100, pattern: kick(7, 3), model: 'shotgun', desc: 'Terrorist pump shotgun: the widest spread, deadly up close, loads shell by shell.' }),
-  G({ id: 'scar20', name: 'SCAR-20', kind: 'sniper', team: 'ct', dmg: 80, rateMs: 250, mode: 'auto', mag: 20, reserve: 90, speed: 215, scopedSpeed: 120, range: 1000, zoom: [40, 15], pattern: spray(20, [[0, 0, 0], [1, 1.2, 0], [5, 3.4, .4], [10, 4.6, -.6], [19, 5.2, .4]]), model: 'sniper', desc: 'Counter-Terrorist automatic sniper rifle: two zoom levels, a shot every quarter second. Expensive.' }),
-  G({ id: 'g3sg1', name: 'G3SG1', kind: 'sniper', team: 't', dmg: 80, rateMs: 250, mode: 'auto', mag: 20, reserve: 90, speed: 215, scopedSpeed: 120, range: 1000, zoom: [40, 15], pattern: spray(20, [[0, 0, 0], [1, 1.2, 0], [5, 3.4, -.4], [10, 4.6, .6], [19, 5.2, -.4]]), model: 'sniper', desc: 'Terrorist automatic sniper rifle: two zoom levels, a shot every quarter second. Expensive.' }),
+  G({ id: 'revolver', name: 'R8 Revolver', kind: 'pistol', dmg: 86, rateMs: 500, mode: 'auto', mag: 8, reserve: 8, speed: 180, scopedSpeed: 220, range: 500, revolver: true, recover: 3, model: 'deagle', desc: 'Hold to pull the hammer back, then it fires; right click fans the hammer: fast and wild. The Desert Eagle\'s loadout alternative.' }),
+  G({ id: 'mag7', name: 'MAG-7', kind: 'shotgun', team: 'ct', dmg: 30, rateMs: 850, mode: 'pump', pellets: 8, mag: 5, reserve: 32, speed: 225, range: 120, model: 'shotgun', desc: 'Counter-Terrorist magazine-fed shotgun: a heavy close hit, a quick magazine reload.' }),
+  G({ id: 'sawedoff', name: 'Sawed-Off', kind: 'shotgun', team: 't', dmg: 32, rateMs: 850, mode: 'pump', pellets: 8, mag: 7, reserve: 32, speed: 210, range: 100, model: 'shotgun', desc: 'Terrorist pump shotgun: the widest spread, deadly up close, loads shell by shell.' }),
+  G({ id: 'scar20', name: 'SCAR-20', kind: 'sniper', team: 'ct', dmg: 80, rateMs: 250, mode: 'auto', mag: 20, reserve: 90, speed: 215, scopedSpeed: 120, range: 1000, zoom: [40, 15], model: 'sniper', desc: 'Counter-Terrorist automatic sniper rifle: two zoom levels, a shot every quarter second. Expensive.' }),
+  G({ id: 'g3sg1', name: 'G3SG1', kind: 'sniper', team: 't', dmg: 80, rateMs: 250, mode: 'auto', mag: 20, reserve: 90, speed: 215, scopedSpeed: 120, range: 1000, zoom: [40, 15], model: 'sniper', desc: 'Terrorist automatic sniper rifle: two zoom levels, a shot every quarter second. Expensive.' }),
 ].map(withCS2);
 // (v53 GUNS8: the merge, named — the Zeus x27 takes it too)
 function withCS2(w) { const c = CS2[w.id];   // (CS2's own numbers win over the literals above, which match them)
-  return { ...w, price: c.pr, reward: c.ka, usd: c.pr, atkMove: c.atk ?? 1, hideZoomed: !!c.hz, pen: c.cpen ?? w.pen ?? PEN[w.kind], pattern: w.mode === 'auto' && !w.pellets ? w.pattern.map(([p, y]) => [+(p * SPRAY_SCALE.pitch).toFixed(3), +(y * SPRAY_SCALE.yaw).toFixed(3)]) : w.pattern,
+  return { ...w, price: c.pr, reward: c.ka, usd: c.pr, atkMove: c.atk ?? 1, hideZoomed: !!c.hz, pen: c.cpen ?? w.pen ?? PEN[w.kind], 
     rateMs: Math.round(c.cyc * 1000), dmg: c.dmg, ap: c.ar / 2, rangeMod: c.rmod, reach: c.rng / 6.5, hs: c.hs, deployMs: Math.round(c.dep * 1000), reloadStartMs: Math.round(c.rl * 1000), flinch: c.fl, recoilSeed: c.seed,
     acc: accFrom(c.acc), accZ: accFrom(c.accZ), recoil: recoilFrom(c.acc), recoilZ: recoilFrom(c.accZ), spread: c.acc[0], ...(c.zoom ? { zoom: c.zoom, zoomMs: c.zt.map(s => Math.round(s * 1000)) } : {}),
     ...(w.kind === 'shotgun' ? { ...(RELOAD_REF[w.id]?.single === false ? {} : { shellMs: SHELL_MS }), pelletSpread: c.acc[0] } : {}), ...(c.cycAlt ? { altRateMs: Math.round(c.cycAlt * 1000) } : {}), ...reloadOf(w.id) }; }   // (v53 RELOAD: CS2's magazine, reserve and reload moments win over the literals; v53 GUNS8: the MAG-7 — m_bReloadsSingleShells false — reloads a magazine; altRateMs the R8's fan)
@@ -337,11 +328,20 @@ export const C4 = { id: 'c4', name: 'C4 bomb', kind: 'bomb', price: 0, reward: 0
 // Grenade throwing (one place for the input timing; flight is arena-nades.js): the pin takes primeMs to come out; a
 // release before that throws nothing.
 export const THROW = { primeMs: 350 };
-// Recoil, CS style: the camera follows `view` of the aim punch (view_recoil_tracking 0.45); bullets land at the full
-// punch (the patterns are the punch after weapon_recoil_scale 2), so a spray climbs above the fixed crosshair and you
-// pull down to hold it. The per-shot visual view punch (viewKick, below: the gun's m_flRecoilMagnitude × 0.055) recovers
-// at `kickBack` per second (view_punch_decay 18); it never moves the bullets.
-export const RECOIL = { view: .45, kickBack: 18 };
+// Recoil, CS2's (ITEM 11): each shot pushes the aim punch's VELOCITY by the gun's recoil-table entry (recoilTable: made
+// from weapons.vdata's m_nRecoilSeed, m_flRecoilAngle ± m_flRecoilAngleVariance and m_flRecoilMagnitude ±
+// m_flRecoilMagnitudeVariance); the punch itself always decays (exponential `exp` /s + linear `lin` °/s) while its
+// velocity decays at `velDecay` /s (recoilAdvance, 128 steps a second). Bullets land at `scale` (weapon_recoil_scale 2)
+// × the punch — aimP / aimY below hold that already — and the camera follows `view` of it (view_recoil_tracking 0.45),
+// so a spray climbs above the fixed crosshair and you pull down to hold it. Table making: `blend` (each automatic
+// bullet's angle and magnitude move 55 % of the way to the new random draw), `suppressShots` / `suppressFactor` (an
+// automatic gun's first 4 entries × 0.75 → 1), `table` entries (the index wraps). CS2 ships none of these as cvars (its
+// convar dump has no weapon_recoil_*; weapon_recoil_scale is still on the workshop whitelist): they are CS:GO's
+// (Source SDK random stream; CS:GO recoil code and cvar defaults) [WEB], and with them the sprays measure CS2's own size
+// (AK-47 11.1° × 7.2°, csstats.gg CS2 11.06° × 7.14°: tests/gd-spray.mjs). The per-shot visual view punch (viewKick,
+// below: the gun's m_flRecoilMagnitude × 0.055) recovers at `kickBack` per second (view_punch_decay 18 [CS2]); it never
+// moves the bullets.
+export const RECOIL = { view: .45, kickBack: 18, scale: 2, velDecay: 4.5, blend: .55, suppressShots: 4, suppressFactor: .75, table: 64, hz: 128 };
 // Body armor (buy menu · Equipment).
 export const ARMOR = { kevlar: { name: 'Kevlar Vest', price: 650 }, helmet: { name: 'Kevlar + Helmet', price: 1000, upgrade: 350 } };
 const BY_ID = new Map([...WEAPONS, ...KNIVES, ...GRENADES, C4, DARJA_GUN, ZEUS].map(w => [w.id, w]));   // (v53 GUNS8: the Zeus x27)
@@ -431,8 +431,6 @@ export function sprayAt(wpn, idx) {
   if (idx > p.length - 1) { const last = p[p.length - 1]; return [last[0], last[1]]; }
   return [p[a][0] + (p[b][0] - p[a][0]) * t, p[a][1] + (p[b][1] - p[a][1]) * t];
 }
-// The same without a new array (fills out[0] pitch°, out[1] yaw°): per shot, every frame of a spray.
-function sprayInto(wpn, idx, out) { const p = wpn.pattern || [[0, 0]], L = p.length - 1, i = Math.max(0, Math.min(L, idx)), a = Math.floor(i), b = Math.min(L, a + 1), t = i - a; out[0] = p[a][0] + (p[b][0] - p[a][0]) * t; out[1] = p[a][1] + (p[b][1] - p[a][1]) * t; return out; }
 // Shotgun pellet directions as [pitch, yaw] (tangent units) around the shot: a fixed pattern (a centre pellet and
 // rings of CS2's m_flSpread), so every shot lands the same way.
 export function pelletPattern(wpn) {
@@ -456,8 +454,8 @@ export function recoveryTime(a, ducked, ladder, ri) { const cr = ducked && !ladd
   if (!(r1 > 0) || !(a.trEnd > a.trStart)) return r0; const k = Math.max(0, Math.min(1, (ri - a.trStart) / (a.trEnd - a.trStart))); return r0 + (r1 - r0) * k; }
 // A gun's aim state: pen (CS's accuracy penalty: what is left of the shots' m_flInaccuracyFire, jumps and landings,
 // never under the floor), ri (recoil index: bullets into the spray), aimP / aimY (the spray's aim punch, °: where the
-// next bullet goes from the look), flP / flY (being shot: the flinch, °), lastShot / nextAt (ms), t (ms: advanced to).
-export const createAim = () => ({ pen: 0, ri: 0, aimP: 0, aimY: 0, flP: 0, flY: 0, lastShot: -1e9, nextAt: 0, t: 0 });
+// next bullet goes from the look) and vP / vY (its velocity, °/s), rt (ms: the punch advanced to), flP / flY (being shot: the flinch, °), lastShot / nextAt (ms), t (ms: advanced to).
+export const createAim = () => ({ pen: 0, ri: 0, aimP: 0, aimY: 0, vP: 0, vY: 0, rt: NaN, flP: 0, flY: 0, lastShot: -1e9, nextAt: 0, t: 0 });
 // Penalty over dt seconds: up to the floor at once, down toward it ×0.1 per recovery time (CS: Lerp(exp(−dt·ln10 / rt),
 // floor, penalty)). An exponential: frames of any length give the same value at the same moment.
 export function accuracyDecay(st, a, dt, ducked = false, ladder = false) { const fl = accFloor(a, ducked, ladder); if (!(st.pen > fl)) { st.pen = fl; return st; }
@@ -481,23 +479,90 @@ export const moveInaccuracy = (wpn, m) => isFirearm(wpn) ? movePenalty(accOf(wpn
 // from the press: never less than one cycle after this shot's own moment t (CS2: m_flNextPrimaryAttack = shot + cycle;
 // a fresh click never borrows time, so a semi-automatic stays at m_flCycleTime and the host's gate always passes it).
 export const nextFireAt = (prevNext, t, cycleMs) => Math.max(t, prevNext) + cycleMs;
-// The spray at rest: after RECOIL_REST (× the cycle; single-shot guns 60 ms) without a shot the aim punch decays along its
-// own line toward the crosshair — exponentially (weapon_recoil_decay2_exp 8 /s) plus linearly (weapon_recoil_decay2_lin
-// 18 °/s), the CS:GO-era cvar defaults; never back along the pattern — and the recoil index winds down by `recover`
-// bullets/s (single-shot guns: one pattern step per 0.6 cycle). The flinch decays the same way, always.
+// The aim punch's decay (CS DecayAimPunchAngle: weapon_recoil_decay2_exp 8 /s, weapon_recoil_decay2_lin 18 °/s of the
+// unscaled punch, weapon_recoil_vel_decay 4.5 /s — CS:GO defaults; CS2 compiles them in [WEB]). It runs ALWAYS, firing
+// or not (recoilAdvance). The recoil index winds down only at rest: after RECOIL_REST (× the cycle; single-shot guns
+// 60 ms) without a shot, by `recover` bullets/s (single-shot guns: one step per 0.6 cycle) [GD]. The flinch decays as
+// the punch (exp + lin), always.
 export const RECOIL_DECAY = { exp: 8, lin: 18 }, RECOIL_REST = 1.1;
 export const restAfterMs = wpn => wpn.mode === 'bolt' || wpn.mode === 'pump' ? 60 : wpn.rateMs * RECOIL_REST;
 // dL/dt = −exp·L − lin, solved (so any split of the time gives the same result): the factor that scales a punch of
 // length L over dt seconds.
 const decayK = (L, dt) => { if (!(L > 0) || !(dt > 0)) return 1; const c = RECOIL_DECAY.lin / RECOIL_DECAY.exp, L1 = (L + c) * Math.exp(-RECOIL_DECAY.exp * dt) - c; return L1 > 0 ? L1 / L : 0; };
-// A shot: the aim punch steps by the pattern from this bullet to the next — a continuous spray follows the gun's
-// pattern exactly (the learned spray) — and the recoil index moves on one bullet.
-const SP0 = [0, 0], SP1 = [0, 0];
-// k: the spray's size in the gun's mode (1.9.2 ITEM 10: gd-weapon-modes sprayK — the M4A1-S without its silencer kicks more).
-export function recoilShot(st, wpn, k = 1) { sprayInto(wpn, st.ri, SP0); sprayInto(wpn, st.ri + 1, SP1); st.aimP += (SP1[0] - SP0[0]) * k; st.aimY += (SP1[1] - SP0[1]) * k; st.ri = Math.min(st.ri + 1, (wpn.pattern?.length || 1) + 2); return st; }
-// Rest for dt seconds (the caller passes only the time past restAfterMs).
-export function recoilRest(st, wpn, dt) { if (!(dt > 0)) return st; const k = decayK(Math.hypot(st.aimP, st.aimY), dt); st.aimP *= k; st.aimY *= k;
+// ── CS2's recoil table. uniformStream: the Source engine's CUniformRandomStream (vstdlib random.cpp, Source SDK 2013:
+// Park–Miller minimal standard with a 32-entry Bays–Durham shuffle; RandomFloat in float precision) [WEB]. Integer maths
+// only below 2^31 and Math.fround: node, Chrome and Electron draw the very same numbers.
+export function uniformStream(seed) {
+  const IA = 16807, IM = 2147483647, IQ = 127773, IR = 2836, NTAB = 32, NDIV = 1 + Math.floor((IM - 1) / NTAB), AM = 1 / IM, RNMX = Math.fround(1 - 1.2e-7), iv = new Int32Array(NTAB), f = Math.fround;
+  let idum = seed < 0 ? seed | 0 : -(seed | 0), iy = 0;
+  const next = () => { let j, k; if (idum <= 0 || !iy) { idum = -idum < 1 ? 1 : -idum; for (j = NTAB + 7; j >= 0; j--) { k = Math.trunc(idum / IQ); idum = IA * (idum - k * IQ) - IR * k; if (idum < 0) idum += IM; if (j < NTAB) iv[j] = idum; } iy = iv[0]; }
+    k = Math.trunc(idum / IQ); idum = IA * (idum - k * IQ) - IR * k; if (idum < 0) idum += IM; j = Math.trunc(iy / NDIV); if (j >= NTAB || j < 0) j = (j % NTAB) & 0x7fffffff; iy = iv[j]; iv[j] = idum; return iy; };
+  return { int: next, float(lo, hi) { let x = f(AM * next()); if (x > RNMX) x = RNMX; return f(f(x * f(hi - lo)) + lo); } };
+}
+// A gun's recoil table for one mode (alt: scoped / the R8's fan — recoilZ): RECOIL.table pairs [angle°, magnitude] in a
+// Float32Array (CS:GO GenerateRecoilTable [WEB]): the stream seeded with m_nRecoilSeed afresh for each mode; each entry
+// draws angle = m_flRecoilAngle + U(−variance, +variance), then magnitude likewise; an automatic gun (m_bIsFullAuto)
+// blends each entry after the first RECOIL.blend of the way from the last to the new draw, and scales its first
+// RECOIL.suppressShots magnitudes by RECOIL.suppressFactor → 1. Same fields → same table (the MP7 and the MP5-SD share
+// theirs, as in CS2). Made once per gun and mode.
+const TABLES = new Map();
+export function recoilTable(wpn, alt = false) {
+  const r = (alt && wpn.recoilZ) || wpn.recoil || { mag: 0, magVar: 0, angle: 0, angleVar: 0 }, auto = !!wpn.auto, key = [wpn.recoilSeed | 0, r.angle, r.angleVar, r.mag, r.magVar, auto].join('|');
+  let T = TABLES.get(key); if (T) return T;
+  const R = uniformStream(wpn.recoilSeed | 0), f = Math.fround, n = RECOIL.table; T = new Float32Array(2 * n); let a = 0, m = 0;
+  for (let j = 0; j < n; j++) { const an = f(r.angle + R.float(-r.angleVar, r.angleVar)), mn = f(r.mag + R.float(-r.magVar, r.magVar));
+    if (auto && j > 0) { a = f(a + (an - a) * RECOIL.blend); m = f(m + (mn - m) * RECOIL.blend); } else { a = an; m = mn; }
+    if (auto && j < RECOIL.suppressShots) m = f(m * (RECOIL.suppressFactor + (1 - RECOIL.suppressFactor) * j / RECOIL.suppressShots));
+    T[2 * j] = a; T[2 * j + 1] = m; }
+  TABLES.set(key, T); return T;
+}
+// One fixed step of the punch (CS DecayAimPunchAngle): the punch shrinks along its own line (× e^(−exp·dt), then
+// lin·scale·dt shorter, never past zero), then moves by the velocity (half before, half after the velocity's decay).
+const RDT = 1 / RECOIL.hz, R_EXP = Math.exp(-RECOIL_DECAY.exp * RDT), R_LIN = RECOIL_DECAY.lin * RECOIL.scale * RDT, R_VEL = Math.exp(-RECOIL.velDecay * RDT), RTICK = 1000 / RECOIL.hz;
+function recoilTick(st) { const L = Math.hypot(st.aimP, st.aimY); if (L > 0) { const L1 = L * R_EXP - R_LIN, k = L1 > 0 ? L1 / L : 0; st.aimP *= k; st.aimY *= k; }
+  const h = RDT * .5; st.aimP += st.vP * h; st.aimY += st.vY * h; st.vP *= R_VEL; st.vY *= R_VEL; st.aimP += st.vP * h; st.aimY += st.vY * h;
+  if (Math.abs(st.vP) + Math.abs(st.vY) < 1e-4) st.vP = st.vY = 0; }
+// The punch moved on to moment t (ms): one step per 1/128 s boundary of the clock crossed since the last call (st.rt) —
+// the same steps however the frames split the time, so a spray is the same at any frame rate. Nothing to move: no work;
+// over 2 s (a tab come back): settled.
+export function recoilAdvance(st, t) {
+  if (!Number.isFinite(t)) return st; if (!Number.isFinite(st.rt) || t <= st.rt) { if (!Number.isFinite(st.rt)) st.rt = t; return st; }
+  let n = Math.floor(t / RTICK) - Math.floor(st.rt / RTICK); st.rt = t;
+  if (n <= 0 || (!st.aimP && !st.aimY && !st.vP && !st.vY)) return st;
+  if (n > 2 * RECOIL.hz) { st.aimP = st.aimY = st.vP = st.vY = 0; return st; }
+  while (n-- > 0) recoilTick(st); return st;
+}
+// A shot (after its bullets): the punch velocity takes the table entry at the recoil index — scale × magnitude, at the
+// entry's angle from straight up (pitch up = +, yaw right = +sin: CS's Recoil() adds −sin·m to the punch's yaw, whose
+// + is left; viewKick turns the same way) — the AK-47 climbs, drifts a little left, swings right (bullets 10–15), then
+// left; the M4A4 climbs, a little left, then right (12–19), then left — and the index moves on one bullet. alt: the scoped / fan mode's table.
+export function recoilShot(st, wpn, alt = false) { const T = recoilTable(wpn, alt), i = Math.floor(Math.max(0, st.ri)) % RECOIL.table, a = T[2 * i] * D2R, m = T[2 * i + 1] * RECOIL.scale;
+  st.vP = (st.vP || 0) + Math.cos(a) * m; st.vY = (st.vY || 0) + Math.sin(a) * m; st.ri = Math.min(st.ri + 1, (wpn.mag || 1) + 2); return st; }
+// Rest for dt seconds (the caller passes only the time past restAfterMs): the recoil index winds down (the punch decays in
+// recoilAdvance, always).
+export function recoilRest(st, wpn, dt) { if (!(dt > 0)) return st;
   st.ri = Math.max(0, st.ri - dt * (wpn.mode === 'bolt' || wpn.mode === 'pump' ? 1000 / (wpn.rateMs * .6) : wpn.recover || 10)); return st; }
+// A gun's spray as a pattern: the bullets' aim punch [pitch°, yaw°] (bullets' own, × scale) of a magazine fired at full
+// cadence from rest — the shape players learn; the host's bound (combat-logic punchMax) and the tests read it.
+// alt: the scoped / fan mode (its own cadence for the R8's fan); cycMs: another cadence (punchBound).
+export function sprayPattern(wpn, alt = false, cycMs = 0) {
+  const st = createAim(), cyc = cycMs > 0 ? cycMs : (alt && wpn.altRateMs) || wpn.rateMs || 100, n = Math.max(1, wpn.mag || 1), out = []; st.rt = 0;
+  for (let i = 0; i < n; i++) { recoilAdvance(st, i * cyc); out.push([+st.aimP.toFixed(3), +st.aimY.toFixed(3)]); recoilShot(st, wpn, alt); }
+  return out;
+}
+// The biggest aim punch (°, bullets') a gun can reach, for the host's "Recoil out of bounds" check: both modes fired at
+// PUNCH_BOUND.cadence of the cycle (the host's fire-rate gate lets shots through from 0.8 cycle) for the magazine or a
+// whole table (whichever is longer), the punch read at every 1/128 s step (a bolt gun's kick peaks between its shots),
+// × PUNCH_BOUND.margin [GD]. { p: highest pitch, lo: lowest (≤ 0), y: widest |yaw| }.
+export const PUNCH_BOUND = { cadence: .75, margin: 1.2 };
+const BOUNDS = new Map();
+export function punchBound(wpn) { let b = BOUNDS.get(wpn.id); if (b) return b; b = { p: 0, lo: 0, y: 0 };
+  for (const alt of wpn.recoilZ ? [false, true] : [false]) { const cyc = ((alt && wpn.altRateMs) || wpn.rateMs || 100) * PUNCH_BOUND.cadence;
+    const st = createAim(), n = Math.max(wpn.mag || 1, RECOIL.table + 2); st.rt = 0;
+    for (let i = 0, t = 0; i < n; i++) { recoilShot(st, wpn, alt); const end = (i + 1) * cyc; while (t < end) { t = Math.min(end, t + RTICK); recoilAdvance(st, t); b.p = Math.max(b.p, st.aimP); b.lo = Math.min(b.lo, st.aimP); b.y = Math.max(b.y, Math.abs(st.aimY)); } } }
+  b.p *= PUNCH_BOUND.margin; b.lo *= PUNCH_BOUND.margin; b.y *= PUNCH_BOUND.margin; BOUNDS.set(wpn.id, b); return b; }
+// Every gun's spray, made once at load: pattern (unscoped / primary) and patternZ (scoped, or the R8's fan).
+for (const w of [...WEAPONS, ZEUS, DARJA_GUN]) { w.pattern = sprayPattern(w); if (w.recoilZ) w.patternZ = sprayPattern(w, true); }
 export function flinchRest(st, dt) { const k = decayK(Math.hypot(st.flP, st.flY), dt); st.flP *= k; st.flY *= k; return st; }
 // Being shot (aim punch, SHOOT-18): the view and the bullets kick up by FLINCH.deg per HP taken, much less on armor
 // (kevlar on the part hit) — our approximation of CS2's punch from damage (CS: armor stops most of it); max FLINCH.max.
