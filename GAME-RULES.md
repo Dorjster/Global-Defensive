@@ -2399,6 +2399,8 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Movement is client-authoritative: the host only checks a 500 HU/s horizontal speed gate (never heights) and applies fall damage.
 - Tick rate is GD's own 128 Hz, not 64 Hz + sub-tick (measured: same times within a CS2 tick, distances within 2 %). Below ~16 fps the game runs slower than real time.
 - GD has a Dynamic resolution setting (3.15; Auto: on for Very Low / Low / Medium). CS2 has none on PC. It never changes play. [GD]
+- Medium at 1080p is not shown to hold 60 fps with a 1 % low of 45 on weak hardware (1.9.2 ITEM 20). npm run bench on an M3: 60 / 56–57 at CPU ×1; at CPU ×2.5
+  (≈ i5-8250U / M1 main thread) Dust II 59.7 / 41.3, Mirage 59.7 / 37.1, Inferno 56.9 / 21.2; at ×4 41–44 / 15–22. The M1 8 GB and UHD 620 were not measured. [GD]
 - UNVERIFIED, waiting for the owner: jumping and landing still use the pre-2026 stamina rules (GD behaves as sv_legacy_jump 1, with sv_staminajumpcost 0.08
   and sv_staminalandcost 0.05). The build default is sv_legacy_jump false [WEB convars.txt]: CS2's January 2026 jump costs no stamina and slows a landing by
   "a simple function of landing time" that Valve has not published. GD measured: a running knife jump lands to a slowest 137 HU/s and is back to 99 % in 0.57 s

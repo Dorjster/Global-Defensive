@@ -212,6 +212,28 @@ as in 1.9.1's heat-soaked runs.
 
 The 1.9.2 row is the state after stage 3 (stages 1–3 merged). The full pass on all stages is done once after stage 5.
 
+### Medium on weak hardware (ITEM 20)
+
+- New: Settings → Video → Dynamic resolution (Auto / On / Off). Auto keeps it on for Very Low, Low and Medium and off for High and Ultra.
+- New: a built-in benchmark. Run `npm run bench` to get your average fps and 1 % lows on Dust II, Mirage and Inferno (10 bots, smokes and fires).
+- Faster map drawing on Medium and up: about a quarter fewer draw calls on the CS2 maps, the same picture.
+- Props that can move (Inferno's pots, doors) cost nothing per frame while they stand still.
+- The performance overlay and Settings now show VSync as off in a Chrome started with the desktop app's VSync Off switches.
+
+Known limit: the target (Medium at 1080p holding 60 fps with a 1 % low of 45 or more on an M1 8 GB or an Intel UHD 620 laptop) is
+**not shown**. `npm run bench`, Medium 1920×1080, 10 fighting bots, imported CS2 maps (average / 1 % low):
+
+| Main thread | Dust II | Mirage | Inferno |
+|---|---|---|---|
+| M3 at full speed (CPU ×1, quiet machine) | 60 / 57.2 | 60 / 56.4 | 60 / 56.9 |
+| CPU slowed ×2.5 (close to an i5-8250U / M1) | 59.7 / 41.3 | 59.7 / 37.1 | 56.9 / 21.2 |
+| CPU slowed ×4 | 42.9 / 15.4 | 41.4 / 19.9 | 44.1 / 21.9 |
+| Low, CPU ×1 | 60 / 53.5 | 60 / 53.5 | 60 / 53.7 |
+
+At ×2.5 the slow frames are 18–20 ms (render 12–14 + update 4–6 ms) at teleports, throws and Inferno's first 1.5 s; about 25 % more
+main-thread time has to go. With an emulated weak GPU (gpuload 28) Dynamic resolution lifts Dust II from 56.5 / 28.8 to 59.7 / 39.9.
+The real M1 and UHD 620 machines have not been measured: run `npm run bench` there.
+
 ## P1 Graphics, models and skins
 
 Map graphics (item 12: the maps' own materials, lightmaps, reflections and texture formats) was skipped by the owner's choice,
@@ -259,13 +281,21 @@ and nothing here makes Medium slower.
 - Up to 20 bodies stay on screen, as in CS2; the oldest disappears first.
 - Low and Very Low use a cheaper ragdoll solver.
 
-### Skins for every gun (not in this build yet)
+### Skins for every gun
 
-Skins for the AUG and the Zeus x27 (item 16) are built and reviewed but wait for an owner decision: CS2's imported finishes ignore
-the pattern seed, so two players with the same finish and different seeds look the same. They are not merged yet.
+- Every gun now takes CS2 finishes, the AUG included (12 finishes from your CS2 install).
+- The Zeus x27 takes skins too: Olympus, Dragon Snore, Charged Up, Tosai, Electric Blue and Swamp DDPAT, with StatTrak and a name tag.
+- A dropped or picked-up Zeus keeps its owner's finish, like a gun.
+- Wear shows CS2's short exterior labels (FN, MW, FT, WW, BS) in the loadout and skins menus.
+- Known limit [GD]: the pattern seed changes only GD's built-in finishes. A CS2-imported finish is drawn from one bake per kit, so two
+  players with the same CS2 finish and different seeds look the same.
 
-The new looks were checked in single-player screenshots with the imported CS2 files. The LAN checks with two players and the
-frame-rate pass for these items are done once, after the last stage.
+### Smoke at CS2's size
+
+- Smoke grenades are now CS2's size: a cloud 144 units in radius (288 across) and about 150 high. Since 1.5 they were 164 in radius and 30 % taller.
+- One-way gaps and lines past the edge of a smoke now work as in CS2.
+- A smoke on a fire puts out flames within about 50 units of it, a little less than before, because the cloud is smaller.
+- The smaller cloud has fewer cells, so it costs a little less to draw on every preset.
 
 ## P2 Checked against CS2
 
