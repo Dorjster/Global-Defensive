@@ -14,7 +14,7 @@ import { skinObject, unskinObject, sameSkin } from './skin-render.js';
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
 import { userAssets, userAssetURL } from './user-assets.js';
-import { weaponModel, knifeFor, MUZZLE, loadRealWeapons, onModelRegistered } from './weapon-models.js';
+import { weaponModel, knifeFor, MUZZLE, loadRealWeapons, onModelRegistered, gunMode } from './weapon-models.js';
 import { weaponById } from './weapons-data.js';
 import { addRim, rimFor } from './rim-light.js';
 // v53 LOOK (spec 4.1 readability, CS2's "Boost Player Contrast" — csgo_english.txt SFUI_Settings_PlayerContrast: "Improves
@@ -193,6 +193,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   // down to it, where the gun is hung later — is left out of that walk (visible false); updateMatrixWorld ignores visibility,
   // so the skinning (bone matrices) and the look are exactly as before.
   hideBareBones(body, 'wpn');
+  let wmNow = 1;   // (1.9.2 stage 2 gap fix: their USP-S / M4A1-S silencer as the host has it — setWeaponMode; 1 on)
   let gun = null, gunId = null, kind = 'none', fall = 0, phase = 0, stock = .3, reachFwd = .6; const st = { speed: 0, crouch: 0, gun: 0, reload: 0, throwA: 0 };
   const side = T.P.arm_upper_r.x < 0 ? -1 : 1;   // which way (model x) the right shoulder is
   const M = (x, y, z, out) => model.localToWorld(out.set(x, y, z));   // model space (metres) → world
@@ -206,8 +207,11 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     const w = weaponById(id === 'knife-t' ? 'knife' : id); kind = KNIFE_ID.test(id) ? 'knife' : ['he', 'flash', 'smoke', 'molotov', 'c4', 'incendiary', 'incgrenade', 'decoy'].includes(id) ? 'item' : w?.kind === 'pistol' ? 'pistol' : 'rifle';
     gun = weaponModel(id, 1); gun.traverse(o => { if (o.isMesh) { o.castShadow = true; o.layers.enable(CASTER); } });
     { const box = new THREE.Box3().setFromObject(gun); stock = Math.max(.12, box.max.z / T.k); reachFwd = Math.max(.1, -box.min.z / T.k); }   // grip → butt (+z) and grip → muzzle (−z), metres: measured in the gun's own frame before it hangs anywhere (measured after, Box3 is world-aligned: it changed with the agent's place and turn, and under the holder's half turn max.z was the muzzle)
-    (A ? A.turn : holder).add(gun); A?.setGun(id, kind, gun); if (skinNow) skinObject(gun, skinNow);
+    (A ? A.turn : holder).add(gun); A?.setGun(id, kind, gun); if (skinNow) skinObject(gun, skinNow); gunMode(gun, id, wmNow);
   }
+  // Their gun's mode (multiplayer.js: the pose's shot.wm, gd-weapon-modes poseModeOf): a USP-S / M4A1-S with its silencer
+  // off is drawn without it, as CS2 hides the world model's 'silencer' bone (weapon-models.js SILENCER_SPLIT). A compare per frame.
+  function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
   let deadT = 0, fallNew = true;   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
     if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * .5; for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? rimFor(shade) : 0; } }
@@ -303,7 +307,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     else dgMesh.material = glTint ? gloveMaterial(L.fb, 'tptint:' + team, () => { const m = dgOrig.clone(); m.color.set(L.fb.color); m.onBeforeCompile = dgOrig.onBeforeCompile; m.customProgramCacheKey = dgOrig.customProgramCacheKey; m.userData = { shared: true }; return m; }) : dgOrig;
     return shown ? (L.tex.state === 'ready' ? 'glove' : 'fallback') : glTint ? 'tint' : 'agent';
   }
-  return { g, team, update, setWeapon, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, get clip() { return A?.clip ?? null; }, dispose };   // (clip: b13 plantdefuse tests — the plant / defuse clip others see)   // (ragdoll: its rig — v53 DEATH, the tests)
+  return { g, team, update, setWeapon, setWeaponMode, get weaponMode() { return wmNow; }, get gunModel() { return gun; }, setSkin, setGloves, wearGloves, get gloveMeshes() { return glMeshes; }, get ragdoll() { return rag; }, get clip() { return A?.clip ?? null; }, dispose };   // (clip: b13 plantdefuse tests — the plant / defuse clip others see)   // (ragdoll: its rig — v53 DEATH, the tests)
 }
 // The animated agent (CS2's clips; see CLIPS): legs from the walking / running / crouching clips of the gun's class
 // (rifle, pistol, knife), blended by the speed and the direction moved relative to the facing (CS2's eight

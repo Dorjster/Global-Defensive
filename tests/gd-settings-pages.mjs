@@ -90,7 +90,7 @@ ok('targetOf: 60 by default; a saved value kept', AQ.targetOf({}) === 60 && AQ.t
 // ── 4. app.js wiring ──
 { const app = src('app.js');
   ok('app.js: one controller for this GPU; its preset set as gd-preset\'s override (kept current under a hand-picked preset too)', /const gdAutoQ=createAutoQuality\(\{gpu:gpuName\}\)/.test(app) && /return setAutoOverride\(gdAutoQ\.configure\(\{target:gdAutoTgt/.test(app));
-  ok('…the target: the player\'s, under the FPS limit and the display\'s refresh', /gdAutoTgt=effectiveTarget\(autoTargetOf\(preferences\),\+preferences\.fpsCap,displayHz\(\)\|\|\+preferences\.fpsHz\|\|0\)/.test(app));
+  ok('…the target: the player\'s, under the FPS limit and the display\'s refresh (not the refresh with VSync off: 1.9.2 ITEM 19)', /gdAutoTgt=effectiveTarget\(autoTargetOf\(preferences\),\+preferences\.fpsCap,gdGate\?\.free\?0:displayHz\(\)\|\|\+preferences\.fpsHz\|\|0\)/.test(app));
   ok('…frames fed only in a GD match; measured only under Auto, window in front, no loading card, cap ≥ target; software: Very Low only', /gdAutoQ\.frame\(frameMs\)/.test(app) && /const meas=auto&&gdFrame&&!softwareGL&&!document\.hidden&&!gdLoadShown\(\)/.test(app) && /frameCap\(\)>=gdAutoTgt/.test(app) && /max:softwareGL\?'Very Low':'Ultra'/.test(app));
   ok('…switched at gdSafe(), with the dynamic resolution\'s ceiling and the GPU timer as inputs; set before the first preset sync', /safe:gdSafe\(\),atCeiling:renderer\.getPixelRatio\(\)>=graphicsCeiling\(\)-\.01/.test(app) && app.indexOf('gdAutoConf();\ngdReady=true;gdPresetSync(false);') > 0); }
 

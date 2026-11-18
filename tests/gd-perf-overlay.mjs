@@ -67,5 +67,21 @@ const close = (a, b) => Math.abs(a - b) < 1e-3;
   const body = globalThis.document.body, renderer = { info: { render: { calls: 1, triangles: 1 }, programs: [] }, getPixelRatio: () => 1, getContext: () => ({ getExtension: () => null, getParameter: () => 'ANGLE', RENDERER: 0 }) };
   const mk = (slot, cap) => { body.kids.length = 0; const o = createPerfOverlay({ renderer, slot, cap }); o.set(true); for (let i = 0; i < 30; i++) o.frame(20000 + i * 16.7, 16.7, 9); return body.kids.at(-1).kids.filter(k => typeof k.data === 'string')[0].data; };
   const a = mk(() => 1000 / 120, () => 120), b = mk(() => 1000 / 60, () => Infinity);
-  check('overlay: 60 fps under a 120 slot says the limit and "cap 120"; under a 60 slot no limit, unlimited says "cap none"', /limit: (CPU|GPU)/.test(a) && /cap 120/.test(a) && !/limit:/.test(b) && /cap none/.test(b), a.slice(0, 160) + ' | ' + b.slice(0, 160)); }
+  check('overlay: 60 fps under a 120 slot says the limit and "fps_max 120"; under a 60 slot no limit, unlimited says "fps_max none"', /limit: (CPU|GPU)/.test(a) && /fps_max 120/.test(a) && !/limit:/.test(b) && /fps_max none/.test(b), a.slice(0, 160) + ' | ' + b.slice(0, 160)); }
+// 1.9.2 ITEM 19: the cap found — VSync, the display, CPU vs GPU without timer queries (the GPU tail probe)
+{ check('limitOf: VSync on, 60 Hz display, frames on time at 16.7 ms under fps_max 120 / none → "display 60 Hz (VSync)" (the screen is the cap, not the GPU)',
+    limitOf(16.7, 4, null, 1000 / 60, { refresh: 1000 / 60, cap: 1000 / 120 }) === 'display 60 Hz (VSync)' && limitOf(16.7, 4, null, 1000 / 60, { refresh: 1000 / 60, cap: 0 }) === 'display 60 Hz (VSync)',
+    limitOf(16.7, 4, null, 1000 / 60, { refresh: 1000 / 60, cap: 1000 / 120 }));
+  check('limitOf: the slot from a jittery refresh estimate (15.8 ms, as real Chrome on a 60 Hz Mac) still says "display 60 Hz (VSync)"', limitOf(16.7, 4.7, 11.1, 15.8, { refresh: 1000 / 60, cap: 0 }) === 'display 60 Hz (VSync)');
+  check('limitOf: fps_max 60 on a 60 Hz display (the player\'s own cap) or VSync off (no refresh given) → no tag', limitOf(16.7, 4, null, 1000 / 60, { refresh: 1000 / 60, cap: 1000 / 60 }) === '' && limitOf(8.4, 4, null, 1000 / 120, { refresh: 0, cap: 1000 / 120 }) === '');
+  check('limitOf: VSync off and no limit (slot 0) → CPU when the main thread fills the frame, GPU when the GPU tail does / the timer says so',
+    limitOf(5, 4.6, null, 0) === 'CPU' && limitOf(5, 2, null, 0, { tail: 2.5 }) === 'GPU' && limitOf(5, 4.5, null, 0, { tail: .1 }) === 'CPU' && limitOf(5, 1, 4.6, 0) === 'GPU' && limitOf(0, 1, null, 0) === '');
+  check('limitOf: slow frames, no timer, GPU tail 6 ms → GPU; tail 0.2 ms with a busy main thread → CPU', limitOf(25, 8, null, 1000 / 60, { tail: 6 }) === 'GPU' && limitOf(25, 15, null, 1000 / 60, { tail: .2 }) === 'CPU');
+  const body = globalThis.document.body, renderer = { info: { render: { calls: 1, triangles: 1 }, programs: [] }, getPixelRatio: () => 1, getContext: () => ({ getExtension: () => null, getParameter: () => 'ANGLE', RENDERER: 0 }) };
+  const line = (V, tail = null, cap = () => 120, ms = 16.7) => { body.kids.length = 0; const o = createPerfOverlay({ renderer, slot: () => 1000 / 60, cap, vsync: () => V, gpuTail: () => tail }); o.set(true); for (let i = 0; i < 30; i++) o.frame(30000 + i * ms, ms, 4); return body.kids.at(-1).kids.filter(k => typeof k.data === 'string').map(k => k.data).join(' | '); };
+  const capOff = line({ free: true, hz: 60 }, 6, () => 120, 10);
+  check('overlay line: VSync off, fps_max 120, 100 fps → judged against the 120 cap ("limit: GPU"), not the display\'s 60', /^100 FPS/.test(capOff) && /limit: GPU/.test(capOff) && /fps_max 120 · VSync off/.test(capOff), capOff.slice(0, 200));
+  const on = line({ free: false, hz: 60 }), off = line({ free: true, hz: 60 }, 3.2, () => Infinity, 4);
+  check('overlay line: VSync on at 60 Hz → "limit: display 60 Hz (VSync) · fps_max 120 · VSync on (60 Hz display)"', /limit: display 60 Hz \(VSync\)/.test(on) && /fps_max 120 · VSync on \(60 Hz display\)/.test(on), on.slice(0, 200));
+  check('overlay line: VSync off, unlimited, 250 fps, GPU tail 3.2 ms → "250 FPS", "limit: GPU", "VSync off", "GPU tail 3.2 ms after CPU"', /^250 FPS/.test(off) && /limit: GPU/.test(off) && /VSync off/.test(off) && /fps_max none/.test(off) && /GPU tail 3\.2 ms after CPU/.test(off), off.slice(0, 260)); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

@@ -1108,7 +1108,7 @@ Recover = spray index wind-down in bullets per second [GD].
 - Random numbers are seeded by the shot number, so the host recomputes the exact same bullets. (weapons-data.js · shotRand)
 - Burst fire (1.9.2): right click on the Glock-18 or FAMAS toggles burst mode, with CS2's hint "Switched to burst-fire mode" /
   "Switched to semi-automatic" [CS2 csgo_english] in the centre bar for 2 s [GD]. Bought and spawned guns start in their normal mode.
-  A click in burst mode fires 3 rounds [WEB, CS:GO code] m_flTimeBetweenBurstShots apart (Glock-18 50 ms, FAMAS 75 ms) [CS2];
+  A click in burst mode fires 3 rounds [CS2: resource/csgo_english.txt Attrib_HasBurstMode "3 Round Burst Option", CSGO_Item_Desc_Glock18 "three-round bursts"] m_flTimeBetweenBurstShots apart (Glock-18 50 ms, FAMAS 75 ms) [CS2];
   the next burst comes no sooner than m_flCycleTimeWhenInBurstMode after the burst's first round (Glock-18 500 ms, FAMAS 550 ms) [CS2].
   One burst per click: the FAMAS is not automatic in burst mode [WEB]. A burst stops when the magazine runs dry. Burst rounds use
   the burst's stats (Table C "burst" rows, CS2's second weapon mode) and its recoil table (5.6). A new toggle is ignored within 300 ms of the last one or while a burst fires [WEB].
@@ -1126,6 +1126,16 @@ Recover = spray index wind-down in bullets per second [GD].
   on its clock and sends its own mode back to everyone (pose shot.wm, combat.wm). Hits are traced in the host's mode (4.10).
   The mode stays with the gun: dropped, it lies with it; picked up, the new holder has it; a bought gun and the pistol after a death
   start in the default mode. (combat-logic.js · poseMode, shotMode, weaponMode; arena-logic.js · dropFrom, pickup, buy; lan/room.mjs · /api/pose)
+- What others see of a silencer (1.9.2 stage 2): another player's USP-S / M4A1-S, and one lying on the floor, is drawn without its silencer
+  when the host has it off, with it when on (the pose's shot.wm; a dropped gun's ground item wm). CS2's world model weights the silencer to its own
+  'silencer' bone, the part CS2 hides; GD's imported model has no bones, so the same triangles are split off at load by a rule read from CS2's model
+  (a box and the UV cells of the gun's body there: 2648 of 18918 triangles on the USP-S, 2116 of 45372 on the M4A1-S) [CS2-derived: tools/cs2-fp/silencer_split.mjs].
+  A model the rule does not fit is drawn whole, as before. The stand-in models' silencer cylinders hide the same way.
+  The HUD's weapon slot, the kill feed and the death panel show CS2's usp_silencer_off / m4a1_silencer_off icons for a gun whose silencer is off
+  (the slot: the host's mode; the feed and the death panel: the mode of the killing shot, stamped by the host as wm 0) [CS2: panorama/images/icons/equipment;
+  CS2's player_death names that weapon usp_silencer_off / m4a1_silencer_off]. An older icon import without them shows the gun's own icon.
+  (weapon-models.js · SILENCER_SPLIT, splitSilencer, gunMode; cs2-agents.js / avatar.js · setWeaponMode; multiplayer.js; arena-ui.js · ground, kfGun;
+  gd-hud.js · slotIcon; combat-logic.js · feed / down wm; tools/import-cs2-killfeed.mjs · usps_off, m4s_off)
 - Dual Berettas: one 30-round magazine, one 120 ms cadence; the "dual" flag does nothing. (weapons-data.js · WEAPONS elite)
 - R8 primary: holding the trigger pulls the hammer; the shot leaves 234 ms after the press [CS:GO code value]. Letting go earlier fires nothing.
   Cycle 500 ms; a held trigger keeps cocking and firing. (weapons-data.js · REVOLVER.prepMs)
@@ -1949,7 +1959,7 @@ Damage at distance (no armor / kevlar):
 - A practice round: still until the freeze ends, then runs for the round time. At its end everyone (bots too) is alive at full HP,
   players go to a spawn, grenades are removed, and the next round starts. Round time 0 removes the clock. (arena-logic.js · practiceRound)
 - Practice-only console commands: setpos, setang, noclip, god, sv_infinite_ammo 0/1/2, bot_kick [name], mp_roundtime, mp_freezetime,
-  sv_rethrow_last_grenade, lineup_save. Anywhere: sensitivity, fps_max, getpos, lineups, clear, help, echo. (gd-console.js · PRACTICE_ONLY)
+  sv_rethrow_last_grenade, lineup_save. Anywhere: sensitivity, fps_max, cl_showfps (9.12), getpos, lineups, clear, help, echo. (gd-console.js · PRACTICE_ONLY)
 - sv_infinite_ammo 1 = reserve + magazine + grenades; 2 = reserve only; 0 = all off. (arena-practice.js)
 - bot_kick with a name removes that bot; without, all bots. (arena-logic.js · 'practice-kick')
 - Lineups: standing within 8 HU of a lineup mark shows how to throw it; the aim target turns yellow within 1° and green within 0.1°.
@@ -2095,6 +2105,30 @@ Damage at distance (no armor / kevlar):
 - CS2's Wingman / Retakes-only walls, doors and props are removed from maps imported before v52. (cs-maps/cs2-mode-props.js)
 - Nuke's radar shows the lower level when your feet are below −495 HU. [CS2] (gd-radar.js · lowerFeet)
 
+### 9.12 Frame rate (your computer only)
+
+The frame rate never changes a rule: movement and the clocks run in fixed ticks (3, "128 Hz at any frame rate") and the host decides everything else.
+These settings are each player's own and are never sent. (1.9.2 ITEM 19)
+
+- Maximum FPS in game (console fps_max): Auto by default — the display's refresh clamped to 120–240 (120 on a 60 Hz laptop, the same as CS2's
+  fps_max default 120 [WEB DumpSource2 convars.txt; the install ships no cfg]); 60–1000, or 0 = unlimited. Below 60 is set to 60 [GD].
+  (player-preferences.js · FPS_DEFAULT, fpsDefaultFor, fpsMaxCommand)
+- VSync (Settings → Video, beside Maximum FPS): On by default [GD: CS2's default is not in the install, and a fanless laptop drawing frames its
+  screen cannot show only heats up]. With VSync on the game draws at most one frame per display refresh — so on a 60 Hz screen
+  every preset stops at exactly 60 fps whatever the limit, and "Unlimited" means one frame per refresh. That was the 60 fps "cap" on Macs:
+  requestAnimationFrame is tied to the refresh in Chrome and in the desktop app alike. (gd-vsync.js; frame-gate.js · createFrameGate)
+- VSync Off (desktop app only; applies after a restart, which Settings offers): the app starts Chromium with --disable-gpu-vsync and
+  --disable-frame-rate-limit, and Maximum FPS in game alone caps the frames, on a fixed schedule (fps_max 0: no limit). Screen tearing is possible.
+  Under a limit the next frame is drawn from a timer right after the last one (an empty rAF tick would make Chromium wait for the display),
+  unless a frame keeps the main thread over 0.8 of the limit's slot (back under 0.6): then frames run as fast as they finish, as with fps_max 0. [GD]
+  A browser always runs with VSync on (the option is disabled there). (desktop/main.mjs · switchesFor; frame-gate.js · free run, ahead; app.js · rafSleep)
+- With VSync off the dynamic resolution still aims at the display's refresh at most (it never blurs the picture to draw frames the screen
+  cannot show) and Auto graphics' FPS target may go above the refresh. [GD] (frame-gate.js · interval; gd-auto-quality.js · effectiveTarget)
+- Performance overlay (F9, Settings, or console cl_showfps 1 — CS2's fps meter cvar, default 0 [WEB convars.txt]): fps, frame time
+  p50 / p95 / p99, CPU time, GPU time (timer queries) or, where the GPU gives none (Apple's Metal), the "GPU tail" — the GPU work left
+  after the CPU finished a frame, probed once a second while the overlay is on — draw calls, triangles, texture memory, fps_max, VSync and
+  the display's refresh, and what holds the frame rate ("limit: display 60 Hz (VSync)", "CPU", "GPU"). (gd-perf-overlay.js · limitOf; app.js · gpuTailDue)
+
 ---
 
 ## 10. Radar and sound information
@@ -2229,10 +2263,12 @@ Damage at distance (no armor / kevlar):
   mirrored view mirrors their text too. [GD]
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
-- Weapon modes (1.9.2): the 3-round burst count, "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB];
+- Weapon modes (1.9.2): "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB] (CS2's game code is not in the extract;
+  the 3-round count is CS2's own text, csgo_english Attrib_HasBurstMode); waiting for an offline CS2 check or the owner's acceptance of the [WEB] tag;
   the silencer switch's fire lock ends at the clip's WPN_SILENCER_* event [GD reading]; the first-person sets carry no attach / detach clip,
   so the gun dips while the silencer is screwed on or off and the silencer appears or vanishes on the gun at the mode change [GD].
-  Others still see the silencer on a third-person USP-S / M4A1-S (the world models are one mesh), and the HUD keeps the silencer-on icon.
+  Other players' and dropped guns hide CS2's silencer triangles (split from the bone-less imported model by a CS2-derived rule; on the owner's M4A1-S file 4 of
+  45376 triangles differ from CS2's bone weights). The silencer pops on or off at the host's mode change; CS2's third-person attach / detach clip is not played. [GD]
   CS2's "Detach Silencer on M4A1-S and USP-S" setting (Cstrike_Fiddle_With_Silencers) is not offered: right click always switches.
   The burst hint is shown in the centre alert bar, not CS2's hint text. The host allows a silencer switch 600 ms early (network slack).
 - The planted bomb shows on every CT's radar at once; CS:GO's "spotted C4" rule is off until confirmed for CS2.
@@ -2255,6 +2291,9 @@ Damage at distance (no armor / kevlar):
 - The loss streak going back to 1 at halftime and at each overtime half is GD's reading of mp_starting_losses; the cfg does not say when the streak resets.
 - Joining mid-round always waits for the next round, except within 8 s of the round start (only matters with a freeze under 8 s).
 - Interpolation delay is automatic (100–400 ms); there is no cl_interp setting.
+- Frame rate (9.12): fps_max's default is Auto (the display's refresh clamped to 120–240), not CS2's fixed 120 — the same on displays up to 120 Hz;
+  VSync On by default is GD's choice (CS2's default is not in the install); no fps_max_ui (CS2's menu limit, default 0) — GD's menus have their own
+  10 / 60 fps governor; no NVIDIA Reflex / AMD Anti-Lag; a browser cannot turn VSync off. The overlay's "GPU tail" is GD's estimate where timer queries are missing. [GD]
 - Movement sounds (1.9.2): the host's state check (190 HU/s, 0.4 s, 1.5 s) is GD's own; a client can still hide its sounds by staying under it
   (a walk bit at up to 190 HU/s). Ladder silence while walking and quiet water entries while walking are GD's choice.
   A walk pushed diagonally into a wall slides along it at up to ≈ 184 HU/s (130 × √2) in GD's movement; CS2's speed there is unmeasured.

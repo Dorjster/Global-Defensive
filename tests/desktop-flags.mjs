@@ -23,7 +23,17 @@ ok(has('disable-renderer-backgrounding') && has('disable-background-timer-thrott
 ok(has('disable-features', 'CalculateNativeWinOcclusion'), 'Windows: a covered window keeps drawing (native occlusion off)');
 ok(/ipcMain\.handle\('desktop:in-match'/.test(main) && /prevent-app-suspension/.test(main), 'in a match: the app may not be suspended (desktop:in-match → powerSaveBlocker)');
 for (const bad of ['disable-gpu', 'disable-gpu-compositing', 'disable-software-rasterizer', 'in-process-gpu', 'no-sandbox', 'disable-web-security', 'ignore-certificate-errors', 'disable-frame-rate-limit', 'disable-gpu-vsync'])
-  ok(!has(bad), `not used: --${bad}`);
+  ok(!has(bad), `not used (unconditionally): --${bad}`);
+// 1.9.2 ITEM 19: VSync off — the two switches only from the saved setting (dist/gd-vsync.js switchesFor: none with VSync on, the
+// default), read from <app data>/video.json synchronously before Chromium starts, appended before the first window
+{ const at = main.indexOf('for (const k of switchesFor(videoCfg)) app.commandLine.appendSwitch(k);'), first = main.indexOf('function createWindow');
+  ok(at > 0 && at < first, 'VSync off: switchesFor(video.json) appended at start-up, before the first window');
+  ok(/readFileSync\(path\.join\(app\.getPath\('userData'\), VSYNC_FILE\), 'utf8'\)/.test(main) && /catch \{ return parseVideo\(''\); \}/.test(main), 'video.json read synchronously from the app data folder; unreadable → parseVideo default (On)');
+  ok(/ipcMain\.handle\('desktop:vsync'/.test(main) && /ipcMain\.handle\('desktop:relaunch'/.test(main) && /app\.relaunch\(\{ args: process\.argv\.slice\(1\) \}\)/.test(main), 'desktop:vsync saves, desktop:relaunch restarts with the same arguments');
+  ok(/Leave the match and restart Global Defensive\?/.test(main), 'Restart in a match asks first (as Quit does)');
+  ok(/vsync: vsyncLaunched, vsyncSaved \}/.test(main), 'desktop:info reports VSync as launched and as saved');
+  const pre = readFileSync(new URL('../desktop/preload.cjs', import.meta.url), 'utf8');
+  ok(/vsync: on => ipcRenderer\.invoke\('desktop:vsync', on === true \|\| on === false \? on : null\)/.test(pre) && /relaunch: \(\) => ipcRenderer\.invoke\('desktop:relaunch'\)/.test(pre), 'preload: vsync(on) (booleans only) and relaunch()'); }
 // set once at start-up for the whole app: before the first window, never inside a handler (no per-mode behaviour)
 const firstWindow = main.indexOf('function createWindow');
 for (const [k] of switches) { const at = main.indexOf(`appendSwitch('${k}'`); ok(at > 0 && at < firstWindow && !/ipcMain|=>\s*\{[^}]*$/.test(main.slice(main.lastIndexOf('\n', at), at)), `--${k}: set once at start-up (every mode alike)`); }
@@ -37,8 +47,8 @@ ok(/function gdRehearse\(\)/.test(app) && /gdRehearseCheck\(\)/.test(app), 'app.
 // screen or a screen changes; the preload's narrow bridge gives the page onHz (and nothing else new)
 { const info = main.slice(main.indexOf("ipcMain.handle('desktop:info'")), pre = readFileSync(new URL('../desktop/preload.cjs', import.meta.url), 'utf8');
   ok(/import \{[^}]*\bscreen\b[^}]*\} from 'electron'/.test(main) && /displayFrequency/.test(main) && /function displayHz\(\)[^\n]*Math\.round\(/.test(main), 'desktop:info: hz from Electron screen.displayFrequency (rounded, 0 when unknown)');
-  ok(/^ipcMain\.handle\('desktop:info'[^\n]*\bhz\b[^\n]*\}; \}\);/.test(info) && /return \{[^}]*\bhz \}/.test(info.split('\n')[0]), 'desktop:info returns the hz field');
+  ok(/^ipcMain\.handle\('desktop:info'[^\n]*\bhz\b[^\n]*\}; \}\);/.test(info) && /return \{[^}]*\bhz[ ,]/.test(info.split('\n')[0]), 'desktop:info returns the hz field');
   ok(/win\.on\('moved', sendHz\)/.test(main) && /webContents\.send\('desktop:hz', hz\)/.test(main) && /screen\.on\('display-metrics-changed'/.test(main), 'desktop:hz sent when the window moves screen or the refresh changes');
   ok(/onHz: cb =>[^\n]*ipcRenderer\.on\('desktop:hz'/.test(pre) && /removeListener\('desktop:hz'/.test(pre), 'preload: onHz(cb) for desktop:hz (with an unsubscribe)');
-  ok(!switches.some(([k]) => /vsync|frame-rate|fps/i.test(k)), 'no vsync / frame-rate switch: Unlimited stays one frame per display refresh'); }
+  ok(!switches.some(([k]) => /vsync|frame-rate|fps/i.test(k)), 'no literal vsync / frame-rate switch: only VSync off (switchesFor) adds them'); }
 console.log(`PASS: desktop-flags · ${n} checks (high-performance GPU, ANGLE D3D11 kept, ignore-gpu-blocklist, SwiftShader fallback, no background throttling, start-up only, warm-up)`);
