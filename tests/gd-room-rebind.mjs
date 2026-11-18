@@ -19,7 +19,7 @@ const post = (r, b, t) => req(r, b ?? {}, t);
 
 // ── Identity: Global Defensive's room, never taken for an Infra Simulator one ──
 { const r = (await req('room')).body;
-  ok('/api/room: protocol gd-lan-v1, app global-defensive, the gd1-2 net protocol', r.protocol === 'gd-lan-v1' && r.app === 'global-defensive' && r.gd === NET_PROTOCOL && NET_PROTOCOL === 'gd1-2', JSON.stringify(r).slice(0, 200));
+  ok('/api/room: protocol gd-lan-v1, app global-defensive, the gd1-3 net protocol', r.protocol === 'gd-lan-v1' && r.app === 'global-defensive' && r.gd === NET_PROTOCOL && NET_PROTOCOL === 'gd1-3', JSON.stringify(r).slice(0, 200));
   ok('…12 players, no match yet (mode free), no campaign or Payday in it', r.maxPlayers === 12 && r.mode === 'free' && !('campaign' in r) && !('payday' in r), JSON.stringify(r).slice(0, 300));
   const tls = JSON.parse(await readFile(path.join(dir, 'lan-tls.json'), 'utf8').catch(() => '{}'));
   ok('the HTTPS twin\'s key was made here, in the data folder (lan-tls.json: key + certificate)', /BEGIN PRIVATE KEY/.test(tls.key || '') && /BEGIN CERTIFICATE/.test(tls.cert || '') && room.securePort > 0);

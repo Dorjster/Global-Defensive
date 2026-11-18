@@ -107,9 +107,10 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // protocol 'gd-lan-v1', app 'global-defensive', so an Infra Simulator room and page never take each other for theirs.
 // gd1-2: Global Defensive 1.9.2 — the pose carries the mover's state bits (mv) and the host's landing count (lc): others'
 // footsteps, landings and ladder rungs come from them (gd-step-state.js), a 1.9.1 page would guess them from snapshots.
-// Also gd1-2 (1.9.2 unreleased when it changed, so no gd1-2 page is out there without it — ITEM 10): the pose's shot.wm
-// (the burst / silencer mode of the gun in hand, the host's word back) and combat.wm (every player's modes).
-export const NET_PROTOCOL = 'gd1-2';
+// gd1-3: Global Defensive 1.9.2 stage 2 (ITEM 10) — the pose's shot.wm (the burst / silencer mode of the gun in hand, the
+// host's word back) and combat.wm (every player's modes); a stage-1 (gd1-2) test build would ignore them and shoot in the
+// wrong mode, so it is told apart. One value for the stage.
+export const NET_PROTOCOL = 'gd1-3';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 // Built before play, not inside the host's 50 ms tick: the map's boxes for the host's checks, and on Defuse maps the bots'

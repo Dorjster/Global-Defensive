@@ -4,7 +4,7 @@ Created by **Darja**.
 
 1.9.2 brings Global Defensive closer to CS2, item by item from the CS2 parity list. This file grows with each stage.
 The game still reports version 1.9.1 until the release. Everyone in a LAN room needs 1.9.2: the network version is now
-`gd1-2`, so 1.9.1 players can't join a 1.9.2 room.
+`gd1-3`, so 1.9.1 players can't join a 1.9.2 room.
 
 ## P0
 
