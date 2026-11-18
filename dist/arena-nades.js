@@ -71,7 +71,7 @@ export const NADES = {
   // .6 (half the ratio through kevlar, as every gun's `ap` in weapons-data.js).
   he: { id: 'he', name: 'HE Grenade', kind: 'nade', price: 300, fuse: 1500, think: 200, dmg: 99, radius: 350 * HU, ap: .6 },
   flash: { id: 'flash', name: 'Flashbang', kind: 'nade', price: 200, fuse: 1500, think: 200, radius: 2000 * HU },   // (think: v53 S2 — it pops on the first 0.2 s think after the fuse, 1.609 s: goesOff)
-  smoke: { id: 'smoke', name: 'Smoke Grenade', kind: 'nade', price: 300, fuse: 1500, radius: 164 * HU, lasts: 18000, maxAir: 12000 },   // (CS2's cloud is 144 units round, about 150 high; here 30 % more ground (164 round) and 30 % more height, as asked)
+  smoke: { id: 'smoke', name: 'Smoke Grenade', kind: 'nade', price: 300, fuse: 1500, radius: 144 * HU, lasts: 18000, maxAir: 12000 },   // (b15 ITEM 21: CS2's cloud — 144 HU round, about 150 HU high [WEB, the owner's parity doc]; 1.5–1.9.1 had 164 round and 30 % more height (vert .91), the owner's earlier choice, now dropped. On open ground the drawn cloud is 144 HU round, 151 HU high — VOX_UP, SMOKE.fill; tests/gd-smoke-size.mjs)
   // Decoy ($50, m_nPrice): goes off once it rests like a smoke (12 s at the latest), then DECOY below.
   decoy: { id: 'decoy', name: 'Decoy Grenade', kind: 'nade', price: 50, fuse: 1500, maxAir: 12000 },
   // (v53 FIRE: radius — the fire's reach, INFERNO.range + a flame's half width, 180 HU; it was 37 units = 240 HU of
@@ -560,7 +560,7 @@ const people = (game, players) => { const out = []; for (const p of players) if 
 // CS2's smoke is a volume that fills the space it pops in: from the canister it spreads through the air around it —
 // along the floor, round corners, down a corridor, up a stairwell, never through a wall — until it holds its volume
 // (an ellipsoid's worth: R wide, flatter than tall). Here: cells of VOX units flood-filled from where it lies, nearest
-// first (a path's length, up and down counting 1.6×), until that volume is used up or the path gets too long (DMAX).
+// first (a path's length, a step up counting VOX_UP, down VOX_DOWN), until that volume is used up or the path gets too long (DMAX).
 // The same map and spot give the same cells on the host and every client (smokeVoxels; the map's boxes come from
 // setSmokeSolids). It spreads over SMOKE.grow ms (its front follows the path length, so it pours round a corner the
 // way it went) and thins over its last SMOKE.fade ms. Density is 1 inside, soft at its front and its outer cells. An
@@ -577,8 +577,8 @@ const people = (game, players) => { const out = []; for (const p of players) if 
 // Without the map's boxes (a test with no map): the ellipsoid alone, lifted a little off the ground.
 // (k: light swallowed per unit of full-density smoke — the renderer's and the rules' one figure, picked by look: an
 // approximation, not a CS2 value; see: 2 % of the light through counts as unseen)
-export const SMOKE = { lift: .42, vert: .91, top: 1.54, grow: 1800, fade: 3000, holeR: 217 * HU, holeGrow: 150, holeOpen: 1100, holeClose: 750, k: 1.1, see: .02, block: Math.log(1 / .02) / 1.1, near: 1.2 };   // (near: the screen's march starts this far from the eye — arm's length, your gun and hands never in it — and smokeHides' lines too)   // (holes: in the middle it clears the whole cloud, at its side the part round it; about 2 s)
-export const VOX = 3, VOX_UP = 1, VOX_DMAX = 1.7;   // (CS2's cloud: a dome about 300 units across and 150 high)
+export const SMOKE = { lift: .42, vert: .8, fill: 1.05, top: 1.54, grow: 1800, fade: 3000, holeR: 217 * HU, holeGrow: 150, holeOpen: 1100, holeClose: 750, k: 1.1, see: .02, block: Math.log(1 / .02) / 1.1, near: 1.2 };   // (vert: the cloud's height to its width — .8, b15 ITEM 21; GD had .91 = .8 × 1.3 × 144 / 164, 30 % taller; fill: the fill's cells as a share of the ellipsoid's volume, VOX_UP below)   // (near: the screen's march starts this far from the eye — arm's length, your gun and hands never in it — and smokeHides' lines too)   // (holes: in the middle it clears the whole cloud, at its side the part round it; about 2 s)
+export const VOX = 3, VOX_UP = 1.1, VOX_DMAX = 1.7;   // (CS2's cloud: a dome 288 HU across and about 150 HU high. b15 ITEM 21: a step up costs VOX_UP = 1.1 of a step across and the fill holds SMOKE.fill = 1.05 of the ellipsoid's volume (was 1 and .85 with 164 HU, vert .91) — [GD] figures that make the drawn cloud on open ground 144 HU round and 151 HU high, sight blocked ≈ 137 HU out on average (its lumps to ≈ 151) and 148 HU up — tests/gd-smoke-size.mjs)
 // (b13 smoke: the waterfall) CS2's smoke spills: out of open windows, over ledges and roofs, down stairs, pouring to the
 // floor below and pooling there (WEB: CS2's launch coverage of its volumetric smoke — "spills out of open windows … seeps
 // over staircases"; the exact rule is not public). Here, gravity in the fill: a step down costs VOX_DOWN of a step across
@@ -655,7 +655,7 @@ function fillSmoke(boxes, s, mv = null) {
     // (b13) It pours only onto something: a cell more than one under the canister's whose column has no floor under it
     // in the grid (the void beneath a map's floor, reached through a seam; a drop deeper than VOX_DROP) is not filled.
     const jS = ((start / nx) | 0) % ny, hang = new Uint8Array(N); for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < jS - 1; j++) { const c = at(i, j, k); if (solid[c]) break; hang[c] = 1; }
-    d[start] = 0; const { done, far } = flood(nx, ny, nz, solid, d, start, D, Math.round(4 / 3 * Math.PI * R * R * R * SMOKE.vert / VOX ** 3 * .85), VOX_UP, VOX_DOWN, hang, jS - 1); dFill = far;   // (b13: gravity — down is cheap, VOX_DOWN)
+    d[start] = 0; const { done, far } = flood(nx, ny, nz, solid, d, start, D, Math.round(4 / 3 * Math.PI * R * R * R * SMOKE.vert / VOX ** 3 * SMOKE.fill), VOX_UP, VOX_DOWN, hang, jS - 1); dFill = far;   // (b13: gravity — down is cheap, VOX_DOWN)
     for (let c = 0; c < N; c++) if (!done[c]) d[c] = Infinity;   // (reached but not filled: outside)
   }
   // As the view's texture holds it and the rules read it — the same bytes the GPU filters: r8 = path / scaleD in 8 bits

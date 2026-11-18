@@ -87,7 +87,7 @@ assert.match(arenaApply(g3, { type: 'pickup', id: g3.combat.ground[0].id }, 'Bo'
 { const HU = 2.54 / 16.5, open = fireCells([], 0, 0, 0, { id: 'o', at: 1, bv: [0, 0] }); assert(open.length === 16 && open.every(f => Math.hypot(f[0], f[1]) <= 150 * HU + 1e-6), 'fire: CS2\'s 16 flames within 150 HU · ' + open.length);
   const wall = [{ minX: 8, maxX: 10, minZ: -60, maxZ: 60, y0: 0, y1: 24 }], cells = fireCells(wall, 0, 0, 0, { id: 'w', at: 1, bv: [40, 0] }); assert(cells.length && cells.every(([x]) => x < 8), 'the fire stops at a wall');
   const crate = [{ minX: -6, maxX: 6, minZ: -6, maxZ: 6, y0: 0, y1: 6 }], top = fireCells(crate, 0, 0, 6); assert(top.length && top.every(([x, z]) => Math.abs(x) < 6.1 && Math.abs(z) < 6.1), 'fire on a crate stays on the crate'); }
-assert(Math.abs(NADES.smoke.radius - 164 * 2.54 / 16.5) < .5 && Math.abs(SMOKE.vert / .8 * 164 / 144 - 1.3) < .03, 'smoke: 30 % more ground and height than CS2\'s 144-unit cloud (as asked)');
+assert(Math.abs(NADES.smoke.radius - 144 * 2.54 / 16.5) < .01 && SMOKE.vert === .8, 'smoke: CS2\'s 144 HU cloud, no longer 30 % bigger (b15 ITEM 21; the measured shape: tests/gd-smoke-size.mjs)');
 // No throwing in the freeze time (Defuse).
 { const gd = { levels: {} }; startArena(gd, { map: 'dust2', kind: 'defuse', bots: 0 }, 9e9); const sp = ARENA_MAPS.dust2.t[0], ann = [{ name: 'Ann', pose: { x: ARENA.cx + sp[0], y: 9.7, z: ARENA.cz + sp[1], yaw: 0 } }]; arenaTick(gd, ann, .05, 9e9); arenaApply(gd, { type: 'buy-nade', kind: 'he' }, 'Ann', ann, 9e9);
   assert.throws(() => arenaApply(gd, { type: 'throw', kind: 'he', x: 0, y: 9.7, z: 0, dx: 0, dy: 0, dz: -1 }, 'Ann', ann, 9e9 + 10), /throw now/); assert(arenaArsenalOf(gd, 'Ann').includes('he'), 'and the grenade is kept');
