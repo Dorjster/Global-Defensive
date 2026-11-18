@@ -43,6 +43,7 @@
 import { skinTitle, skinFor, catalogHash } from './skins.js';
 import { weaponById, moveInaccuracy, MAX_HP, isFirearm, NADE_ORDER, WEAPONS, KNIVES, wholeMags, magsIn, reserveModeOf } from './weapons-data.js';
 import { hpOf, armorOf, arenaArsenalOf, weaponMode } from './combat-logic.js';
+import { equipIcon, loadEquipIcons, equipIconsVersion } from './gd-equip-icons.js';   // (1.9.2 ITEM 17: the weapon list's CS2 icons — one lookup for every page)
 import { isSilencerGun, fxBase } from './gd-weapon-modes.js';   // (1.9.2 stage 2 gap fix: the USP-S / M4A1-S slot icon without its silencer when it is off)
 import { loadCrosshair, crosshairHTML } from './gd-crosshair.js';
 import { bindingOf, keyLabel } from './input.js';
@@ -233,7 +234,8 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
       const bot = HUDI('bot_avatar'); if (bot) for (const s of ['ct', 't']) for (const a of AV[s]) a.querySelector('.pic').style.setProperty('--m', `url('${bot}')`);
       for (const s of ['ct', 't']) { const ag = HUDI('agent_' + s); if (ag) for (const a of AV[s]) a.__ag?.style?.setProperty?.('background-image', `url('${ag}')`); AGENT[s] = !!ag; } resType = ''; } }).catch(() => {});
   }
-  const iconOf = (id, knife) => (KFW && ((id === 'knife' && knife && knife !== 'default' && KFW('knife:' + knife)) || KFW(id === 'c4' ? 'c4' : id) || KFW(fxBase(id)))) || (HAS_PIC.has(fxBase(id)) ? `${ICON_DIR}w-${fxBase(id)}.png` : OWN[id] || OWN.he);   // ('<id>_off': CS2's usp_silencer_off / m4a1_silencer_off — an older import without them, or ours: the gun's own)
+  loadEquipIcons(() => { wlSig = ''; });
+  const iconOf = (id, knife, side) => equipIcon(id, { knife, side }) || equipIcon(fxBase(id), { knife, side }) || (HAS_PIC.has(fxBase(id)) ? `${ICON_DIR}w-${fxBase(id)}.png` : OWN[id] || OWN.he);   // (1.9.2 ITEM 17: gd-equip-icons.js — a Terrorist's stock knife is CS2's knife_t; either CS2 import serves) ('<id>_off': CS2's usp_silencer_off / m4a1_silencer_off — an older import without them, or ours: the gun's own)
   // (1.9.2 stage 2 gap fix) The slot's icon id: a USP-S / M4A1-S whose silencer the host has off shows CS2's _off icon.
   const slotIcon = (G, me, id) => id && isSilencerGun(id) && weaponMode(G, me, id) === 0 ? id + '_off' : id;
   // (v53 S3) Hit feedback: the marker and the arcs live in this HUD's box (the crosshair's centre); your key cached per name.
@@ -243,18 +245,18 @@ export function createGdHud({ world, name, weapons, recoil, fov, move, active, s
   let resIc = -1, magsN = -1, rlN = 0, rlPar = 0, hpN = -1, hpLow = -1, magN = -1, resN = -1, lowN = -1, clipF = -1, moneyN = null, dmPar = 0, tcOn = null, timerS = -2, timerCls = '', sCTn = -1, sTn = -1, aCTn = -1, aTn = -1, hcSide = '', hcSlot = -1, hcCol = -1, topHidden = null, spOn = false, dcOn = false;   // (dcOn: v53 FEEDBACK final — the death cam of a respawn mode, below)
   // The 5 Hz part: the weapon list and the team counter.
   // WL: what the weapon list shows now (compared value by value — no signature string).
-  const WL = { zeus: undefined, prim: undefined, pist: undefined, knife: undefined, kn: undefined, cur: undefined, bomb: false, kit: false, keyVer: -1, kfw: null, title: null, nc: new Int8Array(NADE_ORDER.length) };
+  const WL = { zeus: undefined, prim: undefined, pist: undefined, knife: undefined, kn: undefined, side: undefined, iv: -1, cur: undefined, bomb: false, kit: false, keyVer: -1, kfw: null, title: null, nc: new Int8Array(NADE_ORDER.length) };
   function weaponList(G, me, w) {
     const A = G.arena, k = key(me), arsenal = arenaArsenalOf(G, me), l = A?.loadout?.[k] || {}, nades = Array.isArray(l.nades) ? l.nades : [], d = G.combat?.d, kn = A?.knives?.[k];
     let prim = l.primary || null, pist = null, knife = 'knife'; for (let i = 0; i < arsenal.length; i++) { const id = arsenal[i], kd = weaponById(id)?.kind; if (!pist && id !== prim && kd === 'pistol') pist = id; if (kd === 'knife' && knife === 'knife') knife = id; }
-    const bomb = d?.bomb?.carrier === k, kit = !!d?.kits?.[k], cur = w?.id || '';
+    const bomb = d?.bomb?.carrier === k, kit = !!d?.kits?.[k], cur = w?.id || '', side = d?.teams?.[k] || null, iv = equipIconsVersion();
     { const sk = w && skinFor(A, me, w.id), kills = sk?.kills | 0; if (w !== tW || sk !== tS || kills !== tK || catalogHash() !== tC) { tW = w; tS = sk; tK = kills; tC = catalogHash(); tTitle = w ? (sk ? skinTitle(w.name, sk) + (sk.st ? ' · ' + kills + ' kills' : '') : w.name) : ''; } }
     const zeus = arsenal.includes('zeus');   // (v53 GUNS8)
     const iP = slotIcon(G, me, prim), iS = slotIcon(G, me, pist);   // (the silencer on / off: compared below, so a switch redraws the slot)
-    let same = WL.zeus === zeus && WL.prim === prim && WL.pist === pist && WL.knife === knife && WL.kn === kn && WL.cur === cur && WL.bomb === bomb && WL.kit === kit && WL.keyVer === keyVer && WL.kfw === KFW && WL.title === tTitle && WL.iP === iP && WL.iS === iS && wlSig === 'ok';
+    let same = WL.side === side && WL.iv === iv && WL.zeus === zeus && WL.prim === prim && WL.pist === pist && WL.knife === knife && WL.kn === kn && WL.cur === cur && WL.bomb === bomb && WL.kit === kit && WL.keyVer === keyVer && WL.kfw === KFW && WL.title === tTitle && WL.iP === iP && WL.iS === iS && wlSig === 'ok';
     for (let i = 0; i < NADE_ORDER.length; i++) { const c = countOf(nades, NADE_ORDER[i]); if (WL.nc[i] !== c) { WL.nc[i] = c; same = false; } }
-    if (same) return; WL.zeus = zeus; WL.prim = prim; WL.pist = pist; WL.knife = knife; WL.kn = kn; WL.cur = cur; WL.bomb = bomb; WL.kit = kit; WL.keyVer = keyVer; WL.kfw = KFW; WL.title = tTitle; WL.iP = iP; WL.iS = iS; wlSig = 'ok';   // (wlSig = '' elsewhere: redo it)
-    const put = (s, id, ic = id) => { const R = ROWS[s]; R.r.classList.toggle('on', !!id); if (!id) return; R.r.classList.toggle('sel', id === cur); R.ic.style.setProperty('--m', `url('${iconOf(ic, kn)}')`); R.nm.textContent = id === cur ? tTitle : ''; };
+    if (same) return; WL.side = side; WL.iv = iv; WL.zeus = zeus; WL.prim = prim; WL.pist = pist; WL.knife = knife; WL.kn = kn; WL.cur = cur; WL.bomb = bomb; WL.kit = kit; WL.keyVer = keyVer; WL.kfw = KFW; WL.title = tTitle; WL.iP = iP; WL.iS = iS; wlSig = 'ok';   // (wlSig = '' elsewhere: redo it)
+    const put = (s, id, ic = id) => { const R = ROWS[s]; R.r.classList.toggle('on', !!id); if (!id) return; R.r.classList.toggle('sel', id === cur); R.ic.style.setProperty('--m', `url('${iconOf(ic, kn, side)}')`); R.nm.textContent = id === cur ? tTitle : ''; };
     put(1, prim, iP); put(2, pist, iS); put(3, knife);
     { const R = ROWS[3], z = R.r.querySelector('.ic.z'); R.r.classList.toggle('zeus', zeus); R.r.classList.toggle('zsel', zeus && cur === 'zeus'); if (z && zeus) z.style.setProperty('--m', `url('${iconOf('zeus')}')`); if (zeus && cur === 'zeus') R.nm.textContent = tTitle; }   // (v53 GUNS8: the Zeus x27 beside the knife, lit when drawn)
     els.name.textContent = tTitle;   // (kept for tools: the weapon in hand, its skin's name)

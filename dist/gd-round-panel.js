@@ -107,11 +107,13 @@ export function historyHTML(ms, d) {
 // v53 HUD (spec 3, the scoreboard's ping): CS2's first cell is the PING (scoreboard.vcss .sb-row__cell--ping: 37 px wide,
 // #888, 18 px; a bot shows the small "BOT" label there instead, .sb-row__cell--ping__label--bot 12 px — so the BOT tag
 // moves from the name to that cell). ping(n): the player's round trip in ms (their pose's own measure, lan/room.mjs roster).
-export function boardHTML({ d, C, ms, list, viewerTeam, me, isDown, top = '', nameExtra = () => '', ping = () => null }) {
+// 1.9.2 ITEM 17: CS2's status column first (scoreboard.vxml: STATUS · PING · … · NAME; .sb-row__cell--status, 24 px): status(n) → the
+// cell's picture (CS2's elimination / bomb_c4 / defuser icon, gd-equip-icons.js) or '' — the page decides who may see what.
+export function boardHTML({ d, C, ms, list, viewerTeam, me, isDown, top = '', nameExtra = () => '', ping = () => null, status = () => '' }) {
   const pingCell = p => { if (p.bot) return '<td class="gb-ping"><span class="gb-bot">BOT</span></td>'; const v = ping(p.n); return `<td class="gb-ping">${Number.isFinite(v) ? Math.round(v) : ''}</td>`; };
-  const head = `<tr><th class="gb-ping">PING</th><th>PLAYER</th><th class="n">$</th><th class="n">K</th><th class="n">A</th><th class="n">D</th><th class="n">★</th><th class="n">HS%</th><th class="n">DMG</th></tr>`;
+  const head = `<tr><th class="gb-st"></th><th class="gb-ping">PING</th><th>PLAYER</th><th class="n">$</th><th class="n">K</th><th class="n">A</th><th class="n">D</th><th class="n">★</th><th class="n">HS%</th><th class="n">DMG</th></tr>`;
   const block = (team, label) => { const rows = boardRows(d, C, ms, list, team, viewerTeam, me, isDown);
-    return `<div class="col gb ${team}"><div class="th"><span>${label}</span><b>${d.score?.[team] ?? 0}</b></div><table>${head}${rows.map(p => `<tr class="${p.dead ? 'dead' : ''}${p.me ? ' me' : ''}">${pingCell(p)}<td>${esc(p.bot ? p.n.slice(4) : p.n)}${nameExtra(p.n)}</td><td class="n">${p.money === null ? '' : '$' + p.money.toLocaleString('en-US')}</td><td class="n">${p.k}</td><td class="n">${p.a}</td><td class="n">${p.d}</td><td class="n gb-mvp">${p.mvp ? '★' + p.mvp : ''}</td><td class="n">${p.hsp}%</td><td class="n">${p.dmg}</td></tr>`).join('') || '<tr><td colspan="9"><small>nobody</small></td></tr>'}</table></div>`; };
+    return `<div class="col gb ${team}"><div class="th"><span>${label}</span><b>${d.score?.[team] ?? 0}</b></div><table>${head}${rows.map(p => `<tr class="${p.dead ? 'dead' : ''}${p.me ? ' me' : ''}"><td class="gb-st">${status(p.n) || ''}</td>${pingCell(p)}<td>${esc(p.bot ? p.n.slice(4) : p.n)}${nameExtra(p.n)}</td><td class="n">${p.money === null ? '' : '$' + p.money.toLocaleString('en-US')}</td><td class="n">${p.k}</td><td class="n">${p.a}</td><td class="n">${p.d}</td><td class="n gb-mvp">${p.mvp ? '★' + p.mvp : ''}</td><td class="n">${p.hsp}%</td><td class="n">${p.dmg}</td></tr>`).join('') || '<tr><td colspan="10"><small>nobody</small></td></tr>'}</table></div>`; };
   return top + historyHTML(ms, d) + `<div class="cols gbc">${block('ct', 'COUNTER-TERRORISTS')}${block('t', 'TERRORISTS')}</div>`; }
 
 export const ROUND_PANEL_CSS = `
@@ -156,6 +158,7 @@ export const ROUND_PANEL_CSS = `
 #ar-board .gb.ct td{border-top-color:#8fc4ff22}#ar-board .gb.t td{border-top-color:#ffc36b22}
 #ar-board .gb.ct tr td:first-child{box-shadow:inset 3px 0 #4f8fd8}#ar-board .gb.t tr td:first-child{box-shadow:inset 3px 0 #d9a03f}
 #ar-board .gb-mvp{color:#ffd36b}
+#ar-board .gb-st{width:24px;padding:2px;text-align:center;line-height:0;background:#ffffff05}#ar-board .gb-st img{display:block;width:20px;height:20px;object-fit:contain;margin:0 auto}#ar-board .gb-st small{line-height:1;font-size:14px}
 #ar-board .gb-ping{width:37px;text-align:center;color:#888;font-size:18px;font-variant-numeric:tabular-nums}#ar-board th.gb-ping{font-size:11px}#ar-board .gb-ping .gb-bot{font-size:12px}
 #ar-board .gb-bot{font:800 10px system-ui;padding:0 4px;border-radius:3px;background:#3d5566;color:#c9d6de;vertical-align:1px}
 #ar-board .cols.gbc{gap:10px;grid-template-columns:1fr}

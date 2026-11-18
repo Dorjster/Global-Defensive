@@ -76,7 +76,7 @@ export function createDeathPanel({ doc = globalThis.document, parent = doc?.body
     // the kill feed's line of this death: its marks (CS2's kill-feed icons when imported)
     let how = null; for (const f of G.combat?.feed || []) if (key(f.target) === me && (key(f.by) === killerK || (dn.cr && key(f.by) === key(dn.cr))) && Math.abs((f.at || 0) - (dn.at || 0)) < 1500) { how = f.how || null; break; }
     const marks = MARK_ORDER.filter(k => k === 'head' ? dn.head : !!how?.[k]).map(k => art?.mark ? art.mark(k, k === 'head' ? (art.hs || '') : '') : `<span class="m">${k === 'head' ? 'HS' : k}</span>`).join('');
-    const gun = art?.gun ? art.gun(dn.wm === 0 ? dn.wid + '_off' : dn.wid, kn) : `<span>${esc(dn.weapon)}</span>`;
+    const gun = art?.gun ? art.gun(dn.wm === 0 ? dn.wid + '_off' : dn.wid, kn, G.combat?.d?.teams?.[key(dn.by)] || null) : `<span>${esc(dn.weapon)}</span>`;
     const dg = Array.isArray(dn.dg) ? dn.dg : null, dt = Array.isArray(dn.dt) ? dn.dt : null, pct = d => Math.max(0, Math.min(100, d | 0));
     const hpN = Number.isFinite(hp) ? hp : null;
     el.className = low() ? 'gd-dpc lo' : 'gd-dpc';
