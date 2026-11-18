@@ -2128,6 +2128,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   p50 / p95 / p99, CPU time, GPU time (timer queries) or, where the GPU gives none (Apple's Metal), the "GPU tail" — the GPU work left
   after the CPU finished a frame, probed once a second while the overlay is on — draw calls, triangles, texture memory, fps_max, VSync and
   the display's refresh, and what holds the frame rate ("limit: display 60 Hz (VSync)", "CPU", "GPU"). (gd-perf-overlay.js · limitOf; app.js · gpuTailDue)
+  The overlay's (and Settings') "VSync off" is also shown when the start-up refresh probe saw rAF run free, or when 28 of the last 32 frames
+  came faster than 3/4 of a known display refresh (Chrome started by hand with the two switches at fps_max 0 never has the < 2 ms gaps the
+  frame gate looks for); this is display only, the frame schedule is unchanged. [GD] (frame-gate.js · looksFree, PROBE; gd-vsync.js · VSYNC_LIVE)
 
 ---
 
