@@ -34,10 +34,12 @@ const webpLossy = (w, h) => { const b = Buffer.alloc(40); b.write('RIFF', 0, 'la
   ok(w.type === 'webp' && w.w === 192 && w.h === 144 && l.w === 192 && l.h === 144, 'WebP size (VP8X and lossy VP8)');
   ok(imageSize(Buffer.from('not an image at all, just text')) === null && imageSize(Buffer.alloc(4)) === null, 'anything else: no size'); }
 
-// The game ids the importer knows are the game's own guns (every gun with a CS2 set; the AUG has none) and the nine star knives (v53 KNIVES: + Bayonet, Skeleton, Talon, Flip, Nomad).
-{ const guns = WEAPONS.map(w => w.id), missing = guns.filter(id => !GUNS[id]);
+// The game ids the importer knows are the game's own guns and the Zeus x27 (1.9.2 ITEM 16: every gun, the AUG too, has a CS2 set now) and the nine star knives (v53 KNIVES: + Bayonet, Skeleton, Talon, Flip, Nomad).
+{ const guns = [...WEAPONS.map(w => w.id), 'zeus'], missing = guns.filter(id => !GUNS[id]);
   ok(guns.length >= 27 && !Object.keys(GUNS).filter(id => !guns.includes(id)).length, 'every importer gun id is a game gun id');
-  ok(missing.join() === 'aug', 'every game gun but the AUG (no CS2 set on this install) has a CS2 model · missing: ' + missing.join(','));
+  ok(missing.join() === '', 'every game gun and the Zeus has a CS2 model (1.9.2 ITEM 16: the AUG and the Zeus added) · missing: ' + missing.join(','));
+  ok(GUNS.aug.cls === 'weapon_aug' && GUNS.aug.model === 'weapon_rif_aug' && /rif_aug_composite_inputs/.test(GUNS.aug.legacy_composite) && GUNS.zeus.cls === 'weapon_taser' && GUNS.zeus.model === 'weapon_pist_taser' && GUNS.zeus.legacy_composite === null, 'the AUG and the Zeus: CS2 classes and models; the Zeus has no legacy composite (its legacy finishes are skipped)');
+  ok(/fins\.some\(e => e\.legacy\) && !g\.legacy\) \{[^\n]*fins = fins\.filter\(e => !e\.legacy\)/.test(readFileSync(new URL('../tools/import-cs2-skins.mjs', import.meta.url), 'utf8')), 'a gun without legacy composite inputs bakes no legacy finish');
   ok(Object.keys(KNIVES).join() === 'karambit,butterfly,m9,stiletto,bayonet,skeleton,talon,flip,nomad' && Object.values(MODELS).every(m => /^weapon_\w+$/.test(m.cls) && /^weapon_\w+$/.test(m.model)), 'nine star knives; identifiers only');
   ok(Object.values(FAMILY_FB).every(id => FINISHES[id]) && Object.keys(CHECK_KITS).every(id => GUNS[id]), 'old knife ids map onto built-in finishes; the check list names importer guns'); }
 

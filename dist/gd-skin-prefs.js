@@ -47,8 +47,8 @@ export function onMySkins(cb) {
 }
 // CS2's wear conditions (Factory New … Battle-Scarred: skins.js wearName's ranges) for a finish's wear range [lo, hi]:
 // each condition's float (the lowest of its range, clamped into the finish's) or none when the finish can't have it.
-export const WEAR_CONDITIONS = [['Factory New', 0, .07], ['Minimal Wear', .07, .15], ['Field-Tested', .15, .38], ['Well-Worn', .38, .45], ['Battle-Scarred', .45, 1]];
+export const WEAR_CONDITIONS = [['Factory New', 0, .07, 'FN'], ['Minimal Wear', .07, .15, 'MW'], ['Field-Tested', .15, .38, 'FT'], ['Well-Worn', .38, .45, 'WW'], ['Battle-Scarred', .45, 1, 'BS']];   // (1.9.2 ITEM 16: with CS2's short forms)
 export function wearChoices(range = [0, 1]) {
   const lo = Math.max(0, +range?.[0] || 0), hi = Math.min(1, range?.[1] ?? 1);
-  return WEAR_CONDITIONS.filter(([, a, b]) => b > lo && a < hi).map(([name, a, b]) => ({ name, wear: +Math.min(Math.max(a, lo) + .0001, hi).toFixed(4), from: a, to: b }));
+  return WEAR_CONDITIONS.filter(([, a, b]) => b > lo && a < hi).map(([name, a, b, short]) => ({ name, short, wear: +Math.min(Math.max(a, lo) + .0001, hi).toFixed(4), from: a, to: b }));
 }

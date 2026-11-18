@@ -26,7 +26,7 @@ export function createSkinSync({ game, me, quiet = () => true }) {
     else if (gcatAsked === null) { gcatAsked = ''; loadGloveManifest(); }
     if (!quiet()) return;
     { const teams = G.combat?.d?.teams || null, gk = (A.srev || 0) + '|' + gloveCatalogHash() + '|' + (teams ? JSON.stringify(teams) : ''); if (gk !== glKey) { glKey = gk; prefetchGloves(wantedGloves(A, teams, me())); } }
-    const ground = G.combat?.ground || [], k = (A.srev || 0) + '|' + (A.lrev ?? '') + '|' + JSON.stringify(A.loadout ? Object.keys(A.loadout).map(n => [n, A.loadout[n]?.primary, A.loadout[n]?.secondary]) : 0) + '|' + JSON.stringify(A.knives || 0) + '|' + ground.map(it => it.id).join();
+    const ground = G.combat?.ground || [], k = (A.srev || 0) + '|' + (A.lrev ?? '') + '|' + JSON.stringify(A.loadout ? Object.keys(A.loadout).map(n => [n, A.loadout[n]?.primary, A.loadout[n]?.secondary, A.loadout[n]?.zeus ? 1 : 0]) : 0) + '|' + JSON.stringify(A.knives || 0) + '|' + ground.map(it => it.id).join();
     if (k === lastKey) return; lastKey = k; prefetchSkins(wanted(A, ground, me()));
   }
   const t = setInterval(tick, 1000);
@@ -36,7 +36,7 @@ export function createSkinSync({ game, me, quiet = () => true }) {
 // What to load: [{ model, finish, tier }] for every CS2 finish shown (pure: tests).
 export function wanted(A, ground, mine) {
   const out = [], seen = new Set(), add = (model, s, tier) => { if (!model || !isCs2(s) || !finishFiles(model, s.finish)) return; const k = model + '|' + s.finish + '|' + tier; if (seen.has(k)) return; seen.add(k); out.push({ model, finish: s.finish, tier }); };
-  for (const who of Object.keys(A?.loadout || {})) { const l = A.loadout[who]; for (const slot of ['primary', 'secondary']) { const id = l?.[slot]; if (!id) continue; const s = skinFor(A, who, id); add(id, s, who === mine ? 'fp' : 'tp'); } }
+  for (const who of Object.keys(A?.loadout || {})) { const l = A.loadout[who]; for (const slot of ['primary', 'secondary']) { const id = l?.[slot]; if (!id) continue; const s = skinFor(A, who, id); add(id, s, who === mine ? 'fp' : 'tp'); } if (l?.zeus) add('zeus', skinFor(A, who, 'zeus'), who === mine ? 'fp' : 'tp'); }   // (1.9.2 ITEM 16: the Zeus x27's finish too)
   for (const who of Object.keys(A?.skins || {})) { const km = A.knives?.[who]; if (!km || km === 'default') continue; add(km, A.skins[who]?.knife, who === mine ? 'fp' : 'tp'); }   // (default knives have no CS2 bakes: they draw the built-in stand-in)
   for (const it of ground || []) add(it.item, groundSkin(A, it), 'tp');
   return out;

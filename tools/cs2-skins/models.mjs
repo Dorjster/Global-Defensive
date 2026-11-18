@@ -1,7 +1,8 @@
 // Which CS2 model each game weapon is (identifiers only: CS2's item class, model and composite-input folder names;
 // no Valve data). Game id → { cls: items_game weapon class, model: CS2 model (export glb / HD composite PreviewModel),
 // legacy_composite: the old body_legacy composite inputs }; the first-person set is user-assets/fp/cs2_<game id>.glb.
-// AUG: no CS2 first-person set on this install, so no imported finishes (built-in finishes only).
+// (1.9.2 ITEM 16) The AUG and the Zeus x27 too, now that both first-person sets exist (cs2_aug / cs2_zeus.glb): every
+// gun takes CS2's finishes. The Zeus has no legacy (body_legacy) composite: its legacy finishes are left out.
 const L = 'materials/models/weapons/customization/', lc = d => `${L}${d}/${d}_composite_inputs.vmat`;
 const gun = (cls, model, legacy) => ({ kind: 'gun', cls, model, legacy_composite: lc(legacy) });
 export const GUNS = {
@@ -15,6 +16,7 @@ export const GUNS = {
   m4: gun('weapon_m4a1', 'weapon_rif_m4a4', 'rif_m4a1'), m4s: gun('weapon_m4a1_silencer', 'weapon_rif_m4a1_silencer', 'rif_m4a1_s'), sg553: gun('weapon_sg556', 'weapon_rif_sg556', 'rif_sg556'),
   ssg08: gun('weapon_ssg08', 'weapon_snip_ssg08', 'snip_ssg08'), sniper: gun('weapon_awp', 'weapon_snip_awp', 'snip_awp'),
   lmg: gun('weapon_m249', 'weapon_mach_m249', 'mach_m249para'), negev: gun('weapon_negev', 'weapon_mach_negev', 'mach_negev'),
+  aug: gun('weapon_aug', 'weapon_rif_aug', 'rif_aug'), zeus: { kind: 'gun', cls: 'weapon_taser', model: 'weapon_pist_taser', legacy_composite: null },
   // (v53 GUNS8: CS2's guns the game lacked — their first-person sets from tools/cs2-fp/export_missing.py; the legacy
   // composite folders as the install names them: materials/models/weapons/customization/<folder>)
   p2000: gun('weapon_hkp2000', 'weapon_pist_hkp2000', 'pist_hkp2000'), elite: gun('weapon_elite', 'weapon_pist_elite', 'pist_elite'), revolver: gun('weapon_revolver', 'weapon_pist_revolver', 'pist_revolver'),
