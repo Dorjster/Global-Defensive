@@ -1102,7 +1102,7 @@ Recover = spray index wind-down in bullets per second [GD].
 - Random numbers are seeded by the shot number, so the host recomputes the exact same bullets. (weapons-data.js · shotRand)
 - Burst fire (1.9.2): right click on the Glock-18 or FAMAS toggles burst mode, with CS2's hint "Switched to burst-fire mode" /
   "Switched to semi-automatic" [CS2 csgo_english] in the centre bar for 2 s [GD]. Bought and spawned guns start in their normal mode.
-  A click in burst mode fires 3 rounds [WEB, CS:GO code] m_flTimeBetweenBurstShots apart (Glock-18 50 ms, FAMAS 75 ms) [CS2];
+  A click in burst mode fires 3 rounds [CS2: resource/csgo_english.txt Attrib_HasBurstMode "3 Round Burst Option", CSGO_Item_Desc_Glock18 "three-round bursts"] m_flTimeBetweenBurstShots apart (Glock-18 50 ms, FAMAS 75 ms) [CS2];
   the next burst comes no sooner than m_flCycleTimeWhenInBurstMode after the burst's first round (Glock-18 500 ms, FAMAS 550 ms) [CS2].
   One burst per click: the FAMAS is not automatic in burst mode [WEB]. A burst stops when the magazine runs dry. Burst rounds use
   the burst's stats (Table C "burst" rows, CS2's second weapon mode) and its recoil table (5.6). A new toggle is ignored within 300 ms of the last one or while a burst fires [WEB].
@@ -2232,7 +2232,8 @@ Damage at distance (no armor / kevlar):
   mirrored view mirrors their text too. [GD]
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
-- Weapon modes (1.9.2): the 3-round burst count, "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB];
+- Weapon modes (1.9.2): "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB] (CS2's game code is not in the extract;
+  the 3-round count is CS2's own text, csgo_english Attrib_HasBurstMode); waiting for an offline CS2 check or the owner's acceptance of the [WEB] tag;
   the silencer switch's fire lock ends at the clip's WPN_SILENCER_* event [GD reading]; the first-person sets carry no attach / detach clip,
   so the gun dips while the silencer is screwed on or off and the silencer appears or vanishes on the gun at the mode change [GD].
   Other players' and dropped guns hide CS2's silencer triangles (split from the bone-less imported model by a CS2-derived rule; on the owner's M4A1-S file 4 of

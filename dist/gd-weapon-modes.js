@@ -7,8 +7,9 @@
 // `accZ` / `recoilZ`, the same "second mode" slot the scoped guns and the R8 use; a shot's `sc` flag says which):
 //  · burst (m_bHasBurstMode true: weapon_glock, weapon_famas) [CS2]: mode 1 is the burst. A click fires 3 rounds
 //    m_flTimeBetweenBurstShots apart (Glock 0.05 s, FAMAS 0.075 s); the next burst no sooner than
-//    m_flCycleTimeWhenInBurstMode after the burst's first round (Glock 0.5 s, FAMAS 0.55 s). The burst count (3) and
-//    "one burst per click" (the FAMAS is not automatic in burst mode) are CS:GO's code as remembered [WEB]: not in the files.
+//    m_flCycleTimeWhenInBurstMode after the burst's first round (Glock 0.5 s, FAMAS 0.55 s). The burst count (3) is CS2's own
+//    text [CS2: resource/csgo_english.txt Attrib_HasBurstMode "3 Round Burst Option", CSGO_Item_Desc_Glock18 "three-round
+//    bursts"]; "one burst per click" (the FAMAS is not automatic in burst mode) is CS:GO's code as remembered [WEB]: not in the files.
 //    Default off (CS2 buys and spawns them in their mode 0).
 //  · silencer (m_eSilencerType WEAPONSILENCER_DETACHABLE: weapon_usp_silencer, weapon_m4a1_silencer) [CS2]: mode 1 is
 //    the silencer ON — its m_nTracerFrequency is 0 (none), its m_vecMuzzlePos1 is the longer barrel, its
@@ -40,7 +41,7 @@ export const SILENCER_SND = Object.freeze({
 });
 export const silencerSounds = (id, to) => (SILENCER_SND[id]?.[to ? 'on' : 'off'] || []).map(([fr, ev]) => [f(fr), ev]);
 export const SILENCER_EVENTS = [...new Set(Object.values(SILENCER_SND).flatMap(o => [...o.on, ...o.off].map(e => e[1])))];
-// The burst guns: n rounds, gapMs between them, cycleMs from a burst's first round to the next burst's [CS2 · n WEB].
+// The burst guns: n rounds, gapMs between them, cycleMs from a burst's first round to the next burst's [CS2; n: CS2's text, csgo_english Attrib_HasBurstMode].
 export const BURST = Object.freeze({
   pistol: Object.freeze({ n: 3, gapMs: 50, cycleMs: 500 }),
   famas: Object.freeze({ n: 3, gapMs: 75, cycleMs: 550 }),
