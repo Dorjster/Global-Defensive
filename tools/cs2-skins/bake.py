@@ -101,6 +101,7 @@ def composite(L, f):
     if pbn and not is_default(pbn): m = tex(pbn, L.res); mr, mg, mb = chan(m, 0), chan(m, 1), chan(m, 2)
     pat_uv = None; pat = None
     pt = T.get('g_tPattern')
+    if F in (6, 8) and not pt: F = 0                   # (a custom/gunsmith kit with no pattern texture, e.g. the AK's Nouveau Rouge: its colours on the paint-by-number masks, as a solid)
     if F in (6, 8):                                    # custom / gunsmith: the pattern is the artwork, in the model's UVs
         if abs(scale - 1) < 1e-6 and abs(rot) < 1e-6 and abs(off[0]) + abs(off[1]) < 1e-6: pat = tex(pt, L.res); pat_uv = 'uv'
         else: uu, vv = xform(u, v, scale, rot, off); pat = sample(tex(pt), uu, vv); pat_uv = (uu, vv)
