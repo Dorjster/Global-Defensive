@@ -100,7 +100,17 @@ by the patina colour: `g_vColor1` when new, toward `g_vColor2` with wear and `g_
 and `g_vColor0` × the pattern's luminance where the wear texture scratches through (baked at the kit's lowest wear);
 metal is 1. Off the mask a gunsmith artwork is plain paint at `g_flPaintMetalness`; a patina leaves the gun's own base
 (coverage = mask). `g_nColorAdjustmentMode` 1 puts the brightness on the whole pattern, 0 on the metal part only. The
-artwork's alpha is the paint's durability in CS2, not metal. Case-hardened patina (`F_CASE_HARDENING` with separate
+artwork's alpha is the paint's durability in CS2, not metal; where it is near 1 (above .9) the gun's own base shows
+(coverage 0: M4A1-S | Golden Coil's grey-violet ground is the M4's dark steel in CS2's icon; before, it was painted
+grey-violet and the gun looked muddy). The anodized styles (3, 4, 5) keep the gun's own base off masks R too, as patina
+does (AWP | Man-o'-war: gold and blue on the chassis, the barrel and scope the AWP's own dark steel; Glock | Gamma
+Doppler: the frame stays the Glock's). What the install shows for this rule (1.9.3 round 3): every legacy finish includes
+`weapons/paints/legacy/_shared_paint_generic.vcompmat`, which copies `g_tMasks` from the model's `composite_inputs`
+material and takes the paint's own masks only when `g_bOverrideMasks` is set; on the AK, masks R is exactly the gun's
+own metalness map (receiver, barrel, magazine; 0 on the wood); and in the econ icons the masks-R part of a gunsmith or
+anodized finish draws as metal (dark under the studio box: Gold Arabesque's gold V .27 for an albedo of .66, Gungnir's
+blue .27 for .65, while plain paints draw at about their albedo). The shader itself (`csgo_customweapon.vfx`) is not in
+the install, so the rule stays a reconstruction. Case-hardened patina (`F_CASE_HARDENING` with separate
 channel inputs: Rainbow Spoon, Heat Treated) reads its colour from `g_tCaseHardeningColorRamp` at the pattern's (R, G).
 Pearlescent finishes (Printstream) are baked at the angle-averaged colour: their artwork is
 mint-tinted and CS2 turns the hue with the view angle, which averages to the neutral pearl of the icons, so the bake
@@ -176,9 +186,19 @@ back-up rule, and (when the install is present) a real bake of the karambit Fade
   or bright-gold metal drew dark: Gungnir's white knots grey-black, Gold Arabesque's gold brass. skin-render.js now adds
   the map's light where you stand (the view-model probe's irradiance E along the reflection, × the metal's colour) as a
   floor under the studio's sweep for a bake's satin metal (roughness ≥ .1; mirror finishes keep the box's bands). E, not
-  E / π, was chosen side by side against the owner's CS2 screenshots (E / π: knots still grey; 2π: pale). The whole
-  first-person gun is still lit darker than those screenshots (plain paints too: Candy Apple, Asiimov), which is the
-  map light / grade, not the finishes.
+  E / π, was chosen side by side against the owner's CS2 screenshots (E / π: knots still grey; 2π: pale).
+- First-person daylight (1.9.3 round 3): the whole first-person gun was lit darker than CS2 (plain paints too: Fire Serpent
+  S .10 against its icon's .28). The view-model probes are scaled to one median level per map, so a sunlit spot under
+  the open sky lost its weight. Now (skin-render.js, gd-vm-probes.js, lab.js setFPSunAt): the map's own sun lights your gun
+  and arms where a ray toward it is clear; where a ray straight up is clear the diffuse is ×4 (`FP_DAY`) and a bake's
+  metal reflection ×4.5 (`FP_DAY_REFL`); and the light is taken 85% toward grey of its own brightness
+  (`VM_PROBE.neutral`: Mirage's light is warm, which turned gold orange and blue grey). Indoors nothing changes; the map
+  does not change. Checked by `tests/browser/gd-skin-colour-sheet.mjs` on Mirage's A site (setpos -840 -1560 -103.9,
+  facing 90°), the probes all baked: Gungnir's blue body, Gold Arabesque's receiver and wood within |ΔH| ≤ 12,
+  |ΔS| ≤ .12, |ΔV| ≤ .12 of the owner's screenshots, three plain paints within ΔE 10 of their icons × the map-light
+  ratio. The metal-heavy special finishes do not meet ΔE 10 against icon × that ratio: their metal is lit by the
+  daylight reflection, the icon's by a dark studio box, so they draw brighter than the icon's scale — as CS2 itself
+  does (Gold Arabesque's gold: icon V .27, CS2 in game .79, while its wood goes .43 → .75).
 - Size: the curated set is about 460 MB on disk (two textures per finish), more than the plan's 150–200 MB estimate, and
   a runtime that keeps one finish per weapon resident needs paint + mrw: about 2 × 2.7 MiB per weapon at 512², about
   226 MiB for 30 weapons, over the plan's 128 MiB budget unless the mrw is kept at 512 for third person only or loaded
