@@ -108,4 +108,29 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   assert(smokeBlocks(g, 16, 2, -40, 16, 2, 40, T0 + 6000), 'the pool under a deep drop blocks a sightline along the floor');
   ok.push(`deep drop (${DH} u): ${pool} cells pooled on the floor, density ${dens.toFixed(2)}`); }
 
+// ── b15 "waterfall smokes have gaps with walls": the cloud reaches the wall's face (the wall beside the drop, the pool's
+// wall below), and never crosses a wall — a thin one with clear air behind it included. The wall's face 2.4 units into a
+// cell (the worst case: the cell is solid, the last open cell's middle 3.9 units off the face) ──
+{ const ZF = 11.4, thick = () => [...ledge(), B(-300, 300, ZF, 40, 0, 60)], s = smoke('wallgap', 8, H, 0), now = T0 + 6000, g = game(thick(), [s], now), v = smokeVoxels(g, s);
+  // every cell beside the wall under the ledge's top (the curtain and the pool) in the cloud's inner half (its outer cells
+  // are the soft, billowing rim, against a wall as in the open): the 0.5-density edge reaches the face
+  let n = 0, worst = 0; for (const q of cells(v)) { if (q.y > H || q.z > ZF || ZF - q.z > 2 * VOX || v.d[q.c] > v.dFill * .5 || smokeDensity(g, q.x, q.y, q.z, now) < .5) continue; n++;
+    let reach = 0; for (let u = 0; q.z + u <= ZF; u += .05) { if (smokeDensity(g, q.x, q.y, q.z + u, now) < .5) break; reach = u; } worst = Math.max(worst, ZF - q.z - reach); }
+  assert(n > 8, `the waterfall touches the wall (${n} dense cells beside it)`);
+  assert(worst < .3, `no see-through seam: the cloud is dense up to the wall's face (worst gap ${worst.toFixed(2)} u = ${(worst * 16.5 / 2.54).toFixed(1)} HU; 1.9.2 left ~2.4 u ≈ 16 HU)`);
+  assert(cells(v).every(q => q.z < ZF), 'no cell inside the wall');
+  const vc = CLIENT.smokeVoxels(game(thick()), smoke('wallgap', 8, H, 0)); assert.deepEqual(Buffer.from(vc.r8), Buffer.from(v.r8), 'host and client: the same bytes (the wall cells\' too)'); assert.deepEqual([...vc.wall], [...v.wall], 'host and client: the same wall cells');
+  // a thin wall (1 unit, clear air behind it): nothing on its far side, anywhere — its cell keeps 255 (the cloud's bytes
+  // in it would bleed half a cell past it into that air: the grid can't tell its two faces apart), so the seam stays there
+  const thin = () => [...ledge(), B(-300, 300, ZF, ZF + 1, 0, 80)], st = smoke('thinwall', 8, H, 0), gt = game(thin(), [st], now), vt = smokeVoxels(gt, st); let far = 0, near = 0;
+  for (let x = vt.box[0]; x < vt.box[3]; x += .5) for (let y = vt.box[1]; y < vt.box[4]; y += .5) { for (let z = ZF + 1.02; z < ZF + 6; z += .25) far = Math.max(far, smokeDensity(gt, x, y, z, now)); if (y < H && x > 13) near = Math.max(near, smokeDensity(gt, x, y, ZF - .05, now)); }
+  assert(far === 0, `nothing behind a thin wall (density ${far.toFixed(3)} past its far face)`);
+  // the same thin wall with the cloud on both sides of it (a doorway in it at the floor): its cells take the bytes, dense at
+  // both faces, and the two sides' bytes are each their own cells' (the host's = a client's)
+  const door = () => [...ledge(), B(-300, 16, ZF, ZF + 1, 0, 80), B(24, 300, ZF, ZF + 1, 0, 80), B(16, 24, ZF, ZF + 1, 9, 80)], sd = smoke('doorwall', 8, H, 0), gd = game(door(), [sd], now), vd = smokeVoxels(gd, sd); let both = 0;
+  for (let x = 9; x < 15.5; x += .5) for (let y = 3; y < 8; y += .5) both = Math.max(both, Math.min(smokeDensity(gd, x, y, ZF - .05, now), smokeDensity(gd, x, y, ZF + 1.05, now)));
+  assert(vd.wall.length > 0 && both > .5, `a thin wall with the cloud on both sides: dense at both faces (${both.toFixed(2)})`);
+  assert.deepEqual(Buffer.from(CLIENT.smokeVoxels(game(door()), smoke('doorwall', 8, H, 0)).r8), Buffer.from(vd.r8), 'host and client: the same bytes');
+  ok.push(`the cloud reaches the wall (worst seam ${(worst * 16.5 / 2.54).toFixed(1)} HU over ${n} cells, 1.9.2 ~19 HU); nothing behind a thin wall (near face ${near.toFixed(2)}: its seam stays); dense on both faces of a wall it surrounds (${both.toFixed(2)})`); }
+
 console.log('PASS: smoke spill (b13 waterfall) · ' + ok.join(' · '));

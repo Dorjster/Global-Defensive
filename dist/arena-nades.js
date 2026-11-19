@@ -662,9 +662,47 @@ function fillSmoke(boxes, s, mv = null) {
   // (255: empty); box = the filled cells' bounds, half a cell wider (the filtering's reach), in world units.
   const dF = Math.max(dFill, VOX), scaleD = dF * 1.25, r8 = new Uint8Array(N).fill(255); let li = nx, lj = ny, lk = nz, hi = -1, hj = -1, hk = -1;
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const dc = d[c]; if (dc === Infinity) continue; r8[c] = Math.min(254, Math.round(dc / scaleD * 255)); if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
-  const box = hi < 0 ? null : [x0 + (li - .5) * VOX, y0 + (lj - .5) * VOX, z0 + (lk - .5) * VOX, x0 + (hi + 1.5) * VOX, y0 + (hj + 1.5) * VOX, z0 + (hk + 1.5) * VOX];
-  return { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box };
+  const wall = start >= 0 ? wallCells(nx, ny, nz, solid, d) : new Int32Array(0), v = { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box: null, wall }; wallFill(v, r8);
+  for (let w = 0; w < wall.length; w++) { const c = wall[w], k = (c / (nx * ny)) | 0, j = ((c - k * nx * ny) / nx) | 0, i = c - k * nx * ny - j * nx; if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
+  v.box = hi < 0 ? null : [x0 + (li - .5) * VOX, y0 + (lj - .5) * VOX, z0 + (lk - .5) * VOX, x0 + (hi + 1.5) * VOX, y0 + (hj + 1.5) * VOX, z0 + (hk + 1.5) * VOX];
+  return v;
 }
+// (b15 smoke gap) A cell is solid when a box reaches half a unit into it, so a wall's face lies anywhere from a unit in
+// front of the last open cell's middle to four units past it — and the bytes, filtered from that middle toward the wall
+// cell's 255, ran out about half a cell on: a see-through seam of ~15–20 HU between the cloud and the wall, ~10 HU over a
+// floor (gd-plans/b15/smokegap). CS2's smoke fills right up to the wall. Now the wall cells the cloud touches (a solid cell
+// with a filled one beside it in its own layer) take its bytes (wallFill: the least of their filled neighbours' — the
+// cloud as dense as beside them, up to their middle, past the wall's face: the screen's march stops at the face, the depth
+// buffer; the rules read the same bytes). A floor under the cloud keeps its 255: the cloud's size at the floor (CS2's
+// 144 HU, tests/gd-smoke-size.mjs) is drawn with it. Only where no open cell round the wall cell is left
+// out — every open, unfilled cell in the 3 × 3 × 3 round the wall cell must be reached from the cloud's cells there, face to
+// face through open cells (the cloud's own rim), never across the wall: a thin wall with clear air on its far side, a
+// wall's end with air round its corner, keep 255 (the bytes there would bleed half a cell into that air) — save the void
+// under the map (open cells with nothing solid under them in the grid: under a thin floor, never seen) and a seam inside
+// the map's solids (an open cell with solid right above and below: a slot no player fits in). The same cells
+// on the host and every client (from the same solid and filled cells). OURS: the rule; CS2's is not public.
+function wallCells(nx, ny, nz, solid, d) {
+  const out = [], sz = nx * ny, st = new Uint8Array(27), q = new Uint8Array(27), OFF = new Int32Array(27), low = new Int16Array(nx * nz).fill(ny);
+  for (let b = 0; b < 27; b++) OFF[b] = (b % 3 - 1) + ((((b / 3) | 0) % 3) - 1) * nx + (((b / 9) | 0) - 1) * sz;
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(k * ny + j) * nx + i]) { low[k * nx + i] = j; break; }   // (each column's lowest solid cell: open cells under it are the void beneath the map)
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1, c = (k * ny + j) * nx + 1; i < nx - 1; i++, c++) { if (!solid[c]) continue;
+    if (d[c - 1] === Infinity && d[c + 1] === Infinity && d[c - sz] === Infinity && d[c + sz] === Infinity && d[c - 1 - sz] === Infinity && d[c + 1 - sz] === Infinity && d[c - 1 + sz] === Infinity && d[c + 1 + sz] === Infinity) continue;   // (none of the cloud beside it in its layer: not a wall it touches)
+    let n = 0, open = 0, side = 0; for (let b = 0; b < 27; b++) { const m = c + OFF[b]; const ju = j + ((b / 3) | 0) % 3 - 1; st[b] = solid[m] ? 0 : d[m] !== Infinity ? 2 : ju < low[(k + ((b / 9) | 0) - 1) * nx + i + b % 3 - 1] || (ju > 0 && ju < ny - 1 && solid[m - nx] && solid[m + nx]) ? 0 : 1; if (st[b] === 2) { q[n++] = b; if (((b / 3) | 0) % 3 === 1) side = 1; } else if (st[b] === 1) open++; }
+    if (!side) continue;
+    for (let h = 0; h < n && open; h++) { const b = q[h], bi = b % 3, bj = ((b / 3) | 0) % 3, bk = (b / 9) | 0;
+      if (bi > 0 && st[b - 1] === 1) { st[b - 1] = 3; q[n++] = b - 1; open--; } if (bi < 2 && st[b + 1] === 1) { st[b + 1] = 3; q[n++] = b + 1; open--; }
+      if (bj > 0 && st[b - 3] === 1) { st[b - 3] = 3; q[n++] = b - 3; open--; } if (bj < 2 && st[b + 3] === 1) { st[b + 3] = 3; q[n++] = b + 3; open--; }
+      if (bk > 0 && st[b - 9] === 1) { st[b - 9] = 3; q[n++] = b - 9; open--; } if (bk < 2 && st[b + 9] === 1) { st[b + 9] = 3; q[n++] = b + 9; open--; } }
+    if (!open) out.push(c); }
+  return Int32Array.from(out);
+}
+// A grid's bytes into its wall cells (wallCells): each the least (`max`: the most) of its open, filled neighbours' — the
+// spread (r8), a hole's reach (holeBytes), the view's light (arena-smoke-pass.js). In place; returns the bytes.
+export function wallFill(v, a, max = false) { const W = v.wall; if (!W?.length) return a; const { nx, ny, solid, d } = v, sz = nx * ny;
+  for (let w = 0; w < W.length; w++) { const c = W[w]; let best = max ? -1 : 256;
+    for (let dk = -sz; dk <= sz; dk += sz) for (let dj = -nx; dj <= nx; dj += nx) for (let di = -1; di <= 1; di++) { const m = c + dk + dj + di; if (solid[m] || d[m] === Infinity) continue; const q = a[m]; if (max ? q > best : q < best) best = q; }
+    if (best >= 0 && best <= 255) a[c] = best; }
+  return a; }
 // An HE blast's reach through a smoke's grid: the path length from the blast to each cell through the open cells (the
 // air: never through a wall, round a corner only the long way), Infinity past its reach (SMOKE.holeR × HOLE_OUT). From the blast's cell (or the
 // nearest open one: a grenade lying on the floor); a blast beside the grid starts at its nearest edge, that far already.
@@ -752,7 +790,7 @@ function voxByte(a, v, x, y, z) { const nx = v.nx, ny = v.ny, nz = v.nz, fx = (x
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 // A hole's reach in bytes (path / HOLE_MAX; 255 out of reach), as the view uploads it (once per hole).
 export const HOLE_MAX = SMOKE.holeR * HOLE_OUT * 1.1;
-function holeBytes(v, s, h) { holeField(v, s, h); const f = HOLEW.get(h); if (!f.b) { const d = f.d, b = f.b = new Uint8Array(d.length); for (let c = 0; c < d.length; c++) b[c] = d[c] === Infinity ? 255 : Math.min(254, Math.round(d[c] / HOLE_MAX * 255)); } return f.b; }
+function holeBytes(v, s, h) { holeField(v, s, h); const f = HOLEW.get(h); if (!f.b) { const d = f.d, b = f.b = new Uint8Array(d.length); for (let c = 0; c < d.length; c++) b[c] = d[c] === Infinity ? 255 : Math.min(254, Math.round(d[c] / HOLE_MAX * 255)); wallFill(v, b); } return f.b; }   // (the wall cells too: a hole clears the smoke up to the wall)
 export function smokeHoleBytes(game, s, h) { const v = smokeVoxels(game, s); return v ? holeBytes(v, s, h) : null; }
 // One smoke's state now (its front, fade, billow time, last two holes): worked out once per smoke per question.
 const P = { v: null, front: 0, fade: 0, t: 0, h0: null, r0: 0, h1: null, r1: 0 };

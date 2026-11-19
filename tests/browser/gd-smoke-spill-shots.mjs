@@ -13,6 +13,7 @@ if (!existsSync(path.join(MAPS, map + '.bsp'))) { console.log('SKIP: no ' + map 
 // Canister rest spots (world units, the game's frame) — where the public lineups' smokes land; [label, x, y, z]. (Inferno's
 // A balcony is left out: a canister dropped onto it from above lands on the floor under it, so the spot can't be staged here.)
 const SPOTS = { nuke: [['heaven from tetris (heaven → A site)', 122.36, 100.1, -914.52]], mirage: [['A stairs from T roof', -11.06, 50.84, -731.52]],
+  inferno: [['balcony / mini pit from A long (b15 wall gaps)', 252.64, 50.8, -552.72]],
   overpass: [['B heaven from water', -12.84, 41.92, -1100.22]], dust2: [['B doors inside (doorway)', -170.87, 35.94, -1045.34], ['mid xbox from long', -10.47, 24.54, -895.05]] }[map] || [];
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSPIL', HOST_KEY: 'k', GD_MAPS_DIR: MAPS, GD_ASSETS_DIR: ASSETS, CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdspill-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });

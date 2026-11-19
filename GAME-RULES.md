@@ -1706,6 +1706,9 @@ The host flies every grenade. Clients fly copies with the same stepper.
   Up steps cost 1.1 (1.9.1: 1), down steps 0.15, steps across a floor 2+ cells below the canister 0.7 (pooling). [GD] (arena-nades.js · flood)
 - It pours over ledges, out of windows and down stairs, up to 16 cells (≈ 312 HU) below the canister, only onto a floor. (arena-nades.js · VOX_DROP)
 - It passes player clips and fences, not walls. Doors and panes count as they were at the pop. (arena-nades.js · fillSmoke)
+- It fills right up to a wall it touches: the wall's cells take the cloud's density beside them (drawn to the wall's face, the same for sight).
+  Not a thin wall with clear air behind it (its cell would bleed half a cell through), nor the floor (the 144 HU size is measured with it).
+  1.9.2 left a see-through seam of ~15–20 HU at walls. [GD] (arena-nades.js · wallCells, wallFill)
 - Sight is blocked when under 2% of light gets through: ≈ 23 HU of full-density smoke. Overlapping clouds add. [GD constant, by eye] (arena-nades.js · SMOKE.k, smokeBlocks)
 - The edge is lumpy (seeded noise, the same on every computer); the dense core is always solid. (arena-nades.js · smokeNoise)
 - A player is hidden only if head, chest and knee lines are all blocked. (arena-nades.js · smokeHides)
