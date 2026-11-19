@@ -58,7 +58,7 @@ def xform(u, v, scale, rot, off):
 STYLE_METAL = {0: 0.0, 1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 0.0, 7: 'mask', 8: 'mask'}
 
 
-def patina_colour(cpat, P, C, mx, wear, occ, cav, wtex):
+def patina_colour(cpat, C, wear, occ, cav, wtex):
     """CS2's patina colour (F_PAINT_STYLE 7, and 8's metal part) at the given wear: the pattern (linear, brightness
     applied) tinted by the patina colour — g_vColor1 when new, toward g_vColor2 with wear (toward g_vColor3 where oil
     rubs into cavities) — and, where the wear texture scratches through, g_vColor0 × the pattern's luminance.
@@ -161,7 +161,7 @@ def composite(L, f):
         mode = int(P.get('g_nColorAdjustmentMode', 1) or 0)   # the brightness on the whole pattern, 0 on the metal part only
         cpat = np.maximum(srgb2lin(pat[..., :3]), 0) * (1 + (bright - 1) * np.maximum(mx, float(mode)))
         wear0 = float(np.clip((f.get('wear') or [0])[0], 0, 1)); wtx = sample(tex(job['wear_tex'], keep=True)[..., :1], u * 1.6, v * 1.6)[..., 0]
-        pat_c = patina_colour(cpat, P, C, mx, wear0, occ, L.cav, wtx)
+        pat_c = patina_colour(cpat, C, wear0, occ, L.cav, wtx)
         pc = pat_c if F == 7 else cpat * (1 - mx) + pat_c * mx   # gunsmith: the custom-paint artwork off the mask, patina on it
     else: raise ValueError(f'paint style {F} not supported')
     pc = np.clip(pc, 0, 1)
