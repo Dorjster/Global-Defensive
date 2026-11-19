@@ -642,9 +642,15 @@ function fillSmoke(boxes, s, mv = null) {
   const N = nx * ny * nz, solid = new Uint8Array(N), mid = new Uint8Array(N), d = new Float32Array(N).fill(Infinity), at = (i, j, k) => (k * ny + j) * nx + i, near = [], off = typeof mv === 'string' ? new Set(mv ? mv.split('|') : []) : null;
   // Solid cells: a box reaching more than half a unit into the cell (a thin wall always fills one; a doorway always
   // leaves one) — each box near drawn into the grid once. Doors and panes as the stamp has them (smokeVoxels).
+  const used = [];   // (the boxes drawn: wallMask's sub-cell look at them)
   for (const b of boxesNear(boxes.bullets || boxes, x0, z0, x0 + nx * VOX, z0 + nz * VOX, near)) { if (off && b.mover != null ? off.has(b.mover + ':' + b.role) : b.off) continue;   // (CS2 maps: the bullets' boxes — smoke pours through player clips and fences)
-    const i0 = Math.max(0, Math.floor((b.minX - x0 + .5) / VOX)), i1 = Math.min(nx - 1, Math.ceil((b.maxX - x0 - .5) / VOX) - 1), k0 = Math.max(0, Math.floor((b.minZ - z0 + .5) / VOX)), k1 = Math.min(nz - 1, Math.ceil((b.maxZ - z0 - .5) / VOX) - 1);
-    const j0 = Math.max(0, Math.floor((b.y0 - y0 + .5) / VOX)), j1 = Math.min(ny - 1, Math.ceil((b.y1 - y0 - .5) / VOX) - 1); if (i0 > i1 || k0 > k1 || j0 > j1) continue;
+    if (b.maxX > x0 && b.minX < x0 + nx * VOX && b.maxZ > z0 && b.minZ < z0 + nz * VOX && b.y1 > y0 && b.y0 < y0 + ny * VOX) used.push(b);
+    let i0 = Math.max(0, Math.floor((b.minX - x0 + .5) / VOX)), i1 = Math.min(nx - 1, Math.ceil((b.maxX - x0 - .5) / VOX) - 1), k0 = Math.max(0, Math.floor((b.minZ - z0 + .5) / VOX)), k1 = Math.min(nz - 1, Math.ceil((b.maxZ - z0 - .5) / VOX) - 1);
+    let j0 = Math.max(0, Math.floor((b.y0 - y0 + .5) / VOX)), j1 = Math.min(ny - 1, Math.ceil((b.y1 - y0 - .5) / VOX) - 1);
+    // (b15 r3) a box thinner than a unit across a cell's edge reaches half a unit into neither cell: a pane the smoke went
+    // through — the cell its middle is in, then
+    if (i0 > i1 && b.maxX - b.minX < 1) i0 = i1 = Math.floor(((b.minX + b.maxX) / 2 - x0) / VOX); if (k0 > k1 && b.maxZ - b.minZ < 1) k0 = k1 = Math.floor(((b.minZ + b.maxZ) / 2 - z0) / VOX); if (j0 > j1 && b.y1 - b.y0 < 1) j0 = j1 = Math.floor(((b.y0 + b.y1) / 2 - y0) / VOX);
+    if (i0 > i1 || k0 > k1 || j0 > j1 || i0 < 0 || j0 < 0 || k0 < 0 || i1 >= nx || j1 >= ny || k1 >= nz) continue;
     for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) { const row = (k * ny + j) * nx, yc = y0 + (j + .5) * VOX, zc = z0 + (k + .5) * VOX, yin = yc > b.y0 && yc < b.y1, zin = zc > b.minZ && zc < b.maxZ;
       for (let i = i0; i <= i1; i++) { solid[row + i] = 1; if (!yin) continue; const xc = x0 + (i + .5) * VOX, xin = xc > b.minX && xc < b.maxX;   // (b15: where in the cell the box is — its middle, and a point 1.25 units off it each way across)
         mid[row + i] |= (xin && zin ? 1 : 0) | (zin && xc - 1.25 > b.minX && xc - 1.25 < b.maxX ? 2 : 0) | (zin && xc + 1.25 > b.minX && xc + 1.25 < b.maxX ? 4 : 0) | (xin && zc - 1.25 > b.minZ && zc - 1.25 < b.maxZ ? 8 : 0) | (xin && zc + 1.25 > b.minZ && zc + 1.25 < b.maxZ ? 16 : 0); } } }
@@ -664,7 +670,9 @@ function fillSmoke(boxes, s, mv = null) {
   // (255: empty); box = the filled cells' bounds, half a cell wider (the filtering's reach), in world units.
   const dF = Math.max(dFill, VOX), scaleD = dF * 1.25, r8 = new Uint8Array(N).fill(255); let li = nx, lj = ny, lk = nz, hi = -1, hj = -1, hk = -1;
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const dc = d[c]; if (dc === Infinity) continue; r8[c] = Math.min(254, Math.round(dc / scaleD * 255)); if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
-  const wall = start >= 0 ? wallCells(nx, ny, nz, solid, d) : new Int32Array(0), v = { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box: null, wall, wsrc: null }; wallSpread(v, mid);
+  const rej = [], wall0 = start >= 0 ? wallCells(nx, ny, nz, solid, d, rej) : new Int32Array(0), v = { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box: null, wall: wall0, wsrc: null, m8: null };
+  if (rej.length) v.wall = Int32Array.from([...wall0, ...rej]); wallSpread(v, mid); if (v.wall.length) wallMask(v, wall0.length, used, mid);
+  const wall = v.wall;
   for (let w = 0; w < wall.length; w++) { const c = wall[w], k = (c / (nx * ny)) | 0, j = ((c - k * nx * ny) / nx) | 0, i = c - k * nx * ny - j * nx; if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
   v.box = hi < 0 ? null : [x0 + (li - .5) * VOX, y0 + (lj - .5) * VOX, z0 + (lk - .5) * VOX, x0 + (hi + 1.5) * VOX, y0 + (hj + 1.5) * VOX, z0 + (hk + 1.5) * VOX];
   return v;
@@ -685,7 +693,9 @@ function fillSmoke(boxes, s, mv = null) {
 // catwalk's edge (its column's lowest solid, open air under it, beside a column with nothing solid in the grid: a drop
 // deeper than it) keeps 255: its bytes would hang under the catwalk, where the smoke never pours. The same cells
 // on the host and every client (from the same solid and filled cells). OURS: the rule; CS2's is not public.
-function wallCells(nx, ny, nz, solid, d) {
+// (b15 r3) The cells the guard leaves out (rej) take the cloud's bytes too now: the mask (wallMask) keeps their far side
+// empty, to the sub-cell — the guard alone left a 12–30 HU seam at thin walls, wall ends and walls over a drop.
+function wallCells(nx, ny, nz, solid, d, rej = null) {
   const out = [], sz = nx * ny, st = new Uint8Array(27), q = new Uint8Array(27), OFF = new Int32Array(27), low = new Int16Array(nx * nz).fill(ny);
   for (let b = 0; b < 27; b++) OFF[b] = (b % 3 - 1) + ((((b / 3) | 0) % 3) - 1) * nx + (((b / 9) | 0) - 1) * sz;
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(k * ny + j) * nx + i]) { low[k * nx + i] = j; break; }   // (each column's lowest solid cell: open cells under it are the void beneath the map)
@@ -699,7 +709,7 @@ function wallCells(nx, ny, nz, solid, d) {
       if (bi > 0 && st[b - 1] === 1) { st[b - 1] = 3; q[n++] = b - 1; open--; } if (bi < 2 && st[b + 1] === 1) { st[b + 1] = 3; q[n++] = b + 1; open--; }
       if (bj > 0 && st[b - 3] === 1) { st[b - 3] = 3; q[n++] = b - 3; open--; } if (bj < 2 && st[b + 3] === 1) { st[b + 3] = 3; q[n++] = b + 3; open--; }
       if (bk > 0 && st[b - 9] === 1) { st[b - 9] = 3; q[n++] = b - 9; open--; } if (bk < 2 && st[b + 9] === 1) { st[b + 9] = 3; q[n++] = b + 9; open--; } }
-    if (!open) out.push(c); }
+    if (!open) out.push(c); else rej?.push(c); }
   return Int32Array.from(out);
 }
 // The spread's bytes (r8) into its wall cells (wallCells): each the least of its open, filled neighbours' — the cloud as
@@ -737,12 +747,137 @@ function wallSpread(v, mid) { const W = v.wall, src = v.wsrc = new Int32Array(W.
 // The view's light (arena-smoke-pass.js) into the wall cells: each its source's (wallSpread) — the light of the cloud
 // whose density it copies (the brightest neighbour's lit the wall's edge of the cloud near white, b15 verify).
 export function wallLight(v, g) { const W = v.wall, S = v.wsrc; if (!W?.length || !S) return g; for (let w = 0; w < W.length; w++) if (S[w] >= 0) g[W[w]] = g[S[w]]; return g; }
+// (b15 smoke gap r3) The seams left at walls were the grid's, not the walls': one byte per 3-unit cell can't be dense
+// on a wall's near side and empty on its far side, so the leak guard (wallCells) kept a thin wall's cell, a wall's end, a
+// wall over a drop, a pane empty — the cloud stopped 12–30 HU short of their face (r3 census: 48 % + 13 % + 7 % of the
+// seams) — and a box only clipping the cell in front of a wall made it solid with the face a cell further on (the solid
+// rule: shelves, lips, staircases of 16 HU columns, 10 %). Now every wall cell takes the cloud's bytes (wallSpread, its
+// two-sided rule kept), a second ring of them where a box only clips the first (wallMask), and a mask cuts the density
+// at the air the cloud can't reach: worked out on 4 × 4 × 4 sub-cells (VOX / 4, ≈ 5 HU) of the cells round those wall
+// cells from the boxes themselves — the air of their solid cells the cloud's cells reach through the air (never through
+// a box, nor a board thinner than a sub-cell), open cells off the cloud (not beside it) and the air it doesn't reach are
+// the far side — as the signed distance to that far side at each cell's middle (m8: 127 + 16 · units, the GPU filters
+// it as it does the bytes, a straight face exact), the density cut over its last SMOKE_MASK.eps units: dense up to the
+// near face, none past the far one. The boxes count as the far side too (the cut runs along every face, straight across
+// a cell — the filtered distance to a corner is not straight, and round a box's corner it would run on into the air
+// behind it): smoke inside a box is never seen, and at a box's corner the error falls inside the box. The near face's own
+// sub-cells (their middle in a box, beside the cloud's air and not the far side's) are the cloud's. The view's atlas carries it in B (the holes
+// moved to their own atlas, read only while one is open: no extra read per step); the rules read the same bytes
+// (voxDensity). The same cells and mask on the host and every client (integer and float work in a fixed order from the
+// same boxes and filled cells); open ground has no mask (the 144 HU dome as before), floors keep theirs. OURS: the rule.
+export const SMOKE_MASK = { k: 16, eps: .25 }; const RDEPTH = 8, SUBW = VOX / 4;   // (the mask's bytes: 127 + k · the signed distance in units, −7.9 … +8; the cut at 128: the density cut over its last eps units; RDEPTH: how many sub-cells on from the cloud's its reach through a solid cell's air goes — 6 units)
+const offsBy = r => { const o = []; for (let k = -r; k <= r; k++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) o.push([i, j, k, VOX * VOX * (Math.max(0, Math.abs(i) - .5) ** 2 + Math.max(0, Math.abs(j) - .5) ** 2 + Math.max(0, Math.abs(k) - .5) ** 2)]); o.sort((p, q) => p[3] - q[3] || p[2] - q[2] || p[1] - q[1] || p[0] - q[0]);
+  return { n: o.length, i: Int8Array.from(o, q => q[0]), j: Int8Array.from(o, q => q[1]), k: Int8Array.from(o, q => q[2]), lb: Float64Array.from(o, q => q[3]) }; };   // (the cells round one, nearest first: their least squared distance from its middle)
+const MOFF2 = offsBy(2), MASK_MAX = 3.5, MASK_W = SMOKE_MASK.k * SMOKE_MASK.eps;
+// (the sub-cell beside g across face e — −x +x −y +y −z +z — in the cells looked at; −1 off them)
+function subNb(nb6, g, e) { const s = g >> 6, t = g & 63; let s2, t2;
+  switch (e) { case 0: if (t & 3) return g - 1; s2 = nb6[s * 6]; t2 = t | 3; break; case 1: if ((t & 3) < 3) return g + 1; s2 = nb6[s * 6 + 1]; t2 = t & ~3; break;
+    case 2: if (t & 12) return g - 4; s2 = nb6[s * 6 + 2]; t2 = t + 12; break; case 3: if ((t & 12) < 12) return g + 4; s2 = nb6[s * 6 + 3]; t2 = t - 12; break;
+    case 4: if (t & 48) return g - 16; s2 = nb6[s * 6 + 4]; t2 = t + 48; break; default: if ((t & 48) < 48) return g + 16; s2 = nb6[s * 6 + 5]; t2 = t - 48; }
+  return s2 < 0 ? -1 : s2 * 64 + t2; }
+function wallMask(v, n0, use, mid) {
+  const { nx, ny, nz, solid, d, r8 } = v, sz = nx * ny, N = sz * nz, W = v.wall, S = v.wsrc, n1 = W.length;
+  // the second ring: a solid cell beside a wall cell in its layer whose air reaches on toward it (a box only clipping the
+  // wall cell: the face a cell or more further on), nothing filled right above it (not a floor under the cloud) — the
+  // wall cell's bytes and light
+  const inW = new Uint8Array(N), srcOf = new Int32Array(N); for (let w = 0; w < n1; w++) { inW[W[w]] = 1; srcOf[W[w]] = S[w]; }
+  const ring = [], rsrc = [];
+  for (let w = 0; w < n1; w++) { const c = W[w]; if (r8[c] === 255 || mid[c] & 1) continue; for (let e = 0; e < 4; e++) { if (mid[c] & (e === 0 ? 4 : e === 1 ? 2 : e === 2 ? 16 : 8)) continue;
+      const m = c + (e === 0 ? 1 : e === 1 ? -1 : e === 2 ? sz : -sz); if (inW[m] || !solid[m]) continue; const k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx;
+      if (i < 1 || j < 1 || k < 1 || i >= nx - 1 || j >= ny - 1 || k >= nz - 1 || d[m + nx] !== Infinity) continue; inW[m] = 2; ring.push(m); } }
+  for (let q = 0; q < ring.length; q++) { const m = ring[q]; let at = -1; for (let e = 0; e < 4; e++) { const o = m + (e === 0 ? 1 : e === 1 ? -1 : e === 2 ? sz : -sz); if (inW[o] === 1 && r8[o] < 255 && (at < 0 || r8[o] < r8[at])) at = o; } r8[m] = r8[at]; rsrc.push(srcOf[at]); }
+  const X = wmCells(v, [...W.subarray(n0), ...ring], use); wmReach(v, X);
+  if (wmFar(X)) v.m8 = wmDist(v, X);
+  v.wall = Int32Array.from([...W, ...ring]); v.wsrc = Int32Array.from([...S, ...rsrc]); }
+// The cells round the wall cells that take bytes (C): each its state (cs: 0 solid, 2 filled, 3 open beside the cloud —
+// its rim, 4 the void under the map, 1 open air off the cloud) and its 4 × 4 × 4 sub-cells (sub: 1 its middle in a box,
+// 2 a box touches it, 16 one box holds all of it); the cloud's cells beside the solid ones too (where their air is
+// reached from: past nsC). cst: every cell's state.
+function wmCells(v, C, use) {
+  const { nx, ny, nz, solid, d, x0, y0, z0 } = v, sz = nx * ny, N = sz * nz;
+  const low = new Int16Array(nx * nz).fill(ny); for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(k * ny + j) * nx + i]) { low[k * nx + i] = j; break; }
+  const slot = new Int32Array(N).fill(-1), cellOf = []; let ns = 0;
+  for (const c of C) for (let b = 0; b < 27; b++) { const m = c + (b % 3 - 1) + ((((b / 3) | 0) % 3) - 1) * nx + (((b / 9) | 0) - 1) * sz; if (slot[m] < 0) { slot[m] = ns++; cellOf.push(m); } }
+  const nsC = ns;
+  for (let s = 0; s < nsC; s++) { const m = cellOf[s]; if (!solid[m]) continue; const k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx;
+    for (let e = 0; e < 6; e++) { const ax = e >> 1, dir = e & 1 ? 1 : -1, ii = ax === 0 ? i + dir : i, jj = ax === 1 ? j + dir : j, kk = ax === 2 ? k + dir : k; if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue; const o = (kk * ny + jj) * nx + ii; if (slot[o] < 0 && !solid[o] && d[o] !== Infinity) { slot[o] = ns++; cellOf.push(o); } } }
+  const cst = new Uint8Array(N); for (let m = 0; m < N; m++) { const k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx;
+    cst[m] = solid[m] ? 0 : d[m] !== Infinity ? 2 : j < low[k * nx + i] ? 4 : (i > 0 && d[m - 1] !== Infinity) || (i < nx - 1 && d[m + 1] !== Infinity) || (k > 0 && d[m - sz] !== Infinity) || (k < nz - 1 && d[m + sz] !== Infinity) || (j > 0 && d[m - nx] !== Infinity) || (j < ny - 1 && d[m + nx] !== Infinity) ? 3 : 1; }
+  const colB = Array.from({ length: nx * nz }, () => []);   // (the boxes drawn, by column of cells)
+  for (const b of use) { const i0 = Math.max(0, Math.floor((b.minX - x0) / VOX)), i1 = Math.min(nx - 1, Math.floor((b.maxX - x0) / VOX)), k0 = Math.max(0, Math.floor((b.minZ - z0) / VOX)), k1 = Math.min(nz - 1, Math.floor((b.maxZ - z0) / VOX)); for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) colB[k * nx + i].push(b); }
+  const cs = new Uint8Array(ns), sub = new Uint8Array(ns * 64), tb = new Array(ns), nb6 = new Int32Array(ns * 6).fill(-1);
+  for (let s = 0; s < ns; s++) { const m = cellOf[s], k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx; cs[s] = cst[m];
+    if (i > 0) nb6[s * 6] = slot[m - 1]; if (i < nx - 1) nb6[s * 6 + 1] = slot[m + 1]; if (j > 0) nb6[s * 6 + 2] = slot[m - nx]; if (j < ny - 1) nb6[s * 6 + 3] = slot[m + nx]; if (k > 0) nb6[s * 6 + 4] = slot[m - sz]; if (k < nz - 1) nb6[s * 6 + 5] = slot[m + sz];
+    const ax = x0 + i * VOX, ay = y0 + j * VOX, az = z0 + k * VOX, col = colB[k * nx + i];
+    for (let q = 0; q < col.length; q++) { const b = col[q]; if (b.maxX <= ax || b.minX >= ax + VOX || b.maxZ <= az || b.minZ >= az + VOX || b.y1 <= ay || b.y0 >= ay + VOX) continue;
+      if (b.maxX - b.minX < SUBW || b.y1 - b.y0 < SUBW || b.maxZ - b.minZ < SUBW) (tb[s] ??= []).push(b);   // (a board thinner than a sub-cell: it can stand between two middles)
+      let cx = 0, tx = 0, fx = 0, cy = 0, ty = 0, fy = 0, cz = 0, tz = 0, fz = 0;
+      for (let t = 0; t < 4; t++) { const lx = ax + t * SUBW, ly = ay + t * SUBW, lz = az + t * SUBW;
+        if (lx < b.maxX && lx + SUBW > b.minX) { tx |= 1 << t; if (lx + SUBW / 2 > b.minX && lx + SUBW / 2 < b.maxX) cx |= 1 << t; if (lx >= b.minX && lx + SUBW <= b.maxX) fx |= 1 << t; }
+        if (ly < b.y1 && ly + SUBW > b.y0) { ty |= 1 << t; if (ly + SUBW / 2 > b.y0 && ly + SUBW / 2 < b.y1) cy |= 1 << t; if (ly >= b.y0 && ly + SUBW <= b.y1) fy |= 1 << t; }
+        if (lz < b.maxZ && lz + SUBW > b.minZ) { tz |= 1 << t; if (lz + SUBW / 2 > b.minZ && lz + SUBW / 2 < b.maxZ) cz |= 1 << t; if (lz >= b.minZ && lz + SUBW <= b.maxZ) fz |= 1 << t; } }
+      if (!tx || !ty || !tz) continue; const o = s * 64;
+      for (let tk = 0; tk < 4; tk++) if (tz >> tk & 1) for (let tj = 0; tj < 4; tj++) if (ty >> tj & 1) for (let ti = 0; ti < 4; ti++) if (tx >> ti & 1) sub[o + tk * 16 + tj * 4 + ti] |= 2 | (cx >> ti & cy >> tj & cz >> tk & 1) | ((fx >> ti & fy >> tj & fz >> tk & 1) << 4); } }
+  return { slot, cellOf, ns, nsC, cst, cs, sub, tb, nb6, fc: new Uint8Array(ns) }; }
+// Is the line between two sub-cells' middles (g → g2 across face e) clear of the thin boards there?
+function segClear(v, X, g, g2, e) { const s = g >> 6, s2 = g2 >> 6, tb = X.tb; if (!tb[s] && !tb[s2]) return true; const { nx, ny, x0, y0, z0 } = v, sz = nx * ny, t = g & 63, m = X.cellOf[s], k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx, ax = e >> 1, h = e & 1 ? SUBW : -SUBW;
+  const px = x0 + i * VOX + ((t & 3) + .5) * SUBW, py = y0 + j * VOX + (((t >> 2) & 3) + .5) * SUBW, pz = z0 + k * VOX + ((t >> 4) + .5) * SUBW;
+  for (let r = 0; r < 2; r++) { const L = tb[r ? s2 : s]; if (L) for (let q = 0; q < L.length; q++) { const b = L[q];
+    if (ax === 0 ? (py > b.y0 && py < b.y1 && pz > b.minZ && pz < b.maxZ && Math.min(px, px + h) < b.maxX && Math.max(px, px + h) > b.minX) : ax === 1 ? (px > b.minX && px < b.maxX && pz > b.minZ && pz < b.maxZ && Math.min(py, py + h) < b.y1 && Math.max(py, py + h) > b.y0) : (px > b.minX && px < b.maxX && py > b.y0 && py < b.y1 && Math.min(pz, pz + h) < b.maxZ && Math.max(pz, pz + h) > b.minZ)) return false; } } return true; }
+// The air of the solid cells the cloud's cells reach through the air — sub-cell to sub-cell, never through a box, at
+// most RDEPTH sub-cells on from the cloud's: 4.
+function wmReach(v, X) { const { ns, cs, sub, nb6 } = X, Q = new Int32Array(ns * 64), dep = new Uint8Array(ns * 64); let qn = 0;
+  for (let s = 0; s < ns; s++) if (cs[s] === 2) for (let t = 0; t < 64; t++) if (!(sub[s * 64 + t] & 1)) { sub[s * 64 + t] |= 4; Q[qn++] = s * 64 + t; }
+  for (let h = 0; h < qn; h++) { const g = Q[h]; if (dep[g] >= RDEPTH) continue;
+    for (let e = 0; e < 6; e++) { const g2 = subNb(nb6, g, e); if (g2 < 0 || cs[g2 >> 6] !== 0 || sub[g2] & 5) continue; if (!segClear(v, X, g, g2, e)) continue; sub[g2] |= 4; dep[g2] = dep[g] + 1; Q[qn++] = g2; } } }
+// The far side (32): unreached air in these solid cells and all of an open cell off the cloud (not only the part round a
+// wall cell: the distances stay straight across it) — any at all? — and the boxes (64). fc: the cells holding any.
+function wmFar(X) { const { ns, cs, sub, nb6, fc } = X; let any = 0;
+  for (let s = 0; s < ns; s++) { const c0 = cs[s]; for (let g = s * 64; g < s * 64 + 64; g++) if (c0 === 1 || (c0 === 0 && !(sub[g] & 5))) { sub[g] |= 32; fc[s] = 1; any = 1; } }
+  if (!any) return 0;
+  // the boxes are the far side too (the mask's zero runs along every face, straight across a cell, never round a box's
+  // corner into the air behind it) — but a sub-cell whose middle is in a box and that is beside the cloud's air and not
+  // beside that far air holds the near face: the cloud's
+  for (let s = 0; s < ns; s++) { const c0 = cs[s]; if (c0 !== 0 && c0 !== 2) continue; for (let g = s * 64; g < s * 64 + 64; g++) { const b = sub[g]; if (!(b & 1)) continue; let near = 0, far = 0;
+      if (!(b & 16)) for (let e = 0; e < 6; e++) { const g2 = subNb(nb6, g, e); if (g2 < 0) continue; const b2 = sub[g2], c2 = cs[g2 >> 6]; if (b2 & 1) continue; if (b2 & 32) far = 1; else if (b2 & 4 || c2 === 2 || c2 === 3) near = 1; }
+      if (!near || far) { sub[g] |= 64; fc[s] = 1; } } }
+  return any; }
+const d2c = (px, py, pz, ax, ay, az, w) => { const ex = ax - px > 0 ? ax - px : px - ax - w > 0 ? px - ax - w : 0, ey = ay - py > 0 ? ay - py : py - ay - w > 0 ? py - ay - w : 0, ez = az - pz > 0 ? az - pz : pz - az - w > 0 ? pz - az - w : 0; return ex * ex + ey * ey + ez * ez; };
+const d2b = (px, py, pz, B, o) => { const ex = B[o] - px > 0 ? B[o] - px : px - B[o + 3] > 0 ? px - B[o + 3] : 0, ey = B[o + 1] - py > 0 ? B[o + 1] - py : py - B[o + 4] > 0 ? py - B[o + 4] : 0, ez = B[o + 2] - pz > 0 ? B[o + 2] - pz : pz - B[o + 5] > 0 ? pz - B[o + 5] : 0; return ex * ex + ey * ey + ez * ez; };
+// The mask: at the middle of each cell round the wall cells near that air, the signed distance to it (+ off it, − in it)
+// in bytes, 127 + SMOKE_MASK.k · units — a byte under the cut at the face itself, for the GPU’s filtering — (up to MASK_MAX: past it the filtered mask can't be under its cut), as the GPU filters it.
+function wmDist(v, X) { const { nx, ny, nz, r8, x0, y0, z0 } = v, sz = nx * ny, N = sz * nz, { slot, cellOf, ns, nsC, cst, sub, fc } = X;
+  const m8 = new Uint8Array(N).fill(255), tg = new Uint8Array(N), hasB = new Uint8Array(N);
+  for (let s = 0; s < ns; s++) { if (!fc[s]) continue; const f = cellOf[s], k = (f / sz) | 0, j = ((f - k * sz) / nx) | 0, i = f - k * sz - j * nx; for (let dk = -2; dk <= 2; dk++) for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const ii = i + di, jj = j + dj, kk = k + dk; if (ii >= 0 && jj >= 0 && kk >= 0 && ii < nx && jj < ny && kk < nz) tg[(kk * ny + jj) * nx + ii] = 1; } }
+  for (let c = 0; c < N; c++) if (r8[c] < 255) { const k = (c / sz) | 0, j = ((c - k * sz) / nx) | 0, i = c - k * sz - j * nx;   // (within a cell of bytes: where the density can be at all)
+    for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj, kk = k + dk; if (ii >= 0 && jj >= 0 && kk >= 0 && ii < nx && jj < ny && kk < nz) hasB[(kk * ny + jj) * nx + ii] = 1; } }
+  // (per cell with such air: all of it, or its sub-cells — and the bounds of those, and of the rest)
+  const full = new Uint8Array(ns), FL = new Array(ns), FB = new Float64Array(ns * 12);
+  for (let s = 0; s < ns; s++) { if (!fc[s]) continue; let n = 0; const m = cellOf[s], k = (m / sz) | 0, j = ((m - k * sz) / nx) | 0, i = m - k * sz - j * nx, ax = x0 + i * VOX, ay = y0 + j * VOX, az = z0 + k * VOX, o = s * 12;
+    for (let r = 0; r < 12; r++) FB[o + r] = r % 6 < 3 ? Infinity : -Infinity;
+    for (let q = 0; q < 64; q++) { const f = sub[s * 64 + q] & 96 ? 0 : 6, qx = ax + (q & 3) * SUBW, qy = ay + ((q >> 2) & 3) * SUBW, qz = az + (q >> 4) * SUBW; if (!f) n++;
+      if (qx < FB[o + f]) FB[o + f] = qx; if (qy < FB[o + f + 1]) FB[o + f + 1] = qy; if (qz < FB[o + f + 2]) FB[o + f + 2] = qz; if (qx + SUBW > FB[o + f + 3]) FB[o + f + 3] = qx + SUBW; if (qy + SUBW > FB[o + f + 4]) FB[o + f + 4] = qy + SUBW; if (qz + SUBW > FB[o + f + 5]) FB[o + f + 5] = qz + SUBW; }
+    if (n === 64) { full[s] = 1; continue; } const L = FL[s] = new Uint8Array(n); n = 0; for (let q = 0; q < 64; q++) if (sub[s * 64 + q] & 96) L[n++] = q; }
+  const M2 = MASK_MAX * MASK_MAX;
+  for (let t = 0; t < N; t++) { if (!tg[t] || !hasB[t] || slot[t] < 0 || slot[t] >= nsC) continue; const k = (t / sz) | 0, j = ((t - k * sz) / nx) | 0, i = t - k * sz - j * nx, px = x0 + (i + .5) * VOX, py = y0 + (j + .5) * VOX, pz = z0 + (k + .5) * VOX; let best = M2, sdf;
+    for (let o = 0; o < MOFF2.n; o++) { if (MOFF2.lb[o] >= best) break; const ii = i + MOFF2.i[o], jj = j + MOFF2.j[o], kk = k + MOFF2.k[o]; if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue; const m = (kk * ny + jj) * nx + ii, s = slot[m], ax = x0 + ii * VOX, ay = y0 + jj * VOX, az = z0 + kk * VOX;
+      if (s < 0 ? cst[m] === 1 : full[s]) { const e = d2c(px, py, pz, ax, ay, az, VOX); if (e < best) best = e; continue; } if (s < 0 || !fc[s] || d2b(px, py, pz, FB, s * 12) >= best) continue;
+      const L = FL[s]; for (let r = 0; r < L.length; r++) { const q = L[r], e = d2c(px, py, pz, ax + (q & 3) * SUBW, ay + ((q >> 2) & 3) * SUBW, az + (q >> 4) * SUBW, SUBW); if (e < best) best = e; } }
+    if (best > 0) sdf = Math.sqrt(best);
+    else { let out = 64;   // (in it: how far to the nearest point not in it)
+      for (let o = 0; o < MOFF2.n; o++) { if (MOFF2.lb[o] >= out) break; const ii = i + MOFF2.i[o], jj = j + MOFF2.j[o], kk = k + MOFF2.k[o]; if (ii < 0 || jj < 0 || kk < 0 || ii >= nx || jj >= ny || kk >= nz) continue; const m = (kk * ny + jj) * nx + ii, s = slot[m], ax = x0 + ii * VOX, ay = y0 + jj * VOX, az = z0 + kk * VOX;
+        if (s < 0 ? cst[m] !== 1 : !fc[s]) { const e = d2c(px, py, pz, ax, ay, az, VOX); if (e < out) out = e; continue; } if (s < 0 || full[s] || d2b(px, py, pz, FB, s * 12 + 6) >= out) continue;
+        for (let q = 0; q < 64; q++) if (!(sub[s * 64 + q] & 96)) { const e = d2c(px, py, pz, ax + (q & 3) * SUBW, ay + ((q >> 2) & 3) * SUBW, az + (q >> 4) * SUBW, SUBW); if (e < out) out = e; } }
+      sdf = -Math.sqrt(out); }
+    m8[t] = Math.max(0, Math.min(255, Math.round(127 + SMOKE_MASK.k * sdf))); }
+  return m8; }
 // A hole's reach (holeBytes) into the wall cells: each the least of its open, filled neighbours' (a hole clears the
 // smoke up to the wall). In place; returns the bytes.
-export function wallFill(v, a) { const W = v.wall; if (!W?.length) return a; const { nx, ny, solid, d } = v, sz = nx * ny;
+export function wallFill(v, a) { const W = v.wall; if (!W?.length) return a; const { nx, ny, solid, d } = v, sz = nx * ny, done = new Uint8Array(a.length);
   for (let w = 0; w < W.length; w++) { const c = W[w]; let best = 256;
     for (let dk = -sz; dk <= sz; dk += sz) for (let dj = -nx; dj <= nx; dj += nx) for (let di = -1; di <= 1; di++) { const m = c + dk + dj + di; if (solid[m] || d[m] === Infinity) continue; if (a[m] < best) best = a[m]; }
-    if (best <= 255) a[c] = best; }
+    if (best > 255) for (const m of [c - 1, c + 1, c - sz, c + sz]) if (done[m] && a[m] < best) best = a[m];   // (b15: the second ring, wallMask — its wall cell's)
+    if (best <= 255) a[c] = best; done[c] = 1; }
   return a; }
 // An HE blast's reach through a smoke's grid: the path length from the blast to each cell through the open cells (the
 // air: never through a wall, round a corner only the long way), Infinity past its reach (SMOKE.holeR × HOLE_OUT). From the blast's cell (or the
@@ -779,7 +914,12 @@ function blastHole(game, s, x, y, z, now) {
 export function warmSmoke(boxes = null, x = 0, y = 0, z = 0) { const b = (minX, maxX, minZ, maxZ, y0, y1) => ({ minX, maxX, minZ, maxZ, y0, y1 }), room = [b(-90, 90, -90, 90, -4, 0), b(-90, 90, 20, 23, 0, 30), b(-90, 90, -90, 90, 50, 54)]; smokeNoise();
   const warm = (v, sx, sy, sz) => { if (!v.box) return 0; const h = { x: sx, y: sy + 1, z: sz, at: 0 }; HOLEW.set(h, { v, d: blastFill(v, h.x, h.y, h.z) }); const P = prep({ id: '~warm', x: sx, y: sy, z: sz, firedAt: 0, holes: [h] }, v, 900), B = v.box; let q = 0;
     for (let i = 0; i < 600; i++) q += voxDensity(P, B[0] + (B[3] - B[0]) * (i % 25) / 25, sy + 2 + (i % 7), B[2] + (B[5] - B[2]) * ((i / 25) | 0) / 24); return q; };
-  for (let i = 0; i < 2; i++) warm(fillSmoke(room, { x: 0, y: .35, z: 0 }), 0, .35, 0); if (boxes?.length) warm(fillSmoke(boxes, { x, y, z }), x, y, z); }
+  for (let i = 0; i < 2; i++) warm(fillSmoke(room, { x: 0, y: .35, z: 0 }), 0, .35, 0);
+  // (b15 r3: and a room with a thin wall, a pane, a lip and a wall's end round it — the wall mask's work, wallMask, warmed
+  // the same way: a few fills, each a little elsewhere)
+  const walls = [...room, b(-90, 4, 9.4, 10.4, 0, 50), b(4, 5, 9.4, 40, 0, 50), b(-12, -9, -90, 90, 0, 50), b(-9, -8.75, -6, 6, 0, 50), b(-90, 90, -14, -9, 3, 3.7)];
+  for (let i = 0; i < 4; i++) warm(fillSmoke(walls, { x: i * .7, y: .35, z: i * .4 }), i * .7, .35, i * .4);
+  if (boxes?.length) warm(fillSmoke(boxes, { x, y, z }), x, y, z); }
 // The front of a smoke's spread now (path length; cells further along are still empty).
 export const smokeFront = (v, s, now) => v.dFill * (.3 + .7 * growOf(s, now)) + VOX;
 // Without the map (tests): how dense the ellipsoid is at a point (0 … 1), before its holes.
@@ -844,6 +984,7 @@ function prep(s, v, now) { P.v = v; P.front = smokeFront(v, s, now); P.fade = fa
 function voxDensity(P, x, y, z) { const v = P.v, r = voxByte(v.r8, v, x, y, z); if (r > .99) return 0; const dq = r * v.scaleD, grow = Math.min(1, Math.max(0, (P.front - dq) / (2 * VOX))); if (grow <= .003) return 0;
   const f = Math.min(1, Math.max(0, (v.dFill - dq) / v.dFill)); let n = .5, dens;
   if (f >= .595 && !P.h0) dens = grow; else { n = billow(x, y, z, P.t); dens = grow * smooth(.14, .22, f + (n - .5) * .75); }
+  if (v.m8 && dens > 0) dens *= Math.min(1, Math.max(0, (voxByte(v.m8, v, x, y, z) * 255 - 128) / MASK_W));   // (b15: cut at the air the cloud can't reach — wallMask)
   if (P.h0 && dens > 0) { const hd = voxByte(P.h0, v, x, y, z) * HOLE_MAX + (n - .5) * 2 * VOX, lo = P.r0 * HOLE_IN, hi = P.r0 * HOLE_OUT; dens *= Math.min(1, Math.max(0, (hd - lo) / (hi - lo))); }
   if (P.h1 && dens > 0) { const hd = voxByte(P.h1, v, x, y, z) * HOLE_MAX + (n - .5) * 2 * VOX, lo = P.r1 * HOLE_IN, hi = P.r1 * HOLE_OUT; dens *= Math.min(1, Math.max(0, (hd - lo) / (hi - lo))); }
   return dens * P.fade; }

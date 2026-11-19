@@ -6,7 +6,7 @@
 //     screen's transmittance, smokeBlocks) blocks about as far (its soft, lumpy edge a little less); lines the 1.9.1 cloud
 //     blocked (160 HU up, 158 HU out) now see past it; the fill holds fewer cells (cheaper on every preset);
 //   · a scripted host replay: a smoke thrown in a real arena (yard) lands, pops, hides a player at the canister and blocks
-//     an eye line 110 HU beside it, not one 140 HU beside it (1.9.1's did); the client's own copy of the module fills the very same cells (LAN: every computer draws the host's cloud).
+//     an eye line 110 HU beside it, not one 145 HU beside it (1.9.1 blocked 140; b15 r3: the cloud now reaches a crate's face 130 HU out); the client's own copy of the module fills the very same cells (LAN: every computer draws the host's cloud).
 import assert from 'node:assert/strict';
 import { NADES, SMOKE, VOX_UP, smokeVoxels, setSmokeSolids, smokeBlocks, smokeDensity, smokeHides } from '../dist/arena-nades.js';
 import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
@@ -35,10 +35,12 @@ ok.push('constants: 144 HU, vert .8');
   // other (1.9.1's cloud blocked both lines at 140)
   const line = dx => smokeBlocks(g, s.x + dx * HU, ey, s.z - 400 * HU, s.x + dx * HU, ey, s.z + 400 * HU, now);
   assert(line(110) && line(-110), 'an eye line 110 HU beside the canister is blocked');
-  assert(!line(140) && !line(-140), 'an eye line 140 HU beside it is open (1.9.1 blocked it)');
+  // (b15 r3: the crate beside it, its faces 130 HU out, now has the cloud right up to them — the wall seams closed — so a
+  // line 10 HU off its face is in the cloud on one side; 145 HU out, clear of the crate's edge, both are open)
+  assert(!line(145) && !line(-145) && !line(-140), 'an eye line 145 HU beside it is open (1.9.1 blocked 140)');
   const yard = mapBoxes(ARENA_MAPS.yard, ARENA.cx, ARENA.cz); yard.movers ??= []; CLIENT.setSmokeSolids(() => yard);   // (a client builds the map's boxes from its own copy of the map)
   const v = smokeVoxels(g, s), vc = CLIENT.smokeVoxels(g, { ...s }); assert.deepEqual(Buffer.from(vc.r8), Buffer.from(v.r8), 'the client fills the host\'s cells on the map');
-  ok.push('yard replay: thrown, popped; hides a player at the canister; eye lines blocked 110 HU beside it, open at 140 HU; client = host'); }
+  ok.push('yard replay: thrown, popped; hides a player at the canister; eye lines blocked 110 HU beside it, open at 145 HU; client = host'); }
 
 // ── open ground: what the screen draws and what the rules (the same transmittance, smokeBlocks) block ──
 { const T0 = 5e9, now = T0 + 6000, flat = [B(-300, 300, -300, 300, -4, 0)]; flat.movers = [];

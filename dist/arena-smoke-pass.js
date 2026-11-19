@@ -13,7 +13,7 @@
 // Presets lower the resolution and the number of steps, never the density: every preset hides the same.
 // Nothing here runs unless a smoke is up (scene.userData.gdSmoke.active()).
 import * as THREE from './three.module.js';
-import { NADES, SMOKE, VOX, VOX_DMAX, VOX_DROP, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, smokeNoise, wallLight } from './arena-nades.js';
+import { NADES, SMOKE, VOX, VOX_DMAX, VOX_DROP, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, SMOKE_MASK, smokeNoise, wallLight } from './arena-nades.js';
 
 export const SLOTS = 12;   // (clouds drawn at once: more than a 5v5 throws in 18 s)
 // One slot of the atlas: a fill grid (arena-nades fillSmoke: nx × ny × nz) with a border of empty cells all round.
@@ -44,12 +44,12 @@ const VS = `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const COMMON = `precision highp float; precision highp int; precision highp sampler3D; precision highp sampler2D;
 #define SLOTS ${SLOTS}
 #define TUNS ${TUNNEL.max}
-uniform sampler3D uAtlas; uniform sampler3D uNoise; uniform vec3 uAtlasSize;
+uniform sampler3D uAtlas; uniform sampler3D uHoles; uniform sampler3D uNoise; uniform vec3 uAtlasSize;
 uniform vec4 uA[SLOTS]; uniform vec4 uB[SLOTS]; uniform vec4 uC[SLOTS]; uniform vec4 uLo[SLOTS]; uniform vec4 uHi[SLOTS]; uniform int uCount;
 uniform vec4 uTunA[TUNS]; uniform vec4 uTunB[TUNS]; uniform int uTuns;
 uniform float uTime; uniform float uK; uniform float uStep; uniform int uSteps; uniform float uNear; uniform vec3 uLight; uniform vec3 uDark;
 uniform vec3 uCam; uniform mat4 uInvProj; uniform mat4 uCamWorld; uniform mat4 uProj; uniform sampler2D uDepth; uniform vec2 uFull; uniform float uScale;
-const float VOX = ${VOX.toFixed(4)}, HOLE_IN = ${HOLE_IN.toFixed(4)}, HOLE_OUT = ${HOLE_OUT.toFixed(4)}, HOLE_MAX = ${HOLE_MAX.toFixed(6)};
+const float VOX = ${VOX.toFixed(4)}, HOLE_IN = ${HOLE_IN.toFixed(4)}, HOLE_OUT = ${HOLE_OUT.toFixed(4)}, HOLE_MAX = ${HOLE_MAX.toFixed(6)}, MASK_W = ${(SMOKE_MASK.k * SMOKE_MASK.eps).toFixed(4)};
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }   // (each pixel starts a little along its ray: no banding)
 vec3 viewAt(vec2 uv, float d) { vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
 vec3 billowQ(vec3 p) { return p * ${BILLOW.scale} + vec3(0.0, -uTime * ${BILLOW.rise}, uTime * ${BILLOW.turn}); }
@@ -65,13 +65,15 @@ vec4 smokeMarch(vec3 rd, float tMax, float jit, out float th, out float ent) {
   for (int s = 0; s < 1024; s++) { if (s >= uSteps * 2 || t > end || T < 0.004) break;
     vec3 p = uCam + rd * t, q = billowQ(p); float dsum = 0.0, gsum = 0.0, nxt = 1e9, n = 0.5, n0 = 0.5; bool inAny = false, haveN = false;
     for (int k = 0; k < SLOTS; k++) { if (k >= m) break; if (t < a0[k]) { nxt = min(nxt, a0[k]); continue; } if (t > a1[k]) continue; inAny = true; int i = ids[k];
-      vec4 v = texture(uAtlas, (vec3((p - uA[i].xyz) / VOX) + vec3(0.0, 0.0, uA[i].w)) / uAtlasSize); if (v.r > 0.99) continue;
+      vec3 ac = (vec3((p - uA[i].xyz) / VOX) + vec3(0.0, 0.0, uA[i].w)) / uAtlasSize; vec4 v = texture(uAtlas, ac); if (v.r > 0.99) continue;
       float dq = v.r * uB[i].y, grow = clamp((uB[i].x - dq) / (2.0 * VOX), 0.0, 1.0); if (grow <= 0.003) continue;
       float f = clamp((uB[i].z - dq) / uB[i].z, 0.0, 1.0), dens;
       if (f >= 0.595 && uC[i].x <= 0.0 && uC[i].y <= 0.0) dens = grow;   // (deep inside: solid whatever the billows)
       else { if (!haveN) { haveN = true; n0 = texture(uNoise, q).r; n = n0 * 0.72 + texture(uNoise, q * 2.3 + 0.31).r * 0.28; } dens = grow * smoothstep(0.14, 0.22, f + (n - 0.5) * 0.75); }
-      if (uC[i].x > 0.0) { float hd = v.b * HOLE_MAX + (n - 0.5) * 2.0 * VOX, l = uC[i].x * HOLE_IN, h = uC[i].x * HOLE_OUT; dens *= clamp((hd - l) / (h - l), 0.0, 1.0); }
-      if (uC[i].y > 0.0) { float hd = v.a * HOLE_MAX + (n - 0.5) * 2.0 * VOX, l = uC[i].y * HOLE_IN, h = uC[i].y * HOLE_OUT; dens *= clamp((hd - l) / (h - l), 0.0, 1.0); }
+      dens *= clamp((v.b * 255.0 - 128.0) / MASK_W, 0.0, 1.0);   // (b15: B, the mask — cut at the air the cloud can't reach, behind a thin wall: arena-nades.js wallMask; 255 elsewhere)
+      if (uC[i].x > 0.0 || uC[i].y > 0.0) { vec2 hb = texture(uHoles, ac).rg;   // (the holes' own atlas: read only while one is open)
+        if (uC[i].x > 0.0) { float hd = hb.x * HOLE_MAX + (n - 0.5) * 2.0 * VOX, l = uC[i].x * HOLE_IN, h = uC[i].x * HOLE_OUT; dens *= clamp((hd - l) / (h - l), 0.0, 1.0); }
+        if (uC[i].y > 0.0) { float hd = hb.y * HOLE_MAX + (n - 0.5) * 2.0 * VOX, l = uC[i].y * HOLE_IN, h = uC[i].y * HOLE_OUT; dens *= clamp((hd - l) / (h - l), 0.0, 1.0); } }
       dens *= uB[i].w; dsum += dens; gsum += dens * v.g; }
     if (!inAny) { if (nxt > end) break; t = nxt + dt * jit; continue; }   // (between clouds: on to the next one's box)
     if (dsum > 0.0 && uTuns > 0) { float tf = 1.0; for (int b = 0; b < TUNS; b++) { if (b >= uTuns) break; vec3 A = uTunA[b].xyz, ab = uTunB[b].xyz - A; float u = clamp(dot(p - A, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0); vec3 dd = p - A - ab * u; float k2 = dot(dd, dd) / (uTunB[b].w * uTunB[b].w); if (k2 < 1.0) tf *= 1.0 - uTunA[b].w * (1.0 - k2); } dsum *= tf; gsum *= tf; }   // bullet tunnels
@@ -120,9 +122,10 @@ void main() { ivec2 pf = ivec2(floor(gl_FragCoord.xy)); float d = texelFetch(uDe
 export function createSmokePass({ renderer, scene, camera, quality = () => 'Medium' }) {
   const atlas = new THREE.Data3DTexture(new Uint8Array(SX * SY * SZ * SLOTS * 4), SX, SY, SZ * SLOTS); atlas.format = THREE.RGBAFormat; atlas.type = THREE.UnsignedByteType; atlas.minFilter = atlas.magFilter = THREE.LinearFilter; atlas.wrapS = atlas.wrapT = atlas.wrapR = THREE.ClampToEdgeWrapping; atlas.unpackAlignment = 1; atlas.generateMipmaps = false;
   { const a = atlas.image.data; for (let i = 0; i < a.length; i += 4) { a[i] = 255; a[i + 1] = 0; a[i + 2] = 255; a[i + 3] = 255; } atlas.needsUpdate = true; }   // (every cell empty)
+  const holes = new THREE.Data3DTexture(new Uint8Array(SX * SY * SZ * SLOTS * 2).fill(255), SX, SY, SZ * SLOTS); holes.format = THREE.RGFormat; holes.type = THREE.UnsignedByteType; holes.minFilter = holes.magFilter = THREE.LinearFilter; holes.wrapS = holes.wrapT = holes.wrapR = THREE.ClampToEdgeWrapping; holes.unpackAlignment = 1; holes.generateMipmaps = false; holes.needsUpdate = true;   // (two holes' reach per slot, R and G: out of reach)
   const noise = new THREE.Data3DTexture(smokeNoise(), 32, 32, 32); noise.format = THREE.RedFormat; noise.type = THREE.UnsignedByteType; noise.minFilter = noise.magFilter = THREE.LinearFilter; noise.wrapS = noise.wrapT = noise.wrapR = THREE.RepeatWrapping; noise.unpackAlignment = 1; noise.generateMipmaps = false; noise.needsUpdate = true;
   const v4 = () => Array.from({ length: SLOTS }, () => new THREE.Vector4()), TA = Array.from({ length: TUNNEL.max }, () => new THREE.Vector4()), TB = Array.from({ length: TUNNEL.max }, () => new THREE.Vector4());
-  const U = { uAtlas: { value: atlas }, uNoise: { value: noise }, uAtlasSize: { value: new THREE.Vector3(SX, SY, SZ * SLOTS) }, uA: { value: v4() }, uB: { value: v4() }, uC: { value: v4() }, uLo: { value: v4() }, uHi: { value: v4() }, uCount: { value: 0 },
+  const U = { uAtlas: { value: atlas }, uHoles: { value: holes }, uNoise: { value: noise }, uAtlasSize: { value: new THREE.Vector3(SX, SY, SZ * SLOTS) }, uA: { value: v4() }, uB: { value: v4() }, uC: { value: v4() }, uLo: { value: v4() }, uHi: { value: v4() }, uCount: { value: 0 },
     uTunA: { value: TA }, uTunB: { value: TB }, uTuns: { value: 0 }, uTime: { value: 0 }, uK: { value: SMOKE.k }, uStep: { value: 1.5 }, uSteps: { value: 56 }, uNear: { value: SMOKE.near }, uLight: { value: new THREE.Color(.56, .57, .59) }, uDark: { value: new THREE.Color(.05, .052, .058) },
     uCam: { value: new THREE.Vector3() }, uInvProj: { value: camera.projectionMatrixInverse }, uCamWorld: { value: camera.matrixWorld }, uProj: { value: camera.projectionMatrix }, uDepth: { value: null }, uFull: { value: new THREE.Vector2(1, 1) }, uScale: { value: 2 },
     uScene: { value: null }, uM0: { value: null }, uM1: { value: null }, uHalf: { value: new THREE.Vector2(1, 1) }, uEnc: { value: 0 } };
@@ -179,13 +182,14 @@ export function createSmokePass({ renderer, scene, camera, quality = () => 'Medi
     renderDirect() { renderer.getDrawingBufferSize(size); const w = size.x, h = size.y; ensureS(w, h);
       api.begin(null); try { renderer.setRenderTarget(S); renderer.render(scene, camera); U.uEnc.value = 1; U.uDepth.value = S.depthTexture; U.uScene.value = S.texture; march(w, h); quad.material = compMat; renderer.setRenderTarget(null); renderer.render(qs, qc); fx(null); } finally { api.end(); renderer.setRenderTarget(null); } },
     // ── slots (arena-nades-view.js) ──
-    // A smoke's cells into a free slot of the atlas (R: its spread bytes; G: its light; B, A: holes, none yet): the slot, or −1.
+    // A smoke's cells into a free slot of the atlas (R: its spread bytes; G: its light; B: its mask by the walls, b15 —
+    // 255 where it has none; A unused) and of the holes' atlas (none yet): the slot, or −1.
     add(v) { if (v.nx > GX || v.ny > GY || v.nz > GX || !v.box) return -1; const k = slots.indexOf(null); if (k < 0) return -1; slots[k] = v; used++;
       const a = atlas.image.data, g = smokeLight(v), { nx, ny, nz } = v, zb = k * SZ; for (let z = 0; z < SZ; z++) for (let y = 0; y < SY; y++) for (let x = 0, o = (((zb + z) * SY + y) * SX) * 4; x < SX; x++, o += 4) { a[o] = 255; a[o + 1] = 0; a[o + 2] = 255; a[o + 3] = 255; }
-      for (let z = 0, c = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, c++) { const o = (((zb + z + 1) * SY + y + 1) * SX + x + 1) * 4; a[o] = v.r8[c]; a[o + 1] = g[c]; }
-      atlas.needsUpdate = true; return k; },
-    // A hole's bytes (arena-nades smokeHoleBytes) into channel B (k = 0) or A (1) of a slot.
-    hole(slot, k, b) { const v = slots[slot]; if (!v) return; const a = atlas.image.data, { nx, ny, nz } = v, zb = slot * SZ; for (let z = 0, c = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, c++) a[(((zb + z + 1) * SY + y + 1) * SX + x + 1) * 4 + 2 + k] = b ? b[c] : 255; atlas.needsUpdate = true; },
+      const m = v.m8; for (let z = 0, c = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, c++) { const o = (((zb + z + 1) * SY + y + 1) * SX + x + 1) * 4; a[o] = v.r8[c]; a[o + 1] = g[c]; if (m) a[o + 2] = m[c]; }
+      holes.image.data.fill(255, zb * SY * SX * 2, (zb + SZ) * SY * SX * 2); atlas.needsUpdate = holes.needsUpdate = true; return k; },
+    // A hole's bytes (arena-nades smokeHoleBytes) into channel R (k = 0) or G (1) of a slot of the holes' atlas.
+    hole(slot, k, b) { const v = slots[slot]; if (!v) return; const a = holes.image.data, { nx, ny, nz } = v, zb = slot * SZ; for (let z = 0, c = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, c++) a[(((zb + z + 1) * SY + y + 1) * SX + x + 1) * 2 + k] = b ? b[c] : 255; holes.needsUpdate = true; },
     remove(slot) { if (slot >= 0 && slots[slot]) { slots[slot] = null; used--; } },
     // Each frame: the clouds drawn (push one per live smoke: its slot, front, fade, holes' radii now), the tunnels, the clock.
     frame(time, cuts, n) { count = 0; U.uCount.value = 0; frameAt = performance.now(); U.uTime.value = time; let t = 0; for (let i = 0; i < n && t < TUNNEL.max; i++, t++) { const o = i * 7; TA[t].set(cuts[o], cuts[o + 1], cuts[o + 2], cuts[o + 6]); TB[t].set(cuts[o + 3], cuts[o + 4], cuts[o + 5], TUNNEL.radius); } U.uTuns.value = t; },
@@ -198,10 +202,11 @@ export function createSmokePass({ renderer, scene, camera, quality = () => 'Medi
     // Its buffers made now too, at this screen's size (the march's; without post-processing the scene's own; with it,
     // graphics.js wires the depth textures from the next frame on: armed) — the first smoke allocates nothing.
     warm(post) { const was = renderer.getRenderTarget(), jobs = []; let T8 = null; api.armed = true; try { renderer.getDrawingBufferSize(size); const ms = marchScale(size.x, size.y); quad.material = marchMat; renderer.setRenderTarget(ensureM(Math.max(1, Math.ceil(size.x / ms)), Math.max(1, Math.ceil(size.y / ms)))); jobs.push(compile()); if (!post) ensureS(size.x, size.y);
-        quad.material = compMat; T8 = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType }); renderer.setRenderTarget(T8); jobs.push(compile()); renderer.setRenderTarget(null); jobs.push(compile());   /* (the composite for both targets: a preset changed mid-match between post-processing and none — High ↔ Medium — switches its program (tone mapping, output colour space), never a first-use build at the next smoke) */ renderer.initTexture(atlas); renderer.initTexture(noise); }
+        quad.material = compMat; T8 = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType }); renderer.setRenderTarget(T8); jobs.push(compile()); renderer.setRenderTarget(null); jobs.push(compile());   /* (the composite for both targets: a preset changed mid-match between post-processing and none — High ↔ Medium — switches its program (tone mapping, output colour space), never a first-use build at the next smoke) */ renderer.initTexture(atlas); renderer.initTexture(holes); renderer.initTexture(noise); }
       catch (e) { console.warn('smoke warm-up:', e.message); } finally { renderer.setRenderTarget(was); } return Promise.all(jobs).finally(() => T8?.dispose()); },
     get marchTarget() { return M; },   // (tests: the reduced-resolution march's colour / transmittance and depths)
     get atlasTexture() { return atlas; },   // (tests: the slots' bytes)
+    get holesTexture() { return holes; },   // (tests: the holes' bytes)
     stats: () => ({ clouds: count, slots: used, march: M ? [M.width, M.height] : null, scale: U.uScale.value, steps: U.uSteps.value }),
   };
   return api;

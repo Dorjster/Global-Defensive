@@ -118,7 +118,7 @@ const gl = { getContextAttributes: () => ({ antialias: false }) }, fakeRenderer 
   for (let z = 0, c = 0; z < v.nz; z++) for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++, c++) { n++; if (tex.data[(((k * (tex.depth / SLOTS) + z + 1) * SY + y + 1) * SX + x + 1) * 4] === v.r8[c]) same++; }
   assert.equal(same, n, 'the atlas holds the very bytes the rules read (R: the spread)');
   g.combat.nades.push({ id: 'hv', kind: 'he', phase: 'air', x: 0, y: .3, z: 0, vx: 0, vy: 0, vz: 0, at: T0 + 3000 - NADES.he.fuse - 140, still: 0 }); nadesTick(g, [], .05, T0 + 3000, {}); const hb = smokeHoleBytes(g, s, s.holes[0]); pass.hole(k, 0, hb);
-  let hs = 0; for (let z = 0, c = 0; z < v.nz; z++) for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++, c++) if (tex.data[(((k * (tex.depth / SLOTS) + z + 1) * SY + y + 1) * SX + x + 1) * 4 + 2] === hb[c]) hs++; assert.equal(hs, n, 'a hole\'s reach: the rules\' bytes too (B)');
+  const ht = pass.holesTexture.image; let hs = 0; for (let z = 0, c = 0; z < v.nz; z++) for (let y = 0; y < v.ny; y++) for (let x = 0; x < v.nx; x++, c++) if (ht.data[(((k * (ht.depth / SLOTS) + z + 1) * SY + y + 1) * SX + x + 1) * 2] === hb[c]) hs++; assert.equal(hs, n, 'a hole\'s reach: the rules\' bytes too (the holes\' atlas, R)');
   const ks = [k]; for (let i = 1; i < SLOTS; i++) ks.push(pass.add(v)); assert(!ks.includes(-1) && pass.add(v) === -1, SLOTS + ' clouds at once, then no slot (puffs instead)');
   pass.remove(ks[3]); assert(pass.add(v) === ks[3], 'a freed slot is used again');
   pass.frame(0, new Float64Array(TUNNEL.max * 7), 0); pass.push(k, 10, 1, 0, 0); pass.push(k, 10, 0, 0, 0); assert(pass.stats().clouds === 1 && pass.active(), 'pushed this frame: drawn (a faded-out one is not)');

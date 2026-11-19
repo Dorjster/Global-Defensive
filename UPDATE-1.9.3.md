@@ -94,3 +94,46 @@ the built-in stand-in in your hands for good, and other players never saw it.
 - Opening the buy menu or the LOADOUT & SKINS menu now counts as a quiet moment.
 - The Tec-9 now uses CS2's own model, so its CS2 finishes show in other players' hands and on the ground.
 - When nothing can load yet, the loader now checks four times a second instead of every other frame.
+
+## Smoke
+
+The owner's report: waterfall smokes have gaps with walls. The first two fixes closed the gap on ordinary walls, but a
+census of 45 smoke lineups on all 8 maps still found a see-through strip of 12–36 HU between the cloud and the wall at
+thin walls and panes, at the end of a wall, at a wall over a drop, at slanted walls (built from 16 HU columns) and where a
+lip or a shelf made the cell in front of a wall solid. The cause was the smoke's grid: one value per 19.5 HU cell can't
+be thick on one side of a thin wall and empty on the other, so those cells were left empty.
+
+- The cloud now fills right up to these walls. A second value per cell, a mask worked out on cells of about 5 HU from
+  the map's own boxes, cuts the smoke off exactly at the far side: behind a thin wall or a pane, round a wall's end and
+  down a drop behind a wall there is still no smoke. What blocks sight is what you see: the rules read the same mask.
+- The cell one further on is filled too where a box only clips the first (a lip, a shelf board, a column of a slanted
+  wall).
+- Boards and panes thinner than 6.5 HU no longer let smoke through when they lie across a cell edge. On Cache's Long A
+  a smoke used to leak through one into the space beyond.
+- Nothing changes on open ground: the cloud is still 144 HU round and about 150 HU high. Floors are left as they were.
+  Beside a crate the cloud now reaches the crate's side, so a line of sight passing 10 HU from it is now blocked.
+- The host and every LAN client still compute the same cloud: nothing new is sent over the network.
+
+| 45 lineups, all 8 maps | 1.9.2 | 1.9.3 |
+|---|---|---|
+| Cells beside a wall with a gap of more than 1 unit (6.5 HU) to its face | 1,190 of 7,929 | 152 of 7,887 |
+| Gaps over 20 HU | 118 | 5 |
+| The same in the game, 8 s after the pop, Medium | 941 of 8,006 | 144 of 7,822 |
+| The same in the game, 8 s after the pop, Low | 902 of 7,949 | 148 of 7,752 |
+| Gaps at thin walls, panes, wall ends and walls over a drop | 816 | 0 |
+| Smoke in the air behind a wall (test points, every 0.5 unit) | 32,868 | 1 |
+| Time to fill one smoke, once when it pops (median per lineup, M3 Air) | 0.5–1.6 ms | 1.9–7.8 ms |
+| The same, the first smoke after loading the map (worst lineup) | 22 ms | 33 ms |
+
+The smoke shader reads the mask from a channel it already fetched. HE holes moved to their own texture, which is read only
+while a hole is open, so a frame costs the same as before.
+
+The cloud's cells are the same on Medium and Low at all 45 lineups.
+
+### Not done
+
+- What remains is mostly the cloud's own soft edge meeting a wall (93 of the 152 cells are in its thin outer rim),
+  slopes and stairs (floors are left alone on purpose) and a few cells where a box sits two cells in front of the face. The worst is one 30 HU cell at Inferno's half-wall.
+- Within one 5 HU mask cell of a wall's end the cloud can wrap the corner slightly, as it does in the open.
+- On Low, a few single pixels can show through the cloud's edge where it crosses a far, busy background (palm leaves).
+  That comes from Low's lower-resolution drawing and was there before. This fix doesn't change it.

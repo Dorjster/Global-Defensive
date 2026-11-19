@@ -8,7 +8,7 @@
 //   · bounded: never more cells than the budget, a fill costs a few ms; an HE hole in the waterfall clears it and refills;
 //   · the view's light: a cell under the ledge is greyer than one in the open (the map shades the voxels).
 import assert from 'node:assert/strict';
-import { NADES, SMOKE, VOX, VOX_DOWN, VOX_DROP, VOX_POOL, smokeVoxels, setSmokeSolids, smokeBlocks, smokeDensity, smokeHoleCells, nadesTick } from '../dist/arena-nades.js';
+import { NADES, SMOKE, VOX, VOX_DOWN, VOX_DROP, VOX_POOL, smokeVoxels, setSmokeSolids, smokeBlocks, smokeDensity, smokeHoleCells, nadesTick, warmSmoke } from '../dist/arena-nades.js';
 const CLIENT = await import('../dist/arena-nades.js?client');
 const B = (minX, maxX, minZ, maxZ, y0, y1) => ({ minX, maxX, minZ, maxZ, y0, y1 });
 const solids = g => g.testBoxes || null; setSmokeSolids(solids); CLIENT.setSmokeSolids(solids);
@@ -85,9 +85,10 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-smoke-pass.js', import.meta.url), 'utf8'); assert(/SHADE_SUN/.test(src) && /hit\(i, j \+ s, k\)/.test(src), 'the voxels\' light meets the map\'s solid cells');
   ok.push('the voxel light is shaded by the map'); }
 
-// ── cost: a fill on a busy ledge is a few ms ──
+// ── cost: a fill on a busy ledge is a few ms (once warmed as the map's load warms it, arena-scene.js warmSmoke: the
+// cold module's first fills measure V8's compiling, b15 r3 — 55 ms on a loaded machine) ──
 { const b = ledge(); for (let i = 0; i < 400; i++) b.push(B(-100 + (i % 20) * 10, -98 + (i % 20) * 10, -100 + ((i / 20) | 0) * 10, -98 + ((i / 20) | 0) * 10, H, H + 6));
-  let ms = 0; for (let n = 0; n < 5; n++) { const t = performance.now(); smokeVoxels(game(b), smoke('cost' + n, 8 + n * .3, H, 0)); ms = Math.max(ms, performance.now() - t); }
+  b.movers = []; warmSmoke(b, 8, H, 0); let ms = 0; for (let n = 0; n < 5; n++) { const t = performance.now(); smokeVoxels(game(b), smoke('cost' + n, 8 + n * .3, H, 0)); ms = Math.max(ms, performance.now() - t); }
   assert(ms < 40, `a fill takes ${ms.toFixed(1)} ms`); ok.push(`a fill ≤ ${ms.toFixed(1)} ms`); }
 
 // ── review: a smoke on a small crate pours off it to the floor; one on a catwalk over a drop deeper than the grid stays on
@@ -120,10 +121,10 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   assert(worst < .3, `no see-through seam: the cloud is dense up to the wall's face (worst gap ${worst.toFixed(2)} u = ${(worst * 16.5 / 2.54).toFixed(1)} HU; 1.9.2 left ~2.4 u ≈ 16 HU)`);
   assert(cells(v).every(q => q.z < ZF), 'no cell inside the wall');
   const vc = CLIENT.smokeVoxels(game(thick()), smoke('wallgap', 8, H, 0)); assert.deepEqual(Buffer.from(vc.r8), Buffer.from(v.r8), 'host and client: the same bytes (the wall cells\' too)'); assert.deepEqual([...vc.wall], [...v.wall], 'host and client: the same wall cells');
-  // a thin wall (1 unit, clear air behind it): nothing on its far side, anywhere — its cell keeps 255 (the cloud's bytes
-  // in it would bleed half a cell past it into that air: the grid can't tell its two faces apart), so the seam stays there
+  // a thin wall (1 unit, clear air behind it): nothing in the air on its far side, anywhere (b15 r3: its cell takes the
+  // cloud's bytes, the mask — wallMask — cuts them at its far face; tests/gd-smoke-wallmask.mjs: dense at its near face)
   const thin = () => [...ledge(), B(-300, 300, ZF, ZF + 1, 0, 80)], st = smoke('thinwall', 8, H, 0), gt = game(thin(), [st], now), vt = smokeVoxels(gt, st); let far = 0, near = 0;
-  for (let x = vt.box[0]; x < vt.box[3]; x += .5) for (let y = vt.box[1]; y < vt.box[4]; y += .5) { for (let z = ZF + 1.02; z < ZF + 6; z += .25) far = Math.max(far, smokeDensity(gt, x, y, z, now)); if (y < H && x > 13) near = Math.max(near, smokeDensity(gt, x, y, ZF - .05, now)); }
+  for (let x = vt.box[0]; x < vt.box[3]; x += .5) for (let y = vt.box[1]; y < vt.box[4]; y += .5) { for (let z = ZF + 1.02; z < ZF + 6; z += .25) if (!(x < 12 && y < H)) far = Math.max(far, smokeDensity(gt, x, y, z, now)); if (y < H && x > 13) near = Math.max(near, smokeDensity(gt, x, y, ZF - .05, now)); }
   assert(far === 0, `nothing behind a thin wall (density ${far.toFixed(3)} past its far face)`);
   // the same thin wall with the cloud on both sides of it (a doorway in it at the floor): its cells take the bytes, dense at
   // both faces, and the two sides' bytes are each their own cells' (the host's = a client's)
@@ -131,7 +132,7 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   for (let x = 9; x < 15.5; x += .5) for (let y = 3; y < 8; y += .5) both = Math.max(both, Math.min(smokeDensity(gd, x, y, ZF - .05, now), smokeDensity(gd, x, y, ZF + 1.05, now)));
   assert(vd.wall.length > 0 && both > .5, `a thin wall with the cloud on both sides: dense at both faces (${both.toFixed(2)})`);
   assert.deepEqual(Buffer.from(CLIENT.smokeVoxels(game(door()), smoke('doorwall', 8, H, 0)).r8), Buffer.from(vd.r8), 'host and client: the same bytes');
-  ok.push(`the cloud reaches the wall (worst seam ${(worst * 16.5 / 2.54).toFixed(1)} HU over ${n} cells, 1.9.2 ~19 HU); nothing behind a thin wall (near face ${near.toFixed(2)}: its seam stays); dense on both faces of a wall it surrounds (${both.toFixed(2)})`); }
+  ok.push(`the cloud reaches the wall (worst seam ${(worst * 16.5 / 2.54).toFixed(1)} HU over ${n} cells, 1.9.2 ~19 HU); nothing behind a thin wall (near face ${near.toFixed(2)}); dense on both faces of a wall it surrounds (${both.toFixed(2)})`); }
 
 // ── b15 smoke-gap verify: (1) a thin wall the cloud wraps round its end, thin on the far side — the wall's cells take the far
 // side's bytes, never the near side's core (which bled through the wall: dense, sight-blocking smoke behind it); the near

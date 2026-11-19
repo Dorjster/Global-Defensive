@@ -1729,11 +1729,16 @@ The host flies every grenade. Clients fly copies with the same stepper.
   Up steps cost 1.1 (1.9.1: 1), down steps 0.15, steps across a floor 2+ cells below the canister 0.7 (pooling). [GD] (arena-nades.js · flood)
 - It pours over ledges, out of windows and down stairs, up to 16 cells (≈ 312 HU) below the canister, only onto a floor. (arena-nades.js · VOX_DROP)
 - It passes player clips and fences, not walls. Doors and panes count as they were at the pop. (arena-nades.js · fillSmoke)
-- It fills right up to a wall it touches: the wall's cells take the cloud's density beside them (drawn to the wall's face, the same for sight).
-  Not a thin wall with clear air behind it (its cell would bleed half a cell through), nor the floor (the 144 HU size is measured with it).
+- It fills right up to a wall it touches: the wall's cells take the cloud's density beside them (drawn to the wall's face, the same for sight),
+  and so do the cells one further where a box only clips the first (a lip, a shelf board, a 16 HU column of a slanted wall).
+  A mask stops it at the far side: on sub-cells of about 5 HU, the air the cloud can't reach (behind a thin wall, a pane, round a
+  wall's end, down a drop behind a wall) and the boxes themselves get none, so the cloud is dense up to the near face and empty
+  past the far one. Not the floor (the 144 HU size is measured with it). A box thinner than 1 unit lying across a cell edge is
+  solid too (smoke went through such panes and floors before).
   A wall with the cloud on both sides takes the thinner side's density, so the dense side never shows (or blocks sight) behind it.
   Not a catwalk's edge over a drop deeper than the grid (the smoke would hang under it). Wall cells take the light of the cell they copy.
-  1.9.2 left a see-through seam of ~15–20 HU at walls. [GD] (arena-nades.js · wallCells, wallSpread, wallLight)
+  1.9.2 left a see-through seam of ~15–20 HU at walls; the first fixes still left 12–30 HU at thin walls, wall ends and slanted walls
+  (1,190 seams over 1 unit on 45 lineups); now 152, 5 of them over 20 HU. [GD] (arena-nades.js · wallCells, wallSpread, wallMask, wallLight)
 - Sight is blocked when under 2% of light gets through: ≈ 23 HU of full-density smoke. Overlapping clouds add. [GD constant, by eye] (arena-nades.js · SMOKE.k, smokeBlocks)
 - The edge is lumpy (seeded noise, the same on every computer); the dense core is always solid. (arena-nades.js · smokeNoise)
 - A player is hidden only if head, chest and knee lines are all blocked. (arena-nades.js · smokeHides)
