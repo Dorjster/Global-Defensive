@@ -374,7 +374,7 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // hr_aztec_water_shallow: g_vWaterFogColor (0.592 0.490 0.349), g_vWaterDecayColor (0.380 0.502 0.231),
 // g_flFresnelExponent 5, g_flReflectance 0.025, g_flSpecularPower 300, g_vWaveScale (20 15), g_flWavesSpeed 0.8;
 // nuke_water: g_vWaterFogColor (0.427 0.737 0.894), g_vWaterDecayColor (0.439 0.878 0.957).
-// inferno_fountain (materials/liquids/, Inferno's B-site fountain — 1.9.2 fountain fix): csgo_water_fancy, mapbuilder.water,
+// inferno_fountain (materials/liquids/, Inferno's B-site fountain — 1.9.3 fountain fix): csgo_water_fancy, mapbuilder.water,
 // g_vWaterFogColor (0.898 0.953 0.792) at g_flWaterFogStrength 0.3, g_vWaterDecayColor (0.122 0.635 0.522),
 // g_flReflectance 0.2, g_flFresnelExponent 4, g_flSpecularPower 300, g_flWaterRoughnessMin 0.4, g_vWaveScale (6 8),
 // g_flWavesSpeed 0.8. Its name has no "water" in it: the loader drew it as the map's plain untextured material — a still,
@@ -382,7 +382,7 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // OURS: the opacities, the wave set, the body's brightness (fitted to the maps' baked light by the look sheet); `k` the
 // ripples' size (1: the canal's; the fountain's waves are ~2.5× finer in CS2: g_vWaveScale 6–8 against Ancient's 15–20).
 // `shade` (0 elsewhere): the fountain's ripples lit across the sun — from its rim, looking down, the Fresnel reflection alone
-// barely changed and Low's four waves read as a still sheet (1.9.2 fountain verify: 0.4–0.9% of its pixels moving in 0.5 s).
+// barely changed and Low's four waves read as a still sheet (1.9.3 fountain verify: 0.4–0.9% of its pixels moving in 0.5 s).
 const WATER_LOOK = {
   anubis_water_canal: { fog: [.196, .369, .4], decay: [.25, .42, .43], r0: .02, spec: 300, alpha: .72, wave: 1, refl: .9 },
   anubis_water_coast: { fog: [.212, .298, .357], decay: [.25, .36, .4], r0: .02, spec: 300, alpha: .8, wave: 1.4, refl: .9 },

@@ -154,3 +154,18 @@ The cloud's cells are the same on Medium and Low at all 45 lineups.
 - Within one 5 HU mask cell of a wall's end the cloud can wrap the corner slightly, as it does in the open.
 - On Low, a few single pixels can show through the cloud's edge where it crosses a far, busy background (palm leaves).
   That comes from Low's lower-resolution drawing and was there before. This fix doesn't change it.
+
+## Water
+
+Inferno's fountain at B site was drawn as a still white sheet. CS2 makes it water, but its material's name doesn't say
+"water", so the game didn't treat it as water.
+
+- The fountain is now moving water on every preset, with CS2's own colours from its material: clear teal water with the
+  tiled floor seen through it, and the sky reflected on its surface.
+- Its ripples are finer than the canals' on Anubis and Ancient, as in CS2, and they move with real time, the same at any
+  frame rate.
+- On Low, looking straight down into the basin from its rim, the water still moves: the ripples are lit and shadowed by
+  the sun, so it never looks frozen or like ice.
+- No falling or spouting water: CS2's Inferno has none either.
+- Water on the other maps looks exactly as before. On High and Ultra the fountain also refracts what lies beneath it,
+  like the other maps' water already did.
