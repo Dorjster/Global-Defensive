@@ -54,13 +54,7 @@ def xform(u, v, scale, rot, off):
 # gunsmith take it from the material mask (CS2's csgo_customweapon: masks R — the kit's own paint-by-number / masks
 # texture when it overrides the model's, else the model's composite masks — is the patina (metal) part: metal 1 there,
 # g_flPaintMetalness (default 0) elsewhere). 1.9.3: style 8 was a flat 0, then the pattern's alpha; in CS2 the gunsmith
-# alpha is the paint's durability (0..½) and, above ½, where the gun's own base shows — never metal (composite():
-# coverage). Grounded in the install: weapons/paints/legacy/_shared_paint_generic.vcompmat (the composite every legacy
-# finish includes) copies g_tMasks from the model's composite_inputs and takes the paint's own only with
-# g_bOverrideMasks; masks R is the metal-style part — on the AK it is exactly the gun's own metalness map (receiver,
-# barrel, magazine; 0 on the wood), and the icons agree: where R is, a gunsmith or anodized finish draws as metal (dark in
-# the icon studio: Gold Arabesque's gold V .27 for an albedo of .66, Gungnir's blue .27 for .65; plain paints draw at
-# about their albedo), and off it the gun's own base (AWP | Man-o'-war's barrel and scope).
+# alpha is the paint's durability (0..½) and, above ½, where the gun's own base shows — never metal.
 STYLE_METAL = {0: 0.0, 1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 0.0, 7: 'mask', 8: 'mask'}
 
 
@@ -195,14 +189,8 @@ def composite(L, f):
     wt = tex(job['wear_tex'], keep=True)[..., :1]; ws = 1.0 if KNIFE else 1.6
     w = sample(wt, u * ws, v * ws)[..., 0]
     e = (w * (0.6 + 0.4 * occ) + 0.3 * (1 - L.edge) - 0.15) if KNIFE else (w * (0.55 + 0.45 * occ) + 0.25 * (1 - L.cav))
-    cover = (mr if KNIFE or F in (3, 4, 5, 7) else np.ones_like(u)).astype(np.float32)   # (patina: CS2 keeps the gun's own base off the material
-    # mask — the Sawed-Off | Highwayman's wooden pump and stock, Rainbow Spoon's grips; 1.9.3 painted the pattern there.
-    # 1.9.3 round 3: the anodized styles too — AWP | Man-o'-war's icon has the anodized gold and blue on the chassis (masks R)
-    # and the barrel, scope and bolt (masks 0) the gun's own dark steel, Glock | Gamma Doppler a black frame; the bake had
-    # anodized gold on the whole gun)
-    if F == 8 and pat is not None and pat.shape[2] > 3:   # gunsmith: the artwork's alpha near 1 is where the gun's own base shows
-        cover = cover * np.clip((0.95 - pat[..., 3]) / 0.1, 0, 1).astype(np.float32)   # (M4A1-S | Golden Coil: alpha 1 on the artwork's
-        # grey-violet ground, which CS2's icon draws as the M4's own dark steel — the bake painted it grey-violet: a muddy gun)
+    cover = (mr if KNIFE or F == 7 else np.ones_like(u)).astype(np.float32)   # (patina: CS2 keeps the gun's own base off the material
+    # mask — the Sawed-Off | Highwayman's wooden pump and stock, Rainbow Spoon's grips; 1.9.3 painted the pattern there)
     return np.concatenate([pc, metal[..., None], rough[..., None], e[..., None], cover[..., None], occ[..., None]], 2).astype(np.float32)
 
 

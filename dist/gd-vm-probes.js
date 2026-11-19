@@ -79,12 +79,7 @@ export function vmProbePoints(map, { cx = 0, cz = 0, eye = 9.7, max = 96, step =
 // FP_LIGHT 1). So a field is scaled once, as baked, to put its MEDIAN probe there: what changes from probe to probe —
 // darker in a tunnel, warmer by a sandstone wall, lit from one side by a doorway — is the map's; the overall level is the
 // one the gun, gloves and skins were tuned at. gain: a by-eye trim (1).
-// neutral (1.9.3 pale skins): how far the light on the view model is taken toward grey of the same luminance (the
-// probe here, the map's sun in skin-render.js fpLightTick). A map drawn with CS2's look is lit warm (Mirage's A site:
-// probe 1 : .82 : .72, sun 1 : .74 : .45) and its grade warms again; the view model under that light drew gold orange
-// (H 39 where the owner's CS2 screenshot shows lemon H 54), blue desaturated (Gungnir S .45 for .59) and every plain paint
-// yellower than its icon (Red Laminate a* 8 for 13.5). CS2 white-balances the view model's light; this is that, by number.
-export const VM_PROBE = { target: .94, gain: 1, neutral: .85 };   // (neutral .85: Gold Arabesque's gold H 39 → 43–45, Gungnir's blue S .45 → .47, the plain paints' a* nearer their icons)
+export const VM_PROBE = { target: .94, gain: 1 };
 const lumOf = (sh, c = 0) => .2126 * sh[c * 3] + .7152 * sh[c * 3 + 1] + .0722 * sh[c * 3 + 2];
 export function calibrate(probes, target = VM_PROBE.target * VM_PROBE.gain) {
   const L = probes.map(q => lumOf(q.sh) * .282095).filter(v => v > 0).sort((a, b) => a - b); if (!L.length) return 1;
@@ -154,7 +149,6 @@ const tmp = new Float64Array(27), wp = new THREE.Vector3();
 export function vmProbeTick(dt, obj) {
   if (!field || !obj) { if (FP_SH_ON.value) FP_SH_ON.value = 0; warm = false; return; }
   tickT -= dt; if (tickT > 0) return; tickT = .15; obj.getWorldPosition(wp); if (!vmProbeAt(wp.x, wp.y, wp.z, tmp)) { FP_SH_ON.value = 0; warm = false; return; }
-  const n = VM_PROBE.neutral; if (n > 0) for (let c = 0; c < 27; c += 3) { const L = .2126 * tmp[c] + .7152 * tmp[c + 1] + .0722 * tmp[c + 2]; tmp[c] += (L - tmp[c]) * n; tmp[c + 1] += (L - tmp[c + 1]) * n; tmp[c + 2] += (L - tmp[c + 2]) * n; }   // (VM_PROBE.neutral: toward its own luminance)
   const k = warm ? .5 : 1, V = FP_SH.value; for (let c = 0; c < 9; c++) { const v = V[c]; v.x += (tmp[c * 3] - v.x) * k; v.y += (tmp[c * 3 + 1] - v.y) * k; v.z += (tmp[c * 3 + 2] - v.z) * k; }
   warm = true; FP_SH_ON.value = 1;
 }

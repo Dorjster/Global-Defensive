@@ -10,11 +10,11 @@
 // model without CS2's UVs, or whose pictures failed draws its built-in stand-in (skin.fb) in mode 2. Knife handles stay black: CS2's bakes
 // carry it; built-in finishes go through the knife's blade mask (vertex colours). Your own first-person gun also gets
 // the map's baked light where you stand (FP_LIGHT) and the map's colour grade (cs2-render.js), as the map around it.
-import { SH_PARS, SH_UNIFORMS, shStep, VM_PROBE } from './gd-vm-probes.js';   // (3b C: your own gun lit by the map's view-model probes — tier 'fp' only, off until baked)
+import { SH_PARS, SH_UNIFORMS, shStep } from './gd-vm-probes.js';   // (3b C: your own gun lit by the map's view-model probes — tier 'fp' only, off until baked)
 import * as THREE from './three.module.js';
 import { FINISHES, PATTERNS, STICKERS, STICKER_IDS } from './skins.js';
 import { texEntry, acquire, release, want, unwant, onSkinReady, onSkinManifest, loadSkinManifest, skinManifest, fbOf } from './skin-textures.js';
-import { GRADE_U, GRADE_PARS, BAKED } from './cs2-render.js';
+import { GRADE_U, GRADE_PARS } from './cs2-render.js';
 
 let atlas = null;   // stickers: one row of 128-px cells, each a glyph on its badge (drawn once, on first use)
 function stickerAtlas() {
@@ -143,49 +143,15 @@ const PEARL = '#include <normal_fragment_maps>\n\tif (uSkPearl > 0.0 && skK > 0.
 export const SKIN_MAP_REFL = { value: 1 };
 const MAP_REFL = `\n\tif (uSkGr > 0.5 && uSkMapRefl > 0.0 && uSkMode > 2.5 && skK * skMet > 0.0) { vec3 skRv = inverseTransformDirection(normalize(mix(reflect(-geometryViewDir, normal), normal, material.roughness * material.roughness)), viewMatrix);
 \t\tvec3 skE = uFpShOn > 0.5 ? max(fpShIrr(skRv), vec3(0.0)) : irradiance * uSkLight;
-\t\treflectedLight.indirectSpecular = max(reflectedLight.indirectSpecular, skE * material.specularColor * (uSkMapRefl * (1.0 + uFpOpen) * skK * skMet * smoothstep(0.1, 0.3, material.roughness))); }`;
-// 1.9.3 pale skins (round 3): your own gun in the map's SUN. CS2 lights its view model with the map's sun as it lights the
-// map; here the first person had only app.js's fixed rig (a hemisphere 1.87, a key from one fixed direction that seldom
-// faced the camera) — on Mirage's A site the whole gun drew at about the albedo (Gold Arabesque's wood V .41, its own
-// paint .45) where CS2 shows it at V .77, ×3.4 in linear (the owner's screenshot against CS2's icon). Now, on a map drawn
-// with CS2's look (uGrade on), the map's own sun — its direction, colour × brightness (cs2-render.js BAKED uSunDir, uSun,
-// uSunK: what the map's own surfaces get) — lights the gun and the arms as one more direct light through three.js's
-// RE_Direct (diffuse and its highlight on metal), at the map's scale: the map multiplies the albedo by its light (no 1/π;
-// MeshBasic), three.js's Lambert divides by π, so the colour is π × the map's sun (FP_SUN_K 1). Where the sun reaches
-// you: fpLightTick's ray from the gun toward the sun through the map's own triangles (lab.js setFPSunAt, a few times a
-// second, eased: no pop in a doorway) — in a tunnel or under a roof none of it, the look as before. Uniforms only (one
-// shared colour): no program change on a map change, ~20 ALU per view-model pixel, nothing allocated per frame.
-// Under the open sky (fpLightTick's ray straight up, eased) the view model's diffuse is ×FP_DAY and a bake's satin metal
-// takes the map's light along its reflection ×FP_DAY_REFL: the probes are scaled to one median level for the whole
-// map (gd-vm-probes.js calibrate), so daylight lost its weight — a sunlit gun drew at its albedo where CS2 draws it at
-// ~1.7× (wood) and its gold and blue metal at ~3× the icon's. Chosen against the owner's two CS2 screenshots on Mirage's
-// A site (tests/browser/gd-skin-colour-sheet.mjs): FP_DAY 2 → 4 took Gold Arabesque's wood V .56 → .65 (CS2 .75), the
-// plain paints' Y against their icons .57 → .90; FP_DAY_REFL 2 → 4.5 its gold V .65 → .8 (CS2 .79), Gungnir's blue
-// .46 → .63 (CS2 .69). Indoors and in shade (sky closed) both are 1: the look as before.
-export const FP_SUN_K = { value: 1 }, FP_DAY = { value: 4 }, FP_DAY_REFL = { value: 4.5 };
-export const FP_SUN_U = { uFpSun: { value: new THREE.Color(0, 0, 0) }, uFpSunDir: BAKED.uSunDir, uFpOpen: { value: 0 }, uFpDay: { value: 1 } };
-export const FP_SUN_PARS = 'uniform vec3 uFpSun; uniform vec3 uFpSunDir; uniform float uFpOpen; uniform float uFpDay;\n';
-export const fpSunStep = (gate = '') => `\n\tif (uFpSun.r + uFpSun.g + uFpSun.b > 0.0${gate}) { IncidentLight fpSun; fpSun.direction = normalize((viewMatrix * vec4(uFpSunDir, 0.0)).xyz); fpSun.color = uFpSun; fpSun.visible = true; RE_Direct(fpSun, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }`;
-const LIGHT = shStep('uSkLight', ' && uSkGr > 0.5') + '#include <aomap_fragment>\n\tfloat skDay = uSkGr > 0.5 ? uFpDay : 1.0; reflectedLight.directDiffuse *= uSkLight * skDay; reflectedLight.directSpecular *= uSkLight; reflectedLight.indirectDiffuse *= uSkLight * skDay; reflectedLight.indirectSpecular *= uSkLight * (1.0 + 0.9 * skK * skMet * step(2.5, uSkMode) * step(0.5, uSkGr));' + fpSunStep(' && uSkGr > 0.5') + MAP_REFL;   // (first person, a CS2 bake's metal: the studio box's sweep at CS2-icon strength — chrome, Damascus, Fade read as mirror steel, not grey)
+\t\treflectedLight.indirectSpecular = max(reflectedLight.indirectSpecular, skE * material.specularColor * (uSkMapRefl * skK * skMet * smoothstep(0.1, 0.3, material.roughness))); }`;
+const LIGHT = shStep('uSkLight', ' && uSkGr > 0.5') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uSkLight; reflectedLight.directSpecular *= uSkLight; reflectedLight.indirectDiffuse *= uSkLight; reflectedLight.indirectSpecular *= uSkLight * (1.0 + 0.9 * skK * skMet * step(2.5, uSkMode) * step(0.5, uSkGr));' + MAP_REFL;   // (first person, a CS2 bake's metal: the studio box's sweep at CS2-icon strength — chrome, Damascus, Fade read as mirror steel, not grey)
 const GRADE = '\tif (uGrade > 0.5 && uSkGr > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>';
 // Your own first-person gun's light: the map's baked light where you stand (lab.js setFPLightAt), as CS2 agents get it
 // (cs2-agents.js) — a reflection that glows in a dark tunnel no more. One value for every first-person material.
 export const FP_LIGHT = { value: 1 }; const ONE = { value: 1 }, FP_GRADE = { value: 1 }, NO_GRADE = { value: 0 };
-let lightAtFn = null, sunAtFn = null, lightT = 0, sunReach = 0, skyOpen = 0; const lightV = new THREE.Vector3(), sunOut = new Float64Array(2);
+let lightAtFn = null, lightT = 0; const lightV = new THREE.Vector3();
 export const setFPLightAt = fn => { lightAtFn = fn; if (!fn) FP_LIGHT.value = 1; };
-// sunAt(x, y, z, dir, out): into out[0] how much of the map's sun (dir: toward it, world) reaches that point, into out[1]
-// how open the sky above it is (0 … 1 each; lab.js: rays through the map); null: neither (not a CS2-look map, another mode).
-export const setFPSunAt = fn => { sunAtFn = fn; if (!fn) { sunReach = skyOpen = 0; FP_SUN_U.uFpSun.value.setRGB(0, 0, 0); FP_SUN_U.uFpOpen.value = 0; FP_SUN_U.uFpDay.value = 1; } };
-export const fpSunReach = () => sunReach, fpSkyOpen = () => skyOpen;
-const ease = (v, to) => { v += ((Number.isFinite(to) ? Math.min(1, Math.max(0, to)) : 0) - v) * .5; return v < .002 ? 0 : v; };   // (eased toward a ray's answer: no pop in a doorway)
-export function fpLightTick(dt, obj) { if (!obj || !(lightAtFn || sunAtFn)) return; lightT -= dt; if (lightT > 0) return; lightT = .15; obj.getWorldPosition(lightV);
-  const on = !!sunAtFn && GRADE_U.uGrade.value > .5; sunOut[0] = sunOut[1] = 0; if (on) sunAtFn(lightV.x, lightV.y, lightV.z, BAKED.uSunDir.value, sunOut);
-  sunReach = ease(sunReach, sunOut[0]); skyOpen = ease(skyOpen, sunOut[1]);
-  const day = 1 + (FP_DAY.value - 1) * skyOpen;
-  if (lightAtFn) { const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (Number.isFinite(l)) FP_LIGHT.value += (Math.min(1.1, Math.max(.35, .3 + .75 * l)) - FP_LIGHT.value) * .5; }
-  FP_SUN_U.uFpDay.value = day; FP_SUN_U.uFpOpen.value = (FP_DAY_REFL.value - 1) * skyOpen;
-  const c = FP_SUN_U.uFpSun.value.copy(BAKED.uSun.value).multiplyScalar(Math.PI * FP_SUN_K.value * BAKED.uSunK.value * sunReach), n = VM_PROBE.neutral;
-  if (n > 0) { const L = .2126 * c.r + .7152 * c.g + .0722 * c.b; c.r += (L - c.r) * n; c.g += (L - c.g) * n; c.b += (L - c.b) * n; } }   // (the sun's colour toward grey as the probe's: gd-vm-probes.js VM_PROBE.neutral)
+export function fpLightTick(dt, obj) { if (!lightAtFn || !obj) return; lightT -= dt; if (lightT > 0) return; lightT = .15; obj.getWorldPosition(lightV); const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (!Number.isFinite(l)) return; FP_LIGHT.value += (Math.min(1.1, Math.max(.35, .3 + .75 * l)) - FP_LIGHT.value) * .5; }
 // Per material: its uniforms and what it is (kept here, not in userData: Material.clone copies userData through JSON —
 // Colors and Vectors became plain objects — and not the shader hook). userData.skinU still reads the uniforms (tests,
 // debugging), not enumerable so a clone never carries it.
@@ -209,9 +175,9 @@ function prepare(m, opt = null, from = null) {
       uSkLight: fp ? FP_LIGHT : ONE, uSkGr: fp ? FP_GRADE : NO_GRADE, uSkAll: { value: 0 }, uSkMapRefl: SKIN_MAP_REFL, uSkPaint: { value: D }, uSkMRW: { value: D }, uSkGrunge: { value: D }, uSkTex: { value: patternTexture() },
       uStk: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uStkRW: { value: Array.from({ length: 5 }, () => new THREE.Vector2()) }, uStkAtlas: { value: stickerAtlas() } };
     I = { m, U, model: null, uv: null, tier: fp ? 'fp' : 'tp', fit: false, tex: null, skin: null, tint: true, avg: null, compiled: false };
-    const before = m.onBeforeCompile, ii = I; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); ii.compiled = true; Object.assign(sh.uniforms, U, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS, FP_SUN_U);
+    const before = m.onBeforeCompile, ii = I; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); ii.compiled = true; Object.assign(sh.uniforms, U, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT_PARS).replace('#include <begin_vertex>', VERT_BODY);
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + FP_SUN_PARS + GLSL + '\nvoid main() {').replace('#include <map_fragment>', BODY).replace('#include <color_fragment>', VCOL).replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <metalnessmap_fragment>', METAL)
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + GLSL + '\nvoid main() {').replace('#include <map_fragment>', BODY).replace('#include <color_fragment>', VCOL).replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <metalnessmap_fragment>', METAL)
         .replace('#include <normal_fragment_maps>', PEARL).replace('#include <aomap_fragment>', LIGHT).replace('#include <tonemapping_fragment>', GRADE); };
     const key = m.customProgramCacheKey?.bind(m); m.customProgramCacheKey = () => (key ? key() : '') + '|skin2'; m.needsUpdate = true; INFO.set(m, I);
     Object.defineProperty(m.userData, 'skinU', { value: U, enumerable: false, configurable: true, writable: true }); }
