@@ -133,4 +133,25 @@ const H = 15, ledge = () => [B(-300, 300, -300, 300, -4, 0), B(-300, 12, -300, 3
   assert.deepEqual(Buffer.from(CLIENT.smokeVoxels(game(door()), smoke('doorwall', 8, H, 0)).r8), Buffer.from(vd.r8), 'host and client: the same bytes');
   ok.push(`the cloud reaches the wall (worst seam ${(worst * 16.5 / 2.54).toFixed(1)} HU over ${n} cells, 1.9.2 ~19 HU); nothing behind a thin wall (near face ${near.toFixed(2)}: its seam stays); dense on both faces of a wall it surrounds (${both.toFixed(2)})`); }
 
+// ── b15 smoke-gap verify: (1) a thin wall the cloud wraps round its end, thin on the far side — the wall's cells take the far
+// side's bytes, never the near side's core (which bled through the wall: dense, sight-blocking smoke behind it); the near
+// face stays dense. (2) A thin catwalk over a drop deeper than the grid: its edge cells keep 255 (the bytes hung under
+// it). (3) Each wall cell's light is the light of the cell whose bytes it took (the brightest neighbour's lit the wall's
+// edge of the cloud near white). ──
+{ const ZF = 11.4, now = T0 + 8000, wrap = () => [...ledge(), B(-300, 20, ZF, ZF + 1, 0, 80)], s = smoke('wrapwall', 8, H, 0), g = game(wrap(), [s], now), v = smokeVoxels(g, s), sz = v.nx * v.ny;
+  const kW = Math.floor((ZF + .5 - v.z0) / VOX); let n = 0, bad = 0;
+  for (let j = 0; v.y0 + (j + .5) * VOX < H; j++) for (let i = 0; i < v.nx; i++) { const c = (kW * v.ny + j) * v.nx + i; if (!v.solid[c] || v.r8[c] === 255) continue; let far = 256;   // (under the ledge's top: the waterfall's side of the wall)
+    let near = 256; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = c + sz + a * v.nx + b, q = c - sz + a * v.nx + b; if (!v.solid[m] && v.d[m] !== Infinity) far = Math.min(far, v.r8[m]); if (!v.solid[q] && v.d[q] !== Infinity) near = Math.min(near, v.r8[q]); }
+    if (far < 256 && far > near) { n++; if (v.r8[c] <= near) bad++; } }
+  assert(n > 4 && bad === 0, `a thin wall the cloud wraps round: its cells never carry the near side's core where the far side is thinner (${bad} of ${n} cells)`);
+  let nearMin = 1; for (let x = 13; x <= 19.5; x += .5) nearMin = Math.min(nearMin, smokeDensity(g, x, 3, ZF - .05, now));
+  assert(nearMin > .5, `and the near face stays dense (${nearMin.toFixed(2)})`);
+  const vc = CLIENT.smokeVoxels(game(wrap()), smoke('wrapwall', 8, H, 0)); assert.deepEqual(Buffer.from(vc.r8), Buffer.from(v.r8), 'host and client: the same bytes'); assert.deepEqual([...vc.wsrc], [...v.wsrc], 'host and client: the same sources');
+  const deep = -(VOX_DROP + 6) * VOX, cw = () => [B(-300, 300, -300, 300, deep - 4, deep), B(-300, 12, -300, 300, H - 1.2, H)], sc = smoke('slab', 8, H, 0), gc = game(cw(), [sc], now); smokeVoxels(gc, sc); let under = 0;
+  for (let x = 9; x < 12; x += .25) for (let y = H - 4; y < H - 1.2; y += .25) under = Math.max(under, smokeDensity(gc, x, y, 0, now));
+  assert(under === 0, `nothing hangs under a thin catwalk's edge over a deep drop (density ${under.toFixed(2)})`);
+  const { wallLight } = await import('../dist/arena-nades.js'), L = new Uint8Array(v.r8.length); for (let c = 0; c < L.length; c++) L[c] = c % 251; wallLight(v, L);
+  assert(v.wall.every((c, w) => v.wsrc[w] < 0 || (L[c] === L[v.wsrc[w]] && v.r8[c] === v.r8[v.wsrc[w]])), 'each wall cell: the bytes and the light of one source cell');
+  ok.push(`a thin wall the cloud wraps round: far side's bytes in ${n} cells, near face ${nearMin.toFixed(2)}; nothing under a catwalk's edge; wall light = its source's`); }
+
 console.log('PASS: smoke spill (b13 waterfall) · ' + ok.join(' · '));

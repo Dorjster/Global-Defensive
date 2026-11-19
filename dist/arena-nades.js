@@ -639,13 +639,15 @@ function flood(nx, ny, nz, solid, d, start, dMax, budget = Infinity, up = VOX_UP
 }
 function fillSmoke(boxes, s, mv = null) {
   const R = NADES.smoke.radius, D = R * VOX_DMAX, nx = Math.ceil(2 * D / VOX), nz = nx, ny = Math.ceil((R * SMOKE.top + VOX) / VOX) + VOX_DROP, x0 = s.x - nx * VOX / 2, z0 = s.z - nz * VOX / 2, y0 = (s.y || 0) - VOX * (1 + VOX_DROP);   // (b13: VOX_DROP cells under it, for the spill)
-  const N = nx * ny * nz, solid = new Uint8Array(N), d = new Float32Array(N).fill(Infinity), at = (i, j, k) => (k * ny + j) * nx + i, near = [], off = typeof mv === 'string' ? new Set(mv ? mv.split('|') : []) : null;
+  const N = nx * ny * nz, solid = new Uint8Array(N), mid = new Uint8Array(N), d = new Float32Array(N).fill(Infinity), at = (i, j, k) => (k * ny + j) * nx + i, near = [], off = typeof mv === 'string' ? new Set(mv ? mv.split('|') : []) : null;
   // Solid cells: a box reaching more than half a unit into the cell (a thin wall always fills one; a doorway always
   // leaves one) — each box near drawn into the grid once. Doors and panes as the stamp has them (smokeVoxels).
   for (const b of boxesNear(boxes.bullets || boxes, x0, z0, x0 + nx * VOX, z0 + nz * VOX, near)) { if (off && b.mover != null ? off.has(b.mover + ':' + b.role) : b.off) continue;   // (CS2 maps: the bullets' boxes — smoke pours through player clips and fences)
     const i0 = Math.max(0, Math.floor((b.minX - x0 + .5) / VOX)), i1 = Math.min(nx - 1, Math.ceil((b.maxX - x0 - .5) / VOX) - 1), k0 = Math.max(0, Math.floor((b.minZ - z0 + .5) / VOX)), k1 = Math.min(nz - 1, Math.ceil((b.maxZ - z0 - .5) / VOX) - 1);
     const j0 = Math.max(0, Math.floor((b.y0 - y0 + .5) / VOX)), j1 = Math.min(ny - 1, Math.ceil((b.y1 - y0 - .5) / VOX) - 1); if (i0 > i1 || k0 > k1 || j0 > j1) continue;
-    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) { const row = (k * ny + j) * nx; for (let i = i0; i <= i1; i++) solid[row + i] = 1; } }
+    for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) { const row = (k * ny + j) * nx, yc = y0 + (j + .5) * VOX, zc = z0 + (k + .5) * VOX, yin = yc > b.y0 && yc < b.y1, zin = zc > b.minZ && zc < b.maxZ;
+      for (let i = i0; i <= i1; i++) { solid[row + i] = 1; if (!yin) continue; const xc = x0 + (i + .5) * VOX, xin = xc > b.minX && xc < b.maxX;   // (b15: where in the cell the box is — its middle, and a point 1.25 units off it each way across)
+        mid[row + i] |= (xin && zin ? 1 : 0) | (zin && xc - 1.25 > b.minX && xc - 1.25 < b.maxX ? 2 : 0) | (zin && xc + 1.25 > b.minX && xc + 1.25 < b.maxX ? 4 : 0) | (xin && zc - 1.25 > b.minZ && zc - 1.25 < b.maxZ ? 8 : 0) | (xin && zc + 1.25 > b.minZ && zc + 1.25 < b.maxZ ? 16 : 0); } } }
   // The canister's cell (or the nearest open one: a smoke in a corner).
   let start = -1; { const ci = Math.floor(nx / 2), ck = Math.floor(nz / 2), cj = Math.max(0, Math.min(ny - 1, Math.floor(((s.y || 0) + 1 - y0) / VOX)));
     for (let r = 0; r < 4 && start < 0; r++) for (let dj = 0; dj <= r && start < 0; dj++) for (let dk = -r; dk <= r && start < 0; dk++) for (let di = -r; di <= r && start < 0; di++) { const j = cj + dj; if (j < ny && !solid[at(ci + di, j, ck + dk)]) start = at(ci + di, j, ck + dk); } }
@@ -662,7 +664,7 @@ function fillSmoke(boxes, s, mv = null) {
   // (255: empty); box = the filled cells' bounds, half a cell wider (the filtering's reach), in world units.
   const dF = Math.max(dFill, VOX), scaleD = dF * 1.25, r8 = new Uint8Array(N).fill(255); let li = nx, lj = ny, lk = nz, hi = -1, hj = -1, hk = -1;
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { const dc = d[c]; if (dc === Infinity) continue; r8[c] = Math.min(254, Math.round(dc / scaleD * 255)); if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
-  const wall = start >= 0 ? wallCells(nx, ny, nz, solid, d) : new Int32Array(0), v = { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box: null, wall }; wallFill(v, r8);
+  const wall = start >= 0 ? wallCells(nx, ny, nz, solid, d) : new Int32Array(0), v = { x0, y0, z0, nx, ny, nz, d, solid, dFill: dF, scaleD, r8, box: null, wall, wsrc: null }; wallSpread(v, mid);
   for (let w = 0; w < wall.length; w++) { const c = wall[w], k = (c / (nx * ny)) | 0, j = ((c - k * nx * ny) / nx) | 0, i = c - k * nx * ny - j * nx; if (i < li) li = i; if (j < lj) lj = j; if (k < lk) lk = k; if (i > hi) hi = i; if (j > hj) hj = j; if (k > hk) hk = k; }
   v.box = hi < 0 ? null : [x0 + (li - .5) * VOX, y0 + (lj - .5) * VOX, z0 + (lk - .5) * VOX, x0 + (hi + 1.5) * VOX, y0 + (hj + 1.5) * VOX, z0 + (hk + 1.5) * VOX];
   return v;
@@ -679,16 +681,20 @@ function fillSmoke(boxes, s, mv = null) {
 // face through open cells (the cloud's own rim), never across the wall: a thin wall with clear air on its far side, a
 // wall's end with air round its corner, keep 255 (the bytes there would bleed half a cell into that air) — save the void
 // under the map (open cells with nothing solid under them in the grid: under a thin floor, never seen) and a seam inside
-// the map's solids (an open cell with solid right above and below: a slot no player fits in). The same cells
+// the map's solids (an open cell with solid right above and below: a slot no player fits in). And the underside of a
+// catwalk's edge (its column's lowest solid, open air under it, beside a column with nothing solid in the grid: a drop
+// deeper than it) keeps 255: its bytes would hang under the catwalk, where the smoke never pours. The same cells
 // on the host and every client (from the same solid and filled cells). OURS: the rule; CS2's is not public.
 function wallCells(nx, ny, nz, solid, d) {
   const out = [], sz = nx * ny, st = new Uint8Array(27), q = new Uint8Array(27), OFF = new Int32Array(27), low = new Int16Array(nx * nz).fill(ny);
   for (let b = 0; b < 27; b++) OFF[b] = (b % 3 - 1) + ((((b / 3) | 0) % 3) - 1) * nx + (((b / 9) | 0) - 1) * sz;
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (solid[(k * ny + j) * nx + i]) { low[k * nx + i] = j; break; }   // (each column's lowest solid cell: open cells under it are the void beneath the map)
+  const bare = (i, k) => i >= 0 && k >= 0 && i < nx && k < nz && low[k * nx + i] === ny;   // (b15: a column with nothing solid in the grid — the air over a drop deeper than the grid)
   for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1, c = (k * ny + j) * nx + 1; i < nx - 1; i++, c++) { if (!solid[c]) continue;
     if (d[c - 1] === Infinity && d[c + 1] === Infinity && d[c - sz] === Infinity && d[c + sz] === Infinity && d[c - 1 - sz] === Infinity && d[c + 1 - sz] === Infinity && d[c - 1 + sz] === Infinity && d[c + 1 + sz] === Infinity) continue;   // (none of the cloud beside it in its layer: not a wall it touches)
     let n = 0, open = 0, side = 0; for (let b = 0; b < 27; b++) { const m = c + OFF[b]; const ju = j + ((b / 3) | 0) % 3 - 1; st[b] = solid[m] ? 0 : d[m] !== Infinity ? 2 : ju < low[(k + ((b / 9) | 0) - 1) * nx + i + b % 3 - 1] || (ju > 0 && ju < ny - 1 && solid[m - nx] && solid[m + nx]) ? 0 : 1; if (st[b] === 2) { q[n++] = b; if (((b / 3) | 0) % 3 === 1) side = 1; } else if (st[b] === 1) open++; }
     if (!side) continue;
+    if (low[k * nx + i] === j && d[c - nx] === Infinity && (bare(i - 1, k) || bare(i + 1, k) || bare(i, k - 1) || bare(i, k + 1))) continue;   // (the underside of a catwalk's edge over a drop deeper than the grid: its bytes would hang under it)
     for (let h = 0; h < n && open; h++) { const b = q[h], bi = b % 3, bj = ((b / 3) | 0) % 3, bk = (b / 9) | 0;
       if (bi > 0 && st[b - 1] === 1) { st[b - 1] = 3; q[n++] = b - 1; open--; } if (bi < 2 && st[b + 1] === 1) { st[b + 1] = 3; q[n++] = b + 1; open--; }
       if (bj > 0 && st[b - 3] === 1) { st[b - 3] = 3; q[n++] = b - 3; open--; } if (bj < 2 && st[b + 3] === 1) { st[b + 3] = 3; q[n++] = b + 3; open--; }
@@ -696,12 +702,47 @@ function wallCells(nx, ny, nz, solid, d) {
     if (!open) out.push(c); }
   return Int32Array.from(out);
 }
-// A grid's bytes into its wall cells (wallCells): each the least (`max`: the most) of its open, filled neighbours' — the
-// spread (r8), a hole's reach (holeBytes), the view's light (arena-smoke-pass.js). In place; returns the bytes.
-export function wallFill(v, a, max = false) { const W = v.wall; if (!W?.length) return a; const { nx, ny, solid, d } = v, sz = nx * ny;
-  for (let w = 0; w < W.length; w++) { const c = W[w]; let best = max ? -1 : 256;
-    for (let dk = -sz; dk <= sz; dk += sz) for (let dj = -nx; dj <= nx; dj += nx) for (let di = -1; di <= 1; di++) { const m = c + dk + dj + di; if (solid[m] || d[m] === Infinity) continue; const q = a[m]; if (max ? q > best : q < best) best = q; }
-    if (best >= 0 && best <= 255) a[c] = best; }
+// The spread's bytes (r8) into its wall cells (wallCells): each the least of its open, filled neighbours' — the cloud as
+// dense as beside it. But where the cloud is on two sides of a thin wall, the cell's bytes bleed to both of its faces, and
+// one side's dense core must not show (nor block sight) on the other, where the cloud is thin (b15 verify: a 1-unit wall
+// the cloud wrapped round carried the near core's density through its far face): its filled neighbours in parts of its
+// 3 × 3 × 3 that no open path inside it joins take the thinner side's (the largest of each part's least) — unless its
+// middle is in one side's air and the wall goes on solid into the cell across (a thick wall: its far side a cell further
+// off), then that side's (the cell is its air). One part, but the cloud right across it both ways in its layer (a thin
+// wall's end the cloud wraps round): the thinner side's too. wsrc: each wall cell's source (the neighbour it copies; its
+// light too, wallLight). Integer work in a fixed order from the same solid and filled cells: the host's = a client's.
+const WG = new Int8Array(27), WQ = new Uint8Array(27), WOFF = new Int32Array(27);
+const WM = new Int32Array(28), WSIDE = [12, 2, 14, 4, 4, 8, 22, 16];   // (each part's least filled cell; the face neighbours across — -x, +x, -z, +z — and their mid bits)
+function wallSpread(v, mid) { const W = v.wall, src = v.wsrc = new Int32Array(W.length); if (!W.length) return; const { nx, ny, solid, d, r8 } = v, sz = nx * ny, F = c => !solid[c] && d[c] !== Infinity;
+  for (let b = 0; b < 27; b++) WOFF[b] = (b % 3 - 1) + ((((b / 3) | 0) % 3) - 1) * nx + (((b / 9) | 0) - 1) * sz;
+  for (let w = 0; w < W.length; w++) { const c = W[w]; let at = -1, groups = 0, filledParts = 0, near = -1; WM[0] = -1;
+    // the open parts of its 3 × 3 × 3 (face to face, round it): each part's least filled cell (WM); the thinnest of those
+    for (let b = 0; b < 27; b++) WG[b] = b === 13 || solid[c + WOFF[b]] ? -1 : 0;
+    for (let b0 = 0; b0 < 27; b0++) { if (WG[b0] !== 0) continue; let n = 1, best = -1; const gid = ++groups; WQ[0] = b0; WG[b0] = gid;
+      for (let h = 0; h < n; h++) { const b = WQ[h], m = c + WOFF[b], bi = b % 3, bj = ((b / 3) | 0) % 3, bk = (b / 9) | 0; if (d[m] !== Infinity && (best < 0 || r8[m] < r8[best])) best = m;
+        if (bi > 0 && WG[b - 1] === 0) { WG[b - 1] = gid; WQ[n++] = b - 1; } if (bi < 2 && WG[b + 1] === 0) { WG[b + 1] = gid; WQ[n++] = b + 1; }
+        if (bj > 0 && WG[b - 3] === 0) { WG[b - 3] = gid; WQ[n++] = b - 3; } if (bj < 2 && WG[b + 3] === 0) { WG[b + 3] = gid; WQ[n++] = b + 3; }
+        if (bk > 0 && WG[b - 9] === 0) { WG[b - 9] = gid; WQ[n++] = b - 9; } if (bk < 2 && WG[b + 9] === 0) { WG[b + 9] = gid; WQ[n++] = b + 9; } }
+      WM[gid] = best; if (best < 0) continue; filledParts++; if (at < 0 || r8[best] > r8[at]) at = best; }
+    // its middle in a side's air (the box in its far part) and the wall going on into the cell across (a thick wall: the
+    // other side's cloud a cell further off, nothing for its bytes to bleed into) — that side's own least
+    if (filledParts >= 2 && !(mid[c] & 1)) for (let e = 0; e < 8; e += 2) { const b = WSIDE[e], o = c + WOFF[WSIDE[e ^ 2]], m = WM[WG[b] > 0 ? WG[b] : 0]; if (WG[b] > 0 && !(mid[c] & WSIDE[e + 1]) && m >= 0 && d[c + WOFF[b]] !== Infinity && solid[o] && (near < 0 || r8[m] < r8[near])) near = m; }
+    if (filledParts < 2) { at = -1;   // (one part: but the cloud right across it both ways in its layer — a thin wall's end it wraps round: the thinner side's)
+      for (let e = 0; e < 4 && at < 0; e += 2) { const s0 = e ? sz : 1, s1 = e ? 1 : nx, s2 = e ? nx : sz; if (!F(c - s0) || !F(c + s0)) continue; let a = -1, z = -1;
+        for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) { const m = c - s0 + p * s1 + q * s2, n = c + s0 + p * s1 + q * s2; if (F(m) && (a < 0 || r8[m] < r8[a])) a = m; if (F(n) && (z < 0 || r8[n] < r8[z])) z = n; }
+        at = r8[z] > r8[a] ? z : a; } }
+    else if (near >= 0) at = near;
+    if (at < 0) { let best = 256; for (let b = 0; b < 27; b++) { const m = c + WOFF[b]; if (b !== 13 && F(m) && r8[m] < best) { best = r8[m]; at = m; } } }
+    src[w] = at; if (at >= 0) r8[c] = r8[at]; } }
+// The view's light (arena-smoke-pass.js) into the wall cells: each its source's (wallSpread) — the light of the cloud
+// whose density it copies (the brightest neighbour's lit the wall's edge of the cloud near white, b15 verify).
+export function wallLight(v, g) { const W = v.wall, S = v.wsrc; if (!W?.length || !S) return g; for (let w = 0; w < W.length; w++) if (S[w] >= 0) g[W[w]] = g[S[w]]; return g; }
+// A hole's reach (holeBytes) into the wall cells: each the least of its open, filled neighbours' (a hole clears the
+// smoke up to the wall). In place; returns the bytes.
+export function wallFill(v, a) { const W = v.wall; if (!W?.length) return a; const { nx, ny, solid, d } = v, sz = nx * ny;
+  for (let w = 0; w < W.length; w++) { const c = W[w]; let best = 256;
+    for (let dk = -sz; dk <= sz; dk += sz) for (let dj = -nx; dj <= nx; dj += nx) for (let di = -1; di <= 1; di++) { const m = c + dk + dj + di; if (solid[m] || d[m] === Infinity) continue; if (a[m] < best) best = a[m]; }
+    if (best <= 255) a[c] = best; }
   return a; }
 // An HE blast's reach through a smoke's grid: the path length from the blast to each cell through the open cells (the
 // air: never through a wall, round a corner only the long way), Infinity past its reach (SMOKE.holeR × HOLE_OUT). From the blast's cell (or the

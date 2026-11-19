@@ -1719,7 +1719,9 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - It passes player clips and fences, not walls. Doors and panes count as they were at the pop. (arena-nades.js · fillSmoke)
 - It fills right up to a wall it touches: the wall's cells take the cloud's density beside them (drawn to the wall's face, the same for sight).
   Not a thin wall with clear air behind it (its cell would bleed half a cell through), nor the floor (the 144 HU size is measured with it).
-  1.9.2 left a see-through seam of ~15–20 HU at walls. [GD] (arena-nades.js · wallCells, wallFill)
+  A wall with the cloud on both sides takes the thinner side's density, so the dense side never shows (or blocks sight) behind it.
+  Not a catwalk's edge over a drop deeper than the grid (the smoke would hang under it). Wall cells take the light of the cell they copy.
+  1.9.2 left a see-through seam of ~15–20 HU at walls. [GD] (arena-nades.js · wallCells, wallSpread, wallLight)
 - Sight is blocked when under 2% of light gets through: ≈ 23 HU of full-density smoke. Overlapping clouds add. [GD constant, by eye] (arena-nades.js · SMOKE.k, smokeBlocks)
 - The edge is lumpy (seeded noise, the same on every computer); the dense core is always solid. (arena-nades.js · smokeNoise)
 - A player is hidden only if head, chest and knee lines are all blocked. (arena-nades.js · smokeHides)

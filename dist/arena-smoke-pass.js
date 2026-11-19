@@ -13,7 +13,7 @@
 // Presets lower the resolution and the number of steps, never the density: every preset hides the same.
 // Nothing here runs unless a smoke is up (scene.userData.gdSmoke.active()).
 import * as THREE from './three.module.js';
-import { NADES, SMOKE, VOX, VOX_DMAX, VOX_DROP, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, smokeNoise, wallFill } from './arena-nades.js';
+import { NADES, SMOKE, VOX, VOX_DMAX, VOX_DROP, HOLE_IN, HOLE_OUT, HOLE_MAX, TUNNEL, BILLOW, smokeNoise, wallLight } from './arena-nades.js';
 
 export const SLOTS = 12;   // (clouds drawn at once: more than a 5v5 throws in 18 s)
 // One slot of the atlas: a fill grid (arena-nades fillSmoke: nx × ny × nz) with a border of empty cells all round.
@@ -37,7 +37,7 @@ function smokeLight(v) { const { nx, ny, nz, d, dFill } = v, N = nx * ny * nz, d
   for (let k = 0, c = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, c++) { if (!den[c]) continue; let ts = 0, tu = 0;
     let hs = 1, hu = 1; for (let s = 1; s <= 10; s++) { const a = Math.round(i + sx * s), b = Math.round(j + sy * s), e = Math.round(k + sz * s); if (hs === 1 && hit(a, b, e)) hs = SHADE_SUN; if (hu === 1 && hit(i, j + s, k)) hu = SHADE_SKY; ts += at(a, b, e); tu += at(i, j + s, k); }
     g[c] = Math.round(255 * Math.min(1, .62 * hs * Math.exp(-ts * .55) + .38 * hu * Math.exp(-tu * .35))); }
-  return wallFill(v, g, true); }   // (b15: the wall cells the cloud's bytes reach take its light — no dark seam at the wall)
+  return wallLight(v, g); }   // (b15: each wall cell the light of the cell whose bytes it took — no dark seam at the wall, no bright one)
 
 const VS = `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 // The march (both passes): arena-nades.js voxDensity, line for line, summed over the clouds whose box the ray is in.
