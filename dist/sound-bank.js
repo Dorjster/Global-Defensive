@@ -57,6 +57,12 @@ export function loadSounds() {
 // Global Defensive's route (gd-sounds.js) while a match is on: { shot, fx, reload, step } each returning undefined to
 // leave the call to this bank.
 let route = null; export const setSoundRoute = r => { route = r || null; };
+// (1.9.3 INSPECT) The last one-shot voice started here or in gd-sounds' gdPlay (its source and gain node): fp-sounds'
+// clip channel keeps the ones whose CS2 event has a length, to fade them when the clip is cut (fadeVoice). Two module
+// slots, no object per sound.
+let lastSrc = null, lastGain = null; export const noteVoice = (s, g) => { lastSrc = s || null; lastGain = g || null; };
+export const lastVoiceSrc = () => lastSrc, lastVoiceGain = () => lastGain;
+export function fadeVoice(s, g, sec = .05) { try { const n = s.context.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + sec); s.stop(n + sec + .01); return true; } catch { return false; } }
 // Play a sound; `at` = where it happens ({x, y, z}, 3D) or null for your own. Returns false if not loaded.
 // `delay`: seconds from now; `wet`: how much goes to the shared reverb; `loop`: seconds to loop for (returns a stop());
 // `bus: 'ui'`: the Interface volume (hit markers, menus), never placed in the world.
@@ -67,7 +73,7 @@ export function play(name, { at = null, volume = 1, rate = 1, kind = 'effect', d
     if (wet) { const w = c.createGain(); w.gain.value = wet; g.connect(w).connect(reverb(c)); }
     if (loop) { src.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + .4); g.gain.setValueAtTime(volume, t + Math.max(.5, loop - 1)); g.gain.linearRampToValueAtTime(0, t + loop); src.start(t, Math.random() * buf.duration * .5); src.stop(t + loop + .05);
       return { stop() { try { const n = c.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + .35); src.stop(n + .4); } catch {} } }; }
-    src.start(t); return true; } catch { return false; }
+    src.start(t); noteVoice(src, g); return true; } catch { return false; }
 }
 // A random take of an effect (FX): fx('he', { at }) …
 export const fx = (name, opts) => { if (route) { const r = route.fx(name, opts); if (r !== undefined) return r; } return play(`fx-${name}-${Math.random() * (FX[name] || 1) | 0}`, opts); };

@@ -11,6 +11,12 @@
 # (fp_sounds_add.py ak butterfly c4 …) — and every variant's clip: draw2, inspect2 / inspect3, inspectdraw(2), as
 # clip_list names them. A set's clips are MERGED into its entry (a clip fp_sounds.py had that this run has no events for
 # keeps its old ones while the set still has it; a name the set no longer has — the old 'drawrare' — is dropped).
+# (1.9.3 INSPECT) Each event's own length and stop rule too, where it has a length: CNmSoundEvent m_flDuration (a fraction
+# of the clip, as its start), m_bContinuePlayingSoundAtDurationEnd and m_flDurationInterruptionThreshold, appended as
+# e[5..7] = seconds, 1 / 0, threshold (one-shots — m_flDuration 0 — stay five long; older readers read e[0..4] only).
+# fp-sounds.js createClipChannel fades a voice whose event says stop when the clip is cut or the event ends.
+# --only <prefix>: only the clips whose name starts with it are written (--only inspect: the inspect clips; every
+# other clip of the set keeps the entry it has).
 # The back-up rule: the manifest is copied to <assets>/manifest.bak-sounds-<stamp>.json (and the work folder) first; a sound file already
 # there is never written over (the same CS2 file decodes to the same name). Valve's: stays on this computer.
 import json, os, re, shutil, subprocess, sys, hashlib, time
@@ -18,7 +24,7 @@ H = os.path.expanduser('~/CS2-extract'); X = H + '/tools/s2v/Source2Viewer-CLI';
 C = H + '/export/clips/animation/anims/viewmodel'; DUMP = H + '/export/fpsnd'; SND = H + '/export/sounds'
 argv = sys.argv[1:]; opt = lambda k, d: (argv.pop(argv.index(k) + 1), argv.remove(k))[0] if k in argv else d
 ASSETS = os.path.abspath(opt('--assets', os.path.join(HERE, '..', '..', 'user-assets'))); WORK = os.path.abspath(opt('--work', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'cs2-fp-missing')))
-ids = [a for a in argv if not a.startswith('--')] or ['bayonet', 'skeleton', 'talon', 'flip', 'nomad']
+ONLY = opt('--only', ''); ids = [a for a in argv if not a.startswith('--')] or ['bayonet', 'skeleton', 'talon', 'flip', 'nomad']
 # the sets' clips: export_missing.py's own tables (ITEMS, WANT, pick) — run up to where it starts exporting
 src = open(os.path.join(HERE, 'export_missing.py')).read(); ns = {'__file__': os.path.join(HERE, 'export_missing.py')}; sys.argv = [sys.argv[0]]; exec(src[:src.index('def run(')], ns); ITEMS, WANT, pick, clip_list = ns['ITEMS'], ns['WANT'], ns['pick'], ns['clip_list']
 os.makedirs(DUMP, exist_ok=True); os.makedirs(SND, exist_ok=True)
@@ -50,18 +56,22 @@ def clip_events(glb):
     for blk in t.split('_class = ')[1:]:
         if not blk.startswith('"CNmSoundEvent"'): continue
         st = re.search(r'm_flStartTime = \s*\{\s*m_flValue = ([\d.e\-]+)', blk); nm = re.search(r'm_name = "([^"]+)"', blk)
-        if st and nm: ev.append((float(st.group(1)), nm.group(1)))
+        du = re.search(r'm_flDuration = \s*\{\s*m_flValue = ([\d.e\-]+)', blk); co = re.search(r'm_bContinuePlayingSoundAtDurationEnd = (\w+)', blk); th = re.search(r'm_flDurationInterruptionThreshold = (-?[\d.e\-]+)', blk)
+        if st and nm: ev.append((float(st.group(1)), nm.group(1), float(du.group(1)) if du else 0.0, bool(co) and co.group(1) == 'true', float(th.group(1)) if th else -1.0))   # (1.9.3: its length, stop rule, threshold)
     return dur, ev
+def stop_rule(frac_d, cont, thr, dur):   # (1.9.3 INSPECT) e[5..7] for an event with a length, else nothing
+    return [round(frac_d * dur, 4), 1 if cont else 0, round(thr, 3)] if frac_d > 0 else []
 FP = {}; need = {}; unknown = set()
 for gid in ids:
     for name, glb in clip_list(gid):   # (v53 KNIVES final: the same clips the set carries — export_missing.py clip_list)
+        if ONLY and not name.startswith(ONLY): continue   # (1.9.3: --only)
         dur, ev = clip_events(glb); out = []
-        for frac, en in ev:
+        for frac, en, fd, cont, thr in ev:
             r = resolve(en)
             if not r: unknown.add(en); continue
             files, vol, pitch, pr = r; names = []
             for f in files: base = 'fp-' + os.path.basename(f)[:-5]; need[base] = f[:-5]; names.append(base)
-            out.append([round(frac * dur, 4), names, round(vol, 3), round(pitch, 3), round(pr, 3)])
+            out.append([round(frac * dur, 4), names, round(vol, 3), round(pitch, 3), round(pr, 3)] + stop_rule(fd, cont, thr, dur))
         if dur and out: FP.setdefault(gid, {})[name] = {'dur': round(dur, 4), 'ev': out}
 print(len(FP), 'sets ·', sum(len(c['ev']) for s in FP.values() for c in s.values()), 'sound events ·', len(need), 'sounds · unresolved', len(unknown), sorted(unknown)[:8])
 if '--plan' in argv: print(json.dumps({g: {c: len(v['ev']) for c, v in cl.items()} for g, cl in FP.items()})); sys.exit(0)   # (v53 INSPECT: which clips get sounds — nothing written)
@@ -74,7 +84,7 @@ for base, path in sorted(need.items()):
         subprocess.run(['ffmpeg', '-v', 'error', '-n', '-i', tmp, '-c:a', 'libopus', '-b:a', '96k', dst], check=True); made += 1
     snd[base] = {'file': 'sounds/' + base + '.ogg', 'from': 'CS2: ' + path}
 for s in FP.values():
-    for c in s.values(): c['ev'] = [e for e in ([t, [n for n in names if n in snd], v, p, r] for t, names, v, p, r in c['ev']) if e[1]]
+    for c in s.values(): c['ev'] = [e for e in ([x[0], [n for n in x[1] if n in snd], *x[2:]] for x in c['ev']) if e[1]]   # (1.9.3: e[5..7] kept)
 mp = os.path.join(ASSETS, 'manifest.json'); os.makedirs(WORK, exist_ok=True); st = time.strftime('%Y%m%d-%H%M%S'); bak = os.path.join(ASSETS, f'manifest.bak-sounds-{st}.json')   # (the back-up rule: next to the manifest, left out of the pack; and in the work folder)
 if os.path.exists(bak): sys.exit(f'{bak} exists')
 shutil.copyfile(mp, bak); shutil.copyfile(mp, os.path.join(WORK, f'manifest.before-sounds-{st}.json'))

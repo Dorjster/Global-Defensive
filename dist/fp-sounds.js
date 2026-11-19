@@ -8,7 +8,7 @@
 // asks for its whole set to be decoded (sets decode on demand, not all 38 at start); until then the caller's own sound.
 // In Global Defensive each sound goes through its event bank (gd-sounds.js): placed, limited and curved like the rest.
 import { userAssets } from './user-assets.js';
-import { play, ready as bankReady, want } from './sound-bank.js';
+import { play, ready as bankReady, want, noteVoice, lastVoiceSrc, lastVoiceGain, fadeVoice } from './sound-bank.js';
 import { gdOn, gdClip } from './gd-sounds.js';
 
 let table = null;
@@ -37,17 +37,31 @@ function fire(e, at, set = null, src = null, clip = null) { const names = e[1], 
 // (the Nova's / Sawed-Off's InsertShell and AddAmmo each shell), its intro's before and its outro's (the pump) after the
 // last — not one cycle stretched over them all. The schedule is made once per reload (no per-frame allocation).
 export function shellSchedule(c, { intro, loop, n }, out = []) { out.length = 0; for (const e of c.ev) { const s = e[0]; if (s < intro) out.push([s, e]); else if (s < intro + loop) for (let j = 0; j < n; j++) out.push([s + j * loop, e]); else out.push([s + (n - 1) * loop, e]); } out.sort((a, b) => a[0] - b[0]); return out; }
-export function createClipChannel(sound = fire) {
-  let c = null, t0 = 0, k = 1, i = 0, cs = null, cn = null, sch = null; const SCH = [];
+// (1.9.3 INSPECT) CS2's stop rule for an event with a length (fp_sounds_add.py e[5..7]: seconds, continue, threshold —
+// CNmSoundEvent m_flDuration, m_bContinuePlayingSoundAtDurationEnd, m_flDurationInterruptionThreshold) [CS2 fields]:
+// its voice is kept (a fixed ring of VOICES, no allocation) and faded out over VOICE_FADE s [WEB: the owner's spec,
+// ~0.05 s] when its event ends and it may not continue, or when the clip is cut (stop(), a new start — F again, a
+// reload, a switch) before threshold × its length [GD reading of the threshold]. One-shots (no length) and events past
+// their threshold play out. A table from before (five-long events) fades nothing, as before.
+export const VOICES = 8, VOICE_FADE = .05;
+export function createClipChannel(sound = fire, fade = fadeVoice) {
+  let c = null, t0 = 0, k = 1, i = 0, cs = null, cn = null, sch = null, live = 0, sNow = 0; const SCH = [];
+  const VS = []; for (let j = 0; j < VOICES; j++) VS.push({ s: null, g: null, end: 0, thr: 0, cut: false }); let vi = 0;
+  const emit = e => { noteVoice(null, null); sound(e, null, cs, 'me', cn); const src = e.length > 5 && e[5] > 0 ? lastVoiceSrc() : null; if (!src) return;
+    const v = VS[vi]; vi = (vi + 1) % VOICES; if (!v.s) live++; v.s = src; v.g = lastVoiceGain(); v.end = e[0] + e[5]; v.thr = e[0] + e[5] * (e[7] >= 0 ? Math.min(1, e[7]) : 1); v.cut = !e[6]; };
+  const drop = v => { v.s = v.g = null; live--; };
+  // cut: the clip broken off at clip time s — its kept voices that must stop, faded; the rest let go.
+  const cutAll = s => { if (!live) return; for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (!v.s) continue; if (v.cut && s < v.thr) fade(v.s, v.g, VOICE_FADE); drop(v); } };
+  const ends = s => { for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (v.s && s >= v.end) { if (v.cut) fade(v.s, v.g, VOICE_FADE); drop(v); } } };
   return {
     // set (a first-person set: 'ak', 'butterfly'…), clip ('reload'…), ms: how long the clip plays here (0: its own
     // length); t: now (ms). True when the room has its sounds, decoded; else false (and the set asked for).
-    start(set, clip, ms = 0, t = performance.now(), shells = null) { c = readyClip(set, clip); if (!c) return false; cs = set; cn = clip; t0 = t; i = 0; sch = shells && shells.n > 0 && shells.loop > 0 ? shellSchedule(c, shells, SCH) : null; k = sch ? 1 : ms > 0 ? ms / 1000 / c.dur : 1; return true; },
-    stop() { c = null; },
-    get playing() { return !!c; },
-    step(t = performance.now()) { if (!c) return; const s = (t - t0) / 1000 / k;
+    start(set, clip, ms = 0, t = performance.now(), shells = null) { const nc = readyClip(set, clip); cutAll(sNow); if (!nc) { c = null; return false; } c = nc; cs = set; cn = clip; t0 = t; i = 0; sNow = 0; sch = shells && shells.n > 0 && shells.loop > 0 ? shellSchedule(c, shells, SCH) : null; k = sch ? 1 : ms > 0 ? ms / 1000 / c.dur : 1; return true; },
+    stop() { c = null; cutAll(sNow); },
+    get playing() { return !!c; }, get voices() { return live; },
+    step(t = performance.now()) { if (!c && !live) return; const s = sNow = (t - t0) / 1000 / k; if (live) ends(s); if (!c) return;
       if (sch) { while (i < sch.length && sch[i][0] <= s) sound(sch[i++][1], null, cs, 'me', cn); if (i >= sch.length) c = null; return; }
-      while (i < c.ev.length && c.ev[i][0] <= s) sound(c.ev[i++], null, cs, 'me', cn); if (i >= c.ev.length) c = null; },
+      while (i < c.ev.length && c.ev[i][0] <= s) emit(c.ev[i++]); if (i >= c.ev.length) c = null; },
   };
 }
 // Someone else's (another player's, a bot's): the clip's sounds where they stand, each while still() holds (a reload

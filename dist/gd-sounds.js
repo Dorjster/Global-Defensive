@@ -10,7 +10,7 @@
 import { gdPresetNow } from './gd-preset.js';   // (v53 stage 6: Low / Very Low keep 24 voices)
 import { surfaceOf } from './gd-surface-props.js';   // (v53: a bullet impact's CS2 sound by surface)
 import { audioCtx, master, uiBus, musicBus, ringBus, reverb, duck, HU_UNITS, listenerFrame, setRanges, gdFinalStage } from './spatial-audio.js';
-import { want, ready, bufferOf, setSoundRoute, roomSoundNames, sameSource, FX } from './sound-bank.js';
+import { want, ready, bufferOf, setSoundRoute, roomSoundNames, sameSource, FX, noteVoice } from './sound-bank.js';
 import { userAssets } from './user-assets.js';
 import { WEAPONS, isFirearm, GD_ONLY_GUNS } from './weapons-data.js';   // (GD_ONLY_GUNS: v53 GUNS8)
 import { REF } from './gd-sounds-ref.js';
@@ -553,7 +553,7 @@ export function gdPlay(id, o = NO) {
     if (o.loop) { s.loop = true; v.end = t + o.loop + .1; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + .4); g.gain.setValueAtTime(gain, t + Math.max(.5, o.loop - 1)); g.gain.linearRampToValueAtTime(0, t + o.loop); s.start(t, Math.random() * buf.duration * .5); s.stop(t + o.loop + .05);
       layers(r, o); return { stop() { try { const n = c.currentTime; g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + .35); s.stop(n + .4); v.end = n + .4; } catch {} } }; }
     if (r.cat === 'music') { musicStart(r, v, s, g, name, buf, gain, t, dur, o.off); voiceStats.music++; }
-    else { v.end = t + dur + .02; s.start(t); if (r.cat === 'radio') voiceStats.radio++; }
+    else { v.end = t + dur + .02; s.start(t); if (!o.layer) noteVoice(s, g); if (r.cat === 'radio') voiceStats.radio++; }   // (1.9.3: fp-sounds may fade it — an inspect cut)
   } catch { return false; }
   layers(r, o); return true; }
 // CS2 starts an event's child events with it: the distant layer (its own curve: silent close by, so never rolled off
