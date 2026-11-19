@@ -6,6 +6,10 @@
 //  and at 11 Hz with lab.js's 0.05 s clamp; weapons.js with them (R, F, held R, reloads, knives / grenades / C4); the
 //  importer's pure parts (export_missing.py: useFix, the Transition Fix versions, a Deploying state's block, the CZ75's
 //  pinned draw); and the user's installed sets when this computer has them (skipped otherwise).
+// (1.9.3 INSPECT) Re-press as CS2's viewmodel_inspects graph: every F key-down during an inspect is its ForceRestart — back
+// to the start with a fresh weighted roll, the item's restart crossfade (0.30 s InOutQuad; Butterfly / Talon 0.20 s, not
+// forcible inside it) — F held is the loop gate; F in the last 0.15 s of a reload is buffered (INSPECT_BUFFER). b6's
+// latch reading ('loop': a tap bought one more loop) is gone from play; the checks below were turned round with it.
 //   node tests/gd-fp-inspect-cs2.mjs
 import assert from 'node:assert/strict'; import { readFileSync, writeFileSync, existsSync, mkdtempSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') + '/';
@@ -33,28 +37,31 @@ const sumW = s => { let w = 0; for (const a of s.liveActions) w += a.getEffectiv
 const SPIN = ['idle', 'draw', 'fire', 'reload', 'inspect', 'inspect2'];
 
 // ── fp-view.js ──
-// N1: the Deagle's spin (lookat02, pinned) and F tapped at 4 Hz from 1 s to 11 s: never leaves inspect2, never goes back
-// under the loop mark once there, goes round ≥ 8 times, no re-roll; after the last tap the outro to 8.4 s, then idle.
+// N1 (1.9.3): the Deagle, F tapped at 4 Hz from 1 s to 11 s, the rolls pinned to alternate (lookat02, lookat01, …): every
+// tap a ForceRestart — one roll per tap, the clip back near its start, the variant changing with the roll; the weights
+// of what is mixed in sum to 1 every frame (an eased crossfade from the pose on screen, never a snap); taps stop: the last
+// rolled clip plays out to WPN_ACTION_COMPLETE, then idle.
 { const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); step(s, 1);
-  pin(.9); const ms = s.inspect('F'); const r0 = rolls; let off = 0, under = 0, reached = false, maxT = 0;
-  for (let k = 1; k <= 40; k++) { step(s, .25, 60, Infinity, q => { if (q.clipNow !== 'inspect2') off++; if (q.clipTime >= 2.767) reached = true; else if (reached) under++; }); s.inspect('F'); }
-  const loops = s.inspectLoops; let idleAt = -1; for (let i = 0; i < 60 * 12 && idleAt < 0; i++) { step(s, 1 / 60); maxT = Math.max(maxT, tOf(s, 'inspect2')); if (s.clipNow !== 'inspect2') idleAt = i; }
-  ok('N1 Deagle spin + F taps at 4 Hz for 10 s: inspect2 every frame, never back under the loop mark (2.767 s), ≥ 8 loops, no re-roll', ms > 0 && off === 0 && under === 0 && loops >= 8 && rolls === r0, `off ${off} under ${under} loops ${loops} rolls ${rolls - r0}`);
-  ok('N1 …taps stop: the outro plays to WPN_ACTION_COMPLETE (8.4 s), then idle', maxT >= 8.39 && s.clipNow === 'idle', maxT); }
-// N6: a tap in the outro (5.0 s): back to the loop mark at once
-{ const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.9); s.inspect('F'); step(s, 5.0); const t0 = s.clipTime, r = s.inspect('F'); step(s, 1 / 60);
-  ok('N6 a tap during the outro (5.0 s): back to 2.767 s on the next frame (0 s, no blend), one more spin, then the outro', t0 > 3.667 && r === -1 && Math.abs(s.clipTime - 2.767 - 1 / 60) < .02 && s.inspectLoops === 1 && !s.blending, s.clipTime); }
+  pin(.9); const ms = s.inspect('F'); const r0 = rolls, rs0 = s.inspectRestarts; let worst = 0, maxT = 0, deep = 0; const seen = new Set();
+  for (let k = 1; k <= 40; k++) { step(s, .25, 60, Infinity, q => { worst = Math.max(worst, Math.abs(sumW(q) - 1)); if (q.clipTime > .3) deep++; }); pin(k % 2 ? .1 : .9); const r = s.inspect('F'); if (r > 0) seen.add(s.inspectClip); }
+  ok('N1 Deagle, F taps at 4 Hz for 10 s: 40 restarts, a roll on every tap, never deeper than 0.3 s into a clip, lookat01 and lookat02 both played, weights sum to 1', ms > 0 && s.inspectRestarts === rs0 + 40 && rolls >= r0 + 40 && deep === 0 && seen.size === 2 && worst < 1e-6, `restarts ${s.inspectRestarts - rs0} rolls ${rolls - r0} deep ${deep} ${[...seen]} err ${worst}`);
+  const last = s.inspectClip, end = last === 'inspect2' ? 8.4 : 5.567; let idleAt = -1; for (let i = 0; i < 60 * 12 && idleAt < 0; i++) { step(s, 1 / 60); maxT = Math.max(maxT, tOf(s, last)); if (!s.clipNow.startsWith('inspect')) idleAt = i; }
+  ok('N1 …taps stop: the last roll plays to its WPN_ACTION_COMPLETE, then idle', maxT >= end - .01 && s.clipNow === 'idle', `${last} ${maxT}`); }
+// N6 (1.9.3): a tap during the outro (5.0 s) restarts from the start (the ForceRestart), not a jump back to the loop mark
+{ const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.9); s.inspect('F'); step(s, 5.0); const t0 = s.clipTime; pin(.9); const r = s.inspect('F'); step(s, 1 / 60);
+  ok('N6 a tap during the spin\'s outro (5.0 s): a restart from 0 s with the 0.3 s blend, no loop counted', t0 > 3.667 && r > 0 && s.clipNow === 'inspect2' && s.clipTime < .05 && s.inspectLoops === 0 && s.blending, s.clipTime); }
 // N7: F held: round and round; let go: the outro, then idle
 { const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); s.inspectHold(true); pin(.9); s.inspect('F'); step(s, 3.667 + 6);
   const L = s.inspectLoops; s.inspectHold(false); let maxT = 0; step(s, 6, 60, Infinity, q => { maxT = Math.max(maxT, tOf(q, 'inspect2')); });
   ok('N7 F held on lookat02: ≥ 5 loops in 6 s; let go: the outro to 8.4 s, then idle', L >= 5 && maxT >= 8.39 && s.clipNow === 'idle' && s.inspectLoops === L, `${L} ${maxT}`); }
-// lookat01's hold pose under taps: its own loop, no restart to 0
-{ const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.1); s.inspect('F'); let zero = 0;
-  for (let k = 0; k < 32; k++) { step(s, .25, 60, Infinity, q => { if (q.clipNow === 'inspect' && q.clipTime < 2 && q.inspectLoops > 0) zero++; }); s.inspect('F'); }
-  ok('F at 4 Hz on lookat01: its hold pose loops 2.933 ↔ 4.267 (no restart to 0)', s.clipNow === 'inspect' && s.inspectLoops >= 3 && zero === 0, s.inspectLoops); }
-// N8: INSPECT_REPRESS 'restart' (the graph-only reading): a new roll from 0 with the 0.3 s InOutQuad; the Butterfly's
-// restart cannot be forced (a second press inside its 0.2 s blend is dropped)
-{ F.setInspectRepressForTest('restart'); const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.9); s.inspect('F'); step(s, 1.2);
+// the audit's in-game trace (b15 inspect audit: 8 taps 0.4 s apart ran clip time 0 → 3.15 s with no restart): now each
+// tap goes back to the start — clip time never past 0.45 s, 8 restarts, the loop never reached
+{ const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.1); s.inspect('F'); let maxT = 0; const rs0 = s.inspectRestarts;
+  for (let k = 0; k < 8; k++) { step(s, .4, 60, Infinity, q => { maxT = Math.max(maxT, q.clipTime); }); pin(.1); s.inspect('F'); }
+  ok('8 F taps 0.4 s apart (the audit\'s trace): 8 restarts, clip time never past 0.45 s, no loop', s.inspectRestarts === rs0 + 8 && maxT < .45 && s.inspectLoops === 0, `${s.inspectRestarts - rs0} ${maxT}`); }
+// N8: INSPECT_REPRESS 'restart' (CS2's ForceRestart, 1.9.3's default): a new roll from 0 with the 0.3 s InOutQuad; the
+// Butterfly's restart cannot be forced (a second press inside its 0.2 s blend is dropped)
+{ const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: false }); s.update(0); pin(.9); s.inspect('F'); step(s, 1.2);
   const r0 = rolls; pin(.1); const r = s.inspect('F'); step(s, .15); const w = wOf(s, 'inspect');
   ok('N8 \'restart\': a re-press re-rolls (lookat01 now) from 0 s with the gun\'s ForceRestart blend (0.3 s InOutQuad: half way at 0.15 s)', r > 0 && rolls === r0 + 1 && s.clipNow === 'inspect' && s.clipTime < .2 && Math.abs(w - .5) < .03, w);
   const b = mk('butterfly', ['idle', 'draw', 'draw2', 'inspect', 'inspect2', 'inspect3'], BUTTERFLY, { ...D, inspect: 4.4, inspect2: 4.4, inspect3: 4.2 }); b.hold('butterfly', { draw: false }); b.update(0); pin(.1); b.inspect('F'); step(b, 1.2);
@@ -64,15 +71,22 @@ const SPIN = ['idle', 'draw', 'fire', 'reload', 'inspect', 'inspect2'];
   badResets = 0; let worst = 0; const s2 = mk('deagle', SPIN, DEAGLE); s2.hold('deagle', { draw: false }); s2.update(0); s2.inspect('F'); step(s2, 1);
   for (let k = 0; k < 48; k++) { s2.inspect('F'); worst = Math.max(worst, Math.abs(sumW(s2) - 1)); step(s2, .125, 60, Infinity, q => { worst = Math.max(worst, Math.abs(sumW(q) - 1)); }); }
   ok('N14 \'restart\' at 8 Hz: the weights of the actions mixed in sum to 1 ± 1e-6 every frame; no action reset() while its weight > 0.01 (the old 16° pops)', worst < 1e-6 && badResets === 0 && s2.liveActions.size <= 17, `sum err ${worst} resets ${badResets} live ${s2.liveActions.size}`);
-  F.setInspectRepressForTest('loop'); }
-// N9: block windows (a Butterfly-like set): inside → ignored, no latch; outside → the latch
+  // the Talon's restart: not forcible either; the Karambit's restart lands in its own WPN_BLOCK_INSPECT (0–0.567 s), so a
+  // second press 0.1 s after it is ignored there — and accepted once the window is over
+  const tl = mk('talon', ['idle', 'draw', 'inspect', 'inspect2'], { variants: { inspect: [1, 1], t: { inspect: { loop: [1.767, 3.4] } } } }, { ...D, inspect: 4.87, inspect2: 2.7 }); tl.hold('talon', { draw: false }); tl.update(0); pin(.1); tl.inspect('F'); step(tl, 1);
+  pin(.1); const t1 = tl.inspect('F'); step(tl, .1); const t2 = tl.inspect('F'); step(tl, .15); pin(.1); const t3 = tl.inspect('F');
+  const kb = mk('karambit', ['idle', 'draw', 'inspect'], { variants: { inspect: [1], t: { inspect: { block: [[0, .567]], loop: [1.767, 3.433] } } } }, { ...D, inspect: 4.87 }); kb.hold('karambit', { draw: false }); kb.update(0); kb.inspect('F'); step(kb, 1);
+  const k1 = kb.inspect('F'); step(kb, .1); const k2 = kb.inspect('F'); step(kb, .5); const k3 = kb.inspect('F');
+  ok('N8 …the Talon\'s restart not forcible (0.2 s); the Karambit\'s (forced, 0.2 s) restart starts inside its block window: a press there ignored, after 0.567 s a restart', t1 > 0 && t2 === 0 && t3 > 0 && k1 > 0 && k2 === 0 && k3 > 0 && F.INSPECT_PROFILES.karambit.reForce && F.INSPECT_PROFILES.karambit.re[0] === .2, `${t1} ${t2} ${t3} · ${k1} ${k2} ${k3}`); }
+// N9: block windows (a Butterfly-like set): inside → ignored, nothing pending; outside → a restart with a new roll
 { const b = mk('butterfly', ['idle', 'draw', 'draw2', 'inspect', 'inspect2', 'inspect3'], BUTTERFLY, { ...D, inspect: 4.4, inspect2: 4.4, inspect3: 4.2 }); b.hold('butterfly', { draw: false }); b.update(0);
-  pin(.6); b.inspect('F'); step(b, .5); const r1 = b.inspect('F'), l1 = b.inspectLatched; step(b, .7); const r2 = b.inspect('F');
-  ok('N9 Butterfly lookat02: a press at 0.5 s (a WPN_BLOCK_INSPECT) → 0, no latch, no pending; at 1.2 s → the latch (-1)', b.clipNow === 'inspect2' && r1 === 0 && !l1 && !b.inspectPending && r2 === -1 && b.inspectLatched, `${r1} ${r2}`);
-  // S1: F at 4 Hz on the Butterfly: one clip, never restarted at 0
-  b.hold('butterfly', { draw: false }); b.update(0); pin(.1); b.inspect('F'); let restarts = 0, last = 0;
-  for (let k = 0; k < 32; k++) { step(b, .25, 60, Infinity, q => { if (q.clipNow === 'inspect' && q.clipTime + .05 < last && q.clipTime < .5) restarts++; last = q.clipTime; }); b.inspect('F'); }
-  ok('S1 Butterfly F at 4 Hz for 8 s: the rolled clip only, never restarted at 0, round its loop', b.clipNow === 'inspect' && restarts === 0 && b.inspectLoops >= 3, b.inspectLoops); }
+  pin(.6); b.inspect('F'); step(b, .5); const r1 = b.inspect('F'), c1 = b.clipTime; step(b, .7); pin(.9); const r2 = b.inspect('F');
+  ok('N9 Butterfly lookat02: a press at 0.5 s (a WPN_BLOCK_INSPECT) → 0, nothing pending, the clip plays on; at 1.2 s → a restart, re-rolled (lookat03)', r1 === 0 && c1 > .45 && !b.inspectPending && r2 > 0 && b.clipNow === 'inspect3' && b.clipTime < .05, `${r1} ${r2} ${b.clipNow}`);
+  // S1 (1.9.3): F at 2.5 Hz on the Butterfly's lookat01 (block 0.3–0.667 s): a tap 0.4 s after a restart lands in the
+  // block and is ignored, the next (0.8 s) restarts — the flourish is never cut in its block, never runs past ~0.85 s
+  b.hold('butterfly', { draw: false }); b.update(0); pin(.1); b.inspect('F'); let maxT = 0, acc = 0, ign = 0;
+  for (let k = 0; k < 20; k++) { step(b, .4, 60, Infinity, q => { maxT = Math.max(maxT, q.clipTime); }); pin(.1); const r = b.inspect('F'); if (r > 0) acc++; else ign++; }
+  ok('S1 Butterfly F every 0.4 s for 8 s: every other tap in lookat01\'s block window ignored, the others restart it; never past 0.85 s', acc === 10 && ign === 10 && maxT < .85 && b.inspectLoops === 0, `${acc} ${ign} ${maxT}`); }
 // N10: pending — a press inside the draw's block (0.067–0.5) waits and fires at 0.5 (USE_DRAW: the 0.2 s Linear blend);
 // a shot meanwhile cancels it
 { const s = mk('deagle', SPIN, DEAGLE); s.hold('deagle', { draw: true, drawClip: 'draw' }); s.update(0); step(s, .2); const r = s.inspect('F'), p = s.inspectPending; let at = -1;
@@ -119,12 +133,12 @@ for (const [lbl, clamp] of [['clamped 0.05 s (no 4.3c)', .05], ['real dt (lab.js
 // N18: the profiles table
 { const want = { deagle: 'gun', ak: 'gun', zeus: 'gun', revolver: 'r8', cz75: 'cz', elite: 'cz', knife: 'knife', 'knife-t': 'knife', bayonet: 'knife', flip: 'knife', m9: 'knife', skeleton: 'knife', nomad: 'knife', stiletto: 'knife', butterfly: 'butterfly', talon: 'talon', karambit: 'karambit', he: 'nade', flash: 'nade', smoke: 'nade', molotov: 'nade', incendiary: 'nade', decoy: 'nade', c4: 'c4' };
   const bad = Object.entries(want).filter(([id, p]) => F.inspectProfile(id) !== p || F.inspectProfile('cs2_' + id) !== p);
-  const P = F.INSPECT_PROFILES; ok('N18 every item\'s blend profile (cs2_ ids too) and its CS2 numbers', !bad.length && P.gun.drawOut[0] === .65 && P.talon.drawInT === .1 && P.karambit.drawInMatch === .18 && !P.butterfly.reForce && !P.talon.reForce && P.gun.enter[1] === 'ioq' && F.INSPECT_REPRESS === 'loop' && F.INSPECT_PENDING === true, J(bad)); }
-// C4 (B12's logic): 2 : 1 : 1, the latch loops its clip
+  const P = F.INSPECT_PROFILES; ok('N18 every item\'s blend profile (cs2_ ids too) and its CS2 numbers', !bad.length && P.gun.drawOut[0] === .65 && P.talon.drawInT === .1 && P.karambit.drawInMatch === .18 && !P.butterfly.reForce && !P.talon.reForce && P.gun.enter[1] === 'ioq' && J(P.gun.re) === J([.3, 'ioq']) && J(P.butterfly.re) === J([.2, 'ioq']) && J(P.talon.re) === J([.2, 'ioq']) && F.INSPECT_REPRESS === 'restart' && F.INSPECT_PENDING === true && F.INSPECT_BUFFER === .15, J(bad)); }
+// C4 (B12's logic): 2 : 1 : 1; (1.9.3) every tap a new roll — the taps cycle its three inspects
 { const c = mk('c4', ['idle', 'draw', 'inspect', 'inspect2', 'inspect3'], { variants: { inspect: [2, 1, 1], t: { inspect: { loop: [.5, 3.2] }, inspect2: { loop: [2.2, 3.033] }, inspect3: { loop: [1.5, 1.9] } } } }, { ...D, inspect: 4, inspect2: 4, inspect3: 3 });
   const seen = []; for (const r of [.1, .6, .9]) { c.hold('c4', { draw: false }); c.update(0); pin(r); c.inspect('F'); seen.push(c.inspectClip); }
-  c.hold('c4', { draw: false }); c.update(0); pin(.9); c.inspect('F'); for (let k = 0; k < 16; k++) { step(c, .25); c.inspect('F'); }
-  ok('C4: lookat01 : 02 : 03 by 2 : 1 : 1; taps keep its clip going round its loop', J(seen) === J(['inspect', 'inspect2', 'inspect3']) && c.clipNow === 'inspect3' && c.inspectLoops >= 4, c.inspectLoops); }
+  c.hold('c4', { draw: false }); c.update(0); pin(.9); c.inspect('F'); const tap = []; for (let k = 0; k < 6; k++) { step(c, .25); pin([.1, .6, .9][k % 3]); c.inspect('F'); tap.push(c.clipNow); }
+  ok('C4: lookat01 : 02 : 03 by 2 : 1 : 1; taps re-roll — lookat01, 02, 03 in turn, each from its start', J(seen) === J(['inspect', 'inspect2', 'inspect3']) && J(tap) === J(['inspect', 'inspect2', 'inspect3', 'inspect', 'inspect2', 'inspect3']) && c.clipTime < .05 && c.inspectLoops === 0, J(tap)); }
 // the R8's additive prepare layer stays out of the pool (never faded out by an inspect)
 { const s = mk('revolver', ['idle', 'draw', 'fire', 'prepare', 'inspect'], { variants: { inspect: [1], t: { inspect: { loop: [1.667, 5] } } } }, { ...D, prepare: .3, inspect: 6 }); s.hold('revolver', { draw: false }); s.update(0); s.inspect('F'); step(s, .5);
   ok('R8: no prepare clip mixed in (the pool holds only played clips); its inspect plays', s.clipNow === 'inspect' && [...s.liveActions].every(a => a.getClip().name !== 'prepare')); }
@@ -138,17 +152,24 @@ const frames = (P, sec, each = null) => { for (let left = sec * 1000; left > 1e-
 const fKey = P => { P.inspectHeld(true); const r = P.inspect('F'); P.inspectHeld(false); return r; };   // (lab.js: keydown holds, keyup lets go)
 { const s = mk('deagle', SPIN, DEAGLE), P = rig('deagle', s);
   // N2: R and F alternating at 4 Hz each, full magazine
-  pin(.9); fKey(P); const r0 = rolls; let off = 0, reloadsSeen = 0, okR = true;
-  for (let k = 0; k < 88; k++) { frames(P, .125, () => { if (s.clipNow !== 'inspect2') off++; if (s.clipNow === 'reload') reloadsSeen++; }); if (k % 2) fKey(P); else okR = P.reload({ repeat: false, key: 'r' }) === true && okR; }
-  ok('N2 Deagle, R and F alternating at 4 Hz, full magazine: R is an inspect press (true, a latch — no reload), the spin never stops, no re-roll', off === 0 && reloadsSeen === 0 && okR && s.inspectLoops >= 8 && rolls === r0 && P.inspecting, `off ${off} loops ${s.inspectLoops}`);
+  pin(.9); fKey(P); const r0 = rolls, rs0 = s.inspectRestarts; let off = 0, reloadsSeen = 0, okR = true;
+  for (let k = 0; k < 88; k++) { frames(P, .125, () => { if (!s.clipNow.startsWith('inspect')) off++; if (s.clipNow === 'reload') reloadsSeen++; }); if (k % 2) fKey(P); else okR = P.reload({ repeat: false, key: 'r' }) === true && okR; }
+  ok('N2 Deagle, R and F alternating at 4 Hz, full magazine: R is an inspect press (true — no reload); (1.9.3) every press a restart with its own roll, the inspect never leaves the screen', off === 0 && reloadsSeen === 0 && okR && s.inspectRestarts === rs0 + 88 && rolls >= r0 + 88 && P.inspecting, `off ${off} restarts ${s.inspectRestarts - rs0} rolls ${rolls - r0}`);
   frames(P, 9); ok('N2 …the presses stop: the outro, the end', !P.inspecting && s.clipNow === 'idle');
   // N3: a held R (autorepeat) never latches
-  pin(.9); fKey(P); frames(P, .5); const h = P.reload({ repeat: true });
-  ok('N3 a held R (autorepeat) with a full magazine: nothing, no latch', h === false && !s.inspectLatched && P.inspecting);
+  pin(.9); fKey(P); frames(P, .5); const hr = s.inspectRestarts, h = P.reload({ repeat: true });
+  ok('N3 a held R (autorepeat) with a full magazine: nothing, no restart', h === false && s.inspectRestarts === hr && !s.inspectLatched && P.inspecting);
   // N4: magazine not full: the reload cuts the inspect (0.2 s Linear); F refused during it; after it a fresh roll
   P.fire(); frames(P, .6); pin(.9); fKey(P); frames(P, .3); const rl = P.reload({ repeat: false }); frames(P, .1); const fr = fKey(P), mid = s.clipNow;
   frames(P, (W.weaponById('deagle').reloadMs || 2200) / 1000 + .3); const r1 = rolls; pin(.1); const after = fKey(P);
   ok('N4 magazine 6/7: R reloads (the inspect cut), F during the reload refused, after it F starts a new roll', rl === true && mid === 'reload' && fr === false && after === true && rolls === r1 + 1 && s.clipNow === 'inspect', `${rl} ${mid} ${fr} ${after}`);
+  // N4b (1.9.3, INSPECT_BUFFER [WEB]): F in the last 0.15 s of a reload is kept and the inspect starts the moment the
+  // reload's clip ends (the enter blend), its sounds with it; 0.5 s before the end it is refused
+  frames(P, 6); P.fire(); frames(P, .6); const RL = (W.weaponById('deagle').reloadClipMs || 2200) / 1000; P.reload({ repeat: false }); frames(P, RL - .5); const early = fKey(P); frames(P, .4); const late = fKey(P), buf = s.inspectBuffered, insp0 = P.inspecting;
+  pin(.1); let startAt = -1; const c0 = s.clock; frames(P, .3, () => { if (startAt < 0 && s.clipNow.startsWith('inspect')) startAt = s.clock - c0; });
+  ok('N4b F 0.5 s before a reload\'s end refused; 0.1 s before: buffered (true), the inspect starts as the reload clip ends (≈ 0.1 s later)', early === false && late === true && buf && !insp0 && startAt > .05 && startAt < .15 && P.inspecting && s.clipNow === 'inspect', `${early} ${late} ${buf} ${startAt}`);
+  P.fire(); frames(P, .6); P.reload({ repeat: false }); frames(P, RL - .1); fKey(P); const b2 = s.inspectBuffered; P.equip('knife'); frames(P, .3);
+  ok('N4b …a switch before the reload ends drops the buffered press', b2 && !s.inspectBuffered && !s.inspectPending, `${b2}`); P.equip('deagle'); frames(P, 1.2);
   // F during the inspect's last 0.1 s (after WPN_ACTION_COMPLETE) is a new inspect, not a latch
   frames(P, 5.667 - .05); const r2 = rolls; pin(.9); const nw = fKey(P); ok('F8 a press after WPN_ACTION_COMPLETE is a new inspect (a roll), not a latch', nw === true && rolls === r2 + 1 && s.inspectClip === 'inspect2');
   frames(P, 9);
@@ -157,8 +178,8 @@ const fKey = P => { P.inspectHeld(true); const r = P.inspect('F'); P.inspectHeld
   F.setAuthoredForTest('deagle', null); }
 // N5: R on a knife, a grenade, the C4 during their inspect: nothing
 for (const id of ['knife', 'he', 'c4']) { const s = mk(id, ['idle', 'draw', 'inspect', 'inspect2'], { variants: { inspect: [2, 1], t: { inspect: { loop: [1, 2] }, inspect2: { loop: [1, 2] } } } }, { ...D, inspect: 4, inspect2: 4 }), P = rig(id, s);
-  pin(.1); fKey(P); frames(P, .5); const r = P.reload({ repeat: false });
-  ok(`N5 R on the ${id} during its inspect: nothing — no reload, no latch, the inspect plays on`, r === false && !s.inspectLatched && P.inspecting && s.clipNow === 'inspect'); F.setAuthoredForTest(id, null); }
+  pin(.1); fKey(P); frames(P, .5); const rr = s.inspectRestarts, r = P.reload({ repeat: false });
+  ok(`N5 R on the ${id} during its inspect: nothing — no reload, no restart, the inspect plays on`, r === false && s.inspectRestarts === rr && P.inspecting && s.clipNow === 'inspect'); F.setAuthoredForTest(id, null); }
 // pending through weapons.js: its sounds' start waits for the press to fire
 { const s = mk('deagle', SPIN, DEAGLE); F.setAuthoredForTest('deagle', s); const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(74, 1.6, .1, 1000); scene.add(camera);
   const P = createWeapons({ scene, camera, effects: { shoot() {}, shootAt() {} }, arsenal: () => ['deagle', 'knife'], report: () => {}, canFire: () => true, targets: () => [], move: () => ({ speed: 0, max: 215 * W.HU, onGround: true, landedAgo: 9 }) });
@@ -225,4 +246,4 @@ print(json.dumps(out))`;
     const S = SCR && man(SCR); if (S) { const v = S.models.viewmodels; ok('the re-export in GD_FP_OVERLAY: AK / Bizon useFix + inspectfix, Butterfly draw blocks, the CZ75 draw\'s 0–0.7 s block', !!v.cs2_ak.variants.t.draw.useFix && v.cs2_ak.clips.includes('inspectfix2') && !!v.cs2_bizon.variants.t.draw.useFix && J(v.cs2_butterfly.variants.t.draw2.block) === '[[0,0.24]]' && J(v.cs2_cz75.variants.t.draw.block) === '[[0,0.7]]'); }
   } else { skipped++; console.log('SKIP: no installed Global Defensive assets on this computer'); } }
 Math.random = RND;
-console.log(`PASS: gd-fp-inspect-cs2 · ${n} checks${skipped ? ` (${skipped} skipped)` : ''} (re-press latch keeps the Deagle spinning, R = F on a full magazine, held R ignored, knives / grenades / C4 ignore R, animation-clock ends at 11 fps, eased crossfades without pops, block windows, pending presses, draw routing, profiles, draw ratios, the importer)`);
+console.log(`PASS: gd-fp-inspect-cs2 · ${n} checks${skipped ? ` (${skipped} skipped)` : ''} (re-press = CS2's ForceRestart with a new roll, the 0.15 s reload buffer, R = F on a full magazine, held R ignored, knives / grenades / C4 ignore R, animation-clock ends at 11 fps, eased crossfades without pops, block windows, pending presses, draw routing, profiles, draw ratios, the importer)`);

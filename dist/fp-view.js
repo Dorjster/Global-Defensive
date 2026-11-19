@@ -341,14 +341,23 @@ export function bladeMask(o) {
 // and no windows: F restarts at any time, a held F plays the inspect once.
 export const pickW = (w, r = Math.random()) => { let s = 0; for (const x of w) s += x; let x = r * s; for (let i = 0; i < w.length; i++) if ((x -= w[i]) < 0) return i; return w.length - 1; };
 // b6 INSPECT (b5/inspect fix-spec): every draw and inspect as CS2's view-model graphs play them.
-// INSPECT_REPRESS — what a press does while an inspect plays: 'loop' (CS2's inspect_should_loop latch: at the outro it
-// goes back round the loop — the Deagle's lookat02 keeps spinning while F or R is tapped, the user's CS2 observation;
-// medium confidence, the C++ is not in the extract) or 'restart' (the graph-only reading: every press a ForceRestart).
+// INSPECT_REPRESS — what a press does while an inspect plays. (1.9.3 INSPECT) 'restart' [CS2]: every F key-down is CS2's
+// viewmodel_inspects ForceRestart — the ping-pong Inspect0 <-> Inspect1 on action_reset (0.30 s InOutQuad, can be forced;
+// the Butterfly's and Talon's own 'Restart' 0.20 s InOutQuad, not forcible; the Karambit's 0.20 s, forced): back to the
+// start of an inspect with a FRESH weighted roll of its variants (the state's Parameterized Clip Selector is sampled again
+// on entry), crossfaded from the pose on screen — never a snap to frame 0. F held is the separate loop gate
+// (inspect_should_loop: OUTRO -> LOOP, update). The owner's spec asked for a 0.15 s inertialized blend: the install has
+// no inertialization node, only these eased crossfades, so CS2's numbers are kept. 'loop' (b6's reading — a tap only
+// latched one more turn round the loop, no restart, no re-roll; what made tapping F look like nothing happened) stays
+// for tests only (setInspectRepressForTest).
 // INSPECT_PENDING — a press a draw's or a shot's WPN_BLOCK_INSPECT refused fires when the window ends (m_bInspectPending;
-// medium-low). One line each to flip if a real-CS2 capture says otherwise.
-export const INSPECT_REPRESS = 'loop';
-let repress = INSPECT_REPRESS; export const setInspectRepressForTest = m => { repress = m === 'restart' ? 'restart' : INSPECT_REPRESS; };   // (tests: both readings)
-export const INSPECT_PENDING = true;
+// medium-low). INSPECT_BUFFER (1.9.3, [WEB] the owner's spec — the install has no rule for it): F in the last 0.15 s of a
+// reload, a knife swing, or a set-from-before's draw is kept and starts the inspect the moment that clip ends (the
+// animation clock); earlier in a reload F is refused as before.
+export const INSPECT_REPRESS = 'restart';
+let repress = INSPECT_REPRESS; export const setInspectRepressForTest = m => { repress = m === 'loop' || m === 'restart' ? m : INSPECT_REPRESS; };   // (tests: both readings)
+export const INSPECT_PENDING = true, INSPECT_BUFFER = .15;
+const NO_BUFFER = /^(plant|prime|throw|prepare|idle)/;   // (1.9.3: clips whose end is no place for a buffered F — the plant, a pin held, a throw, the R8's hammer)
 export const EASE = { lin: x => x, ioq: x => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2 };   // (CS2's Linear, InOutQuad)
 const NADES = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy']), KNIVES = new Set(['knife', 'knife-t', 'bayonet', 'flip', 'm9', 'skeleton', 'nomad', 'stiletto']);
 // Each item's blends, [seconds, ease], from its CS2 graphs (cs2-spec §3): enter (idle → inspect), re (ForceRestart; reForce
@@ -460,7 +469,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
   const hasVer = sfx => V.inspect.some(d => !!clip(d[0].replace('inspect', sfx)));
   // (b6 INSPECT) shouldLoop: CS2's inspect_should_loop latch (a re-press during the inspect, F2); pending: m_bInspectPending
   // (a press a draw's / shot's WPN_BLOCK_INSPECT refused, fired when the window ends on the same clip, F5).
-  let drawName = 'draw', inspHold = false, loops = 0, loopS = 0, loopAt = 0, shouldLoop = false, pending = false, pendingClip = '', inspMs = 0, inspFrom = 0;
+  let drawName = 'draw', inspHold = false, loops = 0, loopS = 0, loopAt = 0, shouldLoop = false, pending = false, pendingClip = '', inspMs = 0, inspFrom = 0, pendTail = false, restarts = 0;   // (1.9.3: pendTail — the pending press is INSPECT_BUFFER's, fired at the clip's end; restarts — ForceRestarts so far, tests)
   const shellPlan = { a: null, t0: 0, intro: 0, loop: 0, n: 0, dur: 0 };   // (v53 GUNS8 final: a shotgun's shell-by-shell reload clip, looped per shell — reload(), update(); one object, reused)
   // (b6 INSPECT) Our own weighted crossfade, eased (CS2's Linear / InOutQuad), over an action POOL: up to POOL_MAX actions
   // per clip (the clip's own and twins sharing its tracks — three.js cannot fade an action into itself), so a restart
@@ -482,7 +491,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     live.add(a); cur = a; return (c.duration - a.time) * 1000 / a.timeScale; };
   const blendStep = dt => { if (!BL.on) return; BL.t += dt; const k = BL.ease(Math.min(1, BL.t / BL.d)); BL.to.setEffectiveWeight(k); for (let i = 0; i < BL.A.length; i++) BL.A[i].setEffectiveWeight(BL.W[i] * (1 - k));
     if (k >= 1) { for (let i = 0; i < BL.A.length; i++) { BL.A[i].stop(); live.delete(BL.A[i]); } BL.A.length = BL.W.length = 0; BL.on = false; BL.to = null; BL.restart = false; } };
-  const unlatch = () => { pending = false; shouldLoop = false; };
+  const unlatch = () => { pending = false; shouldLoop = false; pendTail = false; };
   return {
     root, authored: true, setId: id,   // (ITEM 9: the set's id — gd-vm-modules.js ATTACH, CS2's stattrak / nametag attachments)
     get vfov() { return cs2Cam ? vmVfov() : rawVfov; }, rawVfov, textures, worn,   // (v53 GUNS G1: vfov — vertical degrees, the preset's live value in Global Defensive; rawVfov the file's, for the other modes: weapons.js fitHand)
@@ -558,23 +567,25 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     //     during a draw by the draw's OWN clip time: its USE_FIXUP window → inspectfix<N> (fix blend), its USE_DRAW window
     //     → inspectdraw<N> where the set has it (drawIn blend, the Talon 0.1 s in, the Karambit time-matched), else the
     //     plain clip out of the draw (drawOut: the guns' 0.65 s Linear);
-    //  F2 pressed again while it plays (before WPN_ACTION_COMPLETE): the inspect_should_loop LATCH (INSPECT_REPRESS
-    //     'loop') — no restart, no re-roll: at its WPN_INSPECT_OUTRO mark it goes back to WPN_INSPECT_LOOP (update), so
-    //     every tap buys one more loop: the Deagle's lookat02 spins on as long as the taps come; → -1;
-    //  F3 no loop window (a set from before) or 'restart': ForceRestart — a new roll, the re blend (the Butterfly's and
-    //     Talon's not forcible: a press during their restart blend is dropped);
+    //  F2 (1.9.3) pressed again while it plays (before WPN_ACTION_COMPLETE): CS2's ForceRestart (INSPECT_REPRESS
+    //     'restart') — a new roll, from the start, the re blend from the pose on screen (the Butterfly's and Talon's not
+    //     forcible: a press during their restart blend is dropped); F held keeps the loop (update). [b6's 'loop' latch:
+    //     tests only → -1];
     //  F4 inside the playing clip's WPN_BLOCK_INSPECT window: ignored (→ 0, the inspect plays on);
     //  F5 a draw's / shot's block window: PENDING — fires when the window ends on the same clip (INSPECT_PENDING).
+    //  F6 (1.9.3) the last INSPECT_BUFFER s of a reload or a swing (a set-from-before's draw too): PENDING till that clip
+    //     ends, then the inspect starts at once (update) — earlier in it: refused (→ 0).
     inspect(src = 'F') { const cn = curName(), t = cur ? cur.time : 0;
       if (isInsp(cn) && until > cnow()) {
         if (blocked(cn, t)) return 0;                                                        // F4
-        if (repress === 'loop' && V.t[cn]?.loop) { shouldLoop = true; return -1; }    // F2: the latch
-        if (!P.reForce && BL.on && BL.restart) return 0;                                      // F3: not forcible mid-restart
-        return this._startInspect(P.re, { restart: true }); }                                 // F3: ForceRestart
-      if (cur && blocked(cn, t)) { if (INSPECT_PENDING && src !== 'pending') { pending = true; pendingClip = cn; } return 0; }   // F5
-      if (until > cnow() && !cn.startsWith('draw') && !cn.startsWith('fire')) return 0;        // a reload, swing, throw, plant… (weapons.js guards most)
+        if (repress === 'loop' && V.t[cn]?.loop) { shouldLoop = true; return -1; }    // (b6's latch: tests only)
+        if (!P.reForce && BL.on && BL.restart) return 0;                                      // F2: not forcible mid-restart
+        restarts++; return this._startInspect(P.re, { restart: true }); }                     // F2: ForceRestart, a new roll
+      if (cur && blocked(cn, t)) { if (INSPECT_PENDING && src !== 'pending') { pending = true; pendingClip = cn; pendTail = false; } return 0; }   // F5
+      const tail = () => { if (src !== 'pending' && INSPECT_BUFFER > 0 && until - cnow() <= INSPECT_BUFFER * 1000 && !NO_BUFFER.test(cn)) { pending = true; pendingClip = cn; pendTail = true; } return 0; };   // F6
+      if (until > cnow() && !cn.startsWith('draw') && !cn.startsWith('fire')) return tail();   // a reload, swing, throw, plant… (weapons.js guards most)
       if (cn.startsWith('draw') && until > cnow()) { const w = V.t[cn] || {}, inW = s => !!s && t >= s[0] && t < s[1];
-        if (!V.cs2) return this.canInspectDraw() ? this._startInspect(P.drawIn, { suffix: 'inspectdraw' }) : 0;   // (a set from before: only into its draw version)
+        if (!V.cs2) return this.canInspectDraw() ? this._startInspect(P.drawIn, { suffix: 'inspectdraw' }) : tail();   // (a set from before: only into its draw version — or at its end, F6)
         if (inW(w.useFix) && hasVer('inspectfix')) return this._startInspect(P.fix, { suffix: 'inspectfix' });
         if (inW(w.useDraw)) return this._startInspect(P.drawIn, { suffix: 'inspectdraw', at: P.drawInMatch != null ? t + P.drawInMatch : P.drawInT || 0 });
         return this._startInspect(P.drawOut, {}); }
@@ -594,7 +605,7 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
     // inspectPending (F5); cancelPending — a shot, swing, reload, throw, plant, defuse, switch; cancelInspect — scoped in
     // (CS2's weapon_ironsight_amount > 0 transition: a 0 s cut). clock: the animation clock (s; tests).
     get inspectActive() { return isInsp(curName()) && until > cnow(); }, get inspectMs() { return inspMs; }, get inspectFrom() { return inspFrom; },
-    get inspectPending() { return pending; }, get inspectLatched() { return shouldLoop; }, get clock() { return clock; }, get blending() { return BL.on; },
+    get inspectPending() { return pending; }, get inspectBuffered() { return pending && pendTail; }, get inspectRestarts() { return restarts; }, get inspectLatched() { return shouldLoop; }, get clock() { return clock; }, get blending() { return BL.on; },
     get liveActions() { return live; },   // (tests: the pooled actions with weight — their sum stays 1)
     cancelPending() { unlatch(); },
     cancelInspect({ exit = false } = {}) { unlatch(); if (!isInsp(curName())) return false; until = 0; const ex = exit ? P.exit : null; play(idleName(this), ex ? { fade: ex[0], ease: ex[1] } : { fade: 0 }); return true; },   // (exit: ITEM 9 — E / G back to idle with the item's Inspect → Idle blend; scoped: 0 s)
@@ -612,8 +623,10 @@ export function buildAuthored(gltf, glove, id = '', arms = null, kbase = null, m
       mixer.update(dt); if (silBone && !silOn) silBone.scale.setScalar(1e-4); if (twists.length) forearmTwist(twists); fpLightTick(dt, root); vmProbeTick(dt, root);   // (1.9.2 ITEM 10: the silencer off — after the clips, which may pose the bone)   // (the map's light where you stand on your gun, a few times a second: skin-render.js) (forearmTwist: KNIFE-diag)
       // The end, on the animation clock (after the mixer: the clip's last frame is shown first): an inspect blends out
       // from WPN_ACTION_COMPLETE with its item's exit blend (F8); anything else as before (v53 GUNS: idleempty while empty).
-      if (until && cnow() >= until) { const ex = isInsp(curName()) ? P.exit : EXIT_OTHER; until = 0; shouldLoop = false; play(idleName(this), { fade: ex[0], ease: ex[1] }); }
-      if (pending) { if (curName() !== pendingClip) pending = false; else if (!blocked(pendingClip, cur.time)) { pending = false; this.inspect('pending'); } }   // (F5: the window over, the same clip still on screen)
+      if (until && cnow() >= until) { const ex = isInsp(curName()) ? P.exit : EXIT_OTHER, buf = pending && pendTail && curName() === pendingClip; until = 0; shouldLoop = false;
+        if (buf) { pending = pendTail = false; this.inspect('pending'); } else play(idleName(this), { fade: ex[0], ease: ex[1] }); }   // (1.9.3 F6: the buffered press — straight from the clip's end into the inspect, the enter blend)
+      if (pendTail && (curName() !== pendingClip || !until)) pending = pendTail = false;   // (F6: that clip broken off — no inspect after it)
+      if (pending && !pendTail) { if (curName() !== pendingClip) pending = false; else if (!blocked(pendingClip, cur.time)) { pending = false; this.inspect('pending'); } }   // (F5: the window over, the same clip still on screen)
       // Restrained layers on top: a walking bob, and breathing.
       bobT += dt * Math.min(1, speed / 15) * 9; bobA += (Math.min(1, speed / 15) - bobA) * Math.min(1, dt * 8); breathT += dt;
       root.position.set(Math.sin(bobT) * .012 * bobA, -Math.abs(Math.cos(bobT)) * .01 * bobA + Math.sin(breathT * 1.6) * .0025, 0); root.updateMatrixWorld(true);

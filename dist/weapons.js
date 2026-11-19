@@ -24,7 +24,7 @@ import { audioCtx, outAt } from './spatial-audio.js';
 import { vmVfov, REVOLVER, HU } from './weapons-data.js';   // (v53 GUNS G1; v53 GUNS8: the R8's hammer)
 import { bestPick, seatAmmo, reserveFor, magInMs, weaponById, EYE, BODY_R, BODY_H, HEAD_Y, CROUCH_H, zoneAt, HIT_GROUPS, isFirearm, pelletPattern, KNIFE, fullAmmo, THROW, RECOIL, accOf, accFloor, createAim, accuracyDecay, inaccuracyOf, nextFireAt, recoilShot, recoilRest, recoilAdvance, flinchRest, restAfterMs, viewKick, shotOffsets, shotBase, offsetDir, rayBody, zoomVfov, zoomSens, flinchPunch } from './weapons-data.js';
 import { loadSounds, reloadSound, fx as rec, play as bankPlay } from './sound-bank.js';
-import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
+import { loadFP, fpFor, onFPReady, wantFP, hasFP, promoteFP, INSPECT_BUFFER } from './fp-view.js'; import { gloveVersion } from './glove-assets.js';
 import { createClipChannel } from './fp-sounds.js';
 import { bombSelf, plantPose, PLANT_DONE_MS } from './gd-bomb-anim.js';
 import { DEFUSE_FIRE_DELAY_MS } from './gd-bomb-rules.js';   // (b15: live CS2's 150 ms — a held trigger fires 150 ms after the defuse ends)   // (b5 anim: CS2's plant and defuse in first person, on the host's clock)
@@ -286,10 +286,13 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     return true;
   }
   // Inspect (F, or R where it inspects): fp-view.js decides as CS2's inspects graph (its inspect: > 0 a new inspect or a
-  // restart — ms long; -1 the loop latch, nothing to start: the inspect, its sounds and its end go on; 0 refused, or held
-  // as pending — its sounds start when it fires, update). A set without CS2 clips: the procedural look, as before.
+  // restart — ms long: 1.9.3, every key-down during an inspect restarts it with a new roll, its sounds from that clip's
+  // start, the old ones faded (fp-sounds); -1 b6's loop latch (tests only); 0 refused, or held as pending — a block
+  // window's or (1.9.3) INSPECT_BUFFER's last 0.15 s of a reload or swing: its sounds start when it fires, update).
+  // A set without CS2 clips: the procedural look, as before.
+  const BUF_MS = INSPECT_BUFFER * 1000;
   function inspectPress(src = 'F') { if (sw && now() < sw.done) return false;   /* (1.9.2 ITEM 10: the silencer's switch plays) */
-    if (!current || busy() || (current.kind === 'bomb' && planting()) || (knife && now() < knife.until) || reloading() || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
+    if (!current || busy() || (current.kind === 'bomb' && planting()) || (knife && knife.until - now() > (fp?.authored ? BUF_MS : 0)) || (reloading() && !(fp?.authored && reloadUntil - now() <= BUF_MS)) || scope || (now() - drawAt < drawMs && !(fp?.authored ? fp.inspectWhileDrawing?.() : current.kind === 'knife' && fp?.canInspectDraw?.())) || (current.kind === 'nade' && nade.state !== 'idle')) return false;
     fp?.inspectHold?.(inspectKey); const r = GUN_FP_KINDS.has(current.kind) || fp?.authored ? fp?.inspect?.(src) || 0 : 0;
     if (r < 0) return true;   // (F2: latched)
     if (!r && fp?.authored) { if (fp.inspectPending) { pendingInspect = true; return true; } return false; }

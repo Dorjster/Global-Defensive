@@ -2,7 +2,8 @@
 //  1. weapons.js on a fake clock with a synthetic CS2-like set (no Valve data): what ends an inspect (fire, scope, reload,
 //     switch, drop and use — G and E in lab.js), what does not (moving, crouching, jumping, landing), F in freeze time
 //     (no firing allowed, inspect allowed), R with a full magazine (an inspect press), no inspect while planting or
-//     defusing (and one playing is cut when the plant or the defuse starts), a re-press during an inspect (the loop latch);
+//     defusing (and one playing is cut when the plant or the defuse starts), a re-press during an inspect (1.9.3: CS2's
+//     ForceRestart — from the start with a new roll; the b6 loop latch is gone);
 //  2. gd-vm-modules.js: CS2's attachments for every skinnable set, the module and plate under their bones, the counter's
 //     text (six digits, ERROR! in another player's hands), the name, painted only on change, the Low/Medium/High paint
 //     sizes; through weapons.js: shown on a StatTrak™ / name-tagged weapon in hand and still there mid-inspect with the skin,
@@ -50,18 +51,18 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
   // switch
   pin(.1); fKey(P); frames(P, .5); P.equip('knife'); ok('a switch ends it', !P.inspecting); P.equip('deagle'); frames(P, 1.5);
   // (stage 2 gap fix) Q — lastinv, the same equip path as invprev / invnext (lab.js): the inspect ends through endInspect,
-  // the old set's clip cut to idle at once, its latch and any pending press dropped
-  pin(.1); fKey(P); P.inspectHeld(true); P.inspect('F'); P.inspectHeld(false); frames(P, .5); const latched = s.inspectLatched, q = P.lastInv; P.equip(q);
-  ok('Q (lastinv → the knife, as lab.js does): the inspect ends, the Deagle\'s clip cut to idle (0 s), latch and pending press dropped', q === 'knife' && latched && !P.inspecting && s.clipNow === 'idle' && !s.inspectLatched && !s.inspectPending, `${q} ${latched} ${s.clipNow}`);
+  // the old set's clip cut to idle at once, F held let go of and any pending press dropped
+  pin(.1); fKey(P); P.inspectHeld(true); pin(.1); P.inspect('F'); frames(P, .5); const q = P.lastInv; P.equip(q); P.inspectHeld(false);
+  ok('Q (lastinv → the knife, as lab.js does): the inspect ends, the Deagle\'s clip cut to idle (0 s), no pending press', q === 'knife' && !P.inspecting && s.clipNow === 'idle' && !s.inspectLatched && !s.inspectPending, `${q} ${s.clipNow}`);
   P.equip('deagle'); frames(P, 1.5);
   // fire
   pin(.1); fKey(P); frames(P, .5); P.fire(); ok('a shot ends it at once', !P.inspecting && s.clipNow === 'fire'); frames(P, 1);
   // reload (magazine not full) / R with a full magazine
   pin(.1); fKey(P); frames(P, .5); const rl = P.reload({ repeat: false }); ok('R with a magazine that is not full reloads and ends it', rl === true && !P.inspecting); frames(P, 3);
   const r0 = P.reload({ repeat: false }); ok('R with a full magazine (no inspect playing): an inspect press, the inspect starts', r0 === true && P.inspecting && s.clipNow.startsWith('inspect')); frames(P, 9);
-  // re-press: the loop latch (each press keeps it going; no restart from 0)
-  pin(.1); fKey(P); frames(P, 3.2); const t1 = s.clipTime, rp = fKey(P); frames(P, .1);
-  ok('F again during an inspect: no restart from 0 (CS2\'s inspect_should_loop latch: it goes round its loop once more)', s.clipNow === 'inspect' && s.clipTime > t1 && s.inspectLatched, `${t1} → ${s.clipTime}`); frames(P, 9);
+  // re-press (1.9.3): CS2's ForceRestart — from the start, a new roll, crossfaded (the gun's 0.3 s InOutQuad)
+  pin(.1); fKey(P); frames(P, 3.2); const t1 = s.clipTime; pin(.9); const rp = fKey(P); frames(P, .1);
+  ok('F again during an inspect: a restart from the start with a new roll (lookat02 now), blended in, not latched', rp === true && t1 > 3 && s.clipNow === 'inspect2' && s.clipTime < .15 && s.blending && !s.inspectLatched, `${t1} → ${s.clipNow} ${s.clipTime}`); frames(P, 9);
   // freeze time: canFire false (no shot), F still inspects
   env.fire = false; pin(.1); const fz = fKey(P); P.fire(); frames(P, .1);
   ok('freeze time (no firing): F inspects, a click does not end it (no shot)', fz === true && P.inspecting && s.clipNow.startsWith('inspect')); frames(P, 9); reset();
