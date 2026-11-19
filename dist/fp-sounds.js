@@ -40,19 +40,24 @@ export function shellSchedule(c, { intro, loop, n }, out = []) { out.length = 0;
 // (1.9.3 INSPECT) CS2's stop rule for an event with a length (fp_sounds_add.py e[5..7]: seconds, continue, threshold —
 // CNmSoundEvent m_flDuration, m_bContinuePlayingSoundAtDurationEnd, m_flDurationInterruptionThreshold) [CS2 fields]:
 // its voice is kept (a fixed ring of VOICES, no allocation) and faded out over VOICE_FADE s [WEB: the owner's spec,
-// ~0.05 s] when its event ends and it may not continue, or when the clip is cut (stop(), a new start — F again, a
-// reload, a switch) before threshold × its length [GD reading of the threshold]. One-shots (no length) and events past
-// their threshold play out. A table from before (five-long events) fades nothing, as before.
+// ~0.05 s] when its event ends and it may not continue, or — continue flag or not, the two fields are independent
+// (Valve gives 122 continuing inspect events thresholds 0.3–0.9) — when the clip is cut (stop(), a new start — F again,
+// a reload, a switch) before threshold × its length [GD reading of the threshold]. One-shots (no length) and events
+// past their threshold play out. A table from before (five-long events) fades nothing, as before. A free slot is taken
+// first; with all VOICES busy (never in CS2's tables: at most 5 at once, skeleton inspect2) the ring's next slot is let go by the
+// same cut rule, so no kept voice loses it [GD].
 export const VOICES = 8, VOICE_FADE = .05;
 export function createClipChannel(sound = fire, fade = fadeVoice) {
   let c = null, t0 = 0, k = 1, i = 0, cs = null, cn = null, sch = null, live = 0, sNow = 0; const SCH = [];
-  const VS = []; for (let j = 0; j < VOICES; j++) VS.push({ s: null, g: null, end: 0, thr: 0, cut: false }); let vi = 0;
+  const VS = []; for (let j = 0; j < VOICES; j++) VS.push({ s: null, g: null, end: 0, thr: 0, cont: false }); let vi = 0;
   const emit = e => { noteVoice(null, null); sound(e, null, cs, 'me', cn); const src = e.length > 5 && e[5] > 0 ? lastVoiceSrc() : null; if (!src) return;
-    const v = VS[vi]; vi = (vi + 1) % VOICES; if (!v.s) live++; v.s = src; v.g = lastVoiceGain(); v.end = e[0] + e[5]; v.thr = e[0] + e[5] * (e[7] >= 0 ? Math.min(1, e[7]) : 1); v.cut = !e[6]; };
+    let j = 0; while (j < VOICES && VS[(vi + j) % VOICES].s) j++; const v = VS[(vi + (j < VOICES ? j : 0)) % VOICES]; vi = (vi + (j < VOICES ? j : 0) + 1) % VOICES;
+    if (v.s) cutOne(v, e[0]); live++; v.s = src; v.g = lastVoiceGain(); v.end = e[0] + e[5]; v.thr = e[0] + e[5] * (e[7] >= 0 ? Math.min(1, e[7]) : 1); v.cont = !!e[6]; };
   const drop = v => { v.s = v.g = null; live--; };
-  // cut: the clip broken off at clip time s — its kept voices that must stop, faded; the rest let go.
-  const cutAll = s => { if (!live) return; for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (!v.s) continue; if (v.cut && s < v.thr) fade(v.s, v.g, VOICE_FADE); drop(v); } };
-  const ends = s => { for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (v.s && s >= v.end) { if (v.cut) fade(v.s, v.g, VOICE_FADE); drop(v); } } };
+  // cut: the clip broken off at clip time s — its kept voices cut before their threshold faded (continuing or not); the rest let go.
+  const cutOne = (v, s) => { if (s < v.thr) fade(v.s, v.g, VOICE_FADE); drop(v); };
+  const cutAll = s => { if (!live) return; for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (v.s) cutOne(v, s); } };
+  const ends = s => { for (let j = 0; j < VOICES; j++) { const v = VS[j]; if (v.s && s >= v.end) { if (!v.cont) fade(v.s, v.g, VOICE_FADE); drop(v); } } };
   return {
     // set (a first-person set: 'ak', 'butterfly'…), clip ('reload'…), ms: how long the clip plays here (0: its own
     // length); t: now (ms). True when the room has its sounds, decoded; else false (and the set asked for).

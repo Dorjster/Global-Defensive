@@ -7,7 +7,7 @@
 //     once, a reload 0.2 s, the plant 0.2 s). With GD_ASSETS_DIR (the app's imported CS2 sets) each installed set's
 //     clips and manifest weights are checked against the table too (skipped otherwise — CI has no CS2 files).
 //  2. fp-sounds' clip channel: CS2's stop rule for events with a length (fp_sounds_add.py e[5..7]) — faded when the
-//     event ends or the clip is cut before its threshold; one-shots, continuing events and old tables untouched; no
+//     event ends or the clip is cut before its threshold; continuing events not at their end (a cut before the threshold still fades them); one-shots and old tables untouched; no
 //     allocation per step.
 //  3. the importer's reading of CNmSoundEvent (fp_sounds_add.py clip_events / stop_rule) on synthetic DATA text.
 //  4. weapons.js: the viewmodel lag (sway) and the walking bob keep acting on top of an inspect; fp-view's update (tap
@@ -102,7 +102,9 @@ ok('every set\'s cancels: a shot, a swing, a pin at once (0 s); a reload and the
     ok(`installed sets (${A}): every inspect clip at CS2's length, loop and weights`, !off.length && !missing.length, `${clips} clips · off ${J(off)} · missing ${J(missing)}`);
     // their inspect sounds carry CS2's stop rule (fp_sounds_add.py --only inspect, 1.9.3)
     const fs = man.models?.fpSounds || {}; let withLen = 0, all = 0; for (const id of ids) for (const [k, cl] of Object.entries(fs[id] || {})) if (k.startsWith('inspect')) for (const e of cl.ev) { all++; if (e.length >= 8) withLen++; }
-    if (withLen) ok('installed inspect sounds: events with a length carry [seconds, continue, threshold] (e[5..7])', withLen > 50 && withLen < all, `${withLen} of ${all}`); else { skipped++; console.log('SKIP: installed inspect sounds have no stop rule yet (re-run tools/cs2-fp/fp_sounds_add.py --only inspect)'); } } }
+    if (withLen) ok('installed inspect sounds: events with a length carry [seconds, continue, threshold] (e[5..7])', withLen > 50 && withLen < all, `${withLen} of ${all}`); else { skipped++; console.log('SKIP: installed inspect sounds have no stop rule yet (re-run tools/cs2-fp/fp_sounds_add.py --only inspect)'); }
+    if (withLen) { const { VOICES } = await import('../dist/fp-sounds.js'); let contCut = 0, most = 0, where = ''; for (const [id, set] of Object.entries(fs)) for (const [k, cl] of Object.entries(set || {})) { const ev = (cl?.ev || []).filter(e => e.length >= 8 && e[5] > 0); if (k.startsWith('inspect')) contCut += ev.filter(e => e[6] && e[7] >= 0 && e[7] < 1).length; for (const e of ev) { const n = ev.filter(f => f[0] <= e[0] && f[0] + f[5] > e[0]).length; if (n > most) { most = n; where = id + ':' + k; } } }
+      ok(`installed sounds: continue and threshold are independent fields (continuing inspect events with a threshold below 1 — a cut before it fades them); at most ${VOICES} voices with a length at once in any clip`, contCut > 0 && most <= VOICES, `${contCut} continuing with threshold < 1 · most at once ${most} (${where})`); } } }
 
 // ── 2. fp-sounds: CS2's stop rule ──
 { const S = await import('../dist/fp-sounds.js'), SB = await import('../dist/sound-bank.js');
@@ -111,13 +113,16 @@ ok('every set\'s cancels: a shot, a swing, a pin at once (0 s); a reload and the
   ch.start('zz', 'inspect', 0, 0); ch.step(450); const v0 = ch.voices; ch.step(650); const f1 = faded.join();
   ok('a voice whose event has a length is kept (a, b, d — c is a one-shot); d (0.2 s, may not continue) fades at its end (0.6 s) over 0.05 s', v0 === 3 && f1 === 'd@0.05', `${v0} ${f1}`);
   ch.step(750); ch.stop(); const f2 = faded.join();
-  ok('the clip cut at 0.75 s: a (no continue, cut before 0.1 + 0.9 × 1 s) fades; e (0.5 → 0.9 s, past its threshold 0.5 + 0.5 × 0.4 = 0.7) plays out; b (continues) plays on', f2 === 'd@0.05,a@0.05' && ch.voices === 0, f2);
+  ok('the clip cut at 0.75 s: a (no continue, cut before 0.1 + 0.9 × 1 s) and b (continues past its end, but cut before 0.2 + 0.9 × 1 s: the threshold is its own field) fade; e (0.5 → 0.9 s, past its threshold 0.5 + 0.5 × 0.4 = 0.7) plays out', f2 === 'd@0.05,a@0.05,b@0.05' && ch.voices === 0, f2);
+  faded.length = 0; S.setClipSounds({ zz: { inspect: { dur: 4, ev: [[.1, ['k'], 1, 1, 0, .3, 1, .5]] } } }); ch.start('zz', 'inspect', 0, 0); ch.step(500); const fk = faded.join(); ch.stop();
+  ok('a continuing event (k, 0.3 s, continue) is not faded at its end — and, past its end, not by a cut either', fk === '' && faded.length === 0 && ch.voices === 0, faded.join());
+  S.setClipSounds({ zz: { inspect: { dur: 4, ev: [[.1, ['a'], 1, 1, 0, 1, 0, .9], [.2, ['b'], 1, 1, 0, 1, 1, .9], [.3, ['c'], 1, 1, 0], [.4, ['d'], 1, 1, 0, .2, 0, .9], [.5, ['e'], 1, 1, 0, .4, 0, .5]] }, inspect2: { dur: 2, ev: [[.1, ['f'], 1, 1, 0]] }, old: { dur: 2, ev: [[.1, ['g'], 1, 1, 0]] } } });
   faded.length = 0; ch.start('zz', 'inspect', 0, 0); ch.step(150); ch.start('zz', 'inspect2', 0, 200);
   ok('F again (a new clip on the channel): the old clip\'s voice faded — a@0.05 — the new clip\'s sounds from its start', faded.join() === 'a@0.05' && ch.playing, faded.join());
   faded.length = 0; ch.start('zz', 'old', 0, 0); ch.step(500); ch.stop();
   ok('a table from before (five-long events): nothing kept, nothing faded', faded.length === 0 && ch.voices === 0);
   faded.length = 0; S.setClipSounds({ zz: { inspect: { dur: 9, ev: Array.from({ length: 12 }, (_, i) => [i * .1, ['v' + i], 1, 1, 0, 5, 0, .9]) } } }); ch.start('zz', 'inspect', 0, 0); ch.step(1500); const nv = ch.voices; ch.stop();
-  ok(`at most ${S.VOICES} voices kept (a fixed ring: the oldest let go)`, nv === S.VOICES && faded.length === S.VOICES, `${nv} ${faded.length}`);
+  ok(`at most ${S.VOICES} voices kept (a fixed ring): each voice past it takes a slot whose voice is let go by the cut rule (faded, not left playing untracked) — 12 faded in all`, nv === S.VOICES && faded.length === 12 && faded.slice(0, 4).join() === 'v0@0.05,v1@0.05,v2@0.05,v3@0.05', `${nv} ${faded.length} ${faded.slice(0, 4).join()}`);
   const src = readFileSync(ROOT + 'dist/fp-sounds.js', 'utf8'), st = src.slice(src.indexOf('    step(t = performance.now()) {'), src.indexOf('  };\n}', src.indexOf('    step(t = performance.now()) {'))), cut = src.slice(src.indexOf('  const cutAll'), src.indexOf('  return {', src.indexOf('  const cutAll')));
   ok('the channel\'s step / cut / ends make nothing per call (no array, object, closure or new)', st.length > 50 && !/\[\s*\]|\{\s*\}|=>|new /.test(st) && !/\[\s*\]|\{\s*\}|new /.test(cut.replace(/=> \{/g, '')), st.length);
   ok('sound-bank / gd-sounds hand fp-sounds the voice they started (noteVoice), gd-sounds never a child layer\'s', /src\.start\(t\); noteVoice\(src, g\)/.test(readFileSync(ROOT + 'dist/sound-bank.js', 'utf8')) && readFileSync(ROOT + 'dist/gd-sounds.js', 'utf8').includes('if (!o.layer) noteVoice(s, g)')); }

@@ -1451,16 +1451,21 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   molotov 5.37 / 4.77, incendiary 5.27 / 3.53 (2 : 1); C4 4.10 / 4.10 / 3.87 (2 : 1 : 1). GD's baked MAG-7 and Skeleton lookat02 end one frame short (4.20, 2.23) [GD].
   Every inspect clip has its Intro / Loop / Outro marks. Blends, block windows, the draw / fix versions: (fp-view.js · INSPECT_PROFILES, inspectVariants)
 - F again while an inspect plays restarts it (1.9.3): back to the start with a new weighted roll, crossfaded from the pose on screen — 0.30 s
-  InOutQuad; the Butterfly and Talon 0.20 s, a press during that 0.20 s dropped (not forcible); the Karambit 0.20 s [CS2: viewmodel_inspects
-  ForceRestart on action_reset, the knife graphs' Restart]. No inertialization: the install has only these eased crossfades. F held is the loop
+  InOutQuad; the Butterfly and Talon 0.20 s, a press during that 0.20 s dropped (not forcible); the Karambit 0.20 s [CS2: the blends and
+  forcibility are viewmodel_inspects' ForceRestart (action_inspect and action_reset) and the knife graphs' Restart; WEB / GD: that each F
+  key-down raises action_reset is game code, not in the install — the owner's spec; an earlier GD note had tapping keep the Deagle's
+  spin going]. No inertialization: the install has only these eased crossfades. F held is the loop
   gate: at WPN_INSPECT_OUTRO the clip goes back to WPN_INSPECT_LOOP until F is let go, then its outro plays [CS2: inspect_should_loop;
   that it means "F held": WEB]. A press inside a WPN_BLOCK_INSPECT window is ignored; one in a draw's or a shot's block window waits for its end.
   F in the last 0.15 s of a reload or a knife swing is kept and starts the inspect as that clip ends; earlier in a reload F does nothing
   [WEB: the owner's spec; the install has no rule]. (fp-view.js · INSPECT_REPRESS, INSPECT_BUFFER)
 - Inspect sounds are the clips' own CS2 events at their frames, heard only by you and whoever watches you in first person [CS2: ClientOnly,
-  "localplayeronly" on 129 of 140 event names]. An event with a length that may not continue past it stops when it ends, or when the inspect
-  is cut (F again, a reload, a switch) before its interruption threshold, faded over 0.05 s [CS2: the event's m_flDuration,
-  m_bContinuePlayingSoundAtDurationEnd, m_flDurationInterruptionThreshold; the fade WEB]. One-shots play out. (fp-sounds.js · createClipChannel)
+  "localplayeronly" on 129 of 140 event names]. An event with a length stops when it ends unless it may continue past it; and any event
+  with a length, continuing or not, stops when the inspect is cut (F again, a reload, a switch) before its interruption threshold × its
+  length; both faded over 0.05 s [CS2: the event's m_flDuration, m_bContinuePlayingSoundAtDurationEnd, m_flDurationInterruptionThreshold —
+  independent fields: 122 of the 262 inspect events with a length continue yet have thresholds 0.3–0.9; reading the threshold as the
+  cut point GD; the fade WEB]. One-shots play out. At most 8 such voices are tracked (CS2's tables reach 5); a 9th lets the oldest
+  go by the same cut rule [GD]. (fp-sounds.js · createClipChannel)
 - Sway (look lag), the walking bob and breathing act on top of an inspect, after its clip [WEB / GD: not in CS2's graphs]. (fp-view.js · update; weapons.js · update)
 - R with a full magazine, or with no reserve, is a fresh inspect press on a gun (not the Zeus, a knife, a grenade or the C4); a held R never is. (weapons.js · R_INSPECTS_WHEN_FULL)
 - Ends an inspect at once: a shot, a knife swing, scoping in (0 s cut), a reload, a weapon switch (number keys, Q, the wheel's invprev / invnext — a 0 s cut, the new weapon's draw takes over), a grenade's pin,
@@ -2458,7 +2463,8 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
 - Inspect: E (use) ending an inspect follows the owner's CS2 list; CS2's game code is not in the extract to confirm it. R with a full magazine inspecting
-  rests on the owner's CS2 observation (medium confidence). That inspect_should_loop means "F held", that each press re-rolls (not only each state
+  rests on the owner's CS2 observation (medium confidence). That inspect_should_loop means "F held", that every F key-down raises action_reset (so
+  F again restarts the inspect at all — the graph only has the ForceRestart it would take), that each press re-rolls (not only each state
   entry) and the 0.15 s buffer come from the web and the owner's spec, not the install. The owner's spec checked against the install (1.9.3):
   inertialized pose matching (~0.15 s) and an 85 / 15 split are contradicted (eased crossfades of 0.30 / 0.20 s; weights 2 : 1, AK 5 : 1,
   2 : 1 : 1); Intro / Loop / Outro is on every inspect clip, not only the Butterfly, Talon, Revolver and Molotov; 11 inspect sound events lack
