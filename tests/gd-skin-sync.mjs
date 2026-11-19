@@ -4,7 +4,7 @@
 // that model never. Node, a fake manifest (no user-assets needed).
 //   node tests/gd-skin-sync.mjs
 import * as T from '../dist/skin-textures.js';
-import { wanted } from '../dist/skin-sync.js';
+import { wanted, skinFight } from '../dist/skin-sync.js';
 import { setSkinCatalog, finishName, skinTitle } from '../dist/skins.js';
 let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 const MAN = { version: 1, made: 'sync-1', res: 1024, shared: {}, base: {},
@@ -23,4 +23,12 @@ check('dropped guns: the owner\'s at tp, no owner nothing', W.filter(w => w.tier
 check('never queued: built-in finishes, default knives, a family with no bake on that knife (M9), bots\' own guns', !W.some(w => !w.finish.startsWith('cs2')) && !W.some(w => w.model === 'default' || w.model === 'm9'));
 check('each (model, finish, tier) once', new Set(W.map(w => w.model + w.finish + w.tier)).size === W.length);
 check('no manifest: nothing', (T.resetSkinTextures(), wanted(A, [], 'ann').length === 0));
+// The skin gate's rule (lab.js setSkinGate → skinFight): 1.9.2 — on a deathmatch map, alive, with no menu counted, the gate
+// never opened, so a CS2 finish equipped there was never fetched ("no skins added"). A menu open is quiet; dead is quiet.
+{ const F = (o, up) => skinFight({ loading: false, round: null, dm: false, down: false, menu: false, ...o }, up);
+  check('skin gate: deathmatch map, alive, playing — a fight (others\' pictures wait; your own hand loads anyway: skin-textures)', F({ dm: true }, true) && F({ dm: true }, false));
+  check('skin gate: deathmatch map with the buy or skins menu open — quiet (fetch and upload)', !F({ dm: true, menu: true }, true) && !F({ dm: true, menu: true }, false));
+  check('skin gate: deathmatch map, dead — quiet', !F({ dm: true, down: true }, true));
+  check('skin gate: a defuse round — live / planted a fight, round end a fight for uploads only, freeze quiet, a menu in a live round quiet', F({ round: 'live' }, false) && F({ round: 'planted' }, true) && F({ round: 'over' }, true) && !F({ round: 'over' }, false) && !F({ round: 'freeze' }, true) && !F({ round: 'live', menu: true }, true));
+  check('skin gate: a loading card or a bomb map without rounds — quiet', !F({ dm: true, loading: true }, true) && !F({}, true)); }
 console.log(bad ? `FAIL: skin sync · ${bad} failed` : `PASS: skin sync · ${ok} passed, 0 failed`); process.exit(bad ? 1 : 0);

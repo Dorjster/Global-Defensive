@@ -4,8 +4,9 @@
 // B wear rank, A coverage). One texture pair per (model, finish, tier), shared by every player and dropped gun that
 // shows it (refcounted). Off the play path: fetched and decoded off the main thread (createImageBitmap, at the tier's
 // size), sent to the GPU one texture a frame and only while the gate is open (lab.js: not during a live round —
-// freeze, buy time, warmup, deathmatch, a loading card); a finish still missing when a round goes live keeps drawing
-// its built-in stand-in (skin-render.js) until the next quiet moment. Least recently used pictures nobody shows are
+// freeze, buy time, warmup, a menu, dead in deathmatch, a loading card) — except your own hand's (tier 'fp': nextOwn), which
+// load at once; anyone else's finish still missing when a round goes live keeps drawing its built-in stand-in
+// (skin-render.js) until the next quiet moment. Least recently used pictures nobody shows are
 // freed once over the budget, outside live rounds only.
 import { gdTexSize, gdFpTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
 import * as THREE from './three.module.js';
@@ -80,8 +81,9 @@ export function prefetchSkins(list) { for (const w of list || []) want(texEntry(
 const raf = cb => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : f => setTimeout(f, 16))(cb);
 function kick() { fetchLoop(); if (uploadQ.length && !pumping) { pumping = true; raf(pump); } }
 function fetchLoop() {
-  while (inflight < 2 && fetchQ.length && (fetchGate || gate)()) {
-    const e = fetchQ.shift(); if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++; const big = fp2k(e), size = big ? 2048 : tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
+  while (inflight < 2 && fetchQ.length) {
+    const open = (fetchGate || gate)(), i = open ? 0 : nextOwn(fetchQ); if (i < 0) break;
+    const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++; const big = fp2k(e), size = big ? 2048 : tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
     Promise.all([fetchImage(base + (big ? e.files.paint2k : e.files.paint) + v, { size, data: false }), fetchImage(base + (big ? e.files.mrw2k : e.files.mrw) + v, { size, data: true })])
       .then(([p, m]) => { if (e.state !== 'fetch') { p.close?.(); m.close?.(); return; } e.img = [p, m]; e.state = 'decoded'; uploadQ.push(e); })
       .catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('skin texture', e.key, err?.message); })
@@ -90,12 +92,18 @@ function fetchLoop() {
   if (fetchQ.length && !(fetchGate || gate)() && !retryT) retryT = setTimeout(() => { retryT = 0; fetchLoop(); }, 500);   // (one retry timer, however often kick() runs while the gate is shut)
 }
 let retryT = 0;
+// Your own hand (tier 'fp': the gun or knife you hold, or the one you watch in first person) never waits for a quiet
+// moment: two pictures, fetched and decoded off the main thread, then one texture a frame (on Low at the preset's cap).
+// Before 1.9.2's fix it waited like everyone else's — on a deathmatch map, alive, that was forever: the finish you
+// equipped showed its built-in stand-in until you died. Other players' guns and the dropped ones still wait (≤ 20 of them).
+const nextOwn = q => { for (let i = 0; i < q.length; i++) if (q[i].tier === 'fp') return i; return -1; };
 const texOf = (img, data, tier) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = data ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;   // (a few MAC-10 / SSG 08 UVs lie outside 0..1)
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? anisotropy() : Math.min(4, anisotropy()); t.userData.shared = true; t.needsUpdate = true; return t; };
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
 // One texture to the GPU per frame, only while the gate is open (a live round waits).
 function pump() {
-  pumping = false; if (!uploadQ.length) return; if (!gate()) { pumping = true; setTimeout(() => raf(pump), 250); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
+  pumping = false; if (!uploadQ.length) return; const at = gate() ? 0 : nextOwn(uploadQ); if (at < 0) { pumping = true; setTimeout(() => raf(pump), 250); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
+  if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]);   // (your own hand's pair first, past the others still waiting for a quiet moment)
   const e = uploadQ[0], r = renderer || globalThis.__infra?.renderer;
   if (e.state === 'decoded') { const which = e.paint ? 1 : 0, t = texOf(e.img[which], which === 1, e.tier); if (which) e.mrw = t; else e.paint = t;
     try { r?.initTexture(t); } catch (err) { console.warn('skin upload', e.key, err?.message); } stats.uploads++; const b = sizeOf(e.img[which]); e.bytes += b; bytes += b;
