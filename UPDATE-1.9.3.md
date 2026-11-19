@@ -95,6 +95,23 @@ the built-in stand-in in your hands for good, and other players never saw it.
 - The Tec-9 now uses CS2's own model, so its CS2 finishes show in other players' hands and on the ground.
 - When nothing can load yet, the loader now checks four times a second instead of every other frame.
 
+### Colours of CS2 finishes in your hands
+
+AWP | Gungnir, AK-47 | Gold Arabesque and other gold, blue and metal finishes looked pale, then too dark, next to CS2.
+
+- **Your own gun in daylight is now lit like in CS2.** Where the sun reaches you, it lights your gun and arms. Under the
+  open sky your gun gets more light, and its metal reflects the bright sky more. Indoors and in shade nothing changes.
+  The map itself looks the same.
+- **The light on your gun is less yellow.** Maps like Mirage are lit warm, which made gold look orange and blue look
+  grey. Gungnir is now sky blue with white knots, and Gold Arabesque's metal is bright lemon gold.
+- **Some finishes now leave parts of the gun bare, as CS2 does.** M4A1-S | Golden Coil no longer paints the gun grey-violet
+  between its gold parts. AWP | Man-o'-war and other anodized finishes keep the AWP's own dark barrel and scope, and the
+  Glock's Gamma Doppler keeps its frame.
+- Re-import your CS2 finishes (`node tools/import-cs2-skins.mjs --install`) to get the new bakes.
+- Not yet: other gold and metal finishes (Golden Coil, Royal Paladin, The Emperor, Desert Hydra, Imperial Dragon,
+  Man-o'-war, Gamma Doppler, Highwayman) are now brighter than their small menu pictures in daylight. CS2's own Gold
+  Arabesque is too, but they were not checked against CS2 screenshots.
+
 ## Smoke
 
 The owner's report: waterfall smokes have gaps with walls. The first two fixes closed the gap on ordinary walls, but a
