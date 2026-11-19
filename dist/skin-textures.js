@@ -108,8 +108,12 @@ const texOf = (img, data, tier) => { const t = new THREE.Texture(img); t.flipY =
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
 // One texture to the GPU per frame while the gate is open; in the fight your own hand's one a frame, a shown pair's one
 // per TRICKLE_UP (nextOwn), the rest wait.
+// Nothing can go yet: a timer to the trickle's next turn while it is ahead (a shown pair waits for it), else 250 ms idle
+// (only prefetched pairs, nobody shows them: before, a past nextUpT woke the pump every 16 ms, two closures each time);
+// pumpLater made once — nothing allocated per wait. kick() from want() is no second chain (still 'pumping').
+const pumpLater = () => raf(pump);
 function pump() {
-  pumping = false; if (!uploadQ.length) return; const open = gate(), now = performance.now(), at = open ? 0 : nextOwn(uploadQ, now >= nextUpT); if (at < 0) { pumping = true; setTimeout(() => raf(pump), Math.max(16, Math.min(250, nextUpT - now))); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
+  pumping = false; if (!uploadQ.length) return; const open = gate(), now = performance.now(), at = open ? 0 : nextOwn(uploadQ, now >= nextUpT); if (at < 0) { pumping = true; setTimeout(pumpLater, now < nextUpT ? Math.max(16, Math.min(250, nextUpT - now)) : 250); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
   if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]);   // (that pair first, past the others still waiting for a quiet moment)
   if (!open && uploadQ[0].tier !== 'fp') nextUpT = now + TRICKLE_UP;
   const e = uploadQ[0], r = renderer || globalThis.__infra?.renderer;

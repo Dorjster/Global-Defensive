@@ -456,7 +456,11 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
   [CS2] (skins.js · skinFor, setOwner, gunSlot; arena-logic.js · takeZeus, drop 'zeus', death drops)
 - The host checks every pick (unknown finish, out-of-range numbers, a CS2 finish it has not imported → its built-in look) and sends everyone's
   finishes in the room's own 'skins' message; a pick made in a live round applies from the next freeze. Each page loads a CS2 finish's pictures
-  between rounds only (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted)
+  at a quiet moment (freeze, buy time, warmup, a menu open, dead in Deathmatch); in the fight your own gun, knife and gloves load at once, and
+  another player's gun, a dropped gun and another player's CS2 gloves on screen load slowly (one set of pictures every 1.5 s, one picture to the
+  graphics card every 0.25 s), drawn meanwhile in the gun's own look or the agent's own gloves; what nobody shows waits for a quiet moment
+  (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted, skinFight;
+  skin-textures.js · TRICKLE_FETCH, TRICKLE_UP; glove-assets.js · gloveLook)
 
 ### 2.7 Refunds ("sell back")
 

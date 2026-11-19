@@ -112,6 +112,19 @@ ok('Sport Gloves first, then CS2\'s order', GLOVE_TYPE_ORDER[0] === 'sporty' && 
   ST.setSkinGate(null); for (let i = 0; i < 60 && pre.state !== 'ready'; i++) { await wait0(20); GA.pumpGloves(); }
   ok('…the gate open: they load too', pre.state === 'ready', pre.state); console.warn = warn; GA.resetGloves(); setGloveCatalog(MAN); ST.setSkinRenderer(null); }
 
+// ── 1.9.3: another player's gloves on screen (gloveLook at 'tp' from their agent, not a prefetch) trickle in mid-fight, as
+// a shown gun's finish: one job fetched at a time, one picture per TRICKLE_UP; a prefetch nobody shows still waits ──
+{ const wait0 = ms => new Promise(r => setTimeout(r, ms)), GA = await import('../dist/glove-assets.js'), ST = await import('../dist/skin-textures.js'); GA.resetGloves(); const got = [], upAt = [];
+  GA.setGloveLoader({ image: (url, o) => { got.push(url.replace(/\?.*/, '') + '@' + o.size); return Promise.resolve({ width: o.size, height: o.size, close() {} }); }, buf: () => Promise.reject(Error('no meshes here')) });
+  const warn = console.warn; console.warn = () => {}; ST.setSkinRenderer({ initTexture: t => { if (t.image?.width > 1) upAt.push(performance.now()); } }); ST.setSkinGate(() => false); await GA.loadGloveManifest(false, MAN);
+  GA.prefetchGloves([{ rec: { finish: 'cs2g:slick_test_red', wear: 0 }, tier: 'tp' }]); const pre = GA.gloveTex('slick_test_red', 0, 'tp');
+  const L = GA.gloveLook({ finish: 'cs2g:sporty_test_b', wear: 0 }, 'tp');
+  for (let i = 0; i < 150 && L.tex.state !== 'ready'; i++) await wait0(20);
+  ok('live round, another player\'s gloves on screen: fetched at 512 (colour, normal) and on the GPU, the gates shut', L.tex.state === 'ready' && got.filter(u => /sporty_test_b/.test(u)).length === 2 && got.every(u => /@512$/.test(u)), `state ${L.tex.state} · ${got.join(' ')}`);
+  ok('…one picture per TRICKLE_UP, not one a frame', upAt.length === 2 && upAt[1] - upAt[0] >= ST.TRICKLE_UP - 5, upAt.map(t => t | 0).join());
+  ok('…a prefetch nobody shows still waits for a quiet moment', pre.state === 'queued' && !got.some(u => /slick_test_red/.test(u)), got.join(' '));
+  console.warn = warn; GA.resetGloves(); setGloveCatalog(MAN); ST.setSkinRenderer(null); ST.setSkinGate(null); }
+
 // ── Through the room: kept across a new match and a host restart; a pack's gloves-pack/ under the back-up rule ──
 const { startRoom } = await import('../lan/room.mjs'), { writeZip } = await import('../lan/zip.mjs');
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'gdgloves-')), assets = path.join(tmp, 'assets'); mkdirSync(tmp + '/maps'); mkdirSync(assets);

@@ -15,14 +15,16 @@
 // GPU one a frame only while the gate is open (freeze, buy time, warmup, menus, a loading card — never in a live round)
 // — except the gloves on your own arms in first person (gloveLook at 'fp' from a view: e.own, and their type's meshes),
 // loaded at once as your own gun's finish is (skin-textures.js; 1.9.2: equipped outside a menu on a deathmatch map they
-// stayed the default gloves for good); a pair not in yet shows the finish's fallback colour (a 1×1 picture set: the same shader).
+// stayed the default gloves for good) — and another player's gloves on their agent on screen (gloveLook at 'tp' from a
+// view: e.shown), trickled in as a shown gun's finish (1.9.3: a guest alive on a deathmatch map saw the host's agent in its
+// own black gloves for good); a pair not in yet shows the finish's fallback colour (a 1×1 picture set: the same shader).
 // Least recently used entries nobody shows are freed once over the budget, outside live rounds only.
 import { gdTexSize, gdArmsTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
 import { textureSize, anisotropy, fpAnisotropy } from './texture-quality.js';
 import { setGloveCatalog, gloveKit, GLOVE_TYPE_ORDER } from './skins.js';
-import { skinGateOpen, skinFetchOpen, skinRenderer } from './skin-textures.js';
+import { skinGateOpen, skinFetchOpen, skinRenderer, TRICKLE_FETCH, TRICKLE_UP } from './skin-textures.js';
 
 export const GLOVE_BUDGET = 160 * 1024 * 1024;   // bytes of glove pictures (RGBA8 + mips) kept on the GPU at most
 const TIERS = { fp: 1024, tp: 512 };
@@ -30,7 +32,7 @@ export const tierSize = t => t === 'fp' ? gdArmsTexSize(textureSize() * 2) : Mat
 // CS2's rarity colours (gloves are all "Extraordinary": ancient).
 export const RARITY_COLOR = { ancient: '#eb4b4b', legendary: '#d32ce6', mythical: '#8847ff', rare: '#4b69ff', uncommon: '#5e98d9', common: '#b0c3d9', immortal: '#e4ae39' };
 export const MESH_NAMES = ['glove_L', 'glove_R', 'skin', 'world_L', 'world_R'];
-let base = '/user-assets/gloves/', manifest = null, manifestP = null, version = 0, bytes = 0, pumping = false, inflight = 0, pinned = new Set();
+let base = '/user-assets/gloves/', manifest = null, manifestP = null, version = 0, bytes = 0, pumping = false, inflight = 0, pinned = new Set(), trickling = 0, nextFetchT = 0, nextUpT = 0;
 const types = new Map(), entries = new Map(), fallbacks = new Map(), fetchQ = [], uploadQ = [], fns = new Set(), fpTypes = new Set();
 const stats = { uploads: 0, fetches: 0, failed: 0, evicted: 0, baked: 0 };
 const web = () => typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
@@ -112,10 +114,12 @@ export function wantTex(e) { if (!e) return; e.used = performance.now(); if (e.s
 // A record { finish: 'cs2g:<kit>', wear } → what a view needs to draw it, asking for anything missing (queued: loaded
 // under the gates). { kit, f, type, tex (entry, ready or not), fb (the 1×1 fallback set) } or null (no gloves / unknown kit).
 // ahead: a prefetch (nobody shows it yet); else a view shows it now — at 'fp' your own arms (or the team mate you watch):
-// loaded past the gates (own).
+// loaded past the gates (own); at 'tp' another player's agent on screen (shown): trickled in mid-fight as a shown gun's
+// finish is (skin-textures.js — one job fetched at a time, TRICKLE_FETCH apart, one picture per TRICKLE_UP), so a guest
+// alive on a deathmatch map sees the host's gloves in a few seconds, not the agent's own black ones for good (1.9.3).
 export function gloveLook(rec, tier, ahead = false) {
   const kit = gloveKit(rec), f = gloveFinish(kit); if (!f) return null; const t = gloveType(f.type), e = gloveTex(kit, rec.wear, tier);
-  if (!ahead && tier === 'fp') { e.own = true; if (t) t.own = true; }
+  if (!ahead) { if (tier === 'fp') { e.own = true; if (t) t.own = true; } else { e.shown = true; if (t) t.shown = true; } }
   wantType(t); wantTex(e); return { kit, f, type: t, tex: e, fb: fallbackTex(kit) };
 }
 // The fallback: the finish's plain colour as a 1×1 picture set (colour, flat normal, ORM from its mean roughness and
@@ -141,14 +145,17 @@ const raf = cb => (typeof requestAnimationFrame === 'function' ? requestAnimatio
 let retryT = 0;
 function kick() { fetchLoop(); if (uploadQ.length && !pumping) { pumping = true; raf(pump); } }
 // In the fight, what may go next: the first of your own arms' (a type's meshes or a finish's pictures shown at 'fp', or a
-// fallback's 1×1 picture) — an index scan, no allocation; −1: wait for the gate.
-const nextOwn = q => { for (let i = 0; i < q.length; i++) { const x = q[i]; if (x.own || x.one || x.show?.own) return i; } return -1; };
+// fallback's 1×1 picture), else, when `more` (the trickle's turn), the first an agent on screen shows (shown) — an index
+// scan, no allocation; −1: wait for the gate.
+const ownJob = x => !!(x.own || x.one || x.show?.own);
+const nextOwn = (q, more) => { let k = -1; for (let i = 0; i < q.length; i++) { const x = q[i]; if (ownJob(x)) return i; if (k < 0 && more && (x.shown || x.show?.shown)) k = i; } return k; };
 function fetchLoop() {
   while (inflight < 2 && fetchQ.length) {
-    const i = skinFetchOpen() ? 0 : nextOwn(fetchQ); if (i < 0) break;
-    const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++;
+    const open = skinFetchOpen(), i = open ? 0 : nextOwn(fetchQ, !trickling && performance.now() >= nextFetchT); if (i < 0) break;
+    const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; const tr = !open && !ownJob(e); if (tr) { trickling++; nextFetchT = performance.now() + TRICKLE_FETCH; }
+    e.state = 'fetch'; inflight++; stats.fetches++;
     const job = 'kit' in e ? loadTex(e) : loadType(e);
-    job.catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('gloves', e.key || e.type, err?.message); bump(); }).finally(() => { inflight--; kick(); });
+    job.catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('gloves', e.key || e.type, err?.message); bump(); }).finally(() => { inflight--; if (tr) trickling--; kick(); });
   }
   if (fetchQ.length && !skinFetchOpen() && !retryT) retryT = setTimeout(() => { retryT = 0; fetchLoop(); }, 500);
 }
@@ -163,9 +170,14 @@ async function loadTex(e) {
 const texOf = (img, srgb, tier) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;   // (every UV in 0..1: the import)
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? fpAnisotropy() : Math.min(4, anisotropy()); if (tier === 'fp') t.userData.fp = true; t.userData.shared = true; t.needsUpdate = true; return t; };
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
-// One picture to the GPU per frame while the gate is open; in a live round only your own arms' (nextOwn), the rest wait.
+// One picture to the GPU per frame while the gate is open; in a live round your own arms' one a frame, an on-screen
+// agent's one per TRICKLE_UP (nextOwn), the rest wait — a timer, not a frame loop, while nothing can go (pumpLater: made
+// once, nothing allocated per wait).
+const pumpLater = () => raf(pump);
 function pump() {
-  pumping = false; if (!uploadQ.length) return; if (!skinGateOpen()) { const at = nextOwn(uploadQ); if (at < 0) { pumping = true; setTimeout(() => raf(pump), 250); return; } if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]); }
+  pumping = false; if (!uploadQ.length) return;
+  if (!skinGateOpen()) { const now = performance.now(), at = nextOwn(uploadQ, now >= nextUpT); if (at < 0) { pumping = true; setTimeout(pumpLater, now < nextUpT ? Math.max(16, Math.min(250, nextUpT - now)) : 250); return; }
+    if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]); if (!ownJob(uploadQ[0])) nextUpT = now + TRICKLE_UP; }
   const e = uploadQ[0], r = skinRenderer();
   if (e.one) { uploadQ.shift(); try { r?.initTexture(e.one); } catch {} stats.uploads++; }
   else if ('show' in e) { uploadQ.shift(); if (e.show) e.show.state = 'ready'; bump(); }   // (a type's meshes: shown to the views only now, the gate open)
@@ -189,4 +201,4 @@ export function evict(budget = gloveBudget()) {
 export function gloveMaterial(e, kind, make) { let m = e.mats.get(kind); if (!m) { m = make(e.tex); e.mats.set(kind, m); } return m; }
 export const gloveStats = () => ({ ...stats, entries: entries.size, ready: [...entries.values()].filter(e => e.state === 'ready').length, types: [...types.values()].filter(t => t.state === 'ready').length, bytes, budget: gloveBudget(), queued: fetchQ.length + uploadQ.length + inflight, version });
 export const pumpGloves = () => { if (uploadQ.length) pump(); };   // (tests: one frame of the upload pump)
-export function resetGloves() { for (const e of [...entries.values()]) drop(e); types.clear(); fallbacks.clear(); fpTypes.clear(); fetchQ.length = uploadQ.length = 0; inflight = 0; pumping = false; bytes = 0; pinned = new Set(); for (const k in stats) stats[k] = 0; manifest = null; manifestP = null; setGloveCatalog(null); }
+export function resetGloves() { for (const e of [...entries.values()]) drop(e); types.clear(); fallbacks.clear(); fpTypes.clear(); fetchQ.length = uploadQ.length = 0; inflight = trickling = nextFetchT = nextUpT = 0; pumping = false; bytes = 0; pinned = new Set(); for (const k in stats) stats[k] = 0; manifest = null; manifestP = null; setGloveCatalog(null); }

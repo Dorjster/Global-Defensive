@@ -77,3 +77,20 @@ If you skip it, the inspect sounds behave as in 1.9.2: everything else in this s
 - Weapon charms (keychains) and inspect links (paint seed, wear and stickers from a link): Global Defensive has neither.
 - CS2 knives that Global Defensive doesn't have (Falchion with its "balance" inspect, Bowie, Gut, Huntsman, Classic,
   Paracord, Survival, Ursus, Navaja, Shadow Daggers, Kukri).
+
+## Skins in hand and on other players
+
+In 1.9.2 a CS2 finish's pictures only loaded at a quiet moment: freeze time, buy time, warmup or while dead. On a
+Deathmatch map (Freight Yard, Old Town) you are alive almost all the time, so a CS2 finish you equipped there could stay
+the built-in stand-in in your hands for good, and other players never saw it.
+
+- **Your own gun, knife and gloves** now load their CS2 pictures at once, even mid-fight.
+- **Another player's gun, a dropped gun and another player's CS2 gloves on your screen** now load slowly in the fight: one
+  set of pictures every 1.5 s and one picture to the graphics card every 0.25 s, so it costs nothing you can feel. A guest on
+  Freight Yard, alive and out of menus, sees the host's finish and gloves within a few seconds.
+- Until the pictures are in, the gun shows its own plain look (not the built-in stand-in, which is a different-looking
+  finish) and the agent wears its own gloves.
+- Pictures nobody shows yet still wait for a quiet moment.
+- Opening the buy menu or the LOADOUT & SKINS menu now counts as a quiet moment.
+- The Tec-9 now uses CS2's own model, so its CS2 finishes show in other players' hands and on the ground.
+- When nothing can load yet, the loader now checks four times a second instead of every other frame.

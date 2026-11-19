@@ -74,4 +74,12 @@ T.resetSkinTextures(); await T.loadSkinManifest(false, null); check('no manifest
     for (let i = 0; i < 20 && fetched.length < 2; i++) await tick(10); return fetched.map(f => [f.url.replace(/\?.*/, ''), f.size]); };
   const hi = await run('High'), lo = await run('Low'); P.setGdPresetNow('Medium', false);
   check('your own knife\'s --fp2k bake: 2048 on High (its paint2k / mrw2k), 1024 files on Low', hi.length === 2 && hi.every(([u, s]) => /2k\./.test(u) && s === 2048) && lo.length === 2 && lo.every(([u, s]) => !/2k\./.test(u) && s <= 1024), JSON.stringify(hi) + ' · ' + JSON.stringify(lo)); }
+// (1.9.3) the gate shut, a decoded pair only prefetched in the upload queue (nobody shows it): the pump idles on a 250 ms
+// timer, not every ~2 frames (a past nextUpT used to give 16 ms, two closures each wake)
+{ T.resetSkinTextures(); fetched.length = 0; T.setSkinLoader((url, o) => { fetched.push({ url, ...o }); return Promise.resolve({ width: o.size, height: o.size, close() {} }); }, '/s/');
+  T.setSkinGate(() => false, () => true); await T.loadSkinManifest(false, MAN); T.prefetchSkins([{ model: 'ak', finish: 'cs2:cu_ak47_cobra', tier: 'tp' }]);
+  const ep = T.texEntry('ak', 'cs2:cu_ak47_cobra', 'tp'); for (let i = 0; i < 20 && ep.state !== 'decoded'; i++) await tick(10); await tick(300);
+  const st = globalThis.setTimeout; let wakes = 0; globalThis.setTimeout = (f, ms, ...a) => { wakes++; return st(f, ms, ...a); }; await new Promise(r => st(r, 1000)); globalThis.setTimeout = st;
+  check('the gate shut, only a prefetched pair decoded: the upload pump idles (≤ 10 timers a second, not ~60), nothing uploaded', ep.state === 'decoded' && wakes <= 10, `state ${ep.state} · ${wakes} timers in 1 s`);
+  T.setSkinGate(() => true); for (let i = 0; i < 40 && ep.state !== 'ready'; i++) await tick(20); check('…the gate open: it goes up', ep.state === 'ready', ep.state); T.resetSkinTextures(); }
 console.log(`${bad ? 'FAIL' : 'PASS'}: skin textures · ${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

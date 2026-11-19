@@ -7,7 +7,8 @@
 // within 6 s, and its _paint.jpg was requested. A frame sheet of every gun in hand (sheet-<preset>.jpg).
 // Then (guest=1, the default) Bob joins: alive in deathmatch, menus closed, no quiet moment, he sees Darja's AK in its CS2
 // finish on her world model within seconds (the pictures of a gun on screen trickle in; never the built-in stand-in
-// meanwhile), then the AK she drops, then her Tec-9 and the dropped Tec-9 (CS2's own mesh: tools/cs2-fp/weapon_pbr.mjs). No page errors, no shader errors.
+// meanwhile), then the AK she drops, then her Tec-9 and the dropped Tec-9 (CS2's own mesh: tools/cs2-fp/weapon_pbr.mjs), then her CS2
+// gloves on her agent (1.9.3: an agent on screen trickles its gloves as a shown gun its finish). No page errors, no shader errors.
 //   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-skins-in-hand.mjs <repo-root> <out-dir> [preset=Medium] [guns=all|ak] [guest=1]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-skins-in-hand'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
@@ -108,6 +109,17 @@ try {
     if (T9) { await act(D, { type: 'loadout', secondary: 'tec9' }); await act(D, { type: 'buy', secondary: 'tec9' }); await act(D, { type: 'skin', weapon: 'tec9', skin: { finish: 'cs2:' + T9, wear: .01, seed: 1 } }); await closeMenus(D); await D.evaluate(() => __infra.lab.pistol.equip('tec9')); await D.waitForTimeout(600);
       check('the Tec-9\'s world model is CS2\'s own mesh (its UVs take the CS2 bakes)', await B.evaluate(async () => (await import('/weapon-models.js')).worldUv('tec9') === 'cs2flip'));
       await guestSees('tec9', 'Tec-9 (' + T9 + ')'); await guestGround('tec9', 'secondary', 'Tec-9'); }
+    // (1.9.3) Darja's CS2 gloves on her agent, on Bob's screen: f492f4d trickled guns but not gloves — Bob saw her in the
+    // agent's own black gloves at 2 / 8 / 20 s though his page had her record. Now an agent on screen trickles its gloves too.
+    const GL = GLM && (GLM.finishes?.sporty_poison_frog_blue_white ? 'sporty_poison_frog_blue_white' : GLM.types?.sporty?.finishes?.[0]);
+    if (GL) { await act(D, { type: 'skin', weapon: 'gloves', skin: { finish: 'cs2g:' + GL, wear: .1 } }); await closeMenus(D); await closeMenus(B);
+      check('Bob\'s page has Darja\'s gloves from the host', await B.waitForFunction(f => __infra.lab.world.operations.game.arena?.skins?.darja?.gloves?.finish === f, 'cs2g:' + GL, { timeout: 20000 }).then(() => true, () => false));
+      const t0 = Date.now(), gseen = () => B.evaluate(kit => { const m = [...__infra.lab.lan.models.values()].find(x => /darja/i.test(x.name || x.pname || '')); if (!m?.cs?.gloveMeshes) return null; let vis = null; for (const l of m.cs.gloveMeshes.values()) if (l.some(o => o.visible)) vis = l;
+        const mat = vis?.[0]?.material; return { shows: vis ? 'mesh' : 'agent', kit: /cs2g_tp_(.*)/.exec(mat?.name || '')?.[1] || null, w: mat?.map?.image?.width || 0 }; }, GL);
+      let last = null, at = null; const marks = []; await lookAt();
+      while (Date.now() - t0 < 20500) { last = await gseen(); if (at === null && last?.shows === 'mesh' && last.kit === GL && last.w > 1) at = Date.now() - t0; for (const s of [2000, 8000, 20000]) if (Date.now() - t0 >= s && marks.length < [2000, 8000, 20000].indexOf(s) + 1) marks.push(s / 1000 + 's:' + JSON.stringify(last)); if (at !== null && Date.now() - t0 > 8000) break; await B.waitForTimeout(200); }
+      check(`alive in deathmatch, menus closed, no quiet moment: Bob sees Darja's CS2 gloves (${GL}) on her agent, their own pictures, within 12 s`, at !== null && at <= 12000 && await bobFight(), JSON.stringify({ at, marks, last }));
+      const s3 = path.join(out, `guest-${PRESET}-sees-host-gloves.jpg`); await B.screenshot({ path: s3, type: 'jpeg', quality: 82 }); sheet.push([`Bob sees Darja's gloves ${GL} · ${at} ms`, s3]); }
   }
   check('no page errors, no shader errors', !errs.length && !shaderErr.length, [...errs, ...shaderErr].slice(0, 4).join(' | '));
   // The frame sheet: every shot with its caption, one picture.
