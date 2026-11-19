@@ -381,13 +381,15 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // white sheet ("like frozen"). CS2_WATER_MATS names the CS2 water materials whose names don't say so.
 // OURS: the opacities, the wave set, the body's brightness (fitted to the maps' baked light by the look sheet); `k` the
 // ripples' size (1: the canal's; the fountain's waves are ~2.5× finer in CS2: g_vWaveScale 6–8 against Ancient's 15–20).
+// `shade` (0 elsewhere): the fountain's ripples lit across the sun — from its rim, looking down, the Fresnel reflection alone
+// barely changed and Low's four waves read as a still sheet (1.9.2 fountain verify: 0.4–0.9% of its pixels moving in 0.5 s).
 const WATER_LOOK = {
   anubis_water_canal: { fog: [.196, .369, .4], decay: [.25, .42, .43], r0: .02, spec: 300, alpha: .72, wave: 1, refl: .9 },
   anubis_water_coast: { fog: [.212, .298, .357], decay: [.25, .36, .4], r0: .02, spec: 300, alpha: .8, wave: 1.4, refl: .9 },
   hr_aztec_water_shallow: { fog: [.592, .49, .349], decay: [.38, .502, .231], r0: .025, spec: 300, alpha: .8, wave: .8, refl: .45 },   // (rough: g_flWaterRoughnessMin 0.8 — a dim, blurred reflection)
   nuke_water: { fog: [.427, .737, .894], decay: [.439, .878, .957], r0: .02, spec: 300, alpha: .55, wave: .8, refl: .6 },
   // (fog: its fog colour at its 0.3 strength over the decay colour — a clear basin, not CS2's fog colour at full)
-  inferno_fountain: { fog: [.355, .73, .603], decay: [.122, .635, .522], r0: .06, spec: 300, alpha: .5, wave: .8, refl: .6, k: 2.2 },
+  inferno_fountain: { fog: [.355, .73, .603], decay: [.122, .635, .522], r0: .06, spec: 300, alpha: .5, wave: .8, refl: .6, k: 2.2, shade: 1.4 },
 };
 // CS2's water materials (csgo_water / csgo_water_fancy, mapbuilder.water) whose names lack "water": of the 23 untextured
 // materials in the eight maps' looks, only Inferno's fountain (the rest are glass, black_simple and four named water).
@@ -423,9 +425,9 @@ function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER
 const ZEN = new THREE.Color(.8, .88, 1);
 export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
   const m = new THREE.ShaderMaterial({ name, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
-    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl }, uK: { value: W.k || 1 } },
+    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl }, uK: { value: W.k || 1 }, uShade: { value: W.shade || 0 } },
     vertexShader: 'varying vec3 vW;\nvoid main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform float uK; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
+    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform float uK; uniform float uShade; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
       + 'float h2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\n'
       + 'vec2 ng( vec2 p ) { vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f ), du = 6.0 * f * ( 1.0 - f ); float a = h2( i ), b = h2( i + vec2( 1.0, 0.0 ) ), c = h2( i + vec2( 0.0, 1.0 ) ), d = h2( i + vec2( 1.0, 1.0 ) );\n'
       + '  return du * vec2( ( b - a ) + ( a - b - c + d ) * u.y, ( c - a ) + ( a - b - c + d ) * u.x ); }\n'
@@ -436,12 +438,17 @@ export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => n
       + '  k = vec2( -0.17, 0.39 ); s = cos( dot( k, p ) + t * 1.7 ); g += k * s * 0.08;\n'
       + '  k = vec2( 0.52, -0.33 ); s = cos( dot( k, p ) - t * 2.1 ); g += k * s * 0.05;\n'
       + '  k = vec2( -0.71, -0.58 ); s = cos( dot( k, p ) + t * 2.6 ); g += k * s * 0.03;\n'
+      // (uK: waves uK× finer are uK× steeper — d/dx cos( k·x·uK ) = uK·k·… — or a fine pattern is a flat one)
+      + '  g *= uK;\n'
       + '  if ( uDetail > 0.5 ) { g += ng( p * 0.9 + vec2( t * 0.35, t * 0.21 ) ) * 0.09 + ng( p * 2.3 - vec2( t * 0.5, -t * 0.3 ) ) * 0.04; }\n'
       + '  vec3 N = normalize( vec3( -g.x, 1.0, -g.y ) ); vec3 V = normalize( cameraPosition - vW ); if ( V.y < 0.0 ) N.y = -N.y;\n'
       + '  float c = clamp( abs( dot( N, V ) ), 0.0, 1.0 ), F = uR0 + ( 1.0 - uR0 ) * pow( 1.0 - c, 5.0 );\n'
       + '  vec3 R = reflect( -V, N ), sky = mix( uSkyH, uSkyZ, clamp( R.y * 1.5, 0.0, 1.0 ) );\n'
       // (the water's own colour: the decay tint looking down into it, its fog colour along a long path at a grazing look)
       + '  vec3 body = mix( uDecay, uFog, clamp( 1.0 - c, 0.0, 1.0 ) ) * ( 0.55 + 0.45 * clamp( uSunDir.y, 0.0, 1.0 ) );\n'
+      // (uShade: a shallow basin seen from above — its ripples lit and shadowed across the sun, the light they bend onto the
+      // bed; where the Fresnel sky can't show them, a steep look down into the fountain is never a still sheet. 0: the rest)
+      + '  body *= 1.0 + uShade * dot( N.xz, normalize( uSunDir.xz + vec2( 1e-4 ) ) );\n'
       + '  float sp = pow( max( dot( R, normalize( uSunDir ) ), 0.0 ), uSpec ) * 4.0;\n'
       + '  vec3 col = mix( body, sky * 0.85, F * uRefl ) + uSun * sp * 0.25 * uRefl; float a = clamp( mix( uAlpha, 1.0, F * uRefl ) + sp * 0.2, 0.0, 1.0 );\n'
       // (High: refraction — the scene behind, bent by the ripples (less far off), seen through the water's own colour at

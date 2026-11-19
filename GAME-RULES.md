@@ -711,7 +711,10 @@ Bots use a much simpler mover on the host (3.16).
 - Every CS2 water material is drawn as water, by name: an untextured material named "water", or Inferno's fountain (CS2's inferno_fountain,
   csgo_water_fancy, whose name doesn't say water; it was drawn as a still white sheet before). Its look is from its vmat: decay colour
   (0.122 0.635 0.522), fog colour at its 0.3 strength, wave speed 0.8, ripples about 2.5× finer than the canals (g_vWaveScale 6–8).
-  The ripples move with real time, the same at any frame rate, on every preset (Low's four waves too). [CS2 vmat; opacity GD] (cs2-render.js · isCs2Water, WATER_LOOK)
+  The ripples move with real time, the same at any frame rate, on every preset (Low's four waves too). Finer ripples are steeper
+  ones, and the fountain's are lit and shadowed across the sun, so a look straight down into the basin from its rim moves on Low too
+  (there the reflection alone barely changes). No falling or spouting water: CS2's Inferno has none (no fountain prop, particle or
+  second water material in the map). [CS2 vmat; opacity and ripple shading GD] (cs2-render.js · isCs2Water, WATER_LOOK)
 
 ### 3.11 Fall damage
 
