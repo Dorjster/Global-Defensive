@@ -12,8 +12,10 @@
 //    Wear is baked into the colour once, as the entry loads (CS2 re-runs its composite at the item's wear; the import's
 //    _wear.png says which texels are worn by when, wearLook how they look): never per frame, no shader of its own.
 // Off the play path, under skin-textures.js's gates: files fetched only while fetching is allowed, pictures sent to the
-// GPU one a frame only while the gate is open (freeze, buy time, warmup, menus, a loading card — never in a live round);
-// a pair not in yet when a round goes live shows the finish's fallback colour (a 1×1 picture set: the same shader).
+// GPU one a frame only while the gate is open (freeze, buy time, warmup, menus, a loading card — never in a live round)
+// — except the gloves on your own arms in first person (gloveLook at 'fp' from a view: e.own, and their type's meshes),
+// loaded at once as your own gun's finish is (skin-textures.js; 1.9.2: equipped outside a menu on a deathmatch map they
+// stayed the default gloves for good); a pair not in yet shows the finish's fallback colour (a 1×1 picture set: the same shader).
 // Least recently used entries nobody shows are freed once over the budget, outside live rounds only.
 import { gdTexSize, gdArmsTexSize } from './gd-preset.js';   // (v53 stage 6: Low / Very Low texture cap)
 import * as THREE from './three.module.js';
@@ -109,8 +111,11 @@ export function gloveTex(kit, wear = 0, tier = 'tp') {
 export function wantTex(e) { if (!e) return; e.used = performance.now(); if (e.state === 'idle' || e.state === 'failed' && e.retry < performance.now()) { e.state = 'queued'; fetchQ.push(e); kick(); } }
 // A record { finish: 'cs2g:<kit>', wear } → what a view needs to draw it, asking for anything missing (queued: loaded
 // under the gates). { kit, f, type, tex (entry, ready or not), fb (the 1×1 fallback set) } or null (no gloves / unknown kit).
-export function gloveLook(rec, tier) {
+// ahead: a prefetch (nobody shows it yet); else a view shows it now — at 'fp' your own arms (or the team mate you watch):
+// loaded past the gates (own).
+export function gloveLook(rec, tier, ahead = false) {
   const kit = gloveKit(rec), f = gloveFinish(kit); if (!f) return null; const t = gloveType(f.type), e = gloveTex(kit, rec.wear, tier);
+  if (!ahead && tier === 'fp') { e.own = true; if (t) t.own = true; }
   wantType(t); wantTex(e); return { kit, f, type: t, tex: e, fb: fallbackTex(kit) };
 }
 // The fallback: the finish's plain colour as a 1×1 picture set (colour, flat normal, ORM from its mean roughness and
@@ -128,16 +133,20 @@ export function fallbackTex(kit) {
 // Types wanted at 'fp' (yours, and your team mates' — spectated in first person): fp-view.js builds their first-person
 // meshes on every set when the type is shown (under the gate), so a first spectate mid-round builds nothing.
 export function prefetchGloves(list) { const keep = new Set(); let late = false;
-  for (const w of list || []) { const L = gloveLook(w.rec, w.tier); if (!L) continue; keep.add(L.tex.key); if (w.tier === 'fp' && !fpTypes.has(L.f.type)) { fpTypes.add(L.f.type); late ||= L.type.state === 'ready'; } }
+  for (const w of list || []) { const L = gloveLook(w.rec, w.tier, true); if (!L) continue; keep.add(L.tex.key); if (w.tier === 'fp' && !fpTypes.has(L.f.type)) { fpTypes.add(L.f.type); late ||= L.type.state === 'ready'; } }
   pinned = keep; evict(); if (late) { uploadQ.push({ show: null }); kick(); } }   // (a type already in for a third-person agent: shown again at the gate)
 export const gloveFpTypes = () => fpTypes;
 
 const raf = cb => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : f => setTimeout(f, 16))(cb);
 let retryT = 0;
 function kick() { fetchLoop(); if (uploadQ.length && !pumping) { pumping = true; raf(pump); } }
+// In the fight, what may go next: the first of your own arms' (a type's meshes or a finish's pictures shown at 'fp', or a
+// fallback's 1×1 picture) — an index scan, no allocation; −1: wait for the gate.
+const nextOwn = q => { for (let i = 0; i < q.length; i++) { const x = q[i]; if (x.own || x.one || x.show?.own) return i; } return -1; };
 function fetchLoop() {
-  while (inflight < 2 && fetchQ.length && skinFetchOpen()) {
-    const e = fetchQ.shift(); if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++;
+  while (inflight < 2 && fetchQ.length) {
+    const i = skinFetchOpen() ? 0 : nextOwn(fetchQ); if (i < 0) break;
+    const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; e.state = 'fetch'; inflight++; stats.fetches++;
     const job = 'kit' in e ? loadTex(e) : loadType(e);
     job.catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('gloves', e.key || e.type, err?.message); bump(); }).finally(() => { inflight--; kick(); });
   }
@@ -154,9 +163,9 @@ async function loadTex(e) {
 const texOf = (img, srgb, tier) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;   // (every UV in 0..1: the import)
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? fpAnisotropy() : Math.min(4, anisotropy()); if (tier === 'fp') t.userData.fp = true; t.userData.shared = true; t.needsUpdate = true; return t; };
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
-// One picture to the GPU per frame, only while the gate is open (a live round waits).
+// One picture to the GPU per frame while the gate is open; in a live round only your own arms' (nextOwn), the rest wait.
 function pump() {
-  pumping = false; if (!uploadQ.length) return; if (!skinGateOpen()) { pumping = true; setTimeout(() => raf(pump), 250); return; }
+  pumping = false; if (!uploadQ.length) return; if (!skinGateOpen()) { const at = nextOwn(uploadQ); if (at < 0) { pumping = true; setTimeout(() => raf(pump), 250); return; } if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]); }
   const e = uploadQ[0], r = skinRenderer();
   if (e.one) { uploadQ.shift(); try { r?.initTexture(e.one); } catch {} stats.uploads++; }
   else if ('show' in e) { uploadQ.shift(); if (e.show) e.show.state = 'ready'; bump(); }   // (a type's meshes: shown to the views only now, the gate open)

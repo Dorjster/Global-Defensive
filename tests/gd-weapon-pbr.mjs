@@ -29,6 +29,7 @@ const pic = (W, H, f) => { const d = new Uint8Array(W * H * 4); for (let y = 0; 
   const U = new Float32Array([.1, .1, .6, .1, .1, .4, .6, .6, .9, .6, .9, .95]), Uf = U.map((v, i) => i % 2 ? 1 - v : v);
   ok(T.iou(T.uvMask(U, null), T.uvMask(U, null)) === 1 && T.iou(T.uvMask(Uf, null, true), T.uvMask(U, null)) > .97 && T.iou(T.uvMask(Uf, null), T.uvMask(U, null)) < .5, 'uvMask / iou: a .bin\'s V-flipped UVs match CS2\'s once flipped (UV_SAME ' + T.UV_SAME + ')');
   ok(T.MODELS.pistol?.glb === 'weapon_pist_glock18' && T.MODELS.pistol.at.length === 3, 'MODELS: the Glock-18\'s world model becomes CS2\'s own mesh, with its hand point');
+  ok(T.MODELS.tec9?.glb === 'weapon_pist_tec9' && T.MODELS.tec9.at.length === 3 && T.vmatPath(T.ITEMS.tec9) === 'weapons/models/tec9/materials/weapon_pist_tec9.vmat_c', 'MODELS: the Tec-9 too (the zip\'s mesh had its own UVs: no CS2 finish on other players\' or dropped Tec-9s)');
   { // (review) seamFit: 400 seam points, each the same 3D point in two UV islands (left and right half); a picture whose halves agree fits, a picture laid out for other UVs (noise here) does not
     const P = [], U = []; for (let k = 0; k < 400; k++) { const u = (k % 20 + .5) / 40, v = ((k / 20 | 0) + .5) / 20; P.push(k, 0, 0, k, 0, 0); U.push(u, v, u + .5, v); }
     const fit = pic(128, 128, (x, y) => [(x % 64) * 4, y * 2, 100, 255]), misfit = pic(128, 128, (x, y) => { const h = Math.imul(x * 73856093 ^ y * 19349663, 2654435761) >>> 0; return [h & 255, h >> 8 & 255, h >> 16 & 255, 255]; });

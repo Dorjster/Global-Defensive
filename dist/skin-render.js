@@ -5,8 +5,9 @@
 //  2 a built-in finish in the model's own space (along its length, across its height: seamless over UV islands, and on
 //    models without UVs — the Quaternius guns) · 3 a CS2 finish imported on the host (skin-textures.js): its baked paint,
 //    metal / rough and wear rank on UV0 of CS2's mesh (the paint gone where rank < wear).
-// A CS2 finish not on this computer yet (or on a model without CS2's UVs) draws its built-in stand-in (skin.fb) in
-// mode 2 until its pictures are in (they go to the GPU only between rounds). Knife handles stay black: CS2's bakes
+// A CS2 finish whose pictures are on their way draws the gun's own look (mode 0) until they are in (skin-textures.js:
+// your own hand's at once, a shown gun's within seconds, the rest between rounds); one with no bake for this model, on a
+// model without CS2's UVs, or whose pictures failed draws its built-in stand-in (skin.fb) in mode 2. Knife handles stay black: CS2's bakes
 // carry it; built-in finishes go through the knife's blade mask (vertex colours). Your own first-person gun also gets
 // the map's baked light where you stand (FP_LIGHT) and the map's colour grade (cs2-render.js), as the map around it.
 import { SH_PARS, SH_UNIFORMS, shStep } from './gd-vm-probes.js';   // (3b C: your own gun lit by the map's view-model probes — tier 'fp' only, off until baked)
@@ -225,7 +226,9 @@ function setSkin(I, skin, tint) {
   const w = Math.max(0, Math.min(1, +skin.wear || 0));
   for (let i = 0; i < 5; i++) { const st = skin.stickers?.[i]; if (!st) { U.uStk.value[i].z = 0; continue; } U.uStk.value[i].set(st.x, st.y, st.scale, Math.max(0, STICKER_IDS.indexOf(st.id))); U.uStkRW.value[i].set(st.rot * Math.PI / 180, st.wear || 0); }
   let e = null; if (r.cs2 && I.uv && I.model) { e = texEntry(I.model, r.cs2, I.tier); if (!e && !skinManifest()) { pending.add(I); loadSkinManifest(); } }
-  bindTex(I, e); const three = !!e && e.state === 'ready'; U.uSkMode.value = three ? 3 : r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three ? 0 : L.pearl; U.uSkinVC.value = three ? 0 : 2;
+  // (its pictures on their way — e, neither in nor failed: the gun's own look meanwhile, stickers on it, never the stand-in: a
+  // guest saw the host's AK Redline as a red-and-black gun with a wooden stock, the FAMAS Bad Trip solid gold, 1.9.2)
+  bindTex(I, e); const three = !!e && e.state === 'ready', wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three || wait ? 0 : L.pearl; U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
   U.uSkWear.value = three ? w : Math.min(w, L.wear);   // (a CS2 bake: the skin's own wear, clamped by the host into the kit's range; a built-in look: its own cap)
 }
 onSkinReady(e => { for (const I of e.waiters) if (I.tex === e) setSkin(I, I.skin, I.tint); e.waiters.clear(); });   // (pictures in, between rounds: shown from now)

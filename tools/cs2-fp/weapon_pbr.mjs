@@ -43,6 +43,9 @@ export const ITEMS = {
   fiveseven: 'fiveseven/weapon_pist_fiveseven', pistol: 'glock18/weapon_pist_glock', p250: 'p250/weapon_pist_p250',
   he: 'grenade/hegrenade/weapon_hegrenade', flash: 'grenade/flashbang/weapon_flashbang', smoke: 'grenade/smokegrenade/weapon_smokegrenade',
   // (export_missing.py's guns whose normal map came out one flat colour, 647 bytes: CS2's own normal map instead)
+  // (the Tec-9: the zip's world model has its own UVs — a CS2 finish could not go on it, other players' and dropped Tec-9s
+  // drew the built-in stand-in — and the first-person set wore that picture on CS2's mesh: MODELS swaps in CS2's own)
+  tec9: 'tec9/weapon_pist_tec9',
   g3sg1: 'g3sg1/weapon_snip_g3sg1', mag7: 'mag7/weapon_shot_mag7', p2000: 'hkp2000/weapon_pist_hkp2000', revolver: 'revolver/weapon_pist_revolver', sawedoff: 'sawedoff/weapon_shot_sawedoff', scar20: 'scar20/weapon_snip_scar20', zeus: 'taser/weapon_pist_taser',
 };   // (the star knives are not here: their sets take CS2's base colour + ORM from skins/base at load — fp-view.js knifeBase)
 // A world model whose UVs are not CS2's (its picture cannot take CS2's maps): CS2's own mesh instead (the exported
@@ -50,7 +53,9 @@ export const ITEMS = {
 // written to the manifest entry's `at`, which weapon-models.js prefers to CS2_FIT): the Glock-18 — the zip's mesh had its
 // own UVs and a 16 px one-colour picture. at: CS2's ag1_hand_r bind position (0, −2.13, 2.54) moved as the other CS2
 // pistols' grips sit from theirs (USP-S +2.5 / −3.1, P250 +2.0 / −2.7 cm: the hand above the grip's base) [GD].
-export const MODELS = { pistol: { glb: 'weapon_pist_glock18', at: [0, 0.2, -0.4] } };
+// The Tec-9 the same way (its grip below the trigger as the Glock's: CS2's trigger bone (0, 11.81, −19.88) moved by the
+// Glock's trigger → hand point (−3.3, +4.0) cm) [GD].
+export const MODELS = { pistol: { glb: 'weapon_pist_glock18', at: [0, 0.2, -0.4] }, tec9: { glb: 'weapon_pist_tec9', at: [0, 8.5, -15.9] } };
 export const UV_SAME = 0.95;
 // A model's UV layout as a 128² coverage mask (u right, v down as glTF; flipV for the .bin's V-flipped UVs). U: [u, v…],
 // I: triangle indices or null (unindexed).
@@ -147,7 +152,9 @@ async function main() {
     const baseFile = path.join(WD, `${id}-main-base.jpg`), hasWorld = !!w && existsSync(baseFile), flat = f => existsSync(f) && isFlat(decode(f, 64));
     const wFlat = { base: hasWorld && flat(baseFile), orm: hasWorld && maps.includes('orm') && flat(path.join(WD, `${id}-main-orm.jpg`)), normal: hasWorld && maps.includes('normal') && flat(path.join(WD, `${id}-main-normal.jpg`)) };
     const fFlat = { color: !!fp?.color && isFlat(decode(fp.color.bytes, 64)), mr: !!fp?.mr && isFlat(decode(fp.mr.bytes, 64)), normal: !!fp?.normal && isFlat(decode(fp.normal.bytes, 64)) };
-    const worldNeeds = hasWorld && (wFlat.base || wFlat.orm || wFlat.normal || !maps.includes('orm') || !maps.includes('normal')), fpNeeds = !!fp?.color && (fFlat.color || fFlat.mr || fFlat.normal || !fp.mr || !fp.normal);
+    // (swap: a world model MODELS replaces with CS2's own mesh that is still the zip's — every map present, but on other UVs)
+    const swap = hasWorld && !!MODELS[id] && !/^CS2:/.test(w.from || '');
+    const worldNeeds = hasWorld && (swap || wFlat.base || wFlat.orm || wFlat.normal || !maps.includes('orm') || !maps.includes('normal')), fpNeeds = !!fp?.color && (swap || fFlat.color || fFlat.mr || fFlat.normal || !fp.mr || !fp.normal);
     console.log(id, hasWorld ? `world [${maps}]${wFlat.base ? ' flat base' : ''}${wFlat.orm ? ' flat orm' : ''}${wFlat.normal ? ' flat normal' : ''}` : 'no world', fp ? `· fp ${fp.mr ? 'mr' : 'no mr'}${fFlat.mr ? ' (flat)' : ''} ${fp.normal ? 'normal' : 'no normal'}${fFlat.normal ? ' (flat)' : ''}${fFlat.color ? ' flat colour' : ''}` : '· no fp');
     if (!worldNeeds && !fpNeeds) { console.log('  has every map: kept'); continue; }
     const vm = vmatPath(ITEMS[id]); if (PLAN) { console.log('  ←', vm, MODELS[id] ? `+ CS2 mesh ${MODELS[id].glb}` : ''); continue; }

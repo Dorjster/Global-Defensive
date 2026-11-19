@@ -1,14 +1,16 @@
 // Skins appearing in a live round (package S, PLAN §5.6): a Defuse round goes live, then another player's AK with a CS2
-// finish and your knife with a CS2 finish appear — nothing is fetched or uploaded (lab.js gate: a guest on Wi-Fi keeps
-// its link, no upload stall), both draw their built-in stand-in, and no shader is built (renderer.info.programs the
-// same); the warm-up reported no errors (the Quaternius guns' array materials included: Bug A). Once the gate opens
-// (between rounds; forced here) the pictures go up one a frame and the CS2 bake shows, still with no new program.
+// finish and your knife with a CS2 finish appear — both draw the gun's / knife's own look meanwhile (never a built-in
+// stand-in: a different finish), no shader is built (renderer.info.programs the same); your knife's pictures (tier 'fp')
+// load at once, the gun on screen trickles in (skin-textures.js: one pair at a time, one texture per TRICKLE_UP), the
+// gate still shut — at most one texture to the GPU a frame — and both show their CS2 bake, still with no new program;
+// the warm-up reported no errors (the Quaternius guns' array materials included: Bug A).
 // Then a no-assets check: the built-in finishes on every built-in model compile and draw (warm-up list) with no error.
 // Skipped without imported CS2 finishes.
-//   node tests/browser/gd-skin-render-e2e.mjs <repo-root> <out-dir> [map=dust2]
+//   [GD_ASSETS_DIR=… GD_MAPS_DIR=…] node tests/browser/gd-skin-render-e2e.mjs <repo-root> <out-dir> [map=dust2]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-skin-render-e2e'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true }); const opt = Object.fromEntries(rest.map(a => a.split('=')));
-const man = (() => { try { return JSON.parse(readFileSync(path.join(root, 'user-assets', 'skins', 'skins.json'), 'utf8')); } catch { return null; } })();
+const ASSETS = process.env.GD_ASSETS_DIR || path.join(root, 'user-assets');   // (the desktop app's imported assets with GD_ASSETS_DIR / GD_MAPS_DIR, as the other skin checks)
+const man = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'skins', 'skins.json'), 'utf8')); } catch { return null; } })();
 if (!man?.weapons?.ak || !man?.knives) { console.log('SKIP: no imported CS2 finishes on this computer'); process.exit(0); }
 const s = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSKRE', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gsr-')), 's.json') }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { s.kill(); } catch {} });
@@ -32,14 +34,14 @@ const kit = Object.keys(man.weapons.ak.finishes)[0], fam = Object.keys(man.knive
 const r1 = await p.evaluate(async ({ kit, fam }) => { const S = await import('/skin-render.js'), T = await import('/skin-textures.js'), W = await import('/weapon-models.js'), R = __infra.renderer; await new Promise(r => setTimeout(r, 300));
   const prog0 = R.info.programs.length, st0 = T.skinTexStats(), gun = W.weaponModel('ak', 1); gun.position.copy(__infra.camera.position).add({ x: 0, y: -1, z: -3 }); __infra.scene.add(gun); S.skinObject(gun, { finish: 'cs2:' + kit, wear: .1, seed: 1 });   // (another player's AK appears, skinned)
   const m = []; gun.traverse(o => { if (o.isMesh) m.push(...[].concat(o.material)); }); const knife = { finish: 'cs2k:' + fam, wear: .02, seed: 3 }, km = new (await import('/three.module.js')).MeshStandardMaterial({ map: m[0].map }); const T3 = await import('/three.module.js'); S.prepareSkins([km], { model: 'karambit', uv: 'cs2', tier: 'fp', M: new T3.Matrix4() }); S.applySkin([km], knife, false);
-  await new Promise(r => setTimeout(r, 2500)); const st1 = T.skinTexStats(); globalThis.__skGun = gun; globalThis.__skKm = km;
+  await new Promise(r => requestAnimationFrame(r)); const st1 = T.skinTexStats(); globalThis.__skGun = gun; globalThis.__skKm = km;
   return { prog0, prog1: R.info.programs.length, fetched: st1.fetches - st0.fetches, uploaded: st1.uploads - st0.uploads, mode: m[0].userData.skinU?.uSkMode.value, kmode: km.userData.skinU.uSkMode.value, queued: st1.queued, phase: __infra.lab.world.operations.game.combat?.d?.round?.phase }; }, { kit, fam });
-check('live round: a CS2-skinned gun and knife appear — nothing fetched, nothing uploaded, their pictures queued', r1.fetched === 0 && r1.uploaded === 0 && r1.queued >= 2 && /live|planted/.test(r1.phase), JSON.stringify(r1));
-check('…both draw their built-in stand-in meanwhile (mode 2), and no shader was built', r1.mode === 2 && r1.kmode === 2 && r1.prog1 === r1.prog0, `modes ${r1.mode}/${r1.kmode} programs ${r1.prog0} → ${r1.prog1}`);
-const r2 = await p.evaluate(async () => { const T = await import('/skin-textures.js'), R = __infra.renderer, prog0 = R.info.programs.length; let perFrame = 0, last = T.skinTexStats().uploads; T.setSkinGate(() => true);   // (as at the next freeze)
-  for (let i = 0; i < 240; i++) { await new Promise(r => requestAnimationFrame(r)); const u = T.skinTexStats().uploads; perFrame = Math.max(perFrame, u - last); last = u; const m = []; __skGun.traverse(o => { if (o.isMesh) m.push(...[].concat(o.material)); }); if (m[0].userData.skinU.uSkMode.value === 3 && __skKm.userData.skinU.uSkMode.value === 3) break; }
+check('live round: a CS2-skinned gun and knife appear — their pictures on their way (queued or fetching)', r1.queued >= 2 && /live|planted/.test(r1.phase), JSON.stringify(r1));
+check('…both draw their own look meanwhile (mode 0, not the built-in stand-in), and no shader was built', r1.mode === 0 && r1.kmode === 0 && r1.prog1 === r1.prog0, `modes ${r1.mode}/${r1.kmode} programs ${r1.prog0} → ${r1.prog1}`);
+const r2 = await p.evaluate(async () => { const T = await import('/skin-textures.js'), R = __infra.renderer, prog0 = R.info.programs.length; let perFrame = 0, last = T.skinTexStats().uploads;   // (the gate left shut: still the live round)
+  for (let i = 0; i < 900; i++) { await new Promise(r => requestAnimationFrame(r)); const u = T.skinTexStats().uploads; perFrame = Math.max(perFrame, u - last); last = u; const m = []; __skGun.traverse(o => { if (o.isMesh) m.push(...[].concat(o.material)); }); if (m[0].userData.skinU.uSkMode.value === 3 && __skKm.userData.skinU.uSkMode.value === 3) break; }
   const m = []; __skGun.traverse(o => { if (o.isMesh) m.push(...[].concat(o.material)); }); await new Promise(r => setTimeout(r, 300)); return { perFrame, mode: m[0].userData.skinU.uSkMode.value, kmode: __skKm.userData.skinU.uSkMode.value, prog0, prog1: R.info.programs.length, st: T.skinTexStats() }; });
-check('gate open (between rounds): at most one texture to the GPU a frame, then the CS2 bakes show (mode 3), no new program', r2.perFrame <= 1 && r2.mode === 3 && r2.kmode === 3 && r2.prog1 === r2.prog0, JSON.stringify(r2));
+check('still live, the gate shut: at most one texture to the GPU a frame, then the CS2 bakes show (mode 3: the knife at once, the gun trickled), no new program', r2.perFrame <= 1 && r2.mode === 3 && r2.kmode === 3 && r2.prog1 === r2.prog0, JSON.stringify(r2));
 writeFileSync(path.join(out, 'live.jpg'), await p.screenshot({ type: 'jpeg', quality: 85 }));
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: skins in a live round · ${ok}/${n}`); await b.close(); process.exit(ok === n ? 0 : 1);

@@ -34,7 +34,7 @@ export function createSkinSync({ game, me, quiet = () => true }) {
 }
 
 // The fight (lab.js setSkinGate): true while CS2 finishes' pictures for OTHER players' guns and the dropped guns wait
-// (skin-textures.js still loads your own hand's at once — tier 'fp'). s: { loading (a loading card), round (a defuse
+// (skin-textures.js still loads your own hand's at once — tier 'fp' — and trickles in the ones on screen now). s: { loading (a loading card), round (a defuse
 // round's phase, or null without rounds), dm (a map without bomb sites: Freight Yard, Old Town), down (you are dead),
 // menu (the buy menu or the LOADOUT & SKINS menu is open) }; up: the upload gate (also shut in the round-end seconds,
 // still shooting), else the fetch gate. Pure (tests). A menu counts as quiet: on a deathmatch map, alive and never

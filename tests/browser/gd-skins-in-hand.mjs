@@ -5,9 +5,9 @@
 // Per gun (AK Nouveau Rouge and Cobra/Redline, AWP, M4A1-S, Glock, Deagle, USP-S, the Karambit Fade): the finish equipped and
 // the gun held with the menus closed; its first-person material draws the CS2 bake (mode 3, its pictures on the GPU)
 // within 6 s, and its _paint.jpg was requested. A frame sheet of every gun in hand (sheet-<preset>.jpg).
-// Then (guest=1, the default) Bob joins: alive in deathmatch he sees Darja's AK with its stand-in (other players' pictures
-// wait for a quiet moment); he opens the buy menu (quiet) and her AK wears the CS2 finish on her world model; she drops it
-// and, after another quiet moment, the AK on the ground wears it too. No page errors, no shader errors.
+// Then (guest=1, the default) Bob joins: alive in deathmatch, menus closed, no quiet moment, he sees Darja's AK in its CS2
+// finish on her world model within seconds (the pictures of a gun on screen trickle in; never the built-in stand-in
+// meanwhile), then the AK she drops, then her Tec-9 and the dropped Tec-9 (CS2's own mesh: tools/cs2-fp/weapon_pbr.mjs). No page errors, no shader errors.
 //   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-skins-in-hand.mjs <repo-root> <out-dir> [preset=Medium] [guns=all|ak] [guest=1]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-skins-in-hand'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
@@ -62,6 +62,18 @@ try {
     check(`${id} ${finish}: its paint was requested (${file})`, res.urls.includes(file) || (!!files.paint2k && res.urls.includes(files.paint2k)), res.urls.slice(-3).join(' '));
     const shot = path.join(out, `hand-${PRESET}-${id}-${kit}.jpg`); await D.screenshot({ path: shot, type: 'jpeg', quality: 82 }); sheet.push([`${id} · ${finish} · mode ${res.mode} · ${res.size}px · ${res.ms} ms`, shot]);
   }
+  // Your own CS2 gloves in first person, equipped with the menus closed, alive (1.9.2 verify: glove-assets.js waited for the
+  // gates — default gloves for good on a deathmatch map): worn within 6 s, the gate shut.
+  const GLM = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'gloves', 'gloves.json'), 'utf8')); } catch { return null; } })();
+  for (const ty of GLM ? ['sporty', 'specialist', 'slick'].filter(t => GLM.types?.[t]?.finishes?.length) : []) {
+    const kit = GLM.types[ty].finishes[0], gun = 'pistol';
+    await act(D, { type: 'loadout', secondary: gun }); await closeMenus(D); const r = await act(D, { type: 'skin', weapon: 'gloves', skin: { finish: 'cs2g:' + kit, wear: .1 } }); const menuOpen = await closeMenus(D);
+    const res = await D.evaluate(async ({ gun, kit }) => { const P = __infra.lab.pistol, F = await import('/fp-view.js'), ST = await import('/skin-textures.js'); P.equip(null); await new Promise(r => setTimeout(r, 80)); P.equip(gun);
+      for (let i = 0; i < 80 && !(P.current?.id === gun && P.viewInfo?.authored); i++) await new Promise(r => setTimeout(r, 100));
+      const t0 = performance.now(); let w = null, k = null; for (let i = 0; i < 60; i++) { w = F.fpFor(gun, P.viewInfo.set)?.worn; k = [...(w?.types?.values() || [])].find(g => g.visible)?.children.find(o => o.userData.glovePart === 'glove')?.material?.userData?.kit; if (w?.shows === 'glove' && k === kit) break; await new Promise(r => setTimeout(r, 100)); }
+      return { shows: w?.shows || null, kit: k || null, ms: Math.round(performance.now() - t0), fight: ST.skinGateOpen() === false, open: !!__infra.lab.arenaUI.open }; }, { gun, kit });
+    check(`your own ${ty} gloves (${kit}) in first person: worn within 6 s, menus closed, alive, the gate shut`, res.shows === 'glove' && res.kit === kit && res.fight && !res.open && !menuOpen, JSON.stringify({ ...res, r }));
+    const shot = path.join(out, `gloves-${PRESET}-${ty}.jpg`); await D.screenshot({ path: shot, type: 'jpeg', quality: 82 }); sheet.push([`gloves · ${ty} · ${kit} · ${res.shows} · ${res.ms} ms`, shot]); }
   if (GUEST) {
     const code = await D.evaluate(() => __infra.lab.lan.roomCode), B = await open('Bob');
     await B.evaluate(() => document.querySelector('[data-start=join]').click()); await B.waitForSelector('#ss-code'); await B.fill('#ss-jname', 'Bob'); await B.fill('#ss-code', code); await B.evaluate(() => document.getElementById('ss-join').click());
@@ -70,20 +82,32 @@ try {
     const AK = 'cs2:' + pick('ak', 'hye_ak47_nouveau');
     await act(D, { type: 'loadout', primary: 'ak' }); await act(D, { type: 'buy', primary: 'ak' }); await act(D, { type: 'skin', weapon: 'ak', skin: { finish: AK, wear: .01, seed: 1 } }); await closeMenus(D); await D.evaluate(() => __infra.lab.pistol.equip('ak')); await closeMenus(B);
     check('Bob\'s page has Darja\'s AK finish from the host', await B.waitForFunction(f => __infra.lab.world.operations.game.arena?.skins?.darja?.ak?.finish === f, AK, { timeout: 20000 }).then(() => true, () => false));
-    const lookAt = async () => { const dp = await D.evaluate(() => { const c = __infra.camera.position; return { x: c.x, y: c.y, z: c.z }; }); await B.evaluate(b => __infra.lab.look(b.x + 3, b.z + 3, b.x, b.y - .6, b.z, b.y), dp); };
+    const lookAt = async () => { const dp = await D.evaluate(() => { const c = __infra.camera.position, d = __infra.camera.getWorldDirection(c.clone()); return { x: c.x, y: c.y, z: c.z, dx: d.x, dz: d.z }; });   // (in front of her, a little to her right: the gun in her hands faces Bob)
+      await B.evaluate(b => { const L = Math.hypot(b.dx, b.dz) || 1, fx = b.dx / L, fz = b.dz / L; __infra.lab.look(b.x + fx * 3 - fz * 1.6, b.z + fz * 3 + fx * 1.6, b.x + fx * .4 - fz * .2, b.y - .75, b.z + fz * .4 + fx * .2, b.y - .3); }, dp); };
     const seen = () => B.evaluate(() => { const m = [...__infra.lab.lan.models.values()].find(x => /darja/i.test(x.name || x.pname || '')); if (!m?.cs) return null; const modes = []; m.cs.g.traverse(o => { if (o.isMesh) for (const x of [].concat(o.material)) { const U = x?.userData?.skinU; if (U?.uSkinOn.value) modes.push(U.uSkMode.value); } }); return modes; });
-    await lookAt(); await B.waitForTimeout(3000); const before = await seen();
-    check('alive in deathmatch, menus closed: Bob sees Darja\'s AK with its stand-in (other players\' pictures wait for a quiet moment)', !!before?.length && before.every(m => m !== 3), JSON.stringify(before));
-    await B.evaluate(() => __infra.lab.arenaUI.buy(true)); await B.waitForTimeout(3500); await closeMenus(B); await lookAt(); await B.waitForTimeout(1500); const after = await seen();
-    check('after a quiet moment (Bob\'s buy menu open): Darja\'s world-model AK wears the CS2 finish (mode 3)', !!after?.length && after.includes(3), JSON.stringify(after));
-    const s1 = path.join(out, `guest-${PRESET}-sees-host-ak.jpg`); await B.screenshot({ path: s1, type: 'jpeg', quality: 82 }); sheet.push(['Bob sees Darja\'s AK (world model)', s1]);
-    const dr = await act(D, { type: 'drop', slot: 'primary' }); await B.waitForTimeout(2500);
-    const gp = await B.evaluate(() => { const it = __infra.lab.world.operations.game.combat?.ground?.find(x => x.item === 'ak' && x.own === 'darja'); return it ? { x: it.x, y: it.y || 0, z: it.z, id: it.id } : null; });
-    check('Darja drops the AK: Bob\'s page has it on the ground, hers', !!gp, dr);
-    if (gp) { await B.evaluate(() => __infra.lab.arenaUI.buy(true)); await B.waitForTimeout(3000); await closeMenus(B); await B.evaluate(g => __infra.lab.look(g.x + 2.6, g.z + 2.6, g.x, g.y + .2, g.z, g.y + 1.4), gp); await B.waitForTimeout(1500);
-      const gm = await B.evaluate(gid => { const modes = []; __infra.scene.traverse(o => { if (o.userData?.ground && o.userData.gid === gid) o.traverse(c => { if (c.isMesh) for (const x of [].concat(c.material)) { const U = x?.userData?.skinU; if (U?.uSkinOn.value) modes.push(U.uSkMode.value); } }); }); return modes; }, gp.id);
-      check('the dropped AK on Bob\'s screen wears Darja\'s CS2 finish (mode 3)', gm.includes(3), JSON.stringify(gm));
-      const s2 = path.join(out, `guest-${PRESET}-ground-ak.jpg`); await B.screenshot({ path: s2, type: 'jpeg', quality: 82 }); sheet.push(['Bob sees the dropped AK', s2]); }
+    const groundModes = gid => B.evaluate(gid => { const modes = []; __infra.scene.traverse(o => { if (o.userData?.ground && o.userData.gid === gid) o.traverse(c => { if (c.isMesh) for (const x of [].concat(c.material)) { const U = x?.userData?.skinU; if (U?.uSkinOn.value) modes.push(U.uSkMode.value); } }); }); return modes; }, gid);
+    const bobFight = () => B.evaluate(async () => (await import('/skin-textures.js')).skinGateOpen() === false && !__infra.lab.arenaUI.open);
+    // (1.9.2 verify: before, Bob saw the built-in stand-in — a different-looking finish — until a quiet moment, which on a
+    // deathmatch map, alive and out of menus, never came. Now: the gun's own look for a moment, then the finish trickles in.)
+    const watch = async (get, ms = 9000) => { const all = new Set(); let last = null; const t0 = Date.now(); while (Date.now() - t0 < ms) { last = await get(); for (const m of last || []) all.add(m); if (last?.includes(3)) break; await B.waitForTimeout(150); } return { last, all: [...all], ms: Date.now() - t0 }; };
+    const guestSees = async (gun, label) => {
+      await lookAt(); const w = await watch(seen), fight = await bobFight();
+      check(`alive in deathmatch, menus closed, no quiet moment: Bob sees Darja's ${label} in its CS2 finish (mode 3) within 9 s, never the stand-in (mode 2) meanwhile`, !!w.last?.includes(3) && !w.all.includes(2) && fight, JSON.stringify({ ...w, fight }));
+      const s1 = path.join(out, `guest-${PRESET}-sees-host-${gun}.jpg`); await B.screenshot({ path: s1, type: 'jpeg', quality: 82 }); sheet.push([`Bob sees Darja's ${label} (world model, no quiet moment) · ${w.ms} ms`, s1]); };
+    const guestGround = async (gun, slot, label) => {
+      const dr = await act(D, { type: 'drop', slot }); await B.waitForTimeout(800);
+      const gp = await B.evaluate(gun => { const it = __infra.lab.world.operations.game.combat?.ground?.find(x => x.item === gun && x.own === 'darja'); return it ? { x: it.x, y: it.y || 0, z: it.z, id: it.id } : null; }, gun);
+      check(`Darja drops the ${label}: Bob's page has it on the ground, hers`, !!gp, dr); if (!gp) return;
+      await B.evaluate(g => __infra.lab.look(g.x + 1.1, g.z + 1.1, g.x, g.y + .1, g.z, g.y + 1.5), gp); const w = await watch(() => groundModes(gp.id)), fight = await bobFight();
+      check(`the dropped ${label} on Bob's screen wears Darja's CS2 finish (mode 3) with no quiet moment`, !!w.last?.includes(3) && !w.all.includes(2) && fight, JSON.stringify({ ...w, fight }));
+      const s2 = path.join(out, `guest-${PRESET}-ground-${gun}.jpg`); await B.screenshot({ path: s2, type: 'jpeg', quality: 82 }); sheet.push([`Bob sees the dropped ${label} · ${w.ms} ms`, s2]); };
+    await guestSees('ak', 'AK'); await guestGround('ak', 'primary', 'AK');
+    // The Tec-9: its world model was the zip's (its own UVs: no CS2 finish could go on it — the stand-in for good) until
+    // tools/cs2-fp/weapon_pbr.mjs MODELS swapped in CS2's own mesh.
+    const T9 = pick('tec9', 'gs_tec9_decimator');
+    if (T9) { await act(D, { type: 'loadout', secondary: 'tec9' }); await act(D, { type: 'buy', secondary: 'tec9' }); await act(D, { type: 'skin', weapon: 'tec9', skin: { finish: 'cs2:' + T9, wear: .01, seed: 1 } }); await closeMenus(D); await D.evaluate(() => __infra.lab.pistol.equip('tec9')); await D.waitForTimeout(600);
+      check('the Tec-9\'s world model is CS2\'s own mesh (its UVs take the CS2 bakes)', await B.evaluate(async () => (await import('/weapon-models.js')).worldUv('tec9') === 'cs2flip'));
+      await guestSees('tec9', 'Tec-9 (' + T9 + ')'); await guestGround('tec9', 'secondary', 'Tec-9'); }
   }
   check('no page errors, no shader errors', !errs.length && !shaderErr.length, [...errs, ...shaderErr].slice(0, 4).join(' | '));
   // The frame sheet: every shot with its caption, one picture.
