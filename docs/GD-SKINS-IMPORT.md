@@ -156,8 +156,18 @@ back-up rule, and (when the install is present) a real bake of the karambit Fade
 - One pattern placement per finish: the seed does not move an imported pattern (no Case Hardened blue gems or per-seed
   Fade percentages).
 - Doppler, Marble Fade and Printstream look flatter than in CS2: no view-angle pearlescence, glitter or iridescence.
-- Gunsmith metalness: most gunsmith kits carry no metalness parameter or texture and are baked with metal 0; the
-  pattern alpha's exact meaning in CS2's shader is not known (it is used only to weight the brightness).
+- Gunsmith metalness (1.9.3): a gunsmith kit's metal is its artwork's alpha, per texel (CS:GO's gunsmith rule, checked
+  against the econ icons: AK | Gold Arabesque's gold at .45 and its stock at 0, M4A1-S | Golden Coil's dark ground at 1
+  and its gold leaf at 0). Before 1.9.3 every gunsmith kit was baked with metal 0 and its golds and chromes drew as
+  pale plastic. CS2's exact curve for partial alpha is not known; the alpha is used as it is, and it still weights the
+  colour brightness. A kit's `g_flPaintMetalness` does not replace the mask; its own metalness texture does.
+- Gunsmith colour (1.9.3): CS2 draws a gunsmith artwork darker and more saturated than the picture (CS:GO's gunsmith
+  look), so the baker raises the linear artwork to a power: 1.6 for legacy kits, 1.45 for HD ones (`GUNSMITH_GAMMA`,
+  fitted on the econ icons of all 163 installed gunsmith kits against the 245 custom kits, whose icons match the
+  picture). Before, AK | Gold Arabesque's gold baked beige (icon L −26 against the bake, custom kits +7.5), AWP |
+  Gungnir's navy stock sky blue (L −14); after, legacy kits L +6.1 and HD kits +6.7 on average. Knives keep the
+  picture: their 10 gunsmith bakes were already at the custom offset (L +11) and the power took them to +19. The rule is
+  empirical: CS2's shader is not in the install.
 - Size: the curated set is about 460 MB on disk (two textures per finish), more than the plan's 150–200 MB estimate, and
   a runtime that keeps one finish per weapon resident needs paint + mrw: about 2 × 2.7 MiB per weapon at 512², about
   226 MiB for 30 weapons, over the plan's 128 MiB budget unless the mrw is kept at 512 for third person only or loaded
