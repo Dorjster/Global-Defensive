@@ -77,6 +77,7 @@ for (const [model, kit, what] of LIST) {
   const idle = await gunShot();
   await p.evaluate(async () => { const F = await import('/fp-view.js'), P = __infra.lab.pistol; await new Promise(r => setTimeout(r, 250)); F.fpFor(P.current.id, P.viewInfo.set)?.inspect?.(); }); await p.waitForTimeout(1600);
   const insp = await gunShot();
+  for (const [nm, u] of [['idle', idle.url], ['insp', insp.url]]) writeFileSync(path.join(out, `${TAG}-${PRESET}-${model}-${kit}-${nm}.png`), Buffer.from(u.split(',')[1], 'base64'));   // (full-size frames, for a look by eye)
   const iconUrl = base + '/user-assets/skins/' + f.icon, si = await stats(iconUrl, null), sIdle = await stats(idle.url, idle.mask), sInsp = await stats(insp.url, insp.mask);
   const dE = (x, y) => x.n && y.n ? Math.hypot(x.L - y.L, x.a - y.a, x.b - y.b) : null;
   const rec = { model, kit, name: f.name, what, held, mode, icon: si, idle: sIdle, inspect: sInsp, dE_idle: dE(si, sIdle), dE_inspect: dE(si, sInsp) };

@@ -93,9 +93,16 @@ does not have (the Five-SeveN grip insert, which CS2's artwork leaves grey), the
 The composite itself (`bake.py`) re-implements CS2's `csgo_customweapon` shader per paint style from the paint
 material's parameters and the model's composite inputs, because the shader source is not in the install. Custom and
 gunsmith finishes use CS2's own artwork and are near-exact; anodized, hydrographic, patina and solid finishes are
-rebuilt from the material settings. Gunsmith colour brightness lifts only where the pattern's alpha is set (applied to
-the whole pattern it made 33 of 105 gunsmith kits about 1.3× lighter than their icons; weighted by alpha the median
-matches the other kits). Pearlescent finishes (Printstream) are baked at the angle-averaged colour: their artwork is
+rebuilt from the material settings. Patina (7) and gunsmith (8) follow CS2's composite (as reverse-engineered in the
+community CS2 workshop shaders; 1.9.3): masks R — the kit's own masks when it overrides the model's, else the model's
+composite masks — is the patina (metal) part. There the pattern (sRGB decoded once, × `g_flColorBrightness`) is tinted
+by the patina colour: `g_vColor1` when new, toward `g_vColor2` with wear and `g_vColor3` where oil rubs into cavities,
+and `g_vColor0` × the pattern's luminance where the wear texture scratches through (baked at the kit's lowest wear);
+metal is 1. Off the mask a gunsmith artwork is plain paint at `g_flPaintMetalness`; a patina leaves the gun's own base
+(coverage = mask). `g_nColorAdjustmentMode` 1 puts the brightness on the whole pattern, 0 on the metal part only. The
+artwork's alpha is the paint's durability in CS2, not metal. Case-hardened patina (`F_CASE_HARDENING` with separate
+channel inputs: Rainbow Spoon, Heat Treated) reads its colour from `g_tCaseHardeningColorRamp` at the pattern's (R, G).
+Pearlescent finishes (Printstream) are baked at the angle-averaged colour: their artwork is
 mint-tinted and CS2 turns the hue with the view angle, which averages to the neutral pearl of the icons, so the bake
 desaturates inside the pearlescence mask (by up to 85% at scale 20). The view-angle shimmer itself, glitter and
 iridescence are not reproduced; `pearl` is in the manifest for a runtime that wants to add it.
@@ -156,18 +163,14 @@ back-up rule, and (when the install is present) a real bake of the karambit Fade
 - One pattern placement per finish: the seed does not move an imported pattern (no Case Hardened blue gems or per-seed
   Fade percentages).
 - Doppler, Marble Fade and Printstream look flatter than in CS2: no view-angle pearlescence, glitter or iridescence.
-- Gunsmith metalness (1.9.3): a gunsmith kit's metal is its artwork's alpha, per texel (CS:GO's gunsmith rule, checked
-  against the econ icons: AK | Gold Arabesque's gold at .45 and its stock at 0, M4A1-S | Golden Coil's dark ground at 1
-  and its gold leaf at 0). Before 1.9.3 every gunsmith kit was baked with metal 0 and its golds and chromes drew as
-  pale plastic. CS2's exact curve for partial alpha is not known; the alpha is used as it is, and it still weights the
-  colour brightness. A kit's `g_flPaintMetalness` does not replace the mask; its own metalness texture does.
-- Gunsmith colour (1.9.3): CS2 draws a gunsmith artwork darker and more saturated than the picture (CS:GO's gunsmith
-  look), so the baker raises the linear artwork to a power: 1.6 for legacy kits, 1.45 for HD ones (`GUNSMITH_GAMMA`,
-  fitted on the econ icons of all 163 installed gunsmith kits against the 245 custom kits, whose icons match the
-  picture). Before, AK | Gold Arabesque's gold baked beige (icon L −26 against the bake, custom kits +7.5), AWP |
-  Gungnir's navy stock sky blue (L −14); after, legacy kits L +6.1 and HD kits +6.7 on average. Knives keep the
-  picture: their 10 gunsmith bakes were already at the custom offset (L +11) and the power took them to +19. The rule is
-  empirical: CS2's shader is not in the install.
+- Patina / gunsmith (1.9.3): before, gunsmith kits were baked with metal 0 (golds and chromes pale plastic), patina
+  with `g_vColor0` × 0.85 as its colour (the scratch colour: Sawed-Off | Highwayman black, Desert Eagle | Kumicho Dragon
+  grey, M4A4 | Royal Paladin grey where its gold is `g_vColor1`). A first 1.9.3 try (the artwork's alpha as metal, the
+  artwork to a power 1.6 / 1.45 fitted on the icons) made AWP | Gungnir darker than CS2 (idle dE 3.3 → 12.4) and was
+  replaced by the rule above (Gungnir 5.4, M4A1-S | Golden Coil 32.7 → 14.2, Royal Paladin grey → gold). The wear
+  -dependent parts are baked at one wear; the game's wear then removes paint by rank. Case hardening's exact CS2
+  lookup is not known (R along the ramp, G across it matches the icons' hues); its overlays, glitter and iridescence
+  are not baked.
 - Size: the curated set is about 460 MB on disk (two textures per finish), more than the plan's 150–200 MB estimate, and
   a runtime that keeps one finish per weapon resident needs paint + mrw: about 2 × 2.7 MiB per weapon at 512², about
   226 MiB for 30 weapons, over the plan's 128 MiB budget unless the mrw is kept at 512 for third person only or loaded

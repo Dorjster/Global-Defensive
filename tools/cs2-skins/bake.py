@@ -50,24 +50,28 @@ def xform(u, v, scale, rot, off):
 
 
 # The paint's metalness per F_PAINT_STYLE when the kit gives no metalness texture: 0 solid, 1 hydro, 2 spray, 6 custom
-# are paint (dielectric); 3 anodized, 4 anodized multi, 5 anodized airbrush (fades), 7 patina are coloured metal; 8
-# gunsmith takes it per texel from the artwork's alpha (CS:GO's gunsmith rule: white = metal, black = paint — the gold of
-# AK | Gold Arabesque at .45, the paint-by-number stock at 0; AWP | Gungnir's blue stock ~.4; M4A1-S | Golden Coil's
-# dark ground 1, its gold leaf 0). A gunsmith kit's g_flPaintMetalness does not replace that mask (Gold Arabesque says 0,
-# Leet Museo 1 over an alpha of .1 — both icons follow the alpha). 1.9.3: style 8 was a flat 0 — every gunsmith gold and
-# chrome a pale plastic with white highlights in game.
-STYLE_METAL = {0: 0.0, 1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 0.0, 7: 1.0, 8: 'alpha'}
+# are paint (dielectric); 3 anodized, 4 anodized multi, 5 anodized airbrush (fades) are coloured metal; 7 patina and 8
+# gunsmith take it from the material mask (CS2's csgo_customweapon: masks R — the kit's own paint-by-number / masks
+# texture when it overrides the model's, else the model's composite masks — is the patina (metal) part: metal 1 there,
+# g_flPaintMetalness (default 0) elsewhere). 1.9.3: style 8 was a flat 0, then the pattern's alpha; in CS2 the gunsmith
+# alpha is the paint's durability (0..½) and, above ½, where the gun's own base shows — never metal.
+STYLE_METAL = {0: 0.0, 1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 0.0, 7: 'mask', 8: 'mask'}
 
 
-# A gunsmith artwork's colour (F_PAINT_STYLE 8): CS2 draws it darker and more saturated than the picture itself — a
-# custom (6) artwork's icon is the picture under the studio light (L +7.5, S +.02 against the bake on all 245 installed
-# custom kits), a gunsmith one is L -8 / -12 (legacy, colour-adjust mode 1: AK | Gold Arabesque, AWP | Gungnir, M4A1-S
-# | Golden Coil) with S +.08: those kits were authored for CS:GO's gunsmith look, which put the artwork's colour on
-# twice. The linear artwork to a power brings all 163 gunsmith kits to the custom kits' offset (fitted on the icons:
-# legacy kits 1.6 -> L +2.7..+8.0, S +.00..+.01; HD kits 1.45 -> L +7, S -.03). 1.9.3: a power of 1 (the picture as it
-# is) drew the golds beige and the navies sky blue — the "pale" special-material skins.
-GUNSMITH_GAMMA = {True: 1.6, False: 1.45}   # by f['legacy']; guns only: the 10 knife gunsmith bakes (Autotronic, Black
-# Laminate, Stonewash) already sat at the custom offset (L +11) and the power took them to +19 — knives keep the picture
+def patina_colour(cpat, P, C, mx, wear, occ, cav, wtex):
+    """CS2's patina colour (F_PAINT_STYLE 7, and 8's metal part) at the given wear: the pattern (linear, brightness
+    applied) tinted by the patina colour — g_vColor1 when new, toward g_vColor2 with wear (toward g_vColor3 where oil
+    rubs into cavities) — and, where the wear texture scratches through, g_vColor0 × the pattern's luminance.
+    1.9.3: the baker used g_vColor0 × 0.85 everywhere — the scratch colour, not the patina: Highwayman black
+    (g_vColor0 .44 grey), Kumicho Dragon grey (its g_vColor1 is the green-blue steel tint)."""
+    sm = lambda e0, e1, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - e0) / (e1 - e0), 0, 1))
+    oil = sm(0.0, 0.15, np.clip(cav * occ - wear * 0.1, 0, 1) + 0.08)
+    c_pat = C[1] * (1 - wear) + C[2] * wear; c_oil = C[1] * (1 - wear ** 0.5) + C[3] * wear ** 0.5
+    tint = c_oil * (1 - oil[..., None]) + c_pat * oil[..., None]
+    patina = tint * cpat
+    lum = (cpat @ np.array([0.2125, 0.7154, 0.0721], np.float32))[..., None]
+    pb = sm(0.1, 0.2, wtex * occ * cav * cav * wear)[..., None]
+    return patina * (1 - pb) + C[0] * lum * pb
 
 
 def is_default(p): return (not p) or '/default/' in p or os.path.basename(p).startswith('default_')
@@ -137,6 +141,13 @@ def composite(L, f):
     elif F in (1, 4, 7):
         uu, vv = xform(u, v, scale, rot, off); pat = sample(tex(pt), uu, vv); pat_uv = (uu, vv)
     if pat is not None and pat.shape[2] < 3: pat = np.repeat(pat[..., :1], 3, 2)
+    ramp = T.get('g_tCaseHardeningColorRamp')
+    if F == 7 and pat is not None and P.get('F_CASE_HARDENING') and P.get('F_SEPARATE_CHANNEL_INPUTS') and ramp and not is_default(ramp):
+        # case-hardened patina (Rainbow Spoon, Heat Treated): the pattern is data, not colour — its R picks the place
+        # along the kit's colour ramp, G across it; the ramp's colour is the patina's picture. 1.9.3: the data drawn as
+        # colour (Rainbow Spoon neon green / magenta where CS2 is dark blue-teal steel).
+        rc = sample(tex(ramp)[..., :3], pat[..., 0], pat[..., 1], True, True)
+        pat = np.concatenate([rc, pat[..., 3:]], 2) if pat.shape[2] > 3 else rc
     metal_d = STYLE_METAL.get(F, 0.0)
     if F == 0:                                         # solid: colour 0, colours 1..3 on the model's mask channels R, G, B
         pc = np.broadcast_to(C[0], u.shape + (3,)).copy()
@@ -145,10 +156,13 @@ def composite(L, f):
     elif F == 3: pc = np.broadcast_to(C[0] * bright, u.shape + (3,)).copy()
     elif F in (4, 5): pc = chain(C, pat) * bright
     elif F == 6: pc = srgb2lin(pat[..., :3]) * bright
-    elif F == 7: pc = srgb2lin(pat[..., :3]) * C[0] * bright * 0.85          # patina over steel (0.85 calibrated by eye)
-    elif F == 8:                                       # gunsmith: the brightness lifts only where the pattern's alpha is set
-        a8 = pat[..., 3] if pat.shape[2] > 3 else np.ones(u.shape, np.float32)   # (fits the econ icons: brightness on the
-        pc = np.maximum(srgb2lin(pat[..., :3]), 0) ** (1.0 if KNIFE else GUNSMITH_GAMMA[bool(f.get('legacy'))]) * (1 + (bright - 1) * a8)[..., None]   #  whole pattern made 33 of 105 kits ~1.3× too light; the power: see GUNSMITH_GAMMA)
+    elif F in (7, 8):                                  # patina / gunsmith (CS2's csgo_customweapon, at the finish's lowest wear):
+        mx = np.clip(mr, 0, 1)[..., None]               # masks R = the patina (metal) part; g_nColorAdjustmentMode 1 puts
+        mode = int(P.get('g_nColorAdjustmentMode', 1) or 0)   # the brightness on the whole pattern, 0 on the metal part only
+        cpat = np.maximum(srgb2lin(pat[..., :3]), 0) * (1 + (bright - 1) * np.maximum(mx, float(mode)))
+        wear0 = float(np.clip((f.get('wear') or [0])[0], 0, 1)); wtx = sample(tex(job['wear_tex'], keep=True)[..., :1], u * 1.6, v * 1.6)[..., 0]
+        pat_c = patina_colour(cpat, P, C, mx, wear0, occ, L.cav, wtx)
+        pc = pat_c if F == 7 else cpat * (1 - mx) + pat_c * mx   # gunsmith: the custom-paint artwork off the mask, patina on it
     else: raise ValueError(f'paint style {F} not supported')
     pc = np.clip(pc, 0, 1)
     pearl = abs(float(P.get('g_flPearlescentScale', 0) or 0))
@@ -161,10 +175,12 @@ def composite(L, f):
     def uvtex(path):
         if pat_uv == 'uv' or pat_uv is None: return tex(path, L.res)
         return sample(tex(path), *pat_uv)
-    if metal_d == 'alpha' and pat is not None and pat.shape[2] > 3: metal = np.clip(pat[..., 3], 0, 1).astype(np.float32)   # gunsmith: the artwork's alpha IS its metal mask (see STYLE_METAL)
+    if metal_d == 'mask':                              # patina / gunsmith: metal on the material mask, g_flPaintMetalness off it
+        m0 = float(P.get('g_flPaintMetalness', 0) or 0) if F == 8 else 0.0; mxx = np.clip(mr, 0, 1)
+        metal = (mxx + m0 * (1 - mxx)).astype(np.float32)
     elif 'g_flPaintMetalness' in P: metal = np.full(u.shape, float(P['g_flPaintMetalness']), np.float32)
     elif 'g_vPaintMetalness' in P and pat is not None and F in (1, 2): metal = chain1([float(x) for x in P['g_vPaintMetalness'][:4]], pat)
-    else: metal = np.full(u.shape, 0.0 if metal_d == 'alpha' else metal_d, np.float32)
+    else: metal = np.full(u.shape, metal_d, np.float32)
     if (P.get('F_METALNESS_TEXTURE') or P.get('g_bUseMetalness')) and not is_default(T.get('g_tPaintMetalness')): metal = chan(uvtex(T['g_tPaintMetalness']), 0)
     rough = np.full(u.shape, float(P.get('g_flPaintRoughness', 0.5 if F in (6, 8) else 0.45)), np.float32)
     if P.get('F_ROUGHNESS_PER_COLOR') and 'g_vPaintRoughness' in P and pat is not None: rough = chain1([float(x) for x in P['g_vPaintRoughness'][:4]], pat)
@@ -173,7 +189,8 @@ def composite(L, f):
     wt = tex(job['wear_tex'], keep=True)[..., :1]; ws = 1.0 if KNIFE else 1.6
     w = sample(wt, u * ws, v * ws)[..., 0]
     e = (w * (0.6 + 0.4 * occ) + 0.3 * (1 - L.edge) - 0.15) if KNIFE else (w * (0.55 + 0.45 * occ) + 0.25 * (1 - L.cav))
-    cover = (mr if KNIFE else np.ones_like(u)).astype(np.float32)
+    cover = (mr if KNIFE or F == 7 else np.ones_like(u)).astype(np.float32)   # (patina: CS2 keeps the gun's own base off the material
+    # mask — the Sawed-Off | Highwayman's wooden pump and stock, Rainbow Spoon's grips; 1.9.3 painted the pattern there)
     return np.concatenate([pc, metal[..., None], rough[..., None], e[..., None], cover[..., None], occ[..., None]], 2).astype(np.float32)
 
 

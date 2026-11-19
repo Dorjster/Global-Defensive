@@ -1,10 +1,14 @@
-// CS2 finishes' material per paint style (1.9.3 "pale skins"): the baker (tools/cs2-skins/bake.py) gives each
-// F_PAINT_STYLE its metalness — gunsmith (8) per texel from the artwork's alpha, not a flat 0 (AWP | Gungnir,
-// AK | Gold Arabesque, M4A1-S | Golden Coil were pale plastic with white highlights), and a kit's g_flPaintMetalness
-// does not replace that mask; a gunsmith artwork is drawn darker and more saturated than the picture (the linear
-// artwork to a power on guns: GUNSMITH_GAMMA, legacy 1.6 / HD 1.45 — at 1 the golds baked beige; knives keep 1); the paint picture is sRGB and converted once (linear inside the bake, sRGB out); the game
-// reads the paint as sRGB, the mrw picture as data, and draws its R channel as the metalness unscaled.
-// Node, source checks only (no CS2 files, no Blender, no assets).
+// CS2 finishes' material per paint style (1.9.3 "pale skins"): the baker (tools/cs2-skins/bake.py) follows CS2's
+// csgo_customweapon composite for patina (7) and gunsmith (8): the material mask (masks R — the kit's own masks when it
+// overrides the model's, else the model's composite masks) is the patina part — metal 1, the pattern tinted by
+// g_vColor1 (toward g_vColor2 / g_vColor3 with wear, g_vColor0 × luminance where the wear scratches); off it a gunsmith
+// artwork is plain paint at g_flPaintMetalness, a patina leaves the gun's own base (coverage = mask). The colour-
+// adjustment mode puts g_flColorBrightness on the whole pattern (1) or on the metal part only (0). AWP | Gungnir,
+// AK | Gold Arabesque, M4A4 | Royal Paladin (gold only in g_vColor1), Sawed-Off | Highwayman (black: g_vColor0 used as
+// the patina) and Desert Eagle | Kumicho Dragon (grey) were pale or wrong. No power on the artwork, no alpha as metal
+// (the alpha is the paint's durability in CS2). Case-hardened patina reads its colour from the kit's ramp. The paint
+// picture is sRGB and converted once; the game reads the paint as sRGB, the mrw as data, R = metalness unscaled.
+// Node, source checks and the colour rule in numbers (no CS2 files, no Blender, no assets).
 //   node tests/gd-skin-paint-styles.mjs
 import { readFileSync } from 'node:fs';
 let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
@@ -15,29 +19,35 @@ const m = /^STYLE_METAL = \{([^}]*)\}/m.exec(bake);
 const table = m ? Object.fromEntries(m[1].split(',').map(s => s.split(':').map(x => x.trim())).map(([k, v]) => [+k, /^'.*'$/.test(v) ? v.slice(1, -1) : +v])) : null;
 check('bake.py has one per-style metalness table (STYLE_METAL)', !!table && Object.keys(table).length === 9, JSON.stringify(table));
 check('paint styles 0 solid, 1 hydro, 2 spray, 6 custom: paint (metal 0)', table && [0, 1, 2, 6].every(k => table[k] === 0));
-check('styles 3 anodized, 4 anodized multi, 5 anodized airbrush, 7 patina: coloured metal (1)', table && [3, 4, 5, 7].every(k => table[k] === 1));
-check('style 8 gunsmith: metal from the artwork\'s alpha (was a flat 0: pale golds and chromes)', table?.[8] === 'alpha');
+check('styles 3 anodized, 4 anodized multi, 5 anodized airbrush: coloured metal (1)', table && [3, 4, 5].every(k => table[k] === 1));
+check('styles 7 patina and 8 gunsmith: metal from the material mask (CS2), not a flat value or the artwork alpha', table?.[7] === 'mask' && table?.[8] === 'mask');
 check('composite() takes metal_d from that table', /metal_d = STYLE_METAL\.get\(F, 0\.0\)/.test(bake));
-// the order: the alpha mask first, then a constant g_flPaintMetalness, then the per-colour vector, then the style's default; a metalness texture over all
-const iA = bake.indexOf("if metal_d == 'alpha' and pat is not None and pat.shape[2] > 3: metal = np.clip(pat[..., 3]"), iP = bake.indexOf("elif 'g_flPaintMetalness' in P"), iT = bake.indexOf("if (P.get('F_METALNESS_TEXTURE')");
-check('gunsmith: the pattern alpha comes before g_flPaintMetalness (Gold Arabesque says 0, its gold is metal in CS2\'s icon)', iA > 0 && iP > iA, `${iA} ${iP}`);
-check('a kit\'s own metalness texture still wins over both', iT > iP);
-check('a gunsmith kit with no pattern alpha falls back to 0 (never the string)', /else: metal = np\.full\(u\.shape, 0\.0 if metal_d == 'alpha' else metal_d/.test(bake));
+check('mask metal: 1 on masks R, g_flPaintMetalness (gunsmith) off it', /if metal_d == 'mask':[^\n]*\n\s+m0 = float\(P\.get\('g_flPaintMetalness', 0\) or 0\) if F == 8 else 0\.0; mxx = np\.clip\(mr, 0, 1\)\n\s+metal = \(mxx \+ m0 \* \(1 - mxx\)\)/.test(bake));
+const iM = bake.indexOf("if metal_d == 'mask':"), iP = bake.indexOf("elif 'g_flPaintMetalness' in P"), iT = bake.indexOf("if (P.get('F_METALNESS_TEXTURE')");
+check('a kit\'s own metalness texture still wins over the mask', iM > 0 && iP > iM && iT > iP);
+check('no artwork alpha as metal, no gunsmith power left (the 1.9.3 first try darkened Gungnir, dE 3.3 -> 12.4)', !/GUNSMITH_GAMMA/.test(bake) && !/metal = np\.clip\(pat\[\.\.\., 3\]/.test(bake));
 check('a gunsmith kit with no pattern at all bakes as a solid (style 0, metal 0)', /if F in \(6, 8\) and not pt: F = 0/.test(bake));
-// gunsmith colour: the linear artwork to a power, by legacy / HD (fitted on the econ icons)
-const g = /^GUNSMITH_GAMMA = \{True: ([\d.]+), False: ([\d.]+)\}/m.exec(bake);
-check('bake.py has GUNSMITH_GAMMA {legacy, HD}', !!g, g ? `${g[1]} / ${g[2]}` : '');
-check('gunsmith powers darken and saturate (1.3..2), never 1 (the pale golds)', g && [+g[1], +g[2]].every(x => x >= 1.3 && x <= 2), g ? `${g[1]} ${g[2]}` : '');
-check('style 8 takes the power on the linear artwork (negatives clamped), by the finish\'s legacy flag; knives keep the picture', /pc = np\.maximum\(srgb2lin\(pat\[\.\.\., :3\]\), 0\) \*\* \(1\.0 if KNIFE else GUNSMITH_GAMMA\[bool\(f\.get\('legacy'\)\)\]\)/.test(bake));
-check('custom (6) keeps the picture as it is (no power: its icons match the picture)', /elif F == 6: pc = srgb2lin\(pat\[\.\.\., :3\]\) \* bright\n/.test(bake));
-// numbers: an artwork gold (sRGB .75 .62 .40) comes out darker and more saturated, a white stays white
+check('kit masks override the model\'s (g_bOverrideDefaultMasks -> paint-by-number masks)', /pbn = T\.get\('g_tPaintByNumberMasks'\) if P\.get\('g_bOverrideDefaultMasks'\)/.test(bake));
+// the colour rule
+check('patina / gunsmith: brightness on max(mask, colour-adjust mode)', /cpat = np\.maximum\(srgb2lin\(pat\[\.\.\., :3\]\), 0\) \* \(1 \+ \(bright - 1\) \* np\.maximum\(mx, float\(mode\)\)\)/.test(bake));
+check('gunsmith: artwork off the mask, patina on it; patina: patina everywhere', /pc = pat_c if F == 7 else cpat \* \(1 - mx\) \+ pat_c \* mx/.test(bake));
+check('patina tint: g_vColor1 new, toward g_vColor2 with wear, g_vColor3 with oil rub; scratches g_vColor0 × luminance', /c_pat = C\[1\] \* \(1 - wear\) \+ C\[2\] \* wear; c_oil = C\[1\] \* \(1 - wear \*\* 0\.5\) \+ C\[3\] \* wear \*\* 0\.5/.test(bake) && /return patina \* \(1 - pb\) \+ C\[0\] \* lum \* pb/.test(bake));
+check('patina keeps the gun\'s own base off the mask (coverage = mask on guns too)', /cover = \(mr if KNIFE or F == 7 else np\.ones_like\(u\)\)/.test(bake));
+check('case-hardened patina: colour from the ramp at the pattern\'s (R, G)', /rc = sample\(tex\(ramp\)\[\.\.\., :3\], pat\[\.\.\., 0\], pat\[\.\.\., 1\], True, True\)/.test(bake));
+check('anodized keeps one brightness factor (CS2\'s shader applies it twice; tried in 1.9.3: SCAR-20 | Emerald and Glock | Gamma Doppler went mint-bright, S .55 against the icon\'s .36)', /elif F == 3: pc = np\.broadcast_to\(C\[0\] \* bright, u\.shape \+ \(3,\)\)\.copy\(\)\n\s+elif F in \(4, 5\): pc = chain\(C, pat\) \* bright\n/.test(bake));
+// numbers (the formula at wear 0, mirrored here): Royal Paladin's grey artwork turns gold on the metal, Highwayman's
+// patina is its picture (g_vColor1 white), not g_vColor0's dark grey; mode 0 leaves the paint part's brightness alone
 const s2l = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4, l2s = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
 const hsv = c => { const mx = Math.max(...c), mn = Math.min(...c); return [mx ? (mx - mn) / mx : 0, mx]; };
-if (g) { const gold = [.75, .62, .40], out = gold.map(c => l2s(s2l(c) ** +g[1])), [s0, v0] = hsv(gold), [s1, v1] = hsv(out);
-  check('legacy gunsmith gold: darker and more saturated after the power', v1 < v0 - .05 && s1 > s0 + .05, `S ${s0.toFixed(2)}→${s1.toFixed(2)} V ${v0.toFixed(2)}→${v1.toFixed(2)}`);
-  check('white artwork stays white, black stays black', Math.abs(l2s(s2l(1) ** +g[1]) - 1) < 1e-9 && l2s(s2l(0) ** +g[2]) === 0); }
+const gs = (pat, c1, mask, bright = 1, mode = 1) => pat.map((p, i) => { const cp = s2l(p) * (1 + (bright - 1) * Math.max(mask, mode)); return l2s(cp * (1 - mask) + cp * s2l(c1[i]) * mask); });
+const royal = gs([.6, .6, .6], [1, .847, .671], 1, 1, 0), [sR] = hsv(royal);
+check('M4A4 | Royal Paladin: grey artwork × g_vColor1 is gold on the metal', sR > .2 && royal[0] > royal[2], royal.map(x => x.toFixed(2)).join(' '));
+check('the same artwork off the mask stays grey', hsv(gs([.6, .6, .6], [1, .847, .671], 0))[0] < 1e-9);
+const hw = gs([.5, .4, .3], [1, 1, 1], 1), hwOld = [.5, .4, .3].map((p, i) => l2s(s2l(p) * s2l([.435, .388, .357][i]) * .85));
+check('Sawed-Off | Highwayman: patina is its picture (g_vColor1 white), not 3× darker under g_vColor0', hw[0] > .49 && hsv(hwOld)[1] < .3, `V ${hsv(hw)[1].toFixed(2)} (was ${hsv(hwOld)[1].toFixed(2)})`);
+check('mode 0: brightness on the metal part only', Math.abs(gs([.5, .5, .5], [1, 1, 1], 0, 2, 0)[0] - .5) < 1e-9 && gs([.5, .5, .5], [1, 1, 1], 0, 2, 1)[0] > .6);
 // colour: one sRGB → linear on the way in, one linear → sRGB on the way out
-check('artwork (custom, patina, gunsmith) decoded from sRGB to linear once', (bake.match(/srgb2lin\(pat\[\.\.\., :3\]\)/g) || []).length === 3);
+check('artwork (custom, patina / gunsmith) decoded from sRGB to linear once each', (bake.match(/srgb2lin\(pat\[\.\.\., :3\]\)/g) || []).length === 2);
 check('material colours g_vColor0..3 are sRGB, decoded once', /def colours\(P\):\n\s+return \[srgb2lin\(/.test(bake));
 check('the paint picture written once as sRGB (lin2srgb of the albedo), the mrw as data', /dilate\(np\.concatenate\(\[lin2srgb\(alb\), mrw\[\.\.\., :3\]\]/.test(bake) && (bake.match(/lin2srgb\(alb/g) || []).length === 1);
 // the game
