@@ -1442,15 +1442,26 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   else the primary, then the pistol, then the knife. The same goes when the bomb is planted or a weapon in hand is dropped by the host.
   That return is a switch, so Q afterwards goes back to grenades only if you still have one. (weapons.js · fallback, equip)
 - Inspect (F) has no gameplay effect; the host is not involved (purely your own view and sounds). (weapons.js · inspectPress)
-- Every weapon plays CS2's own inspect clips at their own length, with CS2's weighted variants, re-rolled on each new inspect [CS2 view-model graphs,
+- Every weapon plays CS2's own inspect clips at their own length, with CS2's weighted variants, re-rolled on every press [CS2 view-model graphs,
   viewmodel_inspects / knife graphs; clips from the imported sets]. Lengths (s; weights): AK 4.57 / 7.60 (5 : 1); Deagle 5.67 / 8.50 spin (2 : 1);
   Glock, USP-S, P2000, P250, Five-SeveN, CZ75, Zeus 6.43; Tec-9 4.83; Dualies 4.60; R8 5.83; M4A4, M4A1-S, SSG 08, SCAR-20 5.30; AWP 5.00; G3SG1 4.40;
-  Galil 4.57; FAMAS, AUG, SG 553, Bizon 4.33; MAC-10 5.27; MP9 7.33; MP7 6.67; MP5-SD 7.67; UMP-45 6.83; P90 5.33; Nova 5.60; XM1014 4.60; MAG-7 4.20;
+  Galil 4.57; FAMAS, AUG, SG 553, Bizon 4.33; MAC-10 5.27; MP9 7.33; MP7 6.67; MP5-SD 7.67; UMP-45 6.83; P90 5.33; Nova 5.60; XM1014 4.57; MAG-7 4.23;
   Sawed-Off 5.77; M249, Negev 6.87; default knives, Bayonet, Flip, M9 6.20; Karambit 4.87; Butterfly 4.10 / 4.50 / 4.87 (2 : 1 : 1); Talon 4.87 / 2.70 (1 : 1);
-  Stiletto 4.00 / 5.00, Skeleton 6.13 / 2.23, Nomad 5.00 / 6.20 (2 : 1); HE 5.80 / 3.00, flashbang 5.80 / 4.43, smoke 7.07 / 3.07, decoy 7.03 / 4.03,
-  molotov 5.37 / 4.77, incendiary 5.27 / 3.53 (2 : 1); C4 4.10 / 4.10 / 3.87 (2 : 1 : 1). Blends, block windows, the draw / fix versions: (fp-view.js · INSPECT_PROFILES, inspectVariants)
-- F again while an inspect plays does not restart it: it sets CS2's inspect_should_loop, so the clip goes round its loop section once more
-  (F held: round and round until let go). A press inside a WPN_BLOCK_INSPECT window is ignored; one in a draw's block window waits for its end. (fp-view.js · INSPECT_REPRESS)
+  Stiletto 4.00 / 5.00, Skeleton 6.13 / 2.27, Nomad 5.00 / 6.20 (2 : 1); HE 5.80 / 3.00, flashbang 5.80 / 4.43, smoke 7.07 / 3.07, decoy 7.03 / 4.03,
+  molotov 5.37 / 4.77, incendiary 5.27 / 3.53 (2 : 1); C4 4.10 / 4.10 / 3.87 (2 : 1 : 1). GD's baked MAG-7 and Skeleton lookat02 end one frame short (4.20, 2.23) [GD].
+  Every inspect clip has its Intro / Loop / Outro marks. Blends, block windows, the draw / fix versions: (fp-view.js · INSPECT_PROFILES, inspectVariants)
+- F again while an inspect plays restarts it (1.9.3): back to the start with a new weighted roll, crossfaded from the pose on screen — 0.30 s
+  InOutQuad; the Butterfly and Talon 0.20 s, a press during that 0.20 s dropped (not forcible); the Karambit 0.20 s [CS2: viewmodel_inspects
+  ForceRestart on action_reset, the knife graphs' Restart]. No inertialization: the install has only these eased crossfades. F held is the loop
+  gate: at WPN_INSPECT_OUTRO the clip goes back to WPN_INSPECT_LOOP until F is let go, then its outro plays [CS2: inspect_should_loop;
+  that it means "F held": WEB]. A press inside a WPN_BLOCK_INSPECT window is ignored; one in a draw's or a shot's block window waits for its end.
+  F in the last 0.15 s of a reload or a knife swing is kept and starts the inspect as that clip ends; earlier in a reload F does nothing
+  [WEB: the owner's spec; the install has no rule]. (fp-view.js · INSPECT_REPRESS, INSPECT_BUFFER)
+- Inspect sounds are the clips' own CS2 events at their frames, heard only by you and whoever watches you in first person [CS2: ClientOnly,
+  "localplayeronly" on 129 of 140 event names]. An event with a length that may not continue past it stops when it ends, or when the inspect
+  is cut (F again, a reload, a switch) before its interruption threshold, faded over 0.05 s [CS2: the event's m_flDuration,
+  m_bContinuePlayingSoundAtDurationEnd, m_flDurationInterruptionThreshold; the fade WEB]. One-shots play out. (fp-sounds.js · createClipChannel)
+- Sway (look lag), the walking bob and breathing act on top of an inspect, after its clip [WEB / GD: not in CS2's graphs]. (fp-view.js · update; weapons.js · update)
 - R with a full magazine, or with no reserve, is a fresh inspect press on a gun (not the Zeus, a knife, a grenade or the C4); a held R never is. (weapons.js · R_INSPECTS_WHEN_FULL)
 - Ends an inspect at once: a shot, a knife swing, scoping in (0 s cut), a reload, a weapon switch (number keys, Q, the wheel's invprev / invnext — a 0 s cut, the new weapon's draw takes over), a grenade's pin,
   a mode switch (right click: Glock-18 / FAMAS burst, USP-S / M4A1-S silencer — the item's Inspect → Idle blend; a secondary attack, as fire and scope [GD]),
@@ -2444,8 +2455,12 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
-- Inspect: E (use) ending an inspect follows the owner's CS2 list; CS2's game code is not in the extract to confirm it. A re-press latching the loop (not a fresh
-  restart, the graph-only reading) and R with a full magazine inspecting rest on the owner's CS2 observation (medium confidence). [GD]
+- Inspect: E (use) ending an inspect follows the owner's CS2 list; CS2's game code is not in the extract to confirm it. R with a full magazine inspecting
+  rests on the owner's CS2 observation (medium confidence). That inspect_should_loop means "F held", that each press re-rolls (not only each state
+  entry) and the 0.15 s buffer come from the web and the owner's spec, not the install. The owner's spec checked against the install (1.9.3):
+  inertialized pose matching (~0.15 s) and an 85 / 15 split are contradicted (eased crossfades of 0.30 / 0.20 s; weights 2 : 1, AK 5 : 1,
+  2 : 1 : 1); Intro / Loop / Outro is on every inspect clip, not only the Butterfly, Talon, Revolver and Molotov; 11 inspect sound events lack
+  "localplayeronly" (Inspect.Gear.*, the Skeleton's spin, …). Weapon charms and inspect links / paint seeds are not done: GD has neither. [GD]
 - StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
   holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
   player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
