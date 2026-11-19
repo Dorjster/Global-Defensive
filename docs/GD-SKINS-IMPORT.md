@@ -171,6 +171,14 @@ back-up rule, and (when the install is present) a real bake of the karambit Fade
   -dependent parts are baked at one wear; the game's wear then removes paint by rank. Case hardening's exact CS2
   lookup is not known (R along the ramp, G across it matches the icons' hues); its overlays, glitter and iridescence
   are not baked.
+- Metal in first person (1.9.3): the patina / gunsmith rule makes large parts metal (Gungnir's blue receiver panel 33%
+  of the paint, Gold Arabesque 72%). Your own gun reflects the studio light box (fp-view.js fpEnv: dark walls), so a white
+  or bright-gold metal drew dark: Gungnir's white knots grey-black, Gold Arabesque's gold brass. skin-render.js now adds
+  the map's light where you stand (the view-model probe's irradiance E along the reflection, × the metal's colour) as a
+  floor under the studio's sweep for a bake's satin metal (roughness ≥ .1; mirror finishes keep the box's bands). E, not
+  E / π, was chosen side by side against the owner's CS2 screenshots (E / π: knots still grey; 2π: pale). The whole
+  first-person gun is still lit darker than those screenshots (plain paints too: Candy Apple, Asiimov), which is the
+  map light / grade, not the finishes.
 - Size: the curated set is about 460 MB on disk (two textures per finish), more than the plan's 150–200 MB estimate, and
   a runtime that keeps one finish per weapon resident needs paint + mrw: about 2 × 2.7 MiB per weapon at 512², about
   226 MiB for 30 weapons, over the plan's 128 MiB budget unless the mrw is kept at 512 for third person only or loaded
