@@ -374,14 +374,29 @@ const PROP_CELL = 50;   // (metres, the look's units: ≈ 320 game units — pro
 // hr_aztec_water_shallow: g_vWaterFogColor (0.592 0.490 0.349), g_vWaterDecayColor (0.380 0.502 0.231),
 // g_flFresnelExponent 5, g_flReflectance 0.025, g_flSpecularPower 300, g_vWaveScale (20 15), g_flWavesSpeed 0.8;
 // nuke_water: g_vWaterFogColor (0.427 0.737 0.894), g_vWaterDecayColor (0.439 0.878 0.957).
-// OURS: the opacities, the wave set, the body's brightness (fitted to the maps' baked light by the look sheet).
+// inferno_fountain (materials/liquids/, Inferno's B-site fountain — 1.9.2 fountain fix): csgo_water_fancy, mapbuilder.water,
+// g_vWaterFogColor (0.898 0.953 0.792) at g_flWaterFogStrength 0.3, g_vWaterDecayColor (0.122 0.635 0.522),
+// g_flReflectance 0.2, g_flFresnelExponent 4, g_flSpecularPower 300, g_flWaterRoughnessMin 0.4, g_vWaveScale (6 8),
+// g_flWavesSpeed 0.8. Its name has no "water" in it: the loader drew it as the map's plain untextured material — a still,
+// white sheet ("like frozen"). CS2_WATER_MATS names the CS2 water materials whose names don't say so.
+// OURS: the opacities, the wave set, the body's brightness (fitted to the maps' baked light by the look sheet); `k` the
+// ripples' size (1: the canal's; the fountain's waves are ~2.5× finer in CS2: g_vWaveScale 6–8 against Ancient's 15–20).
 const WATER_LOOK = {
   anubis_water_canal: { fog: [.196, .369, .4], decay: [.25, .42, .43], r0: .02, spec: 300, alpha: .72, wave: 1, refl: .9 },
   anubis_water_coast: { fog: [.212, .298, .357], decay: [.25, .36, .4], r0: .02, spec: 300, alpha: .8, wave: 1.4, refl: .9 },
   hr_aztec_water_shallow: { fog: [.592, .49, .349], decay: [.38, .502, .231], r0: .025, spec: 300, alpha: .8, wave: .8, refl: .45 },   // (rough: g_flWaterRoughnessMin 0.8 — a dim, blurred reflection)
   nuke_water: { fog: [.427, .737, .894], decay: [.439, .878, .957], r0: .02, spec: 300, alpha: .55, wave: .8, refl: .6 },
+  // (fog: its fog colour at its 0.3 strength over the decay colour — a clear basin, not CS2's fog colour at full)
+  inferno_fountain: { fog: [.355, .73, .603], decay: [.122, .635, .522], r0: .06, spec: 300, alpha: .5, wave: .8, refl: .6, k: 2.2 },
 };
-export const waterLook = name => WATER_LOOK[String(name || '').replace(/__nolm$/, '').replace(/\.\d+$/, '')] || WATER_LOOK.anubis_water_canal;
+// CS2's water materials (csgo_water / csgo_water_fancy, mapbuilder.water) whose names lack "water": of the 23 untextured
+// materials in the eight maps' looks, only Inferno's fountain (the rest are glass, black_simple and four named water).
+const CS2_WATER_MATS = new Set(['inferno_fountain']);
+const waterKey = name => String(name || '').replace(/__nolm$/, '').replace(/\.\d+$/, '');
+// Is a map look's material CS2 water (drawn with cs2WaterMaterial)? Untextured, named water or one of CS2_WATER_MATS
+// (a textured "water" — Anubis' boat, Nuke's river decal, a watering can — is not).
+export const isCs2Water = (name, map) => !map && (/water/i.test(String(name || '')) || CS2_WATER_MATS.has(waterKey(name)));
+export const waterLook = name => WATER_LOOK[waterKey(name)] || WATER_LOOK.anubis_water_canal;
 const WATER_U = { uTime: { value: 0 }, uDetail: { value: 1 }, uSkyH: { value: new THREE.Color(.62, .7, .78) }, uSkyZ: { value: new THREE.Color(.36, .5, .7) }, uRefr: { value: null }, uRefrOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } };
 const WATER_T0 = performance.now();
 // b15 water (ITEM 13) — the three paths: Low / Very Low the planar surface (four travelling waves, the sky's Fresnel
@@ -408,13 +423,13 @@ function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER
 const ZEN = new THREE.Color(.8, .88, 1);
 export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
   const m = new THREE.ShaderMaterial({ name, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
-    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl } },
+    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl }, uK: { value: W.k || 1 } },
     vertexShader: 'varying vec3 vW;\nvoid main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
+    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform float uK; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
       + 'float h2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\n'
       + 'vec2 ng( vec2 p ) { vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f ), du = 6.0 * f * ( 1.0 - f ); float a = h2( i ), b = h2( i + vec2( 1.0, 0.0 ) ), c = h2( i + vec2( 0.0, 1.0 ) ), d = h2( i + vec2( 1.0, 1.0 ) );\n'
       + '  return du * vec2( ( b - a ) + ( a - b - c + d ) * u.y, ( c - a ) + ( a - b - c + d ) * u.x ); }\n'
-      + 'void main() { vec2 p = vW.xz; float t = uTime * uWave;\n'
+      + 'void main() { vec2 p = vW.xz * uK; float t = uTime * uWave;\n'
       // (four travelling waves, 6–20 game units long — ~40–130 HU, CS2's normal tiles; their slopes the ripple normal)
       + '  vec2 g = vec2( 0.0 ); vec2 k; float s;\n'
       + '  k = vec2( 0.31, 0.12 ); s = cos( dot( k, p ) + t * 1.3 ); g += k * s * 0.10;\n'
@@ -564,10 +579,10 @@ function prepare(id, gltf, light, key = '') {
     // name; Blender's .001 … and the __nolm mark dropped): exported as solid sheets, drawn here as CS2 draws them.
     const ov = light?.overlays?.[s.name.replace(/__nolm$/, '').replace(/\.\d+$/, '')] || null;
     let m;
-    const nm = nmOn && kind && !(ov?.[0] === 3 && map) && !(!map && /water/i.test(s.name)) ? cs2NmOf(s, map) : null; if (nm?.n) { nm.n.anisotropy = an; textures.add(nm.n); }
+    const nm = nmOn && kind && !(ov?.[0] === 3 && map) && !isCs2Water(s.name, map) ? cs2NmOf(s, map) : null; if (nm?.n) { nm.n.anisotropy = an; textures.add(nm.n); }
     const l2 = kind && !ov ? cs2L2Of(s, map, g) : null; if (l2) { l2.map.anisotropy = an; textures.add(l2.map); }   // (GD 1.1 b5: CS2_L2 — kept, not freed with the spare maps)   // (CS2_NM, the baked materials: their normal maps uploaded with the look's — the rest freed below)
     // CS2's water (Anubis's canal, coast) has its own shader and no texture: a clear teal surface the sun glints on.
-    if (!map && /water/i.test(s.name)) { m = cs2WaterMaterial(s.name); /* (b13 water: CS2's water shading — cs2WaterMaterial above; was a flat teal Lambert at 0.84) */ /* (v53 LOOK: was a MeshStandardMaterial at roughness 0.1 — on High it mirrored graphics.js's global room environment (scene.environment: its ceiling light) as a white square on Ancient's water, which the bloom spread; a material's envMapIntensity does not reach scene.environment. CS2 reflects the map's own cube maps there (look.json probes: not converted yet) — until then no reflection, as on Medium) */ const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(o.matrixWorld); mesh.renderOrder = 1; mesh.userData.noShadow = true; mesh.userData.cs2 = true; mesh.userData.water = true; mesh.onBeforeRender = waterFrame; g.userData.shared = true; meshes.push(mesh); s.dispose(); root.add(mesh); return; }
+    if (isCs2Water(s.name, map)) { m = cs2WaterMaterial(s.name); /* (b13 water: CS2's water shading — cs2WaterMaterial above; was a flat teal Lambert at 0.84) */ /* (v53 LOOK: was a MeshStandardMaterial at roughness 0.1 — on High it mirrored graphics.js's global room environment (scene.environment: its ceiling light) as a white square on Ancient's water, which the bloom spread; a material's envMapIntensity does not reach scene.environment. CS2 reflects the map's own cube maps there (look.json probes: not converted yet) — until then no reflection, as on Medium) */ const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.matrix.copy(o.matrixWorld); mesh.renderOrder = 1; mesh.userData.noShadow = true; mesh.userData.cs2 = true; mesh.userData.water = true; mesh.onBeforeRender = waterFrame; g.userData.shared = true; meshes.push(mesh); s.dispose(); root.add(mesh); return; }
     if (ov?.[0] === 3 && map) { m = new THREE.MeshBasicMaterial({ map, color: s.color, opacity: ov[1], side: s.side, name: s.name, transparent: true, depthWrite: false, toneMapped: false, fog: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor }); m.onBeforeCompile = mod2x; m.customProgramCacheKey = () => 'cs2-mod2x'; }
     else if (kind === 'map') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, lightMap: light.tex }); m.onBeforeCompile = bakedLM; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-lm-n-l2u' : () => 'cs2-baked-lm-n-l2') : () => 'cs2-baked-lm-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-lm-l2u' : () => 'cs2-baked-lm-l2') : () => 'cs2-baked-lm'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }
     else if (kind === 'vertex') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, vertexColors: true }); m.onBeforeCompile = bakedVL; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-vl-n-l2u' : () => 'cs2-baked-vl-n-l2') : () => 'cs2-baked-vl-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-vl-l2u' : () => 'cs2-baked-vl-l2') : () => 'cs2-baked-vl'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }

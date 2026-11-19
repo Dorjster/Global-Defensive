@@ -708,6 +708,10 @@ Bots use a much simpler mover on the host (3.16).
   the scene drawn so far is copied from the composer's buffer (one framebuffer copy, no extra scene pass) and the water samples it
   bent by its ripples and tinted by its decay colour. Not with Ultra's multisampled buffer: there it looks as on Medium.
   [GD; CS2 r_csgo_water_refraction — WEB-depot] (cs2-render.js · cs2WaterMaterial, waterRefraction)
+- Every CS2 water material is drawn as water, by name: an untextured material named "water", or Inferno's fountain (CS2's inferno_fountain,
+  csgo_water_fancy, whose name doesn't say water; it was drawn as a still white sheet before). Its look is from its vmat: decay colour
+  (0.122 0.635 0.522), fog colour at its 0.3 strength, wave speed 0.8, ripples about 2.5× finer than the canals (g_vWaveScale 6–8).
+  The ripples move with real time, the same at any frame rate, on every preset (Low's four waves too). [CS2 vmat; opacity GD] (cs2-render.js · isCs2Water, WATER_LOOK)
 
 ### 3.11 Fall damage
 
