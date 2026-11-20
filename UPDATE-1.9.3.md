@@ -152,3 +152,21 @@ Inferno's fountain at B site was drawn as a still white sheet. CS2 makes it wate
 - No falling or spouting water: CS2's Inferno has none either.
 - Water on the other maps looks exactly as before. On High and Ultra the fountain also refracts what lies beneath it,
   like the other maps' water already did.
+
+## Skins
+
+- Every gun now has every red (Covert) and purple (Classified) finish CS2 makes, on top of the 12 chosen finishes per gun:
+  88 more in all (AK-47 39, AWP 35, M4A1-S 26, M4A4 23, Glock-18 19, Desert Eagle and R8 14, UMP-45 and Galil 13).
+  They come from your own CS2 install with the skins importer; run it again to get them.
+- Gunsmith and patina finishes (Gungnir, Gold Arabesque, Royal Paladin and others) are baked more like CS2: the gold and
+  metal parts are now metal, and Gungnir shows white knotwork on blue. They are still darker and less saturated than in
+  CS2.
+
+## Known limits
+
+- Special-material finishes (golds, gunsmith, some anodized) still don't match CS2's colours exactly; most look darker
+  than in CS2.
+- Smoke against walls: the see-through strip is gone at most spots, but some walls (slanted walls, pillars, props such as
+  shelves and panes) still show a narrow gap on some maps.
+- These items were not fully re-checked before release because of usage limits: the last visual checks for inspect, the
+  fountain and skins on other players.
