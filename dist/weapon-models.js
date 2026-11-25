@@ -339,9 +339,13 @@ export const CS2_FIT = {
   // (the other bullpup: 1 cm above, 2.4 cm ahead of CS2's ag1_hand_r, which sits at the file's origin); the grenades by
   // their origin — CS2's hand point, the can's middle (they stand upright in their files, as the built-in cans).
   aug: { at: [0, 1, -2.7], gun: true }, decoy: { at: [0, 0, 0] }, incendiary: { at: [0, 0, 0] },
-  // (v53 GUNS8: the SCAR-20's file has the M4A4's origin — the gun 15–42 cm above it, so held as the M4A4; the others
-  // by their origin, CS2's hand point: export_missing.py's boxes)
-  scar20: { at: [0, 25.3, -38.5], gun: true },
+  // (v53 GUNS8: the SCAR-20's file has the M4A4's origin — the gun 15–42 cm above it, so held as the M4A4.) 1.9.3: the
+  // MAG-7, G3SG1 and Sawed-Off were held by their file origin, which is not CS2's hand point on them: the bind position
+  // of the file's ag1_hand_r (as the Galil's below; measured from export_missing.py's glbs) is 9.5 cm above the MAG-7's
+  // origin and 37 cm ahead of the G3SG1's (its butt), 6 cm below the Sawed-Off's — other players saw the MAG-7 float
+  // over the hands at head height and held the G3SG1 by its stock. (No hold clip or holds.json entry for them: the
+  // model's hand point goes in the palm, cs2-agents.js setGun.)
+  scar20: { at: [0, 25.3, -38.5], gun: true }, mag7: { at: [0, 9.5, .3], gun: true }, g3sg1: { at: [0, 3.1, -36.9], gun: true }, sawedoff: { at: [0, -5.9, -.1], gun: true },
   // CS2's molotov (export_missing.py molotov: the bottle, rag and liquid hull on the bottle's texture, no lighter, no flame
   // card — it was the CC0 bottle): by its origin, CS2's hand point round the bottle's middle, neck up as in its file.
   molotov: { at: [0, 0, 0] },

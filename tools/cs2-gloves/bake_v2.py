@@ -1,7 +1,8 @@
 # The newer CS2 glove shader (csgo_customglove_preview.vfx, the "volatile" finishes) rebuilt for tools/cs2-gloves/bake.py:
 # g_tLayerId RGB = weights of layers 1-3, layer 4 where RGB is 0 (not v1's order: checked against CS2's icons, layers()); g_tTintId (8-bit) = id 1..8 (which eighth of 0..1) -> g_vId<id>Color
-# (A = how much it multiplies in); per layer a tiled textile g_tSurface<i> (colour + normal) with brightness / contrast
-# / saturation and tint (tint alpha set: the tint's hue at the textile's brightness); g_tPattern on the ids with
+# (A = how much of it, where the textile's alpha lets colour in: the id colour shaded by the textile); per layer a tiled
+# textile g_tSurface<i> (colour + normal, A = its tint mask) with brightness / contrast / saturation and tint (the tint's
+# hue at the textile's brightness); g_tPattern on the ids with
 # g_bId<id>Pattern (F_PATTERN: printed into the textile, F_PATTERN_PAINT: painted on it; A = coverage; a translucency
 # pattern takes its colour from TexturePatternColor), g_tPatternProperties G = its roughness; g_tObjectProperties
 # R = ambient occlusion, G = edges. An approximation (the shader is not in the install). No Valve data lives here.
@@ -42,18 +43,25 @@ def bake_v2(C, f):
         tid = a[np.minimum((C.v * h).astype(np.int64), h - 1), np.minimum((C.u * w).astype(np.int64), w - 1)]
         idx = np.clip(np.floor(tid * 8), 0, 7).astype(np.int64)   # (id = which eighth of 0..1 the value falls in: maps hold 18, 49, 77 … or 31, 61, 107 … levels)
     else: idx = np.zeros((R, R), np.int64)
-    col = np.zeros((R, R, 3), np.float32); rough = np.zeros((R, R), np.float32); metal = np.zeros((R, R), np.float32); dnx = np.zeros((R, R, 3), np.float32)
+    col = np.zeros((R, R, 3), np.float32); tmask = np.zeros((R, R), np.float32); shade = np.zeros((R, R), np.float32); rough = np.zeros((R, R), np.float32); metal = np.zeros((R, R), np.float32); dnx = np.zeros((R, R, 3), np.float32)
     for i in range(1, 5):
         w = W[..., i - 1]
         if w.max() < 1e-3 or default_tex(t.get(f'g_tSurface{i}')): continue
         sc = vec(f, f'g_vUvScale{i}', (1, 1, 0, 0))[:2]; off = vec(f, f'g_vUvOffset{i}', (0, 0, 0, 0))[:2]
         uv = xform(C.u, C.v, (sc[0] or 1, sc[1] or 1), 0, off)
-        s = srgb2lin(sample(T.load(C.V, t[f'g_tSurface{i}']), *uv)[..., :3])
+        sa = sample(T.load(C.V, t[f'g_tSurface{i}']), *uv); s = srgb2lin(sa[..., :3])
         m = float(lum(s).mean()) or 1e-3
+        # (1.9.3) A textile's ALPHA says where it takes colour (its tint mask): ~.8-1 on the plain leathers, suedes, ponte,
+        # plastic; 0 on the printed ones (brocade, beadwork), which keep their own colours. And its shading (brightness over
+        # its mean) is what an id colour keeps.
+        tmask += w * (sa[..., 3] if sa.shape[2] > 3 else 1.0); shade += w * np.clip(lum(s) / m, 0, 2.5)
         c = (s - m) * float(P(f, f'g_fSurfaceColorContrast{i}', 1)) + m
         c = sat(c, float(P(f, f'g_fSurfaceColorSaturation{i}', 1))) * float(P(f, f'g_fSurfaceColorBrightness{i}', 1))
         tint = vec(f, f'g_vSurfaceColorTint{i}'); tl = srgb2lin(np.array(tint[:3], np.float32))
-        if min(tint[:3]) < 0.98: c = tl / max(float(lum(tl)), 1e-3) * lum(c)[..., None] if tint[3] > 0.5 else c * tl   # (alpha set: the tint's hue at the textile's own brightness; a white tint leaves the textile's colours, e.g. Plum Quill's ostrich)
+        # The tint: its hue at the textile's own brightness (a white tint leaves the textile's colours, e.g. Plum Quill's
+        # ostrich). (1.9.3: a tint with alpha 0 multiplied the textile instead — a dark tint on a dark textile came out
+        # black: Specialist Gloves | Tortue's velvet black, not CS2's royal blue.)
+        if min(tint[:3]) < 0.98: c = tl / max(float(lum(tl)), 1e-3) * lum(c)[..., None]
         col += w[..., None] * np.clip(c, 0, 1)
         r0 = vec(f, f'TextureSurfaceRoughness{i}', (0.6, 0.6, 0.6, 0))[0] if f'TextureSurfaceRoughness{i}' in f['params'] else 0.6
         rough += w * r0; metal += w * (vec(f, f'TextureSurfaceMetalness{i}', (0, 0, 0, 0))[0] if f'TextureSurfaceMetalness{i}' in f['params'] else 0)
@@ -61,7 +69,12 @@ def bake_v2(C, f):
         else: dnx += w[..., None] * np.array([0, 0, 1], np.float32)
     if int(P(f, 'F_TINT_ID', 0)):
         ids = np.array([vec(f, f'g_vId{i}Color') for i in range(1, 9)], np.float32); ic = srgb2lin(ids[:, :3]); ia = ids[:, 3]
-        col = col + (col * ic[idx] - col) * ia[idx][..., None]   # id colour multiplies the textile, by its alpha
+        # An id colour IS the colour where it applies (its alpha × the textile's tint mask), shaded by the textile: 1.9.3 —
+        # it multiplied the tinted textile, a dark red id over a dark red tint over tan suede gave Driver Gloves | Brocade
+        # Crane a near-black hand (texture mean rgb 24, 0, 1; CS2's icon a red one), and a near-black id painted over
+        # Brocade Flower's light brocade cuff. Checked on all 22 v2 finishes against CS2's icons (studio renders,
+        # tools/cs2-gloves/render.py): icon / bake brightness median 2.1 → 1.5 (v1: 2.0), worst 5.2 → 2.3.
+        col = col + (ic[idx] * shade[..., None] - col) * (ia[idx] * tmask)[..., None]
     pat_a = np.zeros((R, R), np.float32)
     if (int(P(f, 'F_PATTERN', 0)) or int(P(f, 'F_PATTERN_PAINT', 0))) and not default_tex(t.get('g_tPattern')):
         sc = vec(f, 'g_vPatternTexCoordScale', (1, 1, 0, 0))[:2]; off = vec(f, 'g_vPatternTexCoordOffset', (0, 0, 0, 0))[:2]; ce = vec(f, 'g_vPatternTexCoordCenter', (0.5, 0.5, 0, 0))[:2]

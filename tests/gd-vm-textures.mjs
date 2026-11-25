@@ -142,5 +142,30 @@ m = B.textile_normal(h, (u, v)); print(round(float(n[..., 0].mean()), 4), round(
       ok(Math.abs(nx) < .01 && Math.abs(ny) < .01 && ox > .3 && Math.abs(my) < .01 && Math.abs(len - 1) < .02, 'bake_v2: a DXT5nm-style textile (red = blue .88, x in alpha) decodes flat on average — hemi() read it 0.3+ off; a 2-channel one\'s mean slope is taken out', `x ${nx} y ${ny} (hemi x ${ox}) · 2ch y ${my}`); }
     catch (e) { ok(false, 'bake_v2 textile normals ran', String(e.stderr || e.message).slice(-300)); } } }
 
-console.log(`${bad ? 'FAIL' : 'PASS'}: gd-vm-textures · ${n} checks (fpCap / fpStandby / armsCap, fpAnisotropy, residency promote / demote under the gate, the world ORM on byte-identical sets, the importer's lossless maps and ORM, retexture_sets.py, the equal-channel ORM, bake_v2's normals)`);
+// ── 11. bake_v2's colours (1.9.3; Blender's Python: numpy) — an id colour is the colour where the textile's alpha lets
+// colour in, not a multiply over the tinted textile (Driver Gloves | Brocade Crane's hand came out rgb 24, 0, 1 for a red
+// icon), a printed textile (alpha 0: brocade) keeps its own colours, a tint keeps the textile's brightness ──
+{ const R = '/Applications/Blender.app/Contents/Resources'; let PY = null; if (existsSync(R)) for (const v of readdirSync(R).filter(x => /^\d/.test(x)).sort().reverse()) { const b = path.join(R, v, 'python', 'bin'); if (existsSync(b)) { const p = readdirSync(b).find(x => /^python3\.\d+$/.test(x)); if (p) { PY = path.join(b, p); break; } } }
+  if (!PY) ok(true, 'SKIP bake_v2 colours: no Blender Python');
+  else { const code = `import sys; sys.path.insert(0, ${JSON.stringify(path.join(root, 'tools/cs2-skins'))}); sys.path.insert(0, ${JSON.stringify(path.join(root, 'tools/cs2-gloves'))})
+import numpy as np, bake_v2 as B
+from imglib import lin2srgb
+N = 32
+def img(rgb, a): x = np.zeros((16, 16, 4), np.float32); x[..., :3] = rgb; x[..., 3] = a; return x
+TEX = {'lid': img((1, 0, 0), 1), 'tid': img((.55, .55, .55), 1), 'suede': img((.57, .44, .31), .9), 'brocade': img((.7, .7, .7), 0)}
+B.T.load = lambda V, p: TEX[p]
+class Ctx: pass
+C = Ctx(); C.R = N; C.V = None; v, u = np.mgrid[0:N, 0:N].astype(np.float32); C.u = (u + .5) / N; C.v = (v + .5) / N; C.uvmap = lambda p: np.broadcast_to(TEX[p][:1, :1], (N, N, 4)).copy()
+def bake(surf, tint, idc): return lin2srgb(np.clip(B.bake_v2(C, {'tex': {'g_tLayerId': 'lid', 'g_tTintId': 'tid', 'g_tSurface1': surf}, 'params': {'F_TINT_ID': 1, 'g_vSurfaceColorTint1': tint, 'g_vId5Color': idc}})[0], 0, 1)).reshape(-1, 3).mean(0)
+crane = bake('suede', [.27451, .027451, .027451, 0], [.298039, .101961, .168627, 1])
+flower = bake('brocade', [1, 1, 1, 0], [.02, .07, .09, 1])
+blue = bake('suede', [.02, .04, .33, 0], [1, 1, 1, 0])
+print(*[round(float(x), 3) for x in (*crane, *flower, *blue)])`;
+    try { const x = execFileSync(PY, ['-I', '-B', '-c', code], { encoding: 'utf8' }).trim().split(/\s+/).map(Number), [cr, cg, cb, fr, fg, fb, br, bg, bb] = x;
+      ok(cr > .28 && cr < .5 && cg > .06 && cg < .18 && cb > .12 && cb < .25, 'bake_v2: Brocade Crane\'s hand (dark red tint on tan suede, id 5 at alpha 1) is the id colour (sRGB .30 .10 .17) where the suede\'s alpha (.9) lets it in, not near-black (the multiply: .09 .00 .00)', x.slice(0, 3).join(' '));
+      ok(fr > .6 && fg > .6 && fb > .6, 'bake_v2: a printed textile (alpha 0, Brocade Flower\'s cuff) keeps its own light colours under a near-black id', x.slice(3, 6).join(' '));
+      ok(bb > .3 && bb > 3 * br, 'bake_v2: a dark blue tint (alpha 0) on a textile: its hue at the textile\'s brightness (a blue, not black)', x.slice(6).join(' ')); }
+    catch (e) { ok(false, 'bake_v2 colours ran', String(e.stderr || e.message).slice(-300)); } } }
+
+console.log(`${bad ? 'FAIL' : 'PASS'}: gd-vm-textures · ${n} checks (fpCap / fpStandby / armsCap, fpAnisotropy, residency promote / demote under the gate, the world ORM on byte-identical sets, the importer's lossless maps and ORM, retexture_sets.py, the equal-channel ORM, bake_v2's normals and colours)`);
 process.exit(bad ? 1 : 0);
