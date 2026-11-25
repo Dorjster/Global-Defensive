@@ -14,7 +14,7 @@ import { SH_PARS, SH_UNIFORMS, shStep } from './gd-vm-probes.js';   // (3b C: yo
 import * as THREE from './three.module.js';
 import { FINISHES, PATTERNS, STICKERS, STICKER_IDS } from './skins.js';
 import { texEntry, acquire, release, want, unwant, onSkinReady, onSkinManifest, loadSkinManifest, skinManifest, fbOf } from './skin-textures.js';
-import { GRADE_U, GRADE_PARS } from './cs2-render.js';
+import { GRADE_U, GRADE_PARS, BAKED } from './cs2-render.js';
 
 let atlas = null;   // stickers: one row of 128-px cells, each a glyph on its badge (drawn once, on first use)
 function stickerAtlas() {
@@ -73,6 +73,7 @@ export const skinSharedTextures = () => [patternTexture(), dummyTexture(), stick
 const VERT_PARS = '#include <common>\nvarying vec3 vSkO; varying vec3 vSkN; varying vec2 vSkUv;', VERT_BODY = '#include <begin_vertex>\n\tvSkO = position; vSkN = normal; vSkUv = uv;';   // (bind pose, before skinning: the pattern sticks to the gun)
 const GLSL = `
 uniform float uSkinOn; uniform float uSkinVC; uniform float uSkMode; uniform float uSkPat; uniform vec3 uSkA; uniform vec3 uSkB; uniform vec3 uSkC; uniform vec3 uSkD;
+uniform float uSkAno; uniform float uAnoR; uniform float uAnoFloor; uniform float uAnoWhite;
 uniform float uSkWear; uniform vec4 uSkSeed; uniform vec2 uSkMR; uniform float uSkPearl; uniform mat4 uSkM; uniform float uSkFlip; uniform float uSkUv; uniform float uSkAvg; uniform float uSkLight; uniform float uSkGr; uniform float uSkAll; uniform float uSkMapRefl;
 uniform sampler2D uSkPaint; uniform sampler2D uSkMRW; uniform sampler2D uSkTex;   // (4 samplers: a texture unit fewer for ANGLE's 16 — the grime is drawn from uSkTex)
 uniform vec4 uStk[5]; uniform vec2 uStkRW[5]; uniform sampler2D uStkAtlas;
@@ -107,7 +108,7 @@ if (uSkinOn > 0.5) { float lum = dot(skBase, vec3(0.299, 0.587, 0.114)); vec2 su
     w = min(w + 0.18 * smoothstep(0.45, 1.0, uSkWear), 0.97); skK = mrw.a * smoothstep(w - 0.02, w + 0.02, mrw.b);   // (Field-Tested on: scraped deeper than the rank alone — Battle-Scarred reads worn at arm's length, not only at the edges)
     vec4 T = texture2D(uSkTex, suv * 5.0); float g = smoothstep(0.3, 0.8, T.g * 0.7 + T.r * 0.3);   // (grime: this game's own noise — the pattern texture, no extra sampler)
     paint = mix(paint, vec3(dot(paint, vec3(0.333))) * 0.62, uSkWear * (0.2 + 0.55 * g));   // (worn paint: dulled, darker, in patches)
-    diffuseColor.rgb = mix(skBase * mix(1.0, 0.7 + 0.5 * g, min(1.0, uSkWear * 0.8)), paint, skK); skMet = mrw.r; skRgh = clamp(mrw.g * mix(1.0, 0.6, mrw.r) + uSkWear * (0.15 + 0.3 * g), 0.04, 1.0); }   // (the bake's metal a mirror, as CS2's chrome; wear roughens it)
+    diffuseColor.rgb = mix(skBase * mix(1.0, 0.7 + 0.5 * g, min(1.0, uSkWear * 0.8)), paint, skK); skMet = mrw.r; skRgh = clamp(mrw.g * mix(1.0, 0.6, mrw.r) * (uSkAno > 0.5 ? uAnoR : 1.0) + uSkWear * (0.15 + 0.3 * g), 0.04, 1.0); }   // (the bake's metal a mirror, as CS2's chrome; wear roughens it)
   else if (uSkMode > 0.5) { vec3 q = (uSkM * vec4(vSkO, 1.0)).xyz, an = abs(mat3(uSkM) * vSkN);
     vec2 pp = uSkMode > 1.5 ? (an.z >= max(an.x, an.y) ? q.xy : an.y >= an.x ? q.xz : q.zy) : suv;   // (the face's own plane: sides, top / bottom, the ends)
     float c = cos(uSkSeed.z), s = sin(uSkSeed.z); vec2 p = mat2(c, -s, s, c) * pp * uSkSeed.w + uSkSeed.xy;
@@ -129,7 +130,7 @@ const VCOL = `#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
   else if (uSkMode > 2.5) { float st = smoothstep(0.3, 0.6, vColor.g - vColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, skBase, st); skK *= 1.0 - st; }   // (a CS2 bake: it paints all but the blade near-black — bake.py's handle rule — so its bare steel takes the base back here)
 #endif`;
 const ROUGH = '#include <roughnessmap_fragment>\n\troughnessFactor = mix(mix(roughnessFactor, skRgh, skK), 0.7, skHnd);', METAL = '#include <metalnessmap_fragment>\n\tmetalnessFactor = mix(mix(metalnessFactor, skMet, skK), 0.0, skHnd);';
-const PEARL = '#include <normal_fragment_maps>\n\tif (uSkPearl > 0.0 && skK > 0.0) { float ph = uSkPearl * skK * 2.0 * (1.0 - abs(dot(normal, normalize(vViewPosition)))), pc = cos(ph); vec3 ax = vec3(0.57735); diffuseColor.rgb = diffuseColor.rgb * pc + cross(ax, diffuseColor.rgb) * sin(ph) + ax * dot(ax, diffuseColor.rgb) * (1.0 - pc); }';   // (a hue turn at grazing angles: the pearl of Doppler and co., approximate)
+const PEARL = '#include <normal_fragment_maps>\n\tif (uSkPearl != 0.0 && skK > 0.0) { float ph = uSkPearl * skK * 2.0 * (1.0 - abs(dot(normal, normalize(vViewPosition)))), pc = cos(ph); vec3 ax = vec3(0.57735); diffuseColor.rgb = diffuseColor.rgb * pc + cross(ax, diffuseColor.rgb) * sin(ph) + ax * dot(ax, diffuseColor.rgb) * (1.0 - pc); }';   // (a hue turn at grazing angles: the pearl of Doppler and co., approximate)
 // 1.9.3 pale skins: a CS2 bake's satin metal (a gunsmith finish's patina part, a patina, gold) in first person reflects the
 // map around you, as CS2's metal reflects the map's cube maps — not only the studio box, whose dark walls turned AWP |
 // Gungnir's white knotwork grey-black and Gold Arabesque's lemon gold brass. The map's light where you stand (the view-
@@ -142,16 +143,72 @@ const PEARL = '#include <normal_fragment_maps>\n\tif (uSkPearl > 0.0 && skK > 0.
 // (0: the studio box alone, as before 1.9.3 — for a side-by-side check).
 export const SKIN_MAP_REFL = { value: 1 };
 const MAP_REFL = `\n\tif (uSkGr > 0.5 && uSkMapRefl > 0.0 && uSkMode > 2.5 && skK * skMet > 0.0) { vec3 skRv = inverseTransformDirection(normalize(mix(reflect(-geometryViewDir, normal), normal, material.roughness * material.roughness)), viewMatrix);
-\t\tvec3 skE = uFpShOn > 0.5 ? max(fpShIrr(skRv), vec3(0.0)) : irradiance * uSkLight;
-\t\treflectedLight.indirectSpecular = max(reflectedLight.indirectSpecular, skE * material.specularColor * (uSkMapRefl * skK * skMet * smoothstep(0.1, 0.3, material.roughness))); }`;
-const LIGHT = shStep('uSkLight', ' && uSkGr > 0.5') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uSkLight; reflectedLight.directSpecular *= uSkLight; reflectedLight.indirectDiffuse *= uSkLight; reflectedLight.indirectSpecular *= uSkLight * (1.0 + 0.9 * skK * skMet * step(2.5, uSkMode) * step(0.5, uSkGr));' + MAP_REFL;   // (first person, a CS2 bake's metal: the studio box's sweep at CS2-icon strength — chrome, Damascus, Fade read as mirror steel, not grey)
-const GRADE = '\tif (uGrade > 0.5 && uSkGr > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>';
+\t\tvec3 skE = uFpShOn > 0.5 ? max(fpShIrr(skRv), vec3(0.0)) : irradiance * uSkLight; skE = mix(skE, vec3(dot(skE, vec3(0.2126, 0.7152, 0.0722))), uFpReflN); vec3 skM = skE * material.specularColor * (uSkMapRefl * skK * skMet * (uSkAno > 0.5 ? uAnoFloor : smoothstep(0.1, 0.3, material.roughness)));
+\t\tskIs0 = max(skIs0, skM); reflectedLight.indirectSpecular = max(reflectedLight.indirectSpecular, skM * (1.0 + uFpOpen)); }
+\tskO0 += skIs0;`;
+// 1.9.4 (1.9.3's pale-skins round 3, reverted then, made right): your own gun in the map's DAYLIGHT. CS2 lights its view
+// model with the map's sun and sky as it lights the map; here the first person had only app.js's fixed rig and probes
+// scaled to one median level for the whole map (gd-vm-probes.js calibrate) — on Mirage's A site the gun drew at about its
+// albedo: AWP | Gungnir navy (body V .37, CS2 .69), AK-47 | Gold Arabesque brass (V .43, CS2 .79), its wood brown (.49,
+// CS2 .75: the owner's CS2 screenshots). On a map drawn with CS2's look (uGrade on): where a ray toward the map's sun is
+// clear (fpLightTick: lab.js setFPSunAt, the map's own triangles, a few times a second, eased — no pop in a doorway) the
+// map's own sun (cs2-render.js BAKED uSunDir, uSun × uSunK: what the map's surfaces get; × π for three.js's Lambert)
+// lights the gun through RE_Direct, × FP_SUN_K; under the open sky (the ray straight up) its diffuse (the probe's light) is
+// × FP_DAY and a bake's satin metal takes the map's light along its reflection × FP_DAY_REFL, that light grey of its own
+// brightness (uFpReflN: Mirage's warm light turned Gungnir's blue grey-green). app.js's fixed rig is not scaled (its blue
+// rim × 4 drew whites blue-white: round 3). Your arms: FP_ARMS. Chosen on Mirage's A site against the owner's CS2
+// screenshots (tests/browser/gd-skin-colour-sheet.mjs, Medium): Gungnir's blue H 209 S .48 V .69 (CS2 H 207 S .59 V .69),
+// Gold Arabesque's receiver H 47 S .31 V .81 (54 / .35 / .79), its wood H 32 S .29 V .66 (24 / .36 / .75). Indoors and in
+// shade: 1, the look as before. Uniforms only (shared): no program change, ~30 ALU per view-model pixel, nothing allocated.
+export const FP_SUN_K = { value: 2 }, FP_DAY = { value: 5 }, FP_DAY_REFL = { value: 3.5 };
+// your arms and gloves in that daylight: gentler (FP_ARMS — day: their diffuse under the open sky, sun: × the gun's sun) —
+// at the gun's ×5 a black glove drew pale grey
+export const FP_ARMS = { day: { value: 2 }, sun: { value: .5 } };
+// the gun's colour in that daylight, kept: the map's filmic curve rolls a bright saturated colour's top channel off and
+// greys it (Gungnir's blue S .48 where CS2 shows .59, Imperial Dragon's orange .40 for its icon's .69) — × FP_VIVID its
+// chroma around its own luminance, after the grade (the luminance — and the exposure's reading of it — unchanged)
+export const FP_VIVID = { value: 1.2 };
+export const FP_SUN_U = { uFpSun: { value: new THREE.Color(0, 0, 0) }, uFpSunDir: BAKED.uSunDir, uFpOpen: { value: 0 }, uFpDay: { value: 1 }, uFpDayA: { value: 1 }, uFpSunA: { value: 1 }, uFpReflN: { value: 1 }, uFpVivid: { value: 1 } };
+// 1.9.4 FP_EXPO: the map's auto exposure (gd-exposure.js) reads the whole frame, your gun and arms with it — lit by the
+// daylight above, they pulled the exposure down and the map drew ~14 % darker (Mirage's A site). A first-person pixel
+// writes into its alpha (opaque: nothing after reads it) its display luminance without that light ÷ with it (≤ 1); the
+// exposure pass multiplies its luminance by it, so the map's exposure is what it was. The display value through the
+// map's own curve (the grade's exposure and Hable curve; its colour table left out: near luminance-neutral).
+export const FP_SUN_PARS = 'uniform vec3 uFpSun; uniform vec3 uFpSunDir; uniform float uFpOpen; uniform float uFpDay; uniform float uFpDayA; uniform float uFpSunA; uniform float uFpReflN; uniform float uFpVivid;\n'
+  + 'float fpDisp(float x, float e) { return uGrade > 0.5 ? clamp(cs2Hable(vec3(max(x * e, 0.0))).x / cs2Hable(vec3(uCurveB.z)).x, 0.0, 1.0) : x; }\n'
+  + 'float fpExpoMark(vec3 a, vec3 b) { float e = uExpOn > 0.5 ? texture2D(uExpTex, vec2(0.5)).g : uCurveB.w, la = dot(a, vec3(0.2126, 0.7152, 0.0722)), lb = dot(b, vec3(0.2126, 0.7152, 0.0722)); return lb <= la ? 1.0 : clamp(fpDisp(la, e) / max(fpDisp(lb, e), 1e-4), 0.02, 1.0); }\n';
+export const fpSunStep = (gate = '', k = '1.0') => `\n\tif (uFpSun.r + uFpSun.g + uFpSun.b > 0.0${gate}) { IncidentLight fpSun; fpSun.direction = normalize((viewMatrix * vec4(uFpSunDir, 0.0)).xyz); fpSun.color = uFpSun * ${k}; fpSun.visible = true; RE_Direct(fpSun, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight); }`;
+// 1.9.4 knives: an anodized CS2 finish (Doppler, Gamma Doppler, their gems, Marble Fade, Fade, Emerald — paint style 4–6,
+// skin-textures.js finishStyle) is candy over chrome. CS2 draws it as coloured mirror steel: where it reflects something
+// bright the colour burns out to white (the icons' white streaks along the blade), where it reflects the dark the colour
+// goes deep — not the flat pastel it drew here (1.9.3: Doppler Phase 2 a smooth pink, Gamma Doppler a flat cyan, the
+// smoke pattern gone). So: its reflections sharper (roughness × SKIN_ANO.rough), the map-light floor under it lower
+// (SKIN_ANO.floor: the studio's bright and dark bands stay), its highlights toward white of their brightest channel above
+// a luminance of ~.35 (SKIN_ANO.white), and its pearlescence — the hue that turns with the view angle, CS2's
+// g_flPearlescentScale (Black Pearl 1) — on (PEARL). Uniforms only, the same program.
+export const SKIN_ANO = { rough: { value: .55 }, floor: { value: .35 }, white: { value: .8 }, pearl: -.25, env: { base: null, polish: null } };   // (pearl: × g_flPearlescentScale, the turn the other way from PEARL's — at +1 Black Pearl drew purple (H 272) and Gamma Doppler green against their icons' blue (238) and cyan (170); env: fp-view.js's studios — the general one and the chrome one an anodized finish reflects in your hand)   // (pearl: × g_flPearlescentScale — at 1 Black Pearl turned purple, Gamma Doppler green, against their icons' blue and cyan)
+const ANO_WHITE = `\n\tif (uSkAno > 0.5 && uSkMode > 2.5 && skK * skMet > 0.0) { float skW = uAnoWhite * skK * skMet; vec3 skS = reflectedLight.indirectSpecular, skD = reflectedLight.directSpecular;
+\t\treflectedLight.indirectSpecular = mix(skS, vec3(max(skS.r, max(skS.g, skS.b))), skW * smoothstep(0.5, 2.0, dot(skS, vec3(0.2126, 0.7152, 0.0722))));
+\t\treflectedLight.directSpecular = mix(skD, vec3(dot(skD, vec3(0.2126, 0.7152, 0.0722))), skW); }`;   // (the sun's glint on chrome: white, its brightness kept — the warm sun on a cyan mirror read green-yellow)
+const LIGHT = shStep('uSkLight', ' && uSkGr > 0.5') + '#include <aomap_fragment>' + ANO_WHITE + '\n\tfloat skDay = uSkGr > 0.5 ? uFpDay : 1.0; vec3 skIs0 = reflectedLight.indirectSpecular * uSkLight * (1.0 + 0.9 * skK * skMet * step(2.5, uSkMode) * step(0.5, uSkGr)), skO0 = (reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse) * uSkLight;\n\treflectedLight.directDiffuse *= uSkLight; reflectedLight.directSpecular *= uSkLight; reflectedLight.indirectDiffuse *= uSkLight * skDay; reflectedLight.indirectSpecular = skIs0;' + fpSunStep(' && uSkGr > 0.5') + MAP_REFL;   // (skO0: the light as it was without the map's daylight — FP_EXPO)   // (first person, a CS2 bake's metal: the studio box's sweep at CS2-icon strength — chrome, Damascus, Fade read as mirror steel, not grey)
+const GRADE = '\tif (uGrade > 0.5 && uSkGr > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n\tif (uSkGr > 0.5 && uFpVivid != 1.0) { float skLv = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor.rgb = max(vec3(skLv) + (gl_FragColor.rgb - skLv) * uFpVivid, 0.0); }\n#include <tonemapping_fragment>\n#ifdef OPAQUE\n\tif (uSkGr > 0.5) gl_FragColor.a = fpExpoMark(skO0, reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + reflectedLight.indirectSpecular);\n#endif';   // (1.9.4 FP_EXPO: the map's auto exposure reads your gun as it was before the daylight)
 // Your own first-person gun's light: the map's baked light where you stand (lab.js setFPLightAt), as CS2 agents get it
 // (cs2-agents.js) — a reflection that glows in a dark tunnel no more. One value for every first-person material.
 export const FP_LIGHT = { value: 1 }; const ONE = { value: 1 }, FP_GRADE = { value: 1 }, NO_GRADE = { value: 0 };
-let lightAtFn = null, lightT = 0; const lightV = new THREE.Vector3();
+let lightAtFn = null, sunAtFn = null, lightT = 0, sunReach = 0, skyOpen = 0; const lightV = new THREE.Vector3(), sunOut = new Float64Array(2);
 export const setFPLightAt = fn => { lightAtFn = fn; if (!fn) FP_LIGHT.value = 1; };
-export function fpLightTick(dt, obj) { if (!lightAtFn || !obj) return; lightT -= dt; if (lightT > 0) return; lightT = .15; obj.getWorldPosition(lightV); const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (!Number.isFinite(l)) return; FP_LIGHT.value += (Math.min(1.1, Math.max(.35, .3 + .75 * l)) - FP_LIGHT.value) * .5; }
+// sunAt(x, y, z, dir, out): into out[0] how much of the map's sun (dir: toward it, world) reaches that point, into out[1]
+// how open the sky above it is (0 … 1 each; lab.js: rays through the map); null: neither (not a CS2-look map, another mode).
+export const setFPSunAt = fn => { sunAtFn = fn; if (!fn) { sunReach = skyOpen = 0; FP_SUN_U.uFpSun.value.setRGB(0, 0, 0); FP_SUN_U.uFpOpen.value = 0; FP_SUN_U.uFpDay.value = 1; FP_SUN_U.uFpDayA.value = 1; FP_SUN_U.uFpVivid.value = 1; } };
+export const fpSunReach = () => sunReach, fpSkyOpen = () => skyOpen;
+const ease = (v, to) => { v += ((Number.isFinite(to) ? Math.min(1, Math.max(0, to)) : 0) - v) * .5; return v < .002 ? 0 : v; };   // (eased toward a ray's answer: no pop in a doorway)
+export function fpLightTick(dt, obj) { if (!obj || !(lightAtFn || sunAtFn)) return; lightT -= dt; if (lightT > 0) return; lightT = .15; obj.getWorldPosition(lightV);
+  const on = !!sunAtFn && GRADE_U.uGrade.value > .5; sunOut[0] = sunOut[1] = 0; if (on) sunAtFn(lightV.x, lightV.y, lightV.z, BAKED.uSunDir.value, sunOut);
+  sunReach = ease(sunReach, sunOut[0]); skyOpen = ease(skyOpen, sunOut[1]);
+  const day = 1 + (FP_DAY.value - 1) * skyOpen;
+  if (lightAtFn) { const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (Number.isFinite(l)) FP_LIGHT.value += (Math.min(1.1, Math.max(.35, .3 + .75 * l)) - FP_LIGHT.value) * .5; }
+  FP_SUN_U.uFpDay.value = day; FP_SUN_U.uFpDayA.value = 1 + (FP_ARMS.day.value - 1) * skyOpen; FP_SUN_U.uFpSunA.value = FP_ARMS.sun.value; FP_SUN_U.uFpVivid.value = 1 + (FP_VIVID.value - 1) * skyOpen; FP_SUN_U.uFpOpen.value = (FP_DAY_REFL.value - 1) * skyOpen;
+  FP_SUN_U.uFpSun.value.copy(BAKED.uSun.value).multiplyScalar(Math.PI * FP_SUN_K.value * BAKED.uSunK.value * sunReach); }
 // Per material: its uniforms and what it is (kept here, not in userData: Material.clone copies userData through JSON —
 // Colors and Vectors became plain objects — and not the shader hook). userData.skinU still reads the uniforms (tests,
 // debugging), not enumerable so a clone never carries it.
@@ -171,13 +228,13 @@ function prepare(m, opt = null, from = null) {
   let I = INFO.get(m);
   if (!I) { stats.prepared++; const fp = (opt?.tier ?? from?.tier) === 'fp', D = dummyTexture();
     const U = { uSkinOn: { value: 0 }, uSkinVC: { value: m.userData?.skinMask ? 0 : 1 }, uSkMode: { value: 0 }, uSkPat: { value: 0 }, uSkA: { value: new THREE.Color() }, uSkB: { value: new THREE.Color() }, uSkC: { value: new THREE.Color() }, uSkD: { value: new THREE.Color() },
-      uSkWear: { value: 0 }, uSkSeed: { value: new THREE.Vector4(0, 0, 0, 1) }, uSkMR: { value: new THREE.Vector2(.1, .5) }, uSkPearl: { value: 0 }, uSkM: { value: new THREE.Matrix4() }, uSkFlip: { value: 0 }, uSkUv: { value: 1 }, uSkAvg: { value: .5 },
+      uSkAno: { value: 0 }, uAnoR: SKIN_ANO.rough, uAnoFloor: SKIN_ANO.floor, uAnoWhite: SKIN_ANO.white, uSkWear: { value: 0 }, uSkSeed: { value: new THREE.Vector4(0, 0, 0, 1) }, uSkMR: { value: new THREE.Vector2(.1, .5) }, uSkPearl: { value: 0 }, uSkM: { value: new THREE.Matrix4() }, uSkFlip: { value: 0 }, uSkUv: { value: 1 }, uSkAvg: { value: .5 },
       uSkLight: fp ? FP_LIGHT : ONE, uSkGr: fp ? FP_GRADE : NO_GRADE, uSkAll: { value: 0 }, uSkMapRefl: SKIN_MAP_REFL, uSkPaint: { value: D }, uSkMRW: { value: D }, uSkGrunge: { value: D }, uSkTex: { value: patternTexture() },
       uStk: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uStkRW: { value: Array.from({ length: 5 }, () => new THREE.Vector2()) }, uStkAtlas: { value: stickerAtlas() } };
     I = { m, U, model: null, uv: null, tier: fp ? 'fp' : 'tp', fit: false, tex: null, skin: null, tint: true, avg: null, compiled: false };
-    const before = m.onBeforeCompile, ii = I; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); ii.compiled = true; Object.assign(sh.uniforms, U, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);
+    const before = m.onBeforeCompile, ii = I; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); ii.compiled = true; Object.assign(sh.uniforms, U, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS, FP_SUN_U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT_PARS).replace('#include <begin_vertex>', VERT_BODY);
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + GLSL + '\nvoid main() {').replace('#include <map_fragment>', BODY).replace('#include <color_fragment>', VCOL).replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <metalnessmap_fragment>', METAL)
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + FP_SUN_PARS + GLSL + '\nvoid main() {').replace('#include <map_fragment>', BODY).replace('#include <color_fragment>', VCOL).replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <metalnessmap_fragment>', METAL)
         .replace('#include <normal_fragment_maps>', PEARL).replace('#include <aomap_fragment>', LIGHT).replace('#include <tonemapping_fragment>', GRADE); };
     const key = m.customProgramCacheKey?.bind(m); m.customProgramCacheKey = () => (key ? key() : '') + '|skin2'; m.needsUpdate = true; INFO.set(m, I);
     Object.defineProperty(m.userData, 'skinU', { value: U, enumerable: false, configurable: true, writable: true }); }
@@ -234,7 +291,7 @@ function bindTex(I, e) {
 }
 function setSkin(I, skin, tint) {
   const U = I.U, r = resolve(skin), mask = !!I.m.userData.skinMask; I.skin = skin; I.tint = tint;
-  if (!r.on) { U.uSkinOn.value = 0; U.uSkMode.value = 0; U.uSkPearl.value = 0; U.uSkinVC.value = mask ? 0 : tint ? 1 : 2; bindTex(I, null); return; }   // (skinMask: a mask made here for a model without one — the default knives: used under a skin only; with none, the knife's own look)
+  if (!r.on) { U.uSkinOn.value = 0; U.uSkMode.value = 0; U.uSkPearl.value = 0; U.uSkAno.value = 0; if (SKIN_ANO.env.polish && I.m.envMap === SKIN_ANO.env.polish) I.m.envMap = SKIN_ANO.env.base; U.uSkinVC.value = mask ? 0 : tint ? 1 : 2; bindTex(I, null); return; }   // (skinMask: a mask made here for a model without one — the default knives: used under a skin only; with none, the knife's own look)
   const L = lookOf(r.id), s = clampSeed(skin.seed ?? 1); U.uSkinOn.value = 1; U.uSkPat.value = L.pat; U.uSkA.value.copy(L.A); U.uSkB.value.copy(L.B); U.uSkC.value.copy(L.C); U.uSkD.value.copy(L.D);
   const still = L.pat === 1 || L.pat === 7 || L.pat === 10; U.uSkSeed.value.set(still ? 0 : (s * .12345) % 1, still ? 0 : (s * .6789) % 1, L.rot + ((s * 37) % 31 / 15 - 1) * .2618, L.scale * (.9 + ((s * 7) % 23) / 60)); U.uSkMR.value.set(L.metal, L.rough);
   const w = Math.max(0, Math.min(1, +skin.wear || 0));
@@ -242,7 +299,9 @@ function setSkin(I, skin, tint) {
   let e = null; if (r.cs2 && I.uv && I.model) { e = texEntry(I.model, r.cs2, I.tier); if (!e && !skinManifest()) { pending.add(I); loadSkinManifest(); } }
   // (its pictures on their way — e, neither in nor failed: the gun's own look meanwhile, stickers on it, never the stand-in: a
   // guest saw the host's AK Redline as a red-and-black gun with a wooden stock, the FAMAS Bad Trip solid gold, 1.9.2)
-  bindTex(I, e); const three = !!e && e.state === 'ready', wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three || wait ? 0 : L.pearl; U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
+  bindTex(I, e); const three = !!e && e.state === 'ready', wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three ? (e.look?.anodized ? e.look.pearl * SKIN_ANO.pearl : 0) : wait ? 0 : L.pearl; U.uSkAno.value = three && e.look?.anodized ? 1 : 0;
+  U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
+  { const E = SKIN_ANO.env, m = I.m; if (E.polish && (m.envMap === E.base || m.envMap === E.polish)) m.envMap = U.uSkAno.value ? E.polish : E.base; }   // (the chrome studio with an anodized finish: the same size of picture, no new program)
   U.uSkWear.value = three ? w : Math.min(w, L.wear);   // (a CS2 bake: the skin's own wear, clamped by the host into the kit's range; a built-in look: its own cap)
 }
 onSkinReady(e => { for (const I of e.waiters) if (I.tex === e) setSkin(I, I.skin, I.tint); e.waiters.clear(); });   // (pictures in, between rounds: shown from now)

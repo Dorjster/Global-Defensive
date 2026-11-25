@@ -68,10 +68,18 @@ export function skinIconURL(model, finish) {
 }
 // The manifest's built-in stand-in for a CS2 finish (fbId), when the skin record carries none.
 export function fbOf(finish) { if (!manifest || typeof finish !== 'string') return null; return (finish.startsWith('cs2:') ? Object.values(manifest.weapons || {}).find(w => w.finishes?.[finish.slice(4)])?.finishes[finish.slice(4)] : manifest.knives?.[finish.slice(5)])?.fbId || null; }
+// 1.9.4: what a CS2 finish is made of, for how it is drawn (skin-render.js): anodized — the manifest's paint style 4, 5 or 6
+// (items_game: anodized, anodized multi — Doppler, Gamma Doppler, Marble Fade —, anodized airbrush — Fade): coloured
+// chrome; pearl — its g_flPearlescentScale (the hue that turns with the view: Black Pearl 1, Doppler .1 – .2, Gamma
+// Doppler −.5 – .4). Read once, when the finish's pair is made.
+export function finishStyle(model, finish) {
+  const f = !manifest || typeof finish !== 'string' ? null : finish.startsWith('cs2:') ? manifest.weapons?.[model]?.finishes?.[finish.slice(4)] : finish.startsWith('cs2k:') ? manifest.knives?.[finish.slice(5)] : null;
+  const st = +f?.style || 0, pearl = Number.isFinite(+f?.pearl) ? Math.max(-1, Math.min(1, +f.pearl)) : 0; return { anodized: st >= 4 && st <= 6, pearl };
+}
 // The pair for (model, finish, tier), made on first ask (not loaded yet: want() queues it). null: nothing to draw.
 export function texEntry(model, finish, tier = 'tp') {
   const files = finishFiles(model, finish); if (!files) return null; const key = model + '|' + finish + '|' + tier; let e = entries.get(key);
-  if (!e) { e = { key, model, finish, tier, files, state: 'idle', refs: 0, used: 0, bytes: 0, size: 0, paint: null, mrw: null, img: null, waiters: new Set() }; entries.set(key, e); }
+  if (!e) { e = { key, model, finish, tier, files, look: finishStyle(model, finish), state: 'idle', refs: 0, used: 0, bytes: 0, size: 0, paint: null, mrw: null, img: null, waiters: new Set() }; entries.set(key, e); }
   return e;
 }
 export function acquire(e) { if (e) { e.refs++; e.used = performance.now(); } }

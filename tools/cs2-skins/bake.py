@@ -55,6 +55,7 @@ def xform(u, v, scale, rot, off):
 # texture when it overrides the model's, else the model's composite masks — is the patina (metal) part: metal 1 there,
 # g_flPaintMetalness (default 0) elsewhere). 1.9.3: style 8 was a flat 0, then the pattern's alpha; in CS2 the gunsmith
 # alpha is the paint's durability (0..½) and, above ½, where the gun's own base shows — never metal.
+ANO_STRAND = 0.6   # anodized multi: the pattern alpha's strands as gloss (composite(): F 4)
 STYLE_METAL = {0: 0.0, 1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 0.0, 7: 'mask', 8: 'mask'}
 
 
@@ -185,6 +186,15 @@ def composite(L, f):
     rough = np.full(u.shape, float(P.get('g_flPaintRoughness', 0.5 if F in (6, 8) else 0.45)), np.float32)
     if P.get('F_ROUGHNESS_PER_COLOR') and 'g_vPaintRoughness' in P and pat is not None: rough = chain1([float(x) for x in P['g_vPaintRoughness'][:4]], pat)
     if (P.get('F_ROUGHNESS_TEXTURE') or P.get('g_bUseRoughness')) and not is_default(T.get('g_tPaintRoughness')): rough = chan(uvtex(T['g_tPaintRoughness']), 0)
+    if F == 4 and pat is not None and pat.shape[2] > 3 and not (P.get('F_ROUGHNESS_TEXTURE') or P.get('g_bUseRoughness')):
+        # 1.9.4 knives: anodized multi (Doppler, Gamma Doppler, their gems, Marble Fade) — the pattern's alpha is its smoke
+        # strands (smoke / smoke2: .1 – .4, the fine wisps the econ icons show as bright streaks over the colour); its colour
+        # channels pick the colours (chain), so the alpha is the finish's gloss: a strand polished, between them duller.
+        # The strands catch the light as CS2's do (the icons' white wisps), the kit's g_flPaintRoughness on average (×1 at
+        # the pattern's mean). ANO_STRAND = how far (.6: a strand at ×.55, the dullest at ×1.7).
+        a = pat[..., 3]; lo, hi = float(np.percentile(a, 2)), float(np.percentile(a, 98))
+        if hi - lo > 0.04:
+            t = np.clip((a - lo) / (hi - lo), 0, 1); rough = rough * (1 + ANO_STRAND * 1.9 * (float(t.mean()) - t)).astype(np.float32)
     # wear driver: low = worn first (CS2's shared wear texture, pushed down in cavities and on edges)
     wt = tex(job['wear_tex'], keep=True)[..., :1]; ws = 1.0 if KNIFE else 1.6
     w = sample(wt, u * ws, v * ws)[..., 0]

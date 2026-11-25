@@ -1556,6 +1556,21 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - View model: drawn with CS2's viewmodel_fov, 68 by default [GD measured against a CS2 picture] (vertical: 53.7°); console `viewmodel_fov 54–68`
   changes it at once (out of range: clamped) and keeps it on this computer [cvar CS2; range WEB]. Your own gun, knife and gloves are lit by the
   map's light probes (SH9, 4 nearest blended) [GD]. (weapons-data.js · VM_FOV, setViewmodelFov; gd-console.js; gd-vm-probes.js)
+- Daylight on your own view model (1.9.4): under the open sky (a ray straight up from your gun through the map is clear) your
+  gun's diffuse light is ×5 and its satin metal's reflection of the map's light ×3.5 (that light taken grey of its own
+  brightness), and where a ray toward the map's sun is clear the map's own sun lights it (×2, its colour and direction);
+  your arms and gloves take a gentler ×2 and half that sun. Indoors and in shade: as before. Chosen against the owner's
+  CS2 screenshots on Mirage's A site [GD measured against CS2 pictures: AWP | Gungnir's blue H 207 S .59 V .69, AK-47 |
+  Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
+  as they would be without that daylight, so the map draws exactly as bright as before whatever you hold or where [GD].
+  (skin-render.js · FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, fpExpoMark; fp-view.js · armsShader; gd-exposure.js · DOWN_FS)
+- Anodized CS2 finishes (paint styles 4–6: Doppler phases 1–4, Ruby, Sapphire, Black Pearl, Gamma Doppler phases 1–4,
+  Emerald, Marble Fade, Fade, the anodized gun finishes) are coloured chrome: sharper reflections, highlights burning to
+  white, deep colour where they reflect the dark, a chrome studio in your hand (strip lights, dark floor), and CS2's
+  pearlescence (the hue that turns with the view angle, the kit's g_flPearlescentScale × .25). Anodized multi's smoke
+  strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
+  family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
+  fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)
 - Muzzle flashes (first- and third-person effects), tracers and shell cases come from CS2's particle files (gd-gunfx.js, gd-tracers.js) [CS2].
   Shell cases (1.9.2) are CS2's own casing models — glock_casing (9 mm), ak47_casing (rifles), xm1014_casing (shotguns) — at CS2's size, their colour
   picture baked into vertex colours (tools/import-cs2-casings.mjs); without that import a brass box. One instanced draw per casing model,

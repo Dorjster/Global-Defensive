@@ -1,0 +1,56 @@
+// 1.9.4 skins: your own gun in the map's daylight like CS2, the map's brightness kept, and anodized CS2 finishes (Doppler,
+// Gamma Doppler, the gems, Fade, Emerald) drawn as candy over chrome. Node: source checks and the rules in numbers (no
+// browser, no CS2 files, no assets). The browser side: tests/browser/gd-skin-colour-sheet.mjs (the owner's CS2
+// screenshots, icons, the map's brightness) and tests/browser/gd-skins-every-finish.mjs (no bare-gun finish).
+//   node tests/gd-fp-daylight.mjs
+import { readFileSync } from 'node:fs';
+import * as THREE from '../dist/three.module.js';
+import { FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, FP_SUN_U, FP_SUN_PARS, SKIN_ANO, applySkin, prepareSkins, skinInfo } from '../dist/skin-render.js';
+import { loadSkinManifest, finishStyle, texEntry } from '../dist/skin-textures.js';
+let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
+const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const render = src('dist/skin-render.js'), fp = src('dist/fp-view.js'), expo = src('dist/gd-exposure.js'), lab = src('dist/lab.js'), bake = src('tools/cs2-skins/bake.py');
+
+// ── the daylight on your gun (round 3's light, kept: the owner's CS2 screenshots on Mirage's A site) ──
+check('the map\'s sun lights your gun and arms where a ray toward it is clear (lab.js setFPSunAt: the map\'s own triangles)', /setFPSunAt\(\(x,y,z,d,out\)=>/.test(lab) && /RE_Direct\(fpSun,/.test(render));
+check('under the open sky the gun\'s diffuse is × FP_DAY (5), its satin metal\'s map light × FP_DAY_REFL (3.5), the sun × FP_SUN_K (2)', FP_DAY.value === 5 && FP_DAY_REFL.value === 3.5 && FP_SUN_K.value === 2);
+check('the app\'s fixed light rig is NOT multiplied by the daylight (it carried a blue rim: whites drew blue-white, Asiimov b* 0 for its icon\'s 9)', /reflectedLight\.directDiffuse \*= uSkLight; reflectedLight\.directSpecular \*= uSkLight; reflectedLight\.indirectDiffuse \*= uSkLight \* skDay;/.test(render));
+check('the map light a satin metal reflects is grey of its own brightness (uFpReflN 1: Mirage\'s warm light turned Gungnir\'s blue grey-green)', FP_SUN_U.uFpReflN.value === 1 && /skE = mix\(skE, vec3\(dot\(skE, vec3\(0\.2126, 0\.7152, 0\.0722\)\)\), uFpReflN\);/.test(render));
+check('your arms take a gentler daylight (FP_ARMS day 2 < the gun\'s 5, sun × .5): at × 5 a black glove drew pale grey', FP_ARMS.day.value === 2 && FP_ARMS.sun.value === .5 && /reflectedLight\.indirectDiffuse \*= uArmLight \* uFpDayA;/.test(fp) && /fpSunStep\('', 'uFpSunA'\)/.test(fp));
+check('round 3\'s white balance of the view model\'s light is gone (VM_PROBE.neutral: whites blue, Gungnir\'s blue desaturated)', !/neutral/.test(src('dist/gd-vm-probes.js')) && !/VM_PROBE/.test(render));
+
+// ── the map's brightness kept: the exposure reads your gun as it was without the daylight ──
+check('exposure: a pixel\'s luminance × its alpha (alpha 1 everywhere but your own view model)', /dot\( c\.rgb, vec3\( 0\.2126, 0\.7152, 0\.0722 \) \) \* \( c\.a > 0\.0 \? min\( c\.a, 1\.0 \) : 1\.0 \)/.test(expo));
+check('your gun writes its alpha: fpExpoMark(the light without the daylight, the light with it), opaque only, first person only', /#ifdef OPAQUE\\n\\tif \(uSkGr > 0\.5\) gl_FragColor\.a = fpExpoMark\(skO0, reflectedLight\.directDiffuse \+ reflectedLight\.directSpecular \+ reflectedLight\.indirectDiffuse \+ reflectedLight\.indirectSpecular\);\\n#endif/.test(render));
+check('your arms write theirs (fpO0: their light before the daylight)', /vec3 fpO0 = \(reflectedLight\.directDiffuse \+ reflectedLight\.directSpecular \+ reflectedLight\.indirectDiffuse \+ reflectedLight\.indirectSpecular\) \* uArmLight;/.test(fp) && /gl_FragColor\.a = fpExpoMark\(fpO0,/.test(fp));
+check('the base light (skO0) is taken before the daylight and holds the map-light floor at its old gain', /skO0 = \(reflectedLight\.directDiffuse \+ reflectedLight\.directSpecular \+ reflectedLight\.indirectDiffuse\) \* uSkLight;/.test(render) && /skIs0 = max\(skIs0, skM\); reflectedLight\.indirectSpecular = max\(reflectedLight\.indirectSpecular, skM \* \(1\.0 \+ uFpOpen\)\);/.test(render) && /skO0 \+= skIs0;/.test(render));
+check('fpExpoMark: the display value through the map\'s curve and exposure; 1 where the daylight added nothing', /float fpExpoMark\(vec3 a, vec3 b\) \{[^}]*return lb <= la \? 1\.0 : clamp\(fpDisp\(la, e\) \/ max\(fpDisp\(lb, e\), 1e-4\), 0\.02, 1\.0\); \}/.test(FP_SUN_PARS));
+{ // the rule in numbers: Mirage's curve (Hable), a sky of 70 % map pixels; a gun at 30 % of the frame lit × 4 by the daylight
+  const hab = x => x * (.22 * x * .30 - .30 * .1 * .01 + .30 * .1 * .30) / (.30 * (x * (.22 * x + .30) + .2 * .30)), disp = (x, e = 1) => Math.min(1, hab(x * e) / hab(11.2));
+  const map = [.3, .5, .8, 1.2, .2, .9, .6], gun0 = [.15, .25, .1], gun1 = gun0.map(v => v * 4), logAvg = a => Math.exp(a.reduce((s, v) => s + Math.log(v + 1e-4), 0) / a.length);
+  const before = logAvg([...map.map(v => disp(v)), ...gun0.map(v => disp(v))]), raw = logAvg([...map.map(v => disp(v)), ...gun1.map(v => disp(v))]);
+  const marked = logAvg([...map.map(v => disp(v)), ...gun1.map((v, i) => disp(v) * Math.min(1, disp(gun0[i]) / disp(v)))]);
+  check('a gun lit × 4 read unmarked raises the frame\'s mean (the map drew darker — round 3, −14 %); marked, the mean is the one before', raw > before * 1.1 && Math.abs(marked / before - 1) < 1e-9, `before ${before.toFixed(4)} · unmarked ${raw.toFixed(4)} · marked ${marked.toFixed(4)}`);
+}
+
+// ── anodized CS2 finishes: candy over chrome ──
+const man = { version: 1, made: 't', weapons: { pistol: { finishes: { am_gamma_doppler_phase2_glock: { style: 5, pearl: -.5, paint: 'pistol/a_paint.jpg', mrw: 'pistol/a_mrw.png' }, gs_glock: { style: 9, pearl: .5, paint: 'pistol/b_paint.jpg', mrw: 'pistol/b_mrw.png' } } } },
+  knives: { am_blackpearl_marbleized: { style: 5, pearl: 1, models: { karambit: { paint: 'karambit/c_paint.jpg', mrw: 'karambit/c_mrw.png' } } }, aa_fade: { style: 6, pearl: 0, models: { karambit: { paint: 'karambit/d_paint.jpg', mrw: 'karambit/d_mrw.png' } } }, cu_lore: { style: 7, pearl: 0, models: { karambit: { paint: 'karambit/e.jpg', mrw: 'karambit/e.png' } } } } };
+await loadSkinManifest(true, man);
+const st = (m, f) => finishStyle(m, f);
+check('finishStyle: anodized = items_game paint style 4, 5 or 6 (Doppler / Gamma Doppler / gems 5, Fade 6); its pearl the kit\'s g_flPearlescentScale', st('pistol', 'cs2:am_gamma_doppler_phase2_glock').anodized && st('pistol', 'cs2:am_gamma_doppler_phase2_glock').pearl === -.5 && st('karambit', 'cs2k:aa_fade').anodized && !st('pistol', 'cs2:gs_glock').anodized && !st('karambit', 'cs2k:cu_lore').anodized && st('karambit', 'cs2k:am_blackpearl_marbleized').pearl === 1);
+check('a finish\'s pair carries its look (texEntry: made once)', texEntry('karambit', 'cs2k:am_blackpearl_marbleized', 'fp')?.look?.anodized === true);
+check('shader: anodized reflections sharper (× SKIN_ANO.rough), the map-light floor at SKIN_ANO.floor, highlights to white of their brightest channel', /\* \(uSkAno > 0\.5 \? uAnoR : 1\.0\)/.test(render) && /uSkAno > 0\.5 \? uAnoFloor : smoothstep\(0\.1, 0\.3, material\.roughness\)/.test(render) && /vec3\(max\(skS\.r, max\(skS\.g, skS\.b\)\)\)/.test(render));
+check('SKIN_ANO: rough .55, floor .35, white .8, pearl × −.25 (CS2 turns it the other way: at +1 Black Pearl drew purple, Gamma Doppler green against their icons)', SKIN_ANO.rough.value === .55 && SKIN_ANO.floor.value === .35 && SKIN_ANO.white.value === .8 && SKIN_ANO.pearl === -.25);
+check('pearlescence turns either way (Gamma Doppler\'s is negative: it was skipped as "> 0")', /if \(uSkPearl != 0\.0 && skK > 0\.0\)/.test(render));
+check('fp-view.js makes a chrome studio (strip lights, dark floor) of the same size, swapped in only with an anodized finish', /function fpEnvPolish\(r\)/.test(fp) && /pm\.fromScene\(s, \.02, \.1, 100, \{ size: 256 \}\)\.texture; t\.userData\.shared = true;/.test(fp) && /m\.envMap = U\.uSkAno\.value \? E\.polish : E\.base;/.test(render));
+check('bake.py: anodized multi\'s pattern alpha (the smoke strands) is its gloss, the kit\'s roughness on average', /if F == 4 and pat is not None and pat\.shape\[2\] > 3 and not/.test(bake) && /rough = rough \* \(1 \+ ANO_STRAND \* 1\.9 \* \(float\(t\.mean\(\)\) - t\)\)/.test(bake) && /^ANO_STRAND = 0\.6/m.test(bake));
+{ const t = [0, .25, .5, .75, 1], mean = .6, k = .6, r = t.map(x => 1 + k * 1.9 * (mean - x)); check('the strands\' gloss in numbers: a strand × .54, between them up to × 1.68, × 1 at the mean', Math.abs(r[4] - .544) < 1e-3 && Math.abs(r[0] - 1.684) < 1e-3, r.map(x => x.toFixed(2)).join(' ')); }
+// in a material: an anodized CS2 bake sets uSkAno and the scaled pearl once its pair is ready, a gunsmith one does not
+{ const m = new THREE.MeshStandardMaterial(); m.userData.skinMask = false; prepareSkins([m], { model: 'pistol', uv: 'cs2', tier: 'fp' }); const I = skinInfo(m);
+  const e = texEntry('pistol', 'cs2:am_gamma_doppler_phase2_glock', 'fp'); e.state = 'ready'; e.paint = e.mrw = new THREE.Texture();
+  I.U.uSkinVC.value = 2; applySkin([m], { finish: 'cs2:am_gamma_doppler_phase2_glock', wear: .02, seed: 1 }); const a = [I.U.uSkMode.value, I.U.uSkAno.value, I.U.uSkPearl.value, I.U.uSkinVC.value];
+  const g = texEntry('pistol', 'cs2:gs_glock', 'fp'); g.state = 'ready'; g.paint = g.mrw = new THREE.Texture();
+  applySkin([m], { finish: 'cs2:gs_glock', wear: .02, seed: 1 }); const b = [I.U.uSkMode.value, I.U.uSkAno.value, I.U.uSkPearl.value];
+  check('Glock | Gamma Doppler on: mode 3, anodized, pearl −.5 × −.25, vertex colours off (a CS2 bake carries its own handle); Glock gunsmith: not anodized, no runtime pearl (its bake keeps its own)', a[0] === 3 && a[1] === 1 && Math.abs(a[2] - .125) < 1e-9 && a[3] === 0 && b[0] === 3 && b[1] === 0 && b[2] === 0, JSON.stringify({ a, b })); }
+console.log(`${bad ? 'FAIL' : 'PASS'}: first-person daylight and anodized finishes · ${ok}/${ok + bad}`); process.exit(bad ? 1 : 0);

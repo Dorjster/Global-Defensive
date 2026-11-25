@@ -105,7 +105,16 @@ channel inputs: Rainbow Spoon, Heat Treated) reads its colour from `g_tCaseHarde
 Pearlescent finishes (Printstream) are baked at the angle-averaged colour: their artwork is
 mint-tinted and CS2 turns the hue with the view angle, which averages to the neutral pearl of the icons, so the bake
 desaturates inside the pearlescence mask (by up to 85% at scale 20). The view-angle shimmer itself, glitter and
-iridescence are not reproduced; `pearl` is in the manifest for a runtime that wants to add it.
+iridescence are not reproduced in the bake; `pearl` is in the manifest, and since 1.9.4 the game turns the hue of an
+anodized finish (styles 4–6: Doppler, Gamma Doppler, the gems, Marble Fade, Fade) with the view angle by it (skin-render.js
+SKIN_ANO.pearl).
+
+Anodized multi (4: Doppler, Gamma Doppler, the gems, Marble Fade; 1.9.4): the colours come from the pattern's RGB as before;
+its ALPHA — the smoke strands of `smoke` / `smoke2`, .1 – .4 — is the finish's gloss: roughness × (1 + `ANO_STRAND` · 1.9 ·
+(mean − t)), t the alpha normalised over its 2nd – 98th percentile, so a strand is about × .55 of `g_flPaintRoughness` and
+the dullest between them × 1.7, the kit's own value on average. The strands then catch the light as in CS2's icons (white
+wisps over the colour). A kit with its own roughness texture keeps it. The game draws anodized bakes as coloured chrome
+(skin-render.js SKIN_ANO: sharper reflections, highlights to white, a chrome studio in your hand).
 
 ### Star-knife base maps: the equal-channel check (3b)
 `base/<knife>_orm.jpg` must carry three different maps (AO red, roughness green, metal blue). The Karambit's installed
