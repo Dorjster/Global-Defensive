@@ -623,7 +623,7 @@ function animator(body, T) {
     // Aim pitch (CS2 layers its aim poses over the hold): the chest bends up / down where the player looks, a third at each
     // of spine_1, _2, _3 about the agent's right — the arms, hands and gun (it rides the right hand, next) go with it, so the
     // hold itself never changes. (Their clip values are put back before the next mixer pass: upKept.)
-    pitch += (Math.max(-1.2, Math.min(1.2, s.pitch || 0)) * (s.dead ? 0 : 1) - pitch) * Math.min(1, dt * 12);
+    { const want = Math.max(-1.2, Math.min(1.2, s.pitch || 0)); pitch = s.dead ? pitch * (1 - Math.min(1, dt * 12)) : want; }   // (1.9.4 AGENTS: the look as the pose has it — already interpolated with the place, multiplayer.js ipitch — not eased again: the capsules bend by it at once, so an eased chest lagged them up to ~3 HU at the head in a quick look up / down)
     const pw = lastAct === 'defuse' ? pitch : pitch * (1 - fw);   // (1.9.4: faded as the whole-body clip takes over, not dropped at half way)
     if (spine && spine0 && pelvis && Math.abs(pw) > 1e-3) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
       for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pw / 3)); aq.multiply(b.quaternion); } }

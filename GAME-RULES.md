@@ -823,7 +823,8 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
   Before 1.9.2 the clips were assumed authored at 130 / 250 / 85 HU/s. Measured planted-foot slide: walk 6.8 HU/s (was 21.0), run 22.6 HU/s (was 42.7; the rest is CS2's run clip's own uneven feet, which CS2 hides with foot IK). (gd-agent-anim.js · GAIT, cycleRate)
 - Aim yaw layer: standing still, the legs keep their facing while the look turns, up to 45° either way, then they are dragged along.
   Moving, in the air or on a ladder they turn back under the look (8/s). The chest, arms, gun and head always face the look. [GD: CS2's limit is in its animation graph, not in the install's text files] (gd-agent-anim.js · LEG_MAX; cs2-agents.js · root_motion turn)
-- Aim pitch layer: the chest bends where the player looks, as before (±1.2 rad over spine_1..3).
+- Aim pitch layer: the chest bends where the player looks, as before (±1.2 rad over spine_1..3). 1.9.4: at the pose's pitch at once (it is already interpolated with the place),
+  as the capsules bend; before, the drawn chest eased toward it again (12/s) and lagged the capsules up to ~3 HU at the head in a quick look up or down. (cs2-agents.js)
 - In the air: CS2's jump clip of the class from the take-off (0.4 s), then its in-air pose; crouched in the air, the crouch's legs. A landing bends the knees for 0.25 s. (cs2-agents.js)
 - On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
   The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)

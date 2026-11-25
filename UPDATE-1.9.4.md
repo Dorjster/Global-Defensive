@@ -26,6 +26,8 @@ three cases, on the host and on every player's screen the same way.
   (the standing hold switched to the crouched hold at the halfway point). They now move smoothly all the way down. A duck in the
   middle of a reload also blends the standing and crouched reload clips, instead of switching clips at halfway. And when a
   plant or defuse starts, the chest now hands over to the clip smoothly; before, it snapped about 5 HU in the first frames.
+- **Looking up and down.** Another player's chest now bends to his look in the same frame as his hit boxes. Before, the drawn
+  chest eased toward the look a second time and trailed the capsules by up to ~3 HU at the head in a quick look up or down.
 - **Reloads are drawn at the right moment.** Another player's reload used to start when the message arrived, about one
   interpolation delay (~0.1 s) ahead of where his body was drawn. It now starts at the moment of his own pose, so the reload, the
   body and the hit boxes all line up.
