@@ -193,9 +193,9 @@ ok(/yaw: L\.yaw, pitch: L\.pitch/.test(ui) && /DEFUSE_REACH/.test(ui) && /gdPlay
 ok(!/bombActRefusal/.test(nd), 'arena-nades.js: no throw refusal while defusing');
 ok(/E\('c4\.spark', 'DoSpark'/.test(snd), 'gd-sounds.js: CS2\'s DoSpark');
 ok(/crouch:m\.crouch\|\|\(kneel&&rr\.plant\?\.by===rk\)/.test(mp), 'multiplayer.js: a planter crouched, a defuser by his own crouch');
-ok(/act === 'plant'\) play\('c4\/plant_crouch', true\)/.test(ag), 'cs2-agents.js: CS2 planting_crouch clip');
+ok(/PLANT_CLIP = 'c4\/plant_crouch'/.test(ag) && /act === 'plant'\) \{ if \(plT < 0\) play\(PLANT_CLIP, true\); \}/.test(ag) && /if \(plT >= 0\) synced\(PLANT_CLIP, true, plT, dt\)/.test(ag), 'cs2-agents.js: CS2 planting_crouch clip (1.9.4: held at the round\'s plant moment, plT)');
 ok(/defChain = lastAct === 'defuse' && !!oneName\?\.startsWith\('defuse\/'\)/.test(ag) && /else if \(defChain\) \{ play\(cr > \.5 \? 'defuse\/loop_crouch' : 'defuse\/loop', true\); oneT = \.08; \}/.test(ag), 'cs2-agents.js: the defuse loop repeats while the defuse runs');
 ok(/defChain \? 1 : \(D - oneT\) \/ \.15/.test(ag), 'cs2-agents.js: no fade between enter / loop / loop');
 ok(/\(prevAct === 'defuse' \|\| prevAct === 'plant'\) && one && oneName && .{0,40}oneT = Math\.max\(oneT, oneD - \.15\)/.test(ag), 'cs2-agents.js: a plant / defuse that ends lets go of its clip in 0.15 s');
-ok(/Math\.abs\(pitch\) > 1e-3 && \(fw < \.5 \|\| lastAct === 'defuse'\)/.test(ag), 'cs2-agents.js: aim pitch stays on over the defuse clip');
+ok(/const pw = lastAct === 'defuse' \? pitch : pitch \* \(1 - fw\);/.test(ag) && /Math\.abs\(pw\) > 1e-3/.test(ag), 'cs2-agents.js: aim pitch stays on over the defuse clip (1.9.4: faded, not dropped, as a plant takes the whole body)');
 console.log(`PASS: gd-plant-defuse · ${n} checks (planter: forced duck + the bomb on the floor; defuser — CS2's look cone (360° on top, more room further away, 62 HU, LOS), the host's cut + spark, throws mid-defuse (pin before E, Mouse2→Mouse1→let go full), continuous strength to the host, scope + held trigger fires 150 ms after the end (host refuses hits sooner), reload, switch, crouch 0.4× + duck-spam; shots still refused; bots hold fire; client wiring)`);

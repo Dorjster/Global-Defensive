@@ -101,3 +101,32 @@ export function animBetween(a, b, k, mva, mvb, out) {
   if (!okA || !okB) return animOf(okB && k >= .5 || !okA ? b : a, k < .5 ? mva : mvb, out);
   animOf(a, k < .5 ? mva : mvb, out); out.gp = lerpPhase(+a[0] || 0, +b[0] || 0, k); out.vx = a[1] + (b[1] - a[1]) * k; out.vz = a[2] + (b[2] - a[2]) * k; out.ly = a[3] + (b[3] - a[3]) * k; return out;
 }
+
+// ── 1.9.4 AGENTS: the body's crouch amount and its reload / plant, shared by the drawn agent and its hit capsules ──
+// How far ducked: CS2 moves the eye from 64.06 HU over the feet standing to 46.05 HU ducked (arena-move.js EYE_GD) over the
+// duck, and poses the body with the same duck amount — so the hit capsules go down with the eye, not all at once. Every
+// pose carries its eye's height over the feet (lan/room.mjs `ey`, game units); between two poses it is interpolated with
+// the place (lag-comp.js at, multiplayer.js place). → 0 standing … 1 ducked; NaN without an eye height (then the pose's
+// crouch bit, as before).
+export const EYE_STAND = 64.0626 * HU, EYE_DUCK = 46.045 * HU;
+export const duckOf = ey => Number.isFinite(ey) ? Math.max(0, Math.min(1, (EYE_STAND - ey) / (EYE_STAND - EYE_DUCK))) : NaN;
+// A reload's start, from the pose stream both the host (lag-comp.js record) and every page (multiplayer.js) read: the
+// first pose whose reload-start number (shot.rs; bots and older clients: shot.r) differs from the one before starts a
+// reload of the item then in hand, at that pose's own moment; another item in hand (a switch breaks a reload off, as
+// CS2) or a shot (a shotgun's shell reload broken off by firing) ends it; a new number while one is under way (a shotgun's
+// next shell) is the same reload. state: { k, n, w, rl } kept per body; the
+// returned stamp (NaN: none) is stored with the pose. A body's first pose starts nothing.
+export function reloadStep(state, s, shot, weapon) {
+  const k = Number.isInteger(shot?.rs) ? 'rs' + shot.rs : Number.isFinite(shot?.r) ? 'r' + shot.r : null, n = Number.isFinite(shot?.n) ? shot.n : null, w = typeof weapon === 'string' ? weapon : null;
+  if (Number.isFinite(state.rl) && (w !== state.w || (n !== null && state.n !== undefined && n !== state.n))) state.rl = NaN;
+  if (state.k !== undefined && k !== null && k !== state.k && !Number.isFinite(state.rl)) { state.rl = s; state.w = w; }   // (a shotgun numbers every shell: still the one reload, as multiplayer.js draws it)
+  if (k !== null) state.k = k; if (n !== null) state.n = n; if (state.rl === undefined) state.rl = NaN; return state.rl;
+}
+// Seconds into the reload at moment t (the reload stamp of the newer of the two poses around t: none until it starts).
+export const sinceStamp = (rl, t) => Number.isFinite(rl) && Number.isFinite(t) && t >= rl ? (t - rl) / 1000 : NaN;
+// The planter's clip: the round's plant (combat round.plant: by, start on the host's clock) — seconds into it at the host
+// moment `now`; just planted (round.planted: by, at), the clip's last moments on from PLANT_S (it fades back into the hold
+// as it ends: drawn and hit alike); NaN when this body is not the planter.
+export const PLANT_S = 3.2;   // (arena-defuse.js DEFUSE.plantMs: CS2's 3.2 s — tests/gd-hitboxes-acts.mjs checks they agree)
+export const plantT = (round, key, now) => !Number.isFinite(now) ? NaN : round?.plant && round.plant.by === key && Number.isFinite(round.plant.start) ? Math.max(0, (now - round.plant.start) / 1000)
+  : round?.planted && round.planted.by === key && Number.isFinite(round.planted.at) && now >= round.planted.at && now - round.planted.at < 300 ? PLANT_S + (now - round.planted.at) / 1000 : NaN;

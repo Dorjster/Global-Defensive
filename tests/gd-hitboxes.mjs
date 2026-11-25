@@ -61,7 +61,7 @@ const O = { zone: null, group: 0, box: -1 }, U = HU;
   const old = rayHit(-40 * U, h0[1] * U, h0[2] * U, 1, 0, 0, 0, 0, 0, 0, false, 0, O, 'ak', 'ct', .9) > 0 ? O.group : 0;
   check('…bends with the look\'s pitch: the head found where the pitch puts it (±0.45, ±0.9, ±1.2), not where it stood, the stomach unmoved', [-1.2, -.9, -.45, .45, .9, 1.2].every(p => headAt(p) === 1) && moved > 6 && old !== 1 && Math.abs(st9[1] - 38) < 1e-9 && Math.abs(st9[2]) < 1e-9, `head moved ${moved.toFixed(1)} HU at 0.9 rad; the old head point → group ${old}`);
   const ca = src('dist/cs2-agents.js'), m15 = mid(0, 1.5), m12 = mid(0, 1.2);
-  check('…the pitch clamps at ±1.2 rad, a third on each spine bone, as the drawn chest (cs2-agents.js)', m15.every((v, k) => Math.abs(v - m12[k]) < 1e-12) && H.PITCH_MAX === 1.2 && ca.includes('Math.max(-1.2, Math.min(1.2, s.pitch || 0))') && ca.includes('pitch / 3'));
+  check('…the pitch clamps at ±1.2 rad, a third on each spine bone, as the drawn chest (cs2-agents.js)', m15.every((v, k) => Math.abs(v - m12[k]) < 1e-12) && H.PITCH_MAX === 1.2 && ca.includes('Math.max(-1.2, Math.min(1.2, s.pitch || 0))') && ca.includes('pw / 3') && ca.includes("const pw = lastAct === 'defuse' ? pitch : pitch * (1 - fw);"));   // (1.9.4: faded out under a whole-body clip — the plant — not dropped at half way)
   // the bounding cylinder never drops a ray a brute-force pass would hit (and the nearest capsule is the one reported), at pitch 0 and bent
   let agree = 0; const N = 1800;
   for (let i = 0; i < N; i++) { const p = [0, .7, -1.1][i % 3], caps = Array.from({ length: P.n }, (_, k) => { capsuleAt(P, k, p, E); return [...E, P.caps[k * 8 + 6], P.caps[k * 8 + 7]]; });
@@ -99,9 +99,9 @@ check('hit group → damage zone: 1 head, 2 chest, 3 stomach, 4/5 arms → chest
 // side, the knives and the pitch move capsules. Then the moment: lag-comp rewinds the target's pitch and item.
 { const lab = src('dist/lab.js'), wp = src('dist/weapons.js'), mp = src('dist/multiplayer.js');
   const st = /function shootTargets\(\)\{[\s\S]*?return out;\}/.exec(lab)?.[0] || '';
-  check('lab.js shootTargets builds the guest\'s body with bodyFor(g, name, the pose\'s weapon, the pitch multiplayer.js draws it with) and the drawn turn; weapons.js, traceRemote pass held / side / pitch (and, 1.9.2 ITEM 14, the animation state as drawn)',
+  check('lab.js shootTargets builds the guest\'s body with bodyFor(g, name, the pose\'s weapon, the pitch multiplayer.js draws it with) and the drawn turn; weapons.js, traceRemote pass held / side / pitch (and, 1.9.2 ITEM 14, the animation state as drawn; 1.9.4, how far ducked and mid-reload / planting)',
     st.includes('turn:m.g.rotation.y') && st.includes('bodyFor(g,p.name,p.pose?.weapon,Number.isFinite(m.ipitch)?m.ipitch:+p.pose?.shot?.pitch,out[out.length-1])') && mp.includes('pitch:Number.isFinite(m.ipitch)?m.ipitch:m.csPitch') && mp.includes('m.csPitch=+p.pose.shot?.pitch||0')
-    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch, tgt.an)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,!!tg.crouched,0,null,tg.held,tg.side,tg.pitch,tg.an)') && st.includes('an:m.an?.on?{...m.an}:null') && !/rayBody\(ex,ey,ez/.test(lab));
+    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch, tgt.an)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,tg.duck??!!tg.crouched,0,null,tg.held,tg.side,tg.pitch,tg.an)') && st.includes('an:m.an?{...m.an}:null') && st.includes('duck:Number.isFinite(m.an?.dk)?m.an.dk:undefined') && !/rayBody\(ex,ey,ez/.test(lab));
   const cl = src('dist/combat-logic.js');
   check('combat-logic traceShot builds the target\'s body with bodyFor(game, who, the rewound item / pitch, else the live pose\'s)', cl.includes('bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB)')); }
 const { traceShot, poseFeet } = await import('../dist/combat-logic.js');

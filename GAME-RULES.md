@@ -828,6 +828,15 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
 - On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
   The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)
 - Plant, defuse, reload, shot, throw, knife swing and draw clips are played over the walk as before (b12–b14).
+- How far ducked (1.9.4): the body crouches with the eye. Every pose carries the eye's height over the feet; between 64.06 HU (standing) and 46.05 HU (ducked) the
+  body is drawn part way down by that amount, the crouched hold's chest and gun blended with the standing hold's [CS2 eye heights; GD blend]. Before 1.9.4 the drawn body eased
+  toward the crouch bit (set only when fully down, cleared at once on standing up) and its chest snapped about 7 HU at half way. (gd-agent-anim.js · duckOf; cs2-agents.js · animator)
+- Reload and plant at the moment drawn (1.9.4): a reload starts at the first pose with a new reload-start number (shot.rs; bots shot.r) and is drawn at the time since then on
+  the clock the body is drawn at (a switch or a shot ends it; a shotgun's next shell is the same reload); crouched, CS2's crouched reload, the two blended part way down.
+  The planter's clip (c4/plant_crouch) is drawn at the time since the round's plant began. Before 1.9.4 a reload started when its pose arrived, one interpolation delay ahead of
+  the body. Just planted, the plant clip runs on to its end (it fades back into the hold) for the planter, drawn and hit alike. (gd-agent-anim.js · reloadStep, sinceStamp, plantT, PLANT_S; multiplayer.js · place; cs2-agents.js · synced)
+- Whole-body clips (plant, defuse) take over the chest gradually (1.9.4): the hold's chest turn and the aim pitch fade out by the clip's weight. Before 1.9.4 both
+  were dropped at half the fade-in, and the chest snapped about 5 HU 0.04 s into a plant. [GD] (cs2-agents.js · animator)
 - Others' shots, muzzle flashes and tracers leave the drawn gun's own muzzle on the agent (the gun as it hangs on CS2's weapon bone that frame; a silencer off: CS2's m_vecMuzzlePos0), not a fixed spot off the eye. (cs2-agents.js · muzzleAt; multiplayer.js)
 - Levels of detail: CS2 ships its agents with one level (model_lod_count 0) [CS2]. GD makes two more [GD] (tools/make-cs2-agent-lods.mjs):
   LOD1 half the triangles, LOD2 a fifth to a third (UV seams and borders never move). They share the agent's vertices, skin and PBR pictures (base colour, normal, ORM).
@@ -973,6 +982,24 @@ Full rules are in sections 6 and 7.
   The host poses the target at the moment the shooter saw (lag-comp keeps the state with each pose). Measured against the drawn agent: median 0.02 HU, worst 1.2 HU
   (before 1.9.2, the still hold: median 20 HU, worst 40 HU). Host and client use the same shapes.
   The samples come from the import (tools/import-cs2-sleeves.mjs, hit box file version 3); a version 2 file keeps the still hold. (gd-hitboxes.js · animPose; combat-logic.js · traceShot)
+- 1.9.4: the capsules also follow the body as drawn while it ducks, reloads and plants (3.17), on the host and every page alike [CS2 capsules and clips; GD sampling]:
+  - Part way down: every capsule between its standing and crouched place by how far down the eye is (the host from the eye height of the pose at the moment the shooter saw;
+    the shooter's page from the body as it draws it). Before 1.9.4 the capsules jumped at the crouch bit, up to 16 HU off the drawn head for 0.2–0.3 s at each duck and stand-up.
+  - Mid-reload: every capsule above spine_1 (head, neck, chest, arms, hands) where the gun's own reload clip has it at that moment — CS2's reload clips move the head up to
+    6.7 HU (sniper, M4) and the arms much more; the head's capsule is 4.3 HU across, so before 1.9.4 only the middle of a reloading player's drawn head counted. The legs still
+    walk under it. Crouched: the crouched reload's capsules, the two blended part way down.
+  - Planting: every capsule where the planter's clip has it (the kneel moves the head up to 19 HU from the crouched hold), no aim pitch over it (as drawn). The host takes the
+    round's plant time 25 ms before the hit arrived (PLANT_SEEN: about when a LAN shooter saw it).
+  - The samples: the import plays each gun's reload (standing and crouched, both sides) and the plant through cs2-agents' own animator and keeps the capsules 20 times a
+    second (`acts` in the version 3 file: 1.9.3 and older read past it, so one file serves both). tools/import-cs2-sleeves.mjs --hitboxes-only --rebake re-poses from the
+    CS2 set already read. (gd-hitboxes.js · upperAt, plantAt, blendInto, composed; combat-logic.js · traceShot, PLANT_SEEN; lag-comp.js · record, at)
+  - Measured against the drawn agent (tests/gd-hitboxes-acts.mjs, both sides, every gun): mid-reload worst end point 1.8 HU (a fast hand between two samples), the head within
+    0.1 HU (before: median 9 HU, worst 40 HU); walking mid-reload worst 0.8 HU; the plant worst 0.2 HU (before 32 HU); ducking worst 1.3 HU (before: the 16 HU jump);
+    ducking mid-reload: head within 1.2 HU. A plant started on the run (a bot planting as it arrives): over the clip's 0.08 s fade-in the head within 3.1 HU and
+    a striding ankle within 5.3 HU (the mixer turns the legs; the capsules move them straight).
+  - Grid of rays across the drawn silhouette (4 views, 0.5 HU apart, 177 poses): head pixels hit as head 80.7 % → 91.2 % on average; mid-reload 62.6 % → 91.5 %, planting
+    20.8 % → 98.9 %, ducking 55.1 % → 91.5 %, standing up 56.6 % → 91.4 %; still and moving poses unchanged (91.7 %). The CT agent (SAS) reaches 84 % still: his helmet and mask
+    stand outside CS2's head capsule, as in CS2; the T agent (Phoenix) 99 %.
 - Without the import, GD's own body [GD]: torso cylinder radius 1.5 u (9.75 HU) from feet to 9.4 u (61.1 HU);
   head sphere radius 0.7 u (≈ 4.55 HU) centred at 10.25 u (66.6 HU), top ≈ 71 HU.
   Torso zones: chest above 6.85 u (44.5 HU), stomach above 4.77 u (31 HU), legs below. Crouched heights × 0.78. (weapons-data.js · rayBody, zoneAt)
@@ -2463,8 +2490,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule (arms: public CS2 tools agree; neck: unconfirmed).
-- Hit boxes on a moving body (4.9): the arms of a reload, shot, throw, swing or draw clip, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip and
-  a plant / defuse clip's whole body are drawn but not followed by the capsules; a crouch switches the capsules at once while the drawn body eases down (0.2 s). [GD]
+- Hit boxes on a moving body (4.9): the arms of a shot, throw, knife swing or draw clip, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip,
+  a defuse clip and the hit flinch are drawn but not followed by the capsules (measured head-centre offsets: draw up to 5 HU for 0.1 s on the AWP, about 2 HU on others; throw 4 HU at
+  0.25 s; knife swing 2 HU; standing defuse 1.2 HU). Reloads, plants and the crouch's ease are followed (1.9.4). [GD]
 - The legs' 45° turn limit standing still and the ladder clip's 2.5 cycles a second cap are GD's (3.17). The agents' second and third levels of detail are GD's own (CS2 has one).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).

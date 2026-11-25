@@ -19,7 +19,7 @@ import { ARENA } from './facility-layout.js';
 import { smokeBlocks } from './arena-nades.js';
 import { KNIFE_IDS } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)   /* kill-feed mark: shot through smoke (only used at call time: no load-order issue) */
 import { checkKnifeFx, pushKnifeFx } from './gd-knife-fx.js';   // (b12 knife: a knife's hit on the world — the record everyone draws)
-import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js'; import { animOf } from './gd-agent-anim.js';
+import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js'; import { animOf, duckOf, plantT } from './gd-agent-anim.js';
 import { modeOf, modeDefault, cleanMode, switchMs, minSpanMs, isSilencerGun, MODE_SWITCH_SLACK_MS, MODE_LATE_MS } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer — the host's mode)
 import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: a defuser fires nothing — CS2)   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
 
@@ -422,7 +422,7 @@ export function combatApply(game, a, name, players = [], actor = null, now = Dat
   // pellet count are only hints. Without a record (older callers, tests): the centre-line check and the zone claimed.
   let res, dist, through = 1, wound = null;
   if (Array.isArray(a.eye) && Array.isArray(a.look)) {
-    const T = traceShot(game, wpn, a, shotN, from, to, target.name); dist = T.dist; if (T.at) wound = T;
+    const T = traceShot(game, wpn, a, shotN, from, to, target.name, now); dist = T.dist; if (T.at) wound = T;
     res = pelletDamage(wpn, T.hits, dist, armorOf(game, target.name)); through = T.factor;
   } else {
     const zone = HIT_GROUPS[a.zone] ? a.zone : a.head ? 'head' : 'chest';
@@ -479,7 +479,12 @@ const wrapA = x => Math.atan2(Math.sin(x), Math.cos(x));
 // the pose's yaw, in the hold of the item in its hands (to.weapon: the chosen knife as drawn, heldId), bent by its look's
 // pitch — both as they were at the moment the shooter saw (to.hbWeapon / to.hbPitch: lag-comp.js rewound; else the live
 // pose's): CS2's capsules and hit groups when the host has them.
-export function traceShot(game, wpn, a, n, from, to, who = null) {
+// (1.9.4 AGENTS) And as far ducked as the eye then was (an.dk: the capsules between standing and crouched, as the body is
+// drawn — not all at once at the crouch bit), mid-reload (an.rl: CS2's reload clip's chest, arms and head at that moment)
+// and planting (an.pl: the planter's clip, from the round's plant — now: the host's clock, PLANT_SEEN before it: about
+// when the shooter saw it).
+export const PLANT_SEEN = 25;   // (ms: a LAN hit arrives a few ms after its trigger; every page draws the planter at the host clock's now — multiplayer.js)
+export function traceShot(game, wpn, a, n, from, to, who = null, now = Date.now()) {
   const eye = a.eye.map(Number), look = a.look.map(Number), pu = Array.isArray(a.pu) ? a.pu.map(Number) : [0, 0], sc = !!a.sc && !!wpn.accZ, acc = accOf(wpn, sc);
   if (eye.length !== 3 || look.length !== 2 || pu.length !== 2 || ![...eye, ...look, ...pu].every(Number.isFinite) || !Number.isFinite(n)) throw Error('Bad shot');
   const lead = from && Number.isFinite(from.lead) ? Math.min(SHOT_TOL.lead, Math.max(0, from.lead)) : 0;
@@ -489,9 +494,10 @@ export function traceShot(game, wpn, a, n, from, to, who = null) {
   const pm = punchMax(wpn), fl = 2 * FLINCH.max + 1; if (pu[0] < pm.lo - fl || pu[0] > pm.p + fl + 1 || Math.abs(pu[1]) > pm.y + fl + 1) throw Error('Recoil out of bounds');
   const ia = Math.min(1, Math.max(minInaccuracy(wpn, acc, from, sc), Number.isFinite(+a.ia) ? +a.ia : 0)), reach = wpn.reach ?? wpn.range, boxes = to ? boxesOf(game) : [];
   if (!to) return { hits: [{ zone: HIT_GROUPS[a.zone] ? a.zone : 'chest', f: 1 }], dist: 0, factor: 1 };   // (no pose for the target: nothing to trace against)
-  const fx = to.x, fy = poseFeet(to), fz = to.z, cr = !!to.crouched, hits = [], dir = [0, 0, 0], tyaw = Number.isFinite(to.yaw) ? to.yaw : 0, hbOn = hitboxesOn(), B = bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB), tside = B.side, theld = B.held, tpitch = B.pitch, tan = to.hbAnim || animOf(to.ga, to.mv, TA); let dist = Infinity, factor = 1;   // (1.9.2 ITEM 14: tan — the body's animation state then: its capsules posed as it moved, gd-hitboxes.js)
+  const fx = to.x, fy = poseFeet(to), fz = to.z, cr = !!to.crouched, hits = [], dir = [0, 0, 0], tyaw = Number.isFinite(to.yaw) ? to.yaw : 0, hbOn = hitboxesOn(), B = bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB), tside = B.side, theld = B.held, tpitch = B.pitch, tan = to.hbAnim || animOf(to.ga, to.mv, TA); let dist = Infinity, factor = 1;
+  if (tan === TA) { TA.dk = duckOf(to.ey); TA.rl = NaN; } tan.pl = plantT(game?.combat?.d?.round, String(who || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer', now - PLANT_SEEN); const crd = Number.isFinite(tan.dk) ? tan.dk : cr ? 1 : 0;   // (1.9.4 AGENTS)   // (1.9.2 ITEM 14: tan — the body's animation state then: its capsules posed as it moved, gd-hitboxes.js)
   shotBase(look[0], look[1], pu[0], pu[1], SB); const k = shotOffsets(wpn, n, ia, acc.spread, SO);
-  for (let i = 0; i < k; i++) { offsetDir(SB, SO[2 * i], SO[2 * i + 1], SD); let t = hbOn ? rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, cr, 0, SZ, theld, tside, tpitch, tan) : -1; if (t < 0) t = rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, cr, SHOT_TOL.pad, SZ, theld, tside, tpitch, tan); if (t < 0 || t > reach) continue;   // (CS2's capsules: their own hit group first — the shooter's — the pad only to accept a near miss)
+  for (let i = 0; i < k; i++) { offsetDir(SB, SO[2 * i], SO[2 * i + 1], SD); let t = hbOn ? rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, crd, 0, SZ, theld, tside, tpitch, tan) : -1; if (t < 0) t = rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, hbOn ? crd : cr, SHOT_TOL.pad, SZ, theld, tside, tpitch, tan); if (t < 0 || t > reach) continue;   // (CS2's capsules: their own hit group first — the shooter's — the pad only to accept a near miss)
     if (SD[1] < -1e-6 && -eye[1] / SD[1] < t) continue;   // (the floor plane first: as the shooter's own trace)
     const f = boxes.length ? bulletPath(boxes, eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], t + .01, wpn.pen || 0, SP, false, wpn.dmg).factor(t) : 1; if (!(f > 0)) continue;
     hits.push({ zone: SZ.zone, f }); if (t < dist) { dist = t; dir[0] = SD[0]; dir[1] = SD[1]; dir[2] = SD[2]; } factor = Math.min(factor, f); }

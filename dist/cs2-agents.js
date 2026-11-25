@@ -466,6 +466,11 @@ onModelRegistered(id => { if (HOLDS?.[id]) setTimeout(() => warmHolds([id]), 0);
 // its family's (knife/draw for every knife, nade/draw for the grenades, pistol/draw, ak/draw); the bomb has none (held at
 // once). Its length is the first-person deploy's (weapons-data deployMs: CS2's vdata m_flDeployDuration — the clips were
 // authored to it: cz75 1.83 s, sniper 1.27 s, m4 1.13 s, both sides the same).
+// (1.9.4 AGENTS) The reload clip an item plays (its own, else its class's: CS2's pistol or AK reload; crouched: the
+// crouched one when there is one — chosen as it starts) and the planter's clip (CS2 forces the planter's duck). Also read
+// by tools/import-cs2-sleeves.mjs, which poses the hit capsules through the same clips.
+export function reloadClipOf(gid, cls, cr = 0) { if (!CLIPS || !gid) return null; const b = CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak'; return b + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'); }
+export const PLANT_CLIP = 'c4/plant_crouch';
 export function drawClipOf(id, gid, cls) { if (!CLIPS || !id) return null; const k = KNIFE_ID.test(id), n = gid && CLIPS.has(gid + '/draw') ? gid : k ? 'knife' : NADE_IDS.has(id) ? 'nade' : id === 'c4' ? null : cls === 'pistol' ? 'pistol' : cls === 'rifle' ? 'ak' : null; return n && CLIPS.has(n + '/draw') ? n + '/draw' : null; }
 export function deploySOf(id) { const w = weaponById(id === 'knife-t' ? 'knife' : id) || (KNIFE_ID.test(id) ? weaponById('knife') : null); return Math.max(.2, (w?.deployMs || 1000) / 1000); }
 function animator(body, T) {
@@ -480,7 +485,7 @@ function animator(body, T) {
   // own) and a landing's knee dip; on a ladder the class's ladder clip at the climb's own cycle.
   const rootB = body.getObjectByName('root_motion'), rootQ0 = rootB ? rootB.quaternion.clone() : null, lyQ = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0), GW = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
   let airW = 0, ladW = 0, jumpT = 9, landT = 9, wasAir = false, legY = 0;
-  let phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
+  let sync = null, oneC = null, oneCName = null, phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
   const wpn = body.getObjectByName('wpn'), carry = new THREE.Group(), turn = new THREE.Group(); carry.name = 'wpn-carry'; turn.name = 'wpn-turn'; carry.add(turn); if (wpn) {   /* (named: tests read the gun's own frame, under turn) */ wpn.add(carry); carry.scale.setScalar(1 / T.k); carry.quaternion.copy(WPN_CARRY); }   // the gun in game units, its muzzle along the bone's x (WPN_CARRY), its grip in the palm (setGun)
   // The chest on the hips as the gun's hold has it (CS2 points the gun where the player looks). The legs come from the
   // walk clips and the chest, arms and gun from the gun's hold — a full pose CS2 authored over its own turned hips (a
@@ -515,6 +520,9 @@ function animator(body, T) {
     oneOff.set(c.name, r); return r; };
   const fkAt = (list, t, out) => { out.identity(); for (let i = 0; i < list.length; i++) { const [b, ip, iq] = list[i], R = restOf.get(b); if (ip) fv.fromArray(ip.evaluate(t)); else fv.copy(R[0]); if (iq) fq.fromArray(iq.evaluate(t)).normalize(); else fq.copy(R[1]); out.multiply(tm.compose(fv, fq, R[2])); } return out; };
   let oneName = null;
+  // (1.9.4 AGENTS) The gun's hand ↔ pivot relation part way down: standing and crouched holds' relations blended (it snapped at half way).
+  const mxP = new THREE.Vector3(), mxQ = new THREE.Quaternion(), mxS = new THREE.Vector3(), mxP2 = new THREE.Vector3(), mxQ2 = new THREE.Quaternion(), mxS2 = new THREE.Vector3(), offMx = new THREE.Matrix4();
+  const offMix = k => { offP.decompose(mxP, mxQ, mxS); offPC.decompose(mxP2, mxQ2, mxS2); mxP.lerp(mxP2, k); mxQ.slerp(mxQ2, k); mxS.lerp(mxS2, k); return offMx.compose(mxP, mxQ, mxS); };
   const offOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c || !handR || !pivot || chain[0]?.parent !== pivot.parent) return false; fk(c, chain, hm); fk(c, [pivot], out).premultiply(hm.invert()); return true; };
   const poseOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c) return false; const tp = c.tracks.find(t => t.name === 'pelvis.quaternion'), t0 = c.tracks.find(t => t.name === 'spine_0.quaternion');
     if (!tp || !t0) return false; out.fromArray(tp.values, 0).multiply(aq.fromArray(t0.values, 0)); return true; };
@@ -550,6 +558,15 @@ function animator(body, T) {
     startDraw(); }
   function startDraw() { drawPend = false; turn.visible = true; if (one) { one.setEffectiveWeight(0); one = null; } if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } drawA = null;
     const n = drawClipOf(curId, gid, cls); if (!n) return; play(n); if (!one) return; const D = one.getClip().duration; one.timeScale = D / deploySOf(curId); oneD = D / one.timeScale; drawA = one; }
+  // (1.9.4 AGENTS) A clip held at time t (its own seconds): started once (play), then its time set each frame (timeScale 0:
+  // the mixer leaves it there) — oneT is set so the fades in and out (below) are those of a clip run from its start.
+  // nameC: its crouched version (a reload: CS2's <gun>/reload_crouch), played with it and weighted by how far down — as the
+  // hold and the crouched hold are — so a duck mid-reload moves the arms and head smoothly (it switched clips at half way).
+  function synced(name, full, t, dt, nameC = null) {
+    if (!name || !CLIPS.has(name) || t >= CLIPS.get(name).full.duration) { if (sync && one && oneName === sync) { one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } sync = null; return; }   // (past its end: as a clip run out — nothing new starts)
+    if (sync !== name || !one || oneName !== name) { play(name, full); sync = name; if (!one || oneName !== name) { sync = null; return; }
+      const c = nameC && nameC !== name && CLIPS.has(nameC) ? get(nameC, 'upper') : null; if (oneC && oneC !== c) oneC.setEffectiveWeight(0); oneC = c; oneCName = c ? nameC : null; if (c) { c.reset(); c.setLoop(THREE.LoopOnce, 1); c.clampWhenFinished = true; } }
+    const D = one.getClip().duration, tt = Math.min(t, D); one.timeScale = 0; one.time = tt; oneT = tt - dt; if (oneFull) { oneFull.timeScale = 0; oneFull.time = tt; } if (oneC) { oneC.timeScale = 0; oneC.time = Math.min(t, oneC.getClip().duration); } }
   function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0; oneD = a.getClip().duration; drawA = null; oneName = name;
     if (oneFull) oneFull.setEffectiveWeight(0); oneFull = full ? get(name, 'lower') : null; if (oneFull) { oneFull.reset(); oneFull.setLoop(THREE.LoopOnce, 1); oneFull.clampWhenFinished = true; oneFull.timeScale = 1; } }
   function update(dt, s, g, fl = null) {   // (fl: the hit flinch, gd-flinch.js — null without one)
@@ -558,21 +575,29 @@ function animator(body, T) {
     const an = s.an && s.an.on ? s.an : null, vx = an ? an.vx : (s.vx || 0), vz = an ? an.vz : (s.vz || 0); legY = an && !s.dead ? an.ly : 0;
     // Moving which way, relative to where the legs face (−z in g, turned by the legs' yaw)?
     g.getWorldQuaternion(fq); fv.set(0, 0, -1).applyQuaternion(fq); gaitOf(vx, vz, Math.atan2(-fv.x, -fv.z) + legY, GW); const sp = an ? GW.sp : (s.speed || 0), i0 = GW.i0, i1 = GW.i1, f = GW.f;
-    cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = an ? GW.moving : Math.min(1, sp / 4), run = GW.run; if (!an) GW.sp = sp;
+    // (1.9.4 AGENTS) How far ducked: the eye's height over the feet when the page has it (s.duck, gd-agent-anim.js duckOf —
+    // the same number the host's hit capsules blend stand ↔ crouch by), else eased toward the crouch bit as before.
+    if (Number.isFinite(s.duck)) cr = Math.max(0, Math.min(1, s.duck)); else cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = an ? GW.moving : Math.min(1, sp / 4), run = GW.run; if (!an) GW.sp = sp;
     // In step: the planted foot keeps pace with the ground (gd-agent-anim cycleRate: each clip's own measured pace); the phase is shared, so blends don't slide.
     const L = loco[cls] || loco.rifle; phase = an ? an.gp : wrapPhase(phase + dt * cycleRate(GW, cr > .5));
     const inAir = !!an?.air && !s.dead, onLad = !!an?.lad && !s.dead && !!L.ladder; if (inAir && !wasAir) jumpT = 0; else if (!inAir && wasAir) landT = 0; wasAir = inAir; jumpT += dt; landT += dt;
     airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10);
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
+    // (1.9.4 AGENTS) A reload / plant at a given moment (s.rlT / s.plT: seconds since it began, on the clock the body is
+    // drawn at — multiplayer.js, from the pose stream; the host's hit capsules pose the same clip at the same moment,
+    // gd-hitboxes.js): its clip held at that time, not run on from when this page first heard of it.
+    const rlT = !s.dead && Number.isFinite(s.rlT) && s.rlT >= 0 ? s.rlT : -1, plT = !s.dead && Number.isFinite(s.plT) && s.plT >= 0 ? s.plT : -1;
+    if (plT >= 0) synced(PLANT_CLIP, true, plT, dt); else if (rlT >= 0 && gid) synced(reloadClipOf(gid, cls, 0), false, rlT, dt, reloadClipOf(gid, cls, 1)); else if (sync && one && oneName === sync) { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; sync = null; } else sync = null;   // (over or broken off: let go in 0.15 s)
     const act = s.act || null; if (act !== lastAct) { const prevAct = lastAct; lastAct = act; if (prevAct === 'throw' && drawPend) startDraw();
       if ((prevAct === 'defuse' || prevAct === 'plant') && one && oneName && /^(defuse|c4)\//.test(oneName)) oneT = Math.max(oneT, oneD - .15);   // (b13 plantdefuse review: a plant / defuse that ends or is broken off lets go of its clip in 0.15 s — it played on, up to 2 s)
-      if (act === 'reload') play((CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'));
-      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') play('c4/plant_crouch', true);   /* (b13 plantdefuse: CS2 forces the planter's duck — its planting_crouch clip, from the first frame, while the body's crouch still eases down) */ else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
-    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2)) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }
+      if (act === 'reload') { if (rlT < 0) play(reloadClipOf(gid, cls, cr)); }
+      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') { if (plT < 0) play(PLANT_CLIP, true); }   /* (b13 plantdefuse: CS2 forces the planter's duck — its planting_crouch clip, from the first frame, while the body's crouch still eases down) */ else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
+    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!sync && (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2))) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }   // (1.9.4: not over a reload / plant held to its moment)
     if (drawPend && !one) startDraw();   // (b12 review: a held-back draw never waits on a throw clip that did not play — no clip, or stopped: the next weapon is never left hidden)
     let ow = 0; if (one) { oneT += dt; const D = oneD, defChain = lastAct === 'defuse' && !!oneName?.startsWith('defuse/'); ow = Math.min(1, oneT / .08, defChain ? 1 : (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (defChain) { play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); oneT = .08; }   /* (b13 plantdefuse review: enter → loop → loop with no fade between — each 2 s the defuser popped up to the idle pose for 0.2 s) */   /* (b13 plantdefuse: the loop loops for as long as the defuse runs — it played once and the defuser stood up mid-defuse) */ else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
     if (lastAct === 'defuse' && !drawPend) { const want = cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop'; if (!one) { play(want, true); ow = 0; } else if (/^defuse\/loop/.test(oneName || '') && oneName !== want && Math.abs(cr - .5) > .4) { play(want, true); oneT = .08; } }   /* (b14 defuse: a defuser may switch, throw, reload and crouch — after such a clip the defuse loop comes back, and a crouch or a stand mid-defuse swaps the standing / crouched loop; it stood idle after a draw) */
-    if (one) one.setEffectiveWeight(ow); const fw = oneFull ? ow : 0; if (oneFull) oneFull.setEffectiveWeight(fw);
+    if (oneC && !(one && sync && oneName === sync)) { oneC.setEffectiveWeight(0); oneC = null; }   // (its crouched partner goes with the synced clip)
+    if (one) one.setEffectiveWeight(oneC ? ow * (1 - cr) : ow); if (oneC) oneC.setEffectiveWeight(ow * cr); const fw = oneFull ? ow : 0; if (oneFull) oneFull.setEffectiveWeight(fw);
     // Legs: idle ↔ (walk ↔ run) or crouch idle ↔ crouch walk, between the two nearest of the eight directions.
     for (const a of all) a.setEffectiveWeight(0);
     const lw = 1 - fw, set = (list, w) => { if (w <= 0) return; const a0 = list[i0], a1 = list[i1]; if (a0) { a0.setEffectiveWeight(w * (1 - f)); a0.time = phase * a0.getClip().duration; } if (a1) { a1.setEffectiveWeight(w * f); a1.time = phase * a1.getClip().duration; } };
@@ -592,19 +617,20 @@ function animator(body, T) {
     // frame's turn on it, which then built up every frame, the chest spinning round as the hips moved. Its clip value first.)
     if (s1Kept) { spine.quaternion.copy(s1clip); for (let i = 0; i < upKept.length; i++) upKept[i][0].quaternion.copy(upKept[i][1]); if (pivot) { pivot.position.copy(pvClipP); pivot.quaternion.copy(pvClipQ); pivot.scale.copy(pvClipS); } }   // (the gun's pivot too: set from the hand below)
     mixer.update(s.dead ? 0 : dt); if (spine) { s1clip.copy(spine.quaternion); s1Kept = true; for (let i = 0; i < upKept.length; i++) upKept[i][1].copy(upKept[i][0].quaternion); if (pivot) { pvClipP.copy(pivot.position); pvClipQ.copy(pivot.quaternion); pvClipS.copy(pivot.scale); } }
-    if (baseOn && pelvis && spine0 && spine && !s.dead && fw < .5) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion).invert(); aq2.copy(cr > .5 ? holdBaseC : holdBase); spine.quaternion.premultiply(aq.multiply(aq2)); }   // (the chest as the hold has it on its hips; not while a plant / defuse moves the whole body)
+    if (baseOn && pelvis && spine0 && spine && !s.dead && fw < 1) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion).invert(); aq2.slerpQuaternions(holdBase, holdBaseC, cr); aq.multiply(aq2); if (fw > 0) aq.slerp(IDQ, fw); spine.quaternion.premultiply(aq); }   // (the chest as the hold has it on its hips; 1.9.4 AGENTS: between the standing and the crouched hold's by how far down — it snapped at half way, the head 7 HU and the gun with it — and let go of as a plant / defuse clip takes the whole body — dropped at half way, the chest snapped ~5 HU 0.04 s into a plant)
     if (rootB) { rootB.quaternion.copy(rootQ0); if (legY) { lyQ.setFromAxisAngle(UPV, legY); rootB.quaternion.premultiply(lyQ);   // (1.9.2 ITEM 14: the legs' yaw at the root — about the feet, the body's up)
       if (spine && pelvis && spine0) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion); aq2.copy(aq).invert(); lyQ.setFromAxisAngle(UPV, -legY); spine.quaternion.premultiply(aq2.multiply(lyQ).multiply(aq)); } } }   // (and the chest turned back by it: spine_1 ← (hips·spine_0)⁻¹ · turn(−yaw) · (hips·spine_0) · spine_1 — the chest, arms, gun and head where the player aims)
     // Aim pitch (CS2 layers its aim poses over the hold): the chest bends up / down where the player looks, a third at each
     // of spine_1, _2, _3 about the agent's right — the arms, hands and gun (it rides the right hand, next) go with it, so the
     // hold itself never changes. (Their clip values are put back before the next mixer pass: upKept.)
     pitch += (Math.max(-1.2, Math.min(1.2, s.pitch || 0)) * (s.dead ? 0 : 1) - pitch) * Math.min(1, dt * 12);
-    if (spine && spine0 && pelvis && Math.abs(pitch) > 1e-3 && (fw < .5 || lastAct === 'defuse')) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
-      for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pitch / 3)); aq.multiply(b.quaternion); } }
+    const pw = lastAct === 'defuse' ? pitch : pitch * (1 - fw);   // (1.9.4: faded as the whole-body clip takes over, not dropped at half way)
+    if (spine && spine0 && pelvis && Math.abs(pw) > 1e-3) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
+      for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pw / 3)); aq.multiply(b.quaternion); } }
     // (2d) The hit flinch (gd-flinch.js): over the pose and the aim, under the gun — the pivot below rides the hand, so the gun goes with the chest.
     if (fl && !s.dead && fw < .5) { flinchTurn(pelvis, fl, FP); flinchTurn(spine0, fl, FS0); flinchTurn(spine, fl, FS1); flinchTurn(s2B, fl, FS2, 1, .5); flinchTurn(s3B, fl, FS3, 1, .5); flinchTurn(neckB, fl, FH, neckB ? .4 : 0); flinchTurn(headB, fl, FH, neckB ? .6 : 1); }
-    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); const base = cr > .5 ? offPC : offP, O = one && ow > .001 ? offTracks(CLIPS.get(oneName).full) : null;   // the gun in the right hand
-      if (O) { const t = Math.min(one.time, one.getClip().duration); fkAt(O.chain, t, offA); fkAt(O.piv, t, offB).premultiply(offA.invert()); base.decompose(oP, oQ, oS); offB.decompose(oP2, oQ2, oS2); oP.lerp(oP2, ow); oQ.slerp(oQ2, ow); oS.lerp(oS2, ow); hm.multiply(offA.compose(oP, oQ, oS)); } else hm.multiply(base);   // (b12: under a clip played once, its own relation)
+    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); const base = cr <= 0 ? offP : cr >= 1 ? offPC : offMix(cr), oa = oneC && cr > .5 ? oneC : one, O = oa && ow > .001 ? offTracks(CLIPS.get(oa === oneC ? oneCName : oneName).full) : null;   // the gun in the right hand (1.9.4: crouched mid-reload, the crouched reload's)
+      if (O) { const t = Math.min(oa.time, oa.getClip().duration); fkAt(O.chain, t, offA); fkAt(O.piv, t, offB).premultiply(offA.invert()); base.decompose(oP, oQ, oS); offB.decompose(oP2, oQ2, oS2); oP.lerp(oP2, ow); oQ.slerp(oQ2, ow); oS.lerp(oS2, ow); hm.multiply(offA.compose(oP, oQ, oS)); } else hm.multiply(base);   // (b12: under a clip played once, its own relation)
       hm.decompose(pivot.position, pivot.quaternion, pivot.scale); }
     // A stand-in gun (fitStandIn): the left wrist moved by the gap between CS2's grip and this gun's surface (in wpn's frame:
     // it follows the gun walking, aiming), two-bone IK with the elbow bent as the clip has it, the hand turned as the clip
