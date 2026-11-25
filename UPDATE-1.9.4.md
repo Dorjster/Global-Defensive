@@ -10,7 +10,7 @@ Created by **Darja**.
 
 Before: in first person in the sun, CS2's special finishes looked darker and greyer than in CS2. AWP | Gungnir was a dark
 navy (CS2: a bright sky blue with white knotwork), AK-47 | Gold Arabesque's gold was brass and its wood a dark brown (CS2:
-lemon gold, peach wood). The same for Golden Coil, Royal Paladin, Mjolnir, Imperial Dragon, Desert Hydra and The Emperor.
+lemon gold, peach wood). The same for Golden Coil, Royal Paladin, Imperial Dragon, Desert Hydra and The Emperor.
 
 After: your own gun is lit by the map's daylight, as in CS2:
 
@@ -18,15 +18,17 @@ After: your own gun is lit by the map's daylight, as in CS2:
   around you. Where the sun reaches you, the map's own sun lights the gun, from its own direction and in its own colour.
 - Indoors and in shade nothing changes.
 - Your arms and gloves get a gentler share of that light, so black gloves stay dark.
-- Measured on Mirage's A site against the owner's CS2 screenshots (Medium): Gungnir's blue H 209 S .48 V .69 (CS2:
-  H 207 S .59 V .69), its knotwork white; Gold Arabesque's receiver H 47 S .31 V .81 (CS2: H 54 S .35 V .79), its wood
-  H 32 S .29 V .66 (CS2: H 24 S .36 V .75).
+- In that light the gun's colours are a little richer (×1.2), because the map's tone curve greys bright colours.
+- Measured on Mirage's A site against the owner's CS2 screenshots (Medium and Low the same): Gungnir's blue H 207 S .50
+  V .74 (CS2: H 207 S .59 V .69), its knotwork white (V .92); Gold Arabesque's receiver H 48 S .40 V .83 (CS2: H 54 S .35
+  V .79), its wood H 34 S .38 V .68 (CS2: H 24 S .36 V .75). Before: Gungnir's blue V .37, the gold V .43, the wood V .49.
 
 ### The map stays as bright as before
 
 1.9.3's first try at this (reverted) made the whole map about 14 % darker: the map's automatic exposure measured the
 brighter gun and turned everything down. Now the exposure measures your gun and arms as they would look without the new
-daylight. Measured on Mirage's A site, the map draws within 1.5 % of 1.9.3 with a rifle or a knife in hand.
+daylight. Measured on Mirage's A site, the map draws within 1 % of 1.9.3 with a rifle or a knife in hand (Medium and
+Low).
 
 ### Doppler, Gamma Doppler and the other anodized finishes
 
@@ -39,6 +41,8 @@ After: they look like CS2's coloured chrome:
 - In your hand they reflect a chrome studio (bright strip lights, a dark floor), as in CS2's pictures of them.
 - The smoke strands of the Doppler pattern are glossier than the rest, so they catch the light.
 - CS2's pearlescence is on: the colour shifts a little as the blade turns (most on Black Pearl).
+- Against CS2's icons the knife colours match within 15° of hue (Phase 2 pink, Ruby red, Sapphire blue, Black Pearl
+  blue, Gamma Doppler cyan, Emerald green).
 - Every knife family, in first person, while inspecting and in other players' hands. The anodized gun finishes (Glock |
   Gamma Doppler, AWP | Man-o'-war and the others) get the same.
 
@@ -49,5 +53,6 @@ and changes the gun. 1.9.3's reverted try had about 14 finishes that showed the 
 
 ### Gloves
 
-The CS2 glove pictures were made again with 1.9.3's fixed glove baker: Driver Gloves | Brocade Crane now has a red hand
-(it was near black), and the textile colours of the newer gloves keep their hue.
+The CS2 gloves come from the fixed glove baker: Driver Gloves | Brocade Crane has a red hand (it was near black) and
+Specialist Gloves | Cloud Chaser (the TORTUE gloves) is royal blue velvet (it was black). The glove import was run again
+and found the app's gloves already made by the fixed baker.

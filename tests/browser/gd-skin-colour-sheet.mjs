@@ -21,7 +21,7 @@
 //  · the map as bright as before (mapref=<this test's JSON from the code before>: settled 8 s with an AK and a knife, ≤ 3 %).
 //  · every finish drawn from its bake, no shader / page errors.
 // Skipped without the imported CS2 finishes (CI). Muted.
-//   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-skin-colour-sheet.mjs <repo-root> <out-dir> [preset=Medium] [map=mirage] [tag=now] [finishes=sniper:gs_awp_gungnir,…] [pos="setpos x y z;setang p y 0"] [tweak=<page js file>] [mapref=<json>]
+//   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-skin-colour-sheet.mjs <repo-root> <out-dir> [preset=Medium] [map=mirage] [tag=now] [finishes=sniper:gs_awp_gungnir,…] [pos="setpos x y z;setang p y 0"] [tweak=<page js file>] [mapref=<json>] [part=guns|knives]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-skin-colour-sheet'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const opt = Object.fromEntries(rest.map(a => a.split('='))), PRESET = opt.preset || 'Medium', TAG = opt.tag || 'now';
@@ -49,7 +49,8 @@ const PLAIN_DE = 12, SPEC = { dH: 35, dS: .2, dV: .1, vMax: .92 };   // (the sta
 const MAP_SPOT = { mirage: 'setpos -840 -1560 -103.9;setang 0 90 0' };   // (Mirage's A site, in the sun and under the open sky)
 const KNIVES = new Set(Object.keys(man.knives ? Object.values(man.knives).reduce((o, k) => Object.assign(o, k.models || {}), {}) : {}));
 const finishOf = (m, k) => KNIVES.has(m) ? (man.knives?.[k]?.models?.[m] ? { ...man.knives[k], icon: man.knives[k].icon?.[m], knife: true } : null) : man.weapons[m]?.finishes?.[k] || null;
-const LIST = (opt.finishes ? opt.finishes.split(',').map(s => s.split(':')).map(([m, k]) => DEFAULT.find(d => d[0] === m && d[1] === k) || [m, k, '', KNIVES.has(m) ? 'knife' : 'special']) : DEFAULT).filter(([m, k]) => finishOf(m, k));
+const LIST = (opt.finishes ? opt.finishes.split(',').map(s => s.split(':')).map(([m, k]) => DEFAULT.find(d => d[0] === m && d[1] === k) || [m, k, '', KNIVES.has(m) ? 'knife' : 'special']) : DEFAULT).filter(([m, k]) => finishOf(m, k))
+  .filter(r => opt.part === 'guns' ? r[3] !== 'knife' : opt.part === 'knives' ? r[3] === 'knife' : true);   // (part=guns | knives: each holds the shared browser < 5 min)
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSKCL', HOST_KEY: 'k', GD_DATA_DIR: mkdtempSync(path.join(os.tmpdir(), 'gd-skc-')), GD_ASSETS_DIR: ASSETS, GD_MAPS_DIR: MAPS }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
@@ -167,14 +168,14 @@ for (const r of rows) if (r.rec.dE_scaled != null) r.cells[1].cap += ` ΔE ${r.r
 // The map's brightness, settled (8 s: the auto exposure at rest), with a plain-paint AK and a knife in hand — your own gun's
 // light must not change it (skin-render.js FP_EXPO). mapref=<a JSON of this test's from the code before>: within 3 %.
 const settled = {};
-for (const [model, kit] of [['ak', 'cu_ak47_asiimov'], ['karambit', 'am_doppler_phase2']]) { const f = finishOf(model, kit); if (!f) continue;
+for (const [model, kit] of opt.part === 'knives' ? [] : [['ak', 'cu_ak47_asiimov'], ['karambit', 'am_doppler_phase2']]) { const f = finishOf(model, kit); if (!f) continue;
   await act(f.knife ? { type: 'knife', knife: model } : { type: 'loadout', primary: model });
   await p.evaluate(async id => { const P = __infra.lab.pistol; P.equip(null); await new Promise(r => setTimeout(r, 100)); for (let i = 0; i < 50 && !(P.current?.id === id && P.viewInfo.authored); i++) { P.equip(id); await new Promise(r => setTimeout(r, 200)); } }, model);
   await p.evaluate(async skin => { const P = __infra.lab.pistol, S = await import('/skin-render.js'), mats = P.viewInfo.skinMats; clearInterval(globalThis.__skInt); globalThis.__skInt = setInterval(() => S.applySkin(mats, skin, false), 100); S.applySkin(mats, skin, false);
     const F = await import('/fp-view.js'); F.fpFor(P.current.id, P.viewInfo.set)?.hold?.(P.current.id, { draw: false }); }, { finish: (f.knife ? 'cs2k:' : 'cs2:') + kit, fb: f.fbId, wear: .02, seed: 1, stickers: [] });
   await p.waitForTimeout(8000); const sh = await gunShot(); settled[model] = await mapY(sh.url, sh.mask); writeFileSync(path.join(out, `${TAG}-${PRESET}-map-${model}.png`), Buffer.from(sh.url.split(',')[1], 'base64')); }
 console.log('map Y settled:', JSON.stringify(settled));
-if (opt.mapref) { const ref = JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within 3 %)`, Math.abs(v / ref[k] - 1) <= .03, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
+if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; } catch { return {}; } })(); if (!Object.keys(ref).length) check('the map\'s brightness before (mapref) read', false, opt.mapref); for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within 3 %)`, Math.abs(v / ref[k] - 1) <= .03, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
 await p.evaluate(() => clearInterval(globalThis.__skInt));
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 const data = await p.evaluate(async ({ title, rows, cols }) => {
