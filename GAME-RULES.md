@@ -659,6 +659,11 @@ Bots use a much simpler mover on the host (3.16).
   faces within 3° of the grid count as flat. Door jambs, inner corners, pillars and doorways get no plane, so you stop in corners. (arena-move.js · meshWall, wallPlane, PL)
 - Running into a wall at under ~17.6° from square stops you; at steeper angles you slide. [GD, derived] (arena-move.js · wallPlane)
 - In a hull zone (3.5), a move blocked only by the real lines is a flat wall on that axis: you slide along it, with the corner nudge, never along the columns' staircase planes. (arena-move.js · hullOnly)
+- Doors CS2 leaves standing open on the slant (Dust II's long doors and mid doors: each leaf a wooden slab inside a 9.4 HU player clip, at ≈ 30–40°)
+  block only where their clip is. You walk between the two leaves where CS2's 32 HU hull walks (at long doors a gap ≈ 43 HU wide for the hull's centre). [CS2: the map's own collision]
+  Before 1.9.4 the map importer stored every slanted slab under 10 HU thick as whole 16 HU columns, which closed both doorways; such slabs (6–10 HU)
+  now keep only their real collision, while one-face shells and slabs under 6 HU keep the whole column so nothing becomes walk-through.
+  On all eight CS2 maps: no new standing spot inside CS2's collision, and no slab walked through where CS2's triangles block it. [GD] (cs2-map.js · slantFix, cs-maps/cs2-slant-fix.js, tools/maps/slant-fix.mjs)
 - Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)
 - Known limit: sliding is still a little off on walls 10–15° off the map grid. (UPDATE-1.9.0.md)
 
@@ -2299,6 +2304,7 @@ Damage at distance (no armor / kevlar):
   A swing takes ≈ 0.445 s (200°/s, metal doors: Nuke, Overpass, Cache) or ≈ 0.556 s (160°/s, Inferno's wooden door).
   A door will not shut onto or swing into a living body (it tries its other side). A second press within 300 ms is ignored. Double doors swing together.
   Doors never break. Every round shuts all doors and restores all glass. (gd-doors.js)
+- Doors that stand open in CS2 and never move (Dust II's long doors, mid doors and B doors) are part of the map: no E, always open, passable between and around the leaves as in CS2 (3.7). [CS2]
 - Water: see 3.10. Bomb reset volumes: Cache only (7.7).
 - CS2's Wingman / Retakes-only walls, doors and props are removed from maps imported before v52. (cs-maps/cs2-mode-props.js)
 - Nuke's radar shows the lower level when your feet are below −495 HU. [CS2] (gd-radar.js · lowerFeet)

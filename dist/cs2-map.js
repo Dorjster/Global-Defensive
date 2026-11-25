@@ -4,7 +4,7 @@
 // sampled every 8 units, at the very points the builder's rays fall on. Grenades get their own (CS2's grenade clips
 // in, its player clips out). Pure: the room host, the clients and the tests share it.
 import { windowPanes } from './nade-mesh.js';   // (v53 LINEUPS: CS2's window panes — below)
-import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
+import SLANT_FIX from './cs-maps/cs2-slant-fix.js'; import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
 export const isCs2Map = buf => { const u = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, 4); return u[0] === 67 && u[1] === 83 && u[2] === 50 && u[3] === 77; };   // "CS2M"
 export function parseCs2Map(buf) {
   const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), dv = new DataView(ab), hl = dv.getUint32(8, true);
@@ -30,6 +30,11 @@ export function parseCs2Map(buf) {
   // ladder": its rung clearing took the 12-unit wall at its back for a ladder standing free, and left a slot through to
   // the next room — at the mezzanine the climber went into it, at the top fell down it and stayed). Rebuilt (ladderBackFix).
   P.fix = ladderBackFix(H, G, P, at, P.fix);
+  // Slabs on the slant (1.9.4 doors: Dust II's long-door leaves, stood open, each in a 9.4-unit player clip): a file made
+  // before the importer's thin rule took them for one-face shells stands them up to 28 units proud of their faces — the
+  // 43-unit way between the leaves (CS2's hull) was 4 to 12. The stretches only that rule made go (cs-maps/cs2-slant-fix.js,
+  // tools/maps/slant-fix.mjs) — on the very file the table was made from (its grid and stretch count), never another.
+  { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack && sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(sf.l, G, P, at, P.fix); }
   // Solid stretches [bottom, top] (Hammer units) on the line through (x, y), clipped to [z0, z1].
   const spans = (g, x, y, z0, z1) => { const i = at(g, x, y), out = []; if (i < 0) return out; const f = g.fix?.get(i);
     if (f) { for (let k = 0; k < f.length; k += 2) { const b = f[k] / 2, t = f[k + 1] / 2; if (t > z0 && b < z1) out.push([Math.max(b, z0), Math.min(t, z1)]); } return out; }
@@ -117,6 +122,19 @@ function glassFloorFix(H, G, P, B, at) {
     const all = []; for (let q = 0; q < L.length; q += 2) if (!ks.includes(q)) all.push([L[q], L[q + 1]]); for (let q = 0; q < add.length; q += 2) all.push([add[q], add[q + 1]]);
     all.sort((p, q) => p[0] - q[0]); const out = []; for (const [b0, t0] of all) { const n = out.length; if (n && b0 <= out[n - 1]) { if (t0 > out[n - 1]) out[n - 1] = t0; } else out.push(b0, t0); }
     fix.set(i, out); }
+  return fix;
+}
+
+// The players' lines less the stretches listed for them (cs-maps/cs2-slant-fix.js: [x, y, bottom, top, …], Hammer units)
+// — each taken out of the line's runs (the fixes so far, else the file's). Returns the line fixes with these added.
+export function slantFix(list, G, P, at, fix) {
+  if (!list?.length) return fix;
+  for (const e of list) { const i = at(P, e[0], e[1]); if (i < 0) continue; let R = fix?.get(i); if (!R) { R = []; for (let k = P.offs[i]; k < P.offs[i + 1]; k += 2) R.push(P.vals[k], P.vals[k + 1]); }
+    let out = R;
+    for (let q = 2; q + 1 < e.length; q += 2) { const c = Math.round(e[q] * 2), d = Math.round(e[q + 1] * 2), nx = [];
+      for (let k = 0; k < out.length; k += 2) { const p = out[k], r = out[k + 1]; if (d <= p || c >= r) { nx.push(p, r); continue; } if (c > p) nx.push(p, c); if (d < r) nx.push(d, r); }
+      out = nx; }
+    if (out.length !== R.length || out.some((v, k) => v !== R[k])) (fix ??= new Map()).set(i, out); }
   return fix;
 }
 

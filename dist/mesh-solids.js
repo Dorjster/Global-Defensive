@@ -13,7 +13,7 @@ export const SHEET = 4;
 // `wallGroups`: a wall face's stretch carries its own group too (the bullets' layer: what a wall is made of — wood,
 // metal, plaster — decides what a bullet gets through); else 255 (the players' layer: a wall's top says no floor).
 // `thinCols` (with `wall`): thin walls a column thick (see below) — the players' and grenades' layers.
-export function meshSolids(pos, idx, cell = 64, open = null, piece = null, wall = 0, wallOff = 0, group = null, wallGroups = false, thinCols = false) {
+export function meshSolids(pos, idx, cell = 64, open = null, piece = null, wall = 0, wallOff = 0, group = null, wallGroups = false, thinCols = false, thinBack = 10) {
   const WS = wallGroups && group ? 3 : 2;
   const nt = idx.length / 3; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i < pos.length; i += 3) { const x = pos[i], y = pos[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -87,7 +87,7 @@ export function meshSolids(pos, idx, cell = 64, open = null, piece = null, wall 
       // (thin: at any of four points over the face, nothing solid 10 units behind it — on the hull's side, if either)
       let thin = false; for (const [s, r] of PROBES) { const px = pos[a] + ux * s + vx * r, py = pos[a + 1] + uy * s + vy * r, pz = pos[a + 2] + uz * s + vz * r;
         const back = at(px - hx * 1.5, py - hy * 1.5, pz), front = !back && at(px + hx * 1.5, py + hy * 1.5, pz), sg = back ? -1 : front ? 1 : 0;
-        if (!sg || !at(px + sg * hx * 10, py + sg * hy * 10, pz)) { thin = true; break; } }
+        if (!sg || !at(px + sg * hx * thinBack, py + sg * hy * thinBack, pz)) { thin = true; break; } }
       if (!thin) continue;   // thick: its lines have it
       const lu = Math.hypot(ux, uy, uz), lv = Math.hypot(vx, vy, vz), nu = Math.max(1, Math.ceil(lu / step)), nv = Math.max(1, Math.ceil(lv / step)), mine = new Map();
       for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const s = i / nu, r = j / nv; if (s + r > 1.0001) continue;
