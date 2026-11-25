@@ -37,6 +37,15 @@ async function play(MAP) {
   const g = h => p.evaluate(async h => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'), Hm = ARENA_MAPS[h[3]].hammer; return [ARENA.cx + (h[0] - Hm.x0) * Hm.U - Hm.W / 2, (h[2] - Hm.zLow) * Hm.U, ARENA.cz + (Hm.y1 - h[1]) * Hm.U - Hm.D / 2]; }, [...h, MAP]);
   const where = () => p.evaluate(async id => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'), Hm = ARENA_MAPS[id].hammer, c = __infra.camera.position, am = __infra.lab.move?.am;   // (the body's own feet: lab.move.am, as gd-movement-e2e.mjs reads them)
     return [(c.x - ARENA.cx + Hm.W / 2) / Hm.U + Hm.x0, Hm.y1 - (c.z - ARENA.cz + Hm.D / 2) / Hm.U, am ? am.y / Hm.U + Hm.zLow : c.y / Hm.U + Hm.zLow - 64.06].map(v => Math.round(v)); }, MAP);
+  // (turning as a player turns: the mouse — pointer-lock mousemove, the game's own look handler — closed loop on the
+  // camera's yaw, as tests/browser/gd-nuke-b-walk-e2e.mjs; lab.look() only without the pointer lock)
+  await p.evaluate(() => { const sleep = t => new Promise(r => setTimeout(r, t)); let gain = 1;
+    globalThis.__turn = async (tx, tz) => { for (let it = 0; it < 6; it++) { const a = __infra.lab.move.am; if (!a) return 'none'; const f = new (__infra.camera.position.constructor)(); __infra.camera.getWorldDirection(f);
+        const want = Math.atan2(tz - a.z, tx - a.x), have = Math.atan2(f.z, f.x); let e = want - have; while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; if (Math.abs(e) < .03) return 'mouse';
+        if (!document.pointerLockElement) { __infra.lab.look(a.x, a.z, tx, a.y + 9.7, tz, a.y + 9.7); return 'look'; }
+        const mx = Math.max(-1200, Math.min(1200, e / (.0021 * gain))); document.dispatchEvent(new MouseEvent('mousemove', { movementX: mx, movementY: 0, bubbles: true })); await sleep(34);
+        const g = new (__infra.camera.position.constructor)(); __infra.camera.getWorldDirection(g); let got = Math.atan2(g.z, g.x) - have; while (got > Math.PI) got -= 2 * Math.PI; while (got < -Math.PI) got += 2 * Math.PI;
+        if (Math.abs(got) > 1e-3 && Math.sign(got) === Math.sign(e)) gain = Math.max(.05, Math.min(20, gain * Math.abs(got) / Math.abs(mx * .0021 * gain))); } return 'mouse'; }; });
   for (const [name, feet, way, good] of RUNS[MAP]) {
     const e = await g([feet[0], feet[1], feet[2] + 64]), t = await g([way[0][0], way[0][1], feet[2] + 64]);
     const place = async () => { await p.evaluate(({ e, t }) => { __infra.lab.look(e[0], e[2], t[0], t[1], t[2], e[1]); }, { e, t }); await p.waitForTimeout(250); };
@@ -45,7 +54,7 @@ async function play(MAP) {
     await p.keyboard.down('KeyW'); let k = 0, tEnd = Date.now() + 6000;
     // (each point in turn: face it — yaw only, from where the body is — and walk on till within 10 units of it)
     while (k < way.length && Date.now() < tEnd) { const q = await where(), d = await g([way[k][0], way[k][1], feet[2] + 64]);
-      await p.evaluate(d => { const c = __infra.camera.position, r = __infra.lab.rotation; r.y = Math.atan2(-(d[0] - c.x), -(d[2] - c.z)); r.x = 0; }, d);
+      const how = await p.evaluate(d => __turn(d[0], d[2]), d); if (how === 'look') { await p.waitForTimeout(120); await p.keyboard.up('KeyW'); await p.keyboard.down('KeyW'); }
       if (Math.hypot(q[0] - way[k][0], q[1] - way[k][1]) < 10) { k++; if (k === 2) await p.screenshot({ path: path.join(out, name.replace(/[^a-z0-9]+/gi, '-') + '-between.jpg'), type: 'jpeg', quality: 80 }); }
       await p.waitForTimeout(40); }
     await p.keyboard.up('KeyW'); await p.waitForTimeout(800);
