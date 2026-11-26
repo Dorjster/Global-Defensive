@@ -42,6 +42,8 @@ const P = {
             body: [[132, 735], [535, 679], [293, 513], [579, 962], [646, 912], [449, 819]] },
 };
 const rule = (gid, f) => !f.legacy ? null : gid === 'ssg08' ? ART.has(f.style) : true;   // true: CS2 shows the base there; false: CS2 paints it; null: not checked
+// (a patina, style 8, covers only its material mask: CS2 keeps the gun's own base elsewhere — AWP | Medusa's barrel and
+// scope stay black, as in its econ icon; tools/cs2-skins/bake.py cover = mr for F 7 — so its body points are not checked)
 
 let checked = 0;
 for (const [gid, pts] of Object.entries(P)) {
@@ -49,7 +51,7 @@ for (const [gid, pts] of Object.entries(P)) {
   for (const [kit, f] of Object.entries(w.finishes)) {
     const file = path.join(DIR, f.mrw); if (!existsSync(file)) continue;
     const img = readPng(file), plain = rule(gid, f);
-    for (const p of pts.body) ok(cover(img, p) > 0.9, `${gid} ${kit}: the body is painted at ${p} (coverage ${cover(img, p)})`);
+    if (f.style !== 8) for (const p of pts.body) ok(cover(img, p) > 0.9, `${gid} ${kit}: the body is painted at ${p} (coverage ${cover(img, p)})`);
     if (plain === true) for (const p of pts.plain) ok(cover(img, p) === 0, `${gid} ${kit} (${f.legacy ? 'legacy' : 'HD'}, style ${f.style}): CS2 leaves the scope plain, but the paint covers ${p} (coverage ${cover(img, p).toFixed(2)})`);
     if (plain === false) for (const p of pts.plain) ok(cover(img, p) > 0.9, `${gid} ${kit} (style ${f.style}): CS2 paints the scope, coverage ${cover(img, p).toFixed(2)} at ${p}`);
     checked++;
