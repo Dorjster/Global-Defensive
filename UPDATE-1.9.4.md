@@ -18,14 +18,21 @@ meant for one-sided walls, such as the building shells around Mirage's Side Alle
 The door leaves were caught by it too: each leaf stood 8–28 units wider than it really is. At long doors, CS2's player has
 a gap about 43 units wide between the leaves; GD left 4 to 12.
 
-**After:** slanted slabs between 6 and 10 units thick now keep only their real collision. One-sided walls and anything
-thinner than 6 units are still filled out, so nothing new becomes walk-through. You walk between the leaves of long doors
+**After:** the importer now fills out a slanted wall only when there is nothing solid 6 units behind it (before: 10). So
+slanted slabs between 6 and 10 units thick keep only their real collision. One-sided walls and anything thinner than
+6 units are still filled out, so nothing new becomes walk-through. You walk between the leaves of long doors
 and mid doors both ways, as in CS2, and the bots' A route through long doors works. The leaves still stop you if you walk
 into them. B doors were already passable and still are.
 
-Your map files don't need to be imported again. The correction is a small table, made from CS2's own collision on this
-computer (`tools/maps/slant-fix.mjs`), and it is applied when a map loads. It is used only for the exact map file it was
-made from.
+Map files imported from 1.9.4 on (`tools/maps/import-cs2-map.mjs`) are built with the new rule and are marked that way.
+This also covers maps imported again after a CS2 update, and the maps in a rebuilt assets zip.
+
+Map files you imported before 1.9.4 don't need to be imported again. When one of them loads, GD fixes it with a small
+table made from CS2's own collision (`tools/maps/slant-fix.mjs`). The table only fits the exact files it was made from. An
+older file that doesn't match it loads as before, and the console says to import it again.
+
+How the two were checked against each other: all eight CS2 maps were imported again with the new importer. On every map,
+the new file has exactly the same player lines and bullet lines as the old file with the table applied: 0 differences.
 
 ### Every other map
 
@@ -44,13 +51,38 @@ vents, Nuke's vent and windows, ladders and glass floors are unchanged, and thei
 grenades, smoke and sound already used their own collision layers, which never had this problem, so they are unchanged.
 GD's own built-in maps don't come from CS2 imports, so they are not affected.
 
+Every passage was checked two ways. **Play:** a real game in Chrome (practice, the CS2 map file and its imported look,
+W held, the mouse turning, E for doors that open with E), with pictures before, on the way and after. **Walks:** GD's
+own movement code walked between every pair of linked CS:GO navigation areas in a door, gate, vent, window, arch,
+tunnel, hall, connector or ramp, or from one named place to the next, plus every door and vent on the map, both ways.
+"Before" is 1.9.3 (the release/1.9.2 branch at eb3cbbd). Walks are written as passed / walked.
+
 | Map | Passage | CS2 | GD before | GD after |
 | --- | --- | --- | --- | --- |
-| Dust II | Long doors (between the leaves) | walk through | blocked (stopped at 624, 288) | walk through, both ways |
-| Dust II | Mid doors (between the leaves) | walk through | blocked (stopped at −413, 1552) | walk through, both ways |
-| Dust II | B doors | walk through | walk through | walk through |
+| Dust II | Long doors, between the leaves, both ways | walk through | blocked: play stopped at 624, 288 both ways | walk through both ways (play: 650, 432 and 617, 157) |
+| Dust II | Mid doors, between the leaves, both ways | walk through | blocked: play stopped at −411, 1552 and −412, 1601 | walk through both ways (play: −443, 1714 and −397, 1523) |
+| Dust II | B doors, both ways | walk through | walk through | walk through |
+| Dust II | All passage walks | – | 737 / 741 | 764 / 767 (long doors 86 → 95, mid doors 87/88 → 95/95, long doors ↔ outside long 0 → 2) |
 | Dust II | Bots' T route to A via long doors | walk through | stuck at the leaves | walk through |
-| Nuke | B double doors, Decon, Hut, A vent, Observation windows, rafters | as tested | pass | pass |
-| Cache | Door, vent (both covers), Long A doorways | as tested | pass | pass |
-| Mirage | Both vent covers | crawl through | pass | pass |
-| Overpass, Inferno | Their doors | walk through | pass | pass |
+| Mirage | Connector → mid, apartments → balcony | walk through | walk through | walk through (play) |
+| Mirage | All passage walks | – | 108 / 110 | 108 / 110 (the same 2 misses: corners at Sniper's Nest and Catwalk) |
+| Mirage | Vent covers | crawl through once broken | as tested (CS2 passages test) | unchanged |
+| Inferno | Wooden door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Inferno | All passage walks | – | 60 / 61 | 60 / 61 (the same miss: Second Mid ↔ Underpass corner) |
+| Nuke | Hut door, B double doors to Secret (open with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play) |
+| Nuke | All four doors, two vents (walks, both ways) | walk / crawl through | pass | pass |
+| Nuke | All passage walks | – | 178 / 178 | 178 / 178 |
+| Overpass | Bathrooms door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Overpass | Passage walks | – | no navigation file for Overpass | – |
+| Ancient | Back hall | walk through | walk through | walk through (play) |
+| Ancient | All passage walks | – | 191 / 191 | 191 / 191 |
+| Anubis | Mid doors, both ways | walk through | walk through | walk through (play, both ways) |
+| Anubis | All passage walks | – | 327 / 332 | 328 / 333 (one more mid-door link could be walked; the same 5 misses) |
+| Cache | Door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Cache | Vent | crawl through once broken | pass | pass |
+| Cache | All passage walks | – | 113 / 114 | 113 / 114 (the same miss: a Long Hall corner) |
+
+The misses that stay are corners the walk cuts too tightly, the same before and after.
+
+The pictures are in the b16 doors scratch folder (`gd-plans/b16/doors/r2/e3/`), one folder per map: `head` is 1.9.4,
+`parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer.

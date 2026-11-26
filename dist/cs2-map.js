@@ -30,11 +30,14 @@ export function parseCs2Map(buf) {
   // ladder": its rung clearing took the 12-unit wall at its back for a ladder standing free, and left a slot through to
   // the next room — at the mezzanine the climber went into it, at the top fell down it and stayed). Rebuilt (ladderBackFix).
   P.fix = ladderBackFix(H, G, P, at, P.fix);
-  // Slabs on the slant (1.9.4 doors: Dust II's long-door leaves, stood open, each in a 9.4-unit player clip): a file made
-  // before the importer's thin rule took them for one-face shells stands them up to 28 units proud of their faces — the
-  // 43-unit way between the leaves (CS2's hull) was 4 to 12. The stretches only that rule made go (cs-maps/cs2-slant-fix.js,
-  // tools/maps/slant-fix.mjs) — on the very file the table was made from (its grid and stretch count), never another.
-  { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack && sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(sf.l, G, P, at, P.fix); }
+  // Slabs on the slant (1.9.4 doors: Dust II's long-door leaves, stood open, each in a 9.4-unit player clip): a file the
+  // importer made before 1.9.4 took them for one-face shells and stands them up to 28 units proud of their faces — the
+  // 43-unit way between the leaves (CS2's hull) was 4 to 12. Files imported since (header.thinBack: the importer's
+  // tools/maps/slant-rule.mjs) have the right lines already. For an older file the stretches only the old rule made go
+  // (cs-maps/cs2-slant-fix.js, tools/maps/slant-fix.mjs) — on the very file the table was made from (its grid and
+  // stretch count), never another: an older file that is not it is said so (re-import the map), not patched blind.
+  { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack) { if (sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(sf.l, G, P, at, P.fix);
+    else console.warn(`[GD] ${H.id}: this map file was imported before 1.9.4 and is not the one cs2-slant-fix.js was made for — doors on the slant (Dust II's long and mid doors) may block: re-import it (tools/maps/import-cs2-map.mjs)`); } }
   // Solid stretches [bottom, top] (Hammer units) on the line through (x, y), clipped to [z0, z1].
   const spans = (g, x, y, z0, z1) => { const i = at(g, x, y), out = []; if (i < 0) return out; const f = g.fix?.get(i);
     if (f) { for (let k = 0; k < f.length; k += 2) { const b = f[k] / 2, t = f[k + 1] / 2; if (t > z0 && b < z1) out.push([Math.max(b, z0), Math.min(t, z1)]); } return out; }

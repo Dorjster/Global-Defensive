@@ -1,15 +1,23 @@
 // Doors stood open on the slant (1.9.4 doors, the report "Dust II long doors are blocked somehow — check all other maps").
 // CS2's open double doors (Dust II's long doors and mid doors: each leaf a wooden slab in a 9.4-unit player clip, at
-// ≈ 30–40°) were stored by the importer's thin-wall rule as whole 16-unit columns: a leaf stood 8–28 units proud of its
-// face and the way between the two leaves — 43 units for CS2's 32-unit hull at long doors — was 4 to 12. A file made
-// with that rule has those stretches taken back out on load (cs-maps/cs2-slant-fix.js, tools/maps/slant-fix.mjs,
-// cs2-map.js slantFix: the importer's rule now takes a face as thin only with nothing solid 6 units behind it).
-// Part one, always: the rule on a made-up slab (dist/mesh-solids.js thinBack), slantFix on made-up lines, the table's
-// shape and its guard (only the file it was made from). Part two, with the map files (user-maps/, $GD_MAPS or the app's
-// maps folder; skipped without them so CI passes): Dust II's long doors and mid doors walked through both ways as CS2's
-// hull goes (they stopped a body before), B doors still, the long-door leaves still stop a body walking into them, the
-// body stands where CS2's hull does between the leaves, and on every map a straight walk across a slab the table thinned
-// that CS2's triangles block is still stopped.
+// ≈ 30–40°) were stored by the importer's thin-wall rule (a face with nothing solid 10 units behind it is a one-face shell:
+// solid on every line of each 16-unit column it crosses) as whole columns: a leaf stood 8–28 units proud of its face and
+// the way between the two leaves — 43 units for CS2's 32-unit hull at long doors — was 4 to 12.
+// The fix is in two places. The importer (tools/maps/import-cs2-map.mjs grid(), the rule in tools/maps/slant-rule.mjs)
+// finds the stretches only the old rule (10) makes that thinBack 6 doesn't (a half column kept beside a lone solid line)
+// and takes them out of each players' line last, after everything else it does to the line, then writes header.thinBack
+// 6 — so every map file imported from 1.9.4 on has the doors open. (A fresh import against an old file with the table,
+// b16 doors r2: Dust II, Mirage, Inferno, Ancient and Cache line for line the same; Nuke 1 line by half a unit; Anubis
+// 16 lines and Overpass 226, 454+ units up, a little more open — the table's soup is near the importer's, not its own.)
+// Files imported before (no header.thinBack) get the same stretches taken out on load (cs-maps/cs2-slant-fix.js, made by
+// tools/maps/slant-fix.mjs with the same slant-rule.mjs; cs2-map.js slantFix) — only for the exact file the table was
+// made from (grid and stretch count); any other old file is left as it is with a console warning to re-import it.
+// Part one, always: the rule on a made-up slab (dist/mesh-solids.js thinBack, slant-rule.mjs slantDiff / lessSlant), the
+// importer using it and stamping header.thinBack, slantFix on made-up lines, the table's shape and its guard. Part two,
+// with the map files (user-maps/, $GD_MAPS or the app's maps folder; skipped without them so CI passes): Dust II's long
+// doors and mid doors walked through both ways as CS2's hull goes (they stopped a body before), B doors still, the
+// long-door leaves still stop a body walking into them, the body stands where CS2's hull does between the leaves, and on
+// every map a straight walk across a slab the table thinned that CS2's triangles block is still stopped.
 //   node tests/gd-slant-doors.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -34,6 +42,24 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   let shell = 0; const one = meshSolids(pos, idx.slice(12, 18), 64, new Uint8Array(2).fill(1), new Int32Array(2), 8, 4, null, false, true, 6), one10 = meshSolids(pos, idx.slice(12, 18), 64, new Uint8Array(2).fill(1), new Int32Array(2), 8, 4, null, false, true, 10);
   for (let x = 4; x <= 260; x += 8) for (let y = 4; y <= 260; y += 8) if (one.solidSpans(x, y, 40, 60).length !== one10.solidSpans(x, y, 40, 60).length) shell++;
   ok('thin rule: a one-face shell on the slant (Mirage\'s Side Alley) is still made a column thick', shell === 0, shell + ' lines differ'); }
+{ const { meshSolids } = await import(REPO + '/dist/mesh-solids.js'), R = await import(REPO + '/tools/maps/slant-rule.mjs');
+  ok('slant-rule: THIN_BACK 6, the old rule 10', R.THIN_BACK === 6 && R.OLD_THIN_BACK === 10);
+  // the same 8-unit slab at 30°: the importer's way (old rule less slantDiff) — every line on the slab's middle solid, the
+  // lines the old rule stood proud of its faces open again, and never more open than thinBack 6 alone
+  const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6), P = [];
+  for (const z of [0, 100]) for (const [u, v] of [[0, 0], [120, 0], [120, 8], [0, 8]]) P.push(100 + u * c - v * s, 100 + u * s + v * c, z);
+  const pos = new Float32Array(P), idx = new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]), piece = new Int32Array(12), open = new Uint8Array(12);
+  const OLD = meshSolids(pos, idx, 64, open, piece, 8, 4, null, false, true, R.OLD_THIN_BACK), NEW = meshSolids(pos, idx, 64, open, piece, 8, 4, null, false, true, R.THIN_BACK);
+  const fix = R.slantDiff(OLD, NEW, { x0: 4, y0: 4, cols: 33, rows: 33 }, [0, 0], [260, 260], -10, 110), S = R.lessSlant(OLD, fix);
+  let opened = 0, lost = 0, extra = 0; for (let x = 4; x <= 260; x += 8) for (let y = 4; y <= 260; y += 8) { const o = OLD.solidSpans(x, y, 40, 60).length > 0, nw = NEW.solidSpans(x, y, 40, 60).length > 0, f = S.solidSpans(x, y, 40, 60).length > 0;
+    if (o && !f) opened++; if (nw && !f) lost++; if (f && !o) extra++; }
+  ok('slant-rule: the old rule less slantDiff opens lines the old rule stood proud of the slab', fix.length > 0 && opened > 0, fix.length + ' lines, ' + opened + ' opened');
+  ok('slant-rule: nothing thinBack 6 holds solid is opened, nothing new made solid', !lost && !extra, lost + ' lost, ' + extra + ' extra');
+  const imp = readFileSync(REPO + '/tools/maps/import-cs2-map.mjs', 'utf8');
+  ok('importer: each players\' line is the old rule\'s less slantDiff\'s stretches (slant-rule.mjs cutLine), taken out last as the load-time table does', /import \{ THIN_BACK, OLD_THIN_BACK, slantDiff, slantByLine, cutLine \} from '\.\/slant-rule\.mjs'/.test(imp) && /meshSolids\(soup\.pos, soup\.idx, 64, F\.open, F\.piece, 8, 4, soup\.grp, false, true, THIN_BACK\)/.test(imp) && /SLANT = slantByLine\(fix\)/.test(imp) && /if \(SLANT\) \{ const f = SLANT\.get\(x \+ ',' \+ y\); if \(f\) sp = cutLine\(sp\.map\(\(\[b, tp, \.\.\.g\]\) => \[Math\.round\(b \* 2\) \/ 2, Math\.round\(tp \* 2\) \/ 2, \.\.\.g\]\), f\); \}\n\s+for \(const \[b, tp, g\] of sp\) \{ vals\.push/.test(imp));
+  ok('importer: the header says so (thinBack: THIN_BACK) — cs2-map.js then skips the load-time table', /pens: PENS, thinBack: THIN_BACK,/.test(imp));
+  const sf = readFileSync(REPO + '/tools/maps/slant-fix.mjs', 'utf8');
+  ok('slant-fix.mjs: the load-time table is made with the importer\'s own rule (slant-rule.mjs)', /from '\.\/slant-rule\.mjs'/.test(sf) && /slantDiff\(OLD, NEW, G, lo, hi, Z0, Z1\)/.test(sf)); }
 { const { slantFix } = await import(REPO + '/dist/cs2-map.js');
   // three lines (x 4, 12, 20 at y 4): runs in half units; the list takes [10, 30] out of the first and [0, 5] out of the third
   const G = { x0: 4, y0: 4, step: 8, cols: 3, rows: 1 }, P = { offs: Uint32Array.from([0, 2, 4, 6]), vals: Int16Array.from([0, 200, 0, 200, 0, 200]) };
@@ -41,12 +67,15 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   const f = slantFix([[4, 4, 10, 30], [20, 4, 0, 5]], G, P, at, null);
   ok('slantFix: a listed stretch comes out of its line (half units), the others stay as they are', f && JSON.stringify(f.get(0)) === '[0,20,60,200]' && JSON.stringify(f.get(2)) === '[10,200]' && !f.has(1), JSON.stringify(f && [...f]));
   ok('slantFix: on top of an earlier fix of the same line', JSON.stringify(slantFix([[4, 4, 10, 30]], G, P, at, new Map([[0, [0, 100]]])).get(0)) === '[0,20,60,100]');
+  { const { cutLine } = await import(REPO + '/tools/maps/slant-rule.mjs'), c = cutLine([[0, 100, 7]], [4, 4, 10, 30]), c2 = cutLine([[0, 100, 7]], [20, 4, 0, 5]);
+    ok('importer and table cut alike: slant-rule.mjs cutLine (each line as the importer writes it) gives what slantFix gives, the surface kept', JSON.stringify(c) === '[[0,10,7],[30,100,7]]' && JSON.stringify(c2) === '[[5,100,7]]', JSON.stringify([c, c2])); }
   const T = (await import(REPO + '/dist/cs-maps/cs2-slant-fix.js')).default, ids = Object.keys(T);
   ok('table: the eight CS2 maps', ['dust2', 'mirage', 'inferno', 'nuke', 'overpass', 'ancient', 'anubis', 'cache'].every(id => T[id]), ids.join());
   let bad = null; for (const id of ids) { const e = T[id]; if (!(Array.isArray(e.g) && e.g.length === 5 && e.g.every(Number.isInteger))) bad ??= id + ' g'; for (const L of e.l) { if (((L[0] % 8) + 8) % 8 !== 4 || ((L[1] % 8) + 8) % 8 !== 4 || L.length < 4 || L.length % 2) bad ??= id + ' ' + L; for (let q = 2; q + 1 < L.length; q += 2) if (!(L[q] < L[q + 1])) bad ??= id + ' ' + L; } }
   ok('table: each map names its file (grid, stretch count) and each line is on the 8-unit grid (x, y ≡ 4) with rising stretches', !bad, bad);
   const src = readFileSync(REPO + '/dist/cs2-map.js', 'utf8');
-  ok('cs2-map.js: the table only for the very file it was made from (grid and stretch count) and never a file made since (thinBack)', /sf && !H\.thinBack && sf\.g\[0\] === G\.x0 && sf\.g\[1\] === G\.y0 && sf\.g\[2\] === G\.cols && sf\.g\[3\] === G\.rows && sf\.g\[4\] === P\.offs\[n - 1\]/.test(src)); }
+  ok('cs2-map.js: the table only for the very file it was made from (grid and stretch count) and never a file made since (thinBack)', /sf && !H\.thinBack\) \{ if \(sf\.g\[0\] === G\.x0 && sf\.g\[1\] === G\.y0 && sf\.g\[2\] === G\.cols && sf\.g\[3\] === G\.rows && sf\.g\[4\] === P\.offs\[n - 1\]\) P\.fix = slantFix/.test(src));
+  ok('cs2-map.js: an old file the table was not made for is named in a warning (re-import), not skipped silently', /else console\.warn\(`\[GD\] \$\{H\.id\}: this map file was imported before 1\.9\.4/.test(src)); }
 
 // ── Part two ──
 const { mapFile, skipLoud } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;
@@ -65,7 +94,8 @@ const walk = (L, pts) => { const { boxes, world, G, gy, toH, U } = L, [x0, z0] =
     if (Math.hypot(bx - s.x, bz - s.z) / U > 8) return 'leg ' + k + ' stopped at ' + toH(s.x, s.z, s.y).map(Math.round).join(','); }
   return ''; };
 if (have.includes('dust2')) { const L = load('dust2'), { boxes, G, gy, toH } = L;
-  ok('dust2: the slant table is for this map file (else its doors are as before 1.9.4)', !!L.M.columns && T.dust2 && (() => { const b = file('dust2'), hl = b.readUInt32LE(8), g = JSON.parse(b.subarray(12, 12 + hl).toString()).grid; return g.x0 === T.dust2.g[0] && g.cols === T.dust2.g[2]; })());
+  { const b = file('dust2'), hl = b.readUInt32LE(8), Hd = JSON.parse(b.subarray(12, 12 + hl).toString()), g = Hd.grid, o = 12 + hl + (4 - hl % 4) % 4, nv = b.readUInt32LE(o + (g.cols * g.rows) * 4);
+    ok('dust2: the map file was imported with the slant rule (header.thinBack 6) or is the file the load-time table was made for (else its doors are as before 1.9.4)', !!L.M.columns && (Hd.thinBack === 6 || (T.dust2 && g.x0 === T.dust2.g[0] && g.y0 === T.dust2.g[1] && g.cols === T.dust2.g[2] && g.rows === T.dust2.g[3] && nv === T.dust2.g[4])), 'thinBack ' + Hd.thinBack); }
   // CS2's way through long doors: between the two leaves (player clips (568,293)…(635,334) and (647,261)…(712,301)), a
   // channel CS2's hull centre has 594…638 wide at y 282, 622…662 at y 298 (its own triangles, b16 doors).
   for (const [name, pts] of [

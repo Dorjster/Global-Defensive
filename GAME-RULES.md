@@ -661,9 +661,19 @@ Bots use a much simpler mover on the host (3.16).
 - In a hull zone (3.5), a move blocked only by the real lines is a flat wall on that axis: you slide along it, with the corner nudge, never along the columns' staircase planes. (arena-move.js · hullOnly)
 - Doors CS2 leaves standing open on the slant (Dust II's long doors and mid doors: each leaf a wooden slab inside a 9.4 HU player clip, at ≈ 30–40°)
   block only where their clip is. You walk between the two leaves where CS2's 32 HU hull walks (at long doors a gap ≈ 43 HU wide for the hull's centre). [CS2: the map's own collision]
-  Before 1.9.4 the map importer stored every slanted slab under 10 HU thick as whole 16 HU columns, which closed both doorways; such slabs (6–10 HU)
-  now keep only their real collision, while one-face shells and slabs under 6 HU keep the whole column so nothing becomes walk-through.
-  On all eight CS2 maps: no new standing spot inside CS2's collision, and no slab walked through where CS2's triangles block it. [GD] (cs2-map.js · slantFix, cs-maps/cs2-slant-fix.js, tools/maps/slant-fix.mjs)
+  The importer's thin-wall rule makes a slanted face with nothing solid behind it a whole 16 HU column (for one-face shells). Before 1.9.4 it looked
+  10 HU behind the face, so a slab 6–10 HU thick got the whole column too, which closed both doorways. From 1.9.4 it looks 6 HU behind
+  (slant-rule.mjs THIN_BACK): the stretches only the old rule made come out of each players' line (a half column kept beside a lone solid line),
+  so slabs 6–10 HU thick keep only their real collision. One-face shells and slabs under 6 HU keep the whole column, so nothing becomes walk-through.
+  - Map files imported from 1.9.4 on are built this way and say so in their header (thinBack 6). [GD] (tools/maps/import-cs2-map.mjs · grid, tools/maps/slant-rule.mjs)
+  - Map files imported before 1.9.4 (no thinBack) get the same stretches taken out when the map loads, from a table made from CS2's collision
+    (tools/maps/slant-fix.mjs). The table is used only for the exact file it was made from (its grid and stretch count). Any other old file
+    is loaded as it is, with a console warning to re-import it. A fresh import against an old file with the table (every players' and
+    bullets' line compared): Dust II, Mirage, Inferno, Ancient and Cache identical; Nuke 1 line off by 0.5 HU; Anubis 16 lines and Overpass 226
+    lines (all 454+ HU up) a little more open, because the table was made from a near copy of the importer's collision, not the same one.
+    Bullets' lines identical on all eight. [GD] (cs2-map.js · slantFix, cs-maps/cs2-slant-fix.js)
+  - Players only. Bullets have no thin columns, and grenades and smoke use CS2's own triangles, so neither changes. [GD]
+  - On all eight CS2 maps: no new standing spot inside CS2's collision, and no slab walked through where CS2's triangles block it. [GD]
 - Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)
 - Known limit: sliding is still a little off on walls 10–15° off the map grid. (UPDATE-1.9.0.md)
 
