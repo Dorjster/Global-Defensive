@@ -76,6 +76,21 @@ Drawn body pixels missed by the capsules dropped from 9.6 % to 7.0 %, and capsul
 Capsule positions against the drawn agent, every gun's reload clip on both sides: head within 0.1 HU, worst capsule 1.8 HU
 (1.9.3: median 9 HU, worst 40 HU). Planting: 0.2 HU (1.9.3: 32 HU). Ducking: 1.3 HU (1.9.3: a 16 HU jump).
 
+In a real match (the desktop app, Nuke on Low, 9 bots, 260 moments of live bots compared with their drawn bodies):
+
+| Live bots | Drawn head pixels that miss |
+|---|---|
+| T agent, any moment (walking, still, draws, shots, planting) | 0–1.6 % |
+| CT agent (SAS), any moment | 7.4–8.7 %: the top and back of his helmet, the same whether he stands, walks, fires or defuses |
+| Draws (T) | 0.1–1.1 % (first try of 1.9.4: 7.4 % for an SSG 08 draw) |
+| All moments | 3.2 % |
+| Planter, kneeling | 1.1 % |
+
+Of the drawn head's pixels, 89.6 % from the front, 81.1 % from the side and 66.7 % from behind are a head shot (the rest
+reach the neck or the chest first, as in CS2). A kneeling planter: 80.8 % from the front, 73.5 % from the side, 39.0 % from
+behind, where his back hides most of the bowed head. The game held 60 fps while this ran (frame time median 16.6 ms, 95 %
+under 17.5 ms).
+
 Over LAN (two browsers on Mirage, Darja watching Bob from 12 units away), the head capsule Darja's hit test uses for Bob
 compared with his drawn head, frame by frame:
 
