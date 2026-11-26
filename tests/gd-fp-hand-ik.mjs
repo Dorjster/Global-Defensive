@@ -23,7 +23,7 @@ const GRIP = { L: [new THREE.Vector3(-.04, -.02, -.22), new THREE.Quaternion().s
 const UP_TO_HAND = new THREE.Vector3(0, 0, -.58);   // (arm_lower 0.30 m down arm_upper, the hand 0.28 m on: a straight arm)
 const gunAt = (name, t) => { const k = name === 'idle' ? 0 : name === 'inspect' ? Math.min(1, t / .6) : -Math.min(1, t / .6), wob = name === 'idle' ? 0 : .1 * Math.sin(t * 3);
   return [new THREE.Vector3(.12 + .05 * k, -.14 + .04 * Math.abs(k), -.45), new THREE.Quaternion().setFromEuler(new THREE.Euler(.35 * Math.abs(k) + wob, .87 * k, name === 'inspect2' ? .6 * k : 0))]; };
-function mkGltf(names, dur, extra = []) {
+function mkGltf(names, dur, extra = [], sparseL = []) {   // (sparseL: clips whose left arm has 2 keys only while the gun moves — the Smoke's, Flash's and Decoy's inspects)
   const sc = new THREE.Group(), cam = new THREE.PerspectiveCamera(); cam.name = 'FPCam'; cam.userData = { metres: true, vfov: 60 }; sc.add(cam);
   const glove = new THREE.Group(); glove.name = 'glove_root'; sc.add(glove); const wm = new THREE.Group(); wm.name = 'weapon_model'; sc.add(wm); const wb = new THREE.Bone(); wb.name = 'weapon'; wm.add(wb);
   for (const s of ['L', 'R']) { const up = new THREE.Bone(), lo = new THREE.Bone(), h = new THREE.Bone(); up.name = 'arm_upper_' + s; lo.name = 'arm_lower_' + s; h.name = 'hand_' + s; lo.position.set(0, 0, -.3); h.position.set(0, 0, -.28); up.add(lo); lo.add(h); glove.add(up); }
@@ -31,29 +31,30 @@ function mkGltf(names, dur, extra = []) {
     for (const t of times) { const [gp, gq] = gunAt(nm, t); tr.wp.push(...gp.toArray()); tr.wq.push(...gq.toArray());
       for (const s of ['L', 'R']) { const hq = gq.clone().multiply(GRIP[s][1]), hp = GRIP[s][0].clone().applyQuaternion(gq).add(gp), up = hp.clone().sub(UP_TO_HAND.clone().applyQuaternion(hq)); tr[s][0].push(...up.toArray()); tr[s][1].push(...hq.toArray()); } }
     return new THREE.AnimationClip(nm, D, [new THREE.VectorKeyframeTrack('weapon.position', times, tr.wp), new THREE.QuaternionKeyframeTrack('weapon.quaternion', times, tr.wq),
-      ...['L', 'R'].flatMap(s => [new THREE.VectorKeyframeTrack('arm_upper_' + s + '.position', times, tr[s][0]), new THREE.QuaternionKeyframeTrack('arm_upper_' + s + '.quaternion', times, tr[s][1])])]); });
+      ...['L', 'R'].flatMap(s => { if (s === 'L' && sparseL.includes(nm)) { const n = times.length - 1; return [new THREE.VectorKeyframeTrack('arm_upper_L.position', [0, D], [...tr.L[0].slice(0, 3), ...tr.L[0].slice(3 * n, 3 * n + 3)]), new THREE.QuaternionKeyframeTrack('arm_upper_L.quaternion', [0, D], [...tr.L[1].slice(0, 4), ...tr.L[1].slice(4 * n, 4 * n + 4)])]; }
+        return [new THREE.VectorKeyframeTrack('arm_upper_' + s + '.position', times, tr[s][0]), new THREE.QuaternionKeyframeTrack('arm_upper_' + s + '.quaternion', times, tr[s][1])]; })]); });
   return { scene: sc, animations: clips.concat(extra) };
 }
 const DUR = { idle: 1, draw: 1, inspect: 5.6, inspect2: 5.6, reload: 2, fire: .5 };
 const NAMES = ['idle', 'draw', 'inspect', 'inspect2', 'reload', 'fire'];
 const META = { variants: { inspect: [1, 1], t: {} } };
-const mk = (id, meta = META, names = NAMES, extra = []) => { const g = mkGltf(names, DUR, extra); const s = F.buildAuthored(g, null, id, null, null, meta); return { s, g }; };
+const mk = (id, meta = META, names = NAMES, extra = [], sparseL = []) => { const g = mkGltf(names, DUR, extra, sparseL); const s = F.buildAuthored(g, null, id, null, null, meta); return { s, g }; };
 const step = (s, sec, each) => { for (let l = sec; l > 1e-9; l -= 1 / 60) { const w = Math.min(l, 1 / 60); T += w * 1000; s.update(w); each?.(); } };
 // the hand's distance from its grip on the gun (cm), in the set's own frame
 const gripErr = (g, side) => { const sc = g.scene, wb = sc.getObjectByName('weapon'), h = sc.getObjectByName('hand_' + side); sc.parent?.updateMatrixWorld?.(true); let top = sc; while (top.parent) top = top.parent; top.updateMatrixWorld(true);
   const rel = new THREE.Matrix4().copy(wb.matrixWorld).invert().multiply(h.matrixWorld), p = new THREE.Vector3(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(); rel.decompose(p, q, s3); return [p.distanceTo(GRIP[side][0]) * 100, q.angleTo(GRIP[side][1]) * 180 / Math.PI]; };
 const worst = (g, A) => { for (const s of ['L', 'R']) { const e = gripErr(g, s); A[0] = Math.max(A[0], e[0]); A[1] = Math.max(A[1], e[1]); } };
-ok('H0 fp-view.js has CS2\'s hand IK (addHandTargets, handIK, the Deagle\'s WPN_DISABLE_LEFT_HAND_IK windows)', typeof F.addHandTargets === 'function' && typeof F.handIK === 'function' && F.HAND_IK_BLEND?.L === .2 && F.HAND_IK_BLEND?.R === 0 && F.NO_LEFT_IK?.deagle?.inspect?.[0]?.[0] === .3);
+ok('H0 fp-view.js has CS2\'s hand IK (addHandTargets, handIK, the Deagle\'s WPN_DISABLE_LEFT_HAND_IK windows, the knives\' state event)', typeof F.addHandTargets === 'function' && typeof F.handIK === 'function' && F.HAND_IK_BLEND?.L === .2 && F.HAND_IK_BLEND?.R === 0 && F.NO_LEFT_IK?.deagle?.inspect?.[0]?.[0] === .3 && typeof F.leftIKOffState === 'function');
 // H1: F, then F again 1.2 s in (the ForceRestart, 0.3 s InOutQuad) from the +50° gun to the −50° one — the hands stay on
 // the grip all through the blend (the old pipeline: blended arm and gun apart)
 { const { s, g } = mk('ak'); s.hold('ak', { draw: false }); s.update(0); step(s, .5); pin(.25); s.inspect('F'); const enter = [0, 0]; step(s, 1.2, () => worst(g, enter));
   pin(.75); s.inspect('F'); const re = [0, 0]; let blendFrames = 0; step(s, .5, () => { worst(g, re); if (s.blending) blendFrames++; });
-  ok('H1 re-press (inspect → inspect2, 0.3 s blend): both hands on the grip every frame, within 0.02 cm / 0.05°', blendFrames >= 15 && re[0] < .02 && re[1] < .05, `${re[0].toFixed(4)} cm ${re[1].toFixed(4)}° over ${blendFrames} blend frames`);
-  ok('H1 …and through the inspect\'s own 0.3 s enter blend from idle', enter[0] < .02 && enter[1] < .05, enter.map(x => x.toFixed(4)).join(' '));
+  ok('H1 re-press (inspect → inspect2, 0.3 s blend): both hands on the grip every frame, within 0.05 cm / 0.05° (the clips\' own play between keys: the gun and the arm interpolate apart by up to 0.02 cm, and the targets follow the clip)', blendFrames >= 15 && re[0] < .05 && re[1] < .05, `${re[0].toFixed(4)} cm ${re[1].toFixed(4)}° over ${blendFrames} blend frames`);
+  ok('H1 …and through the inspect\'s own 0.3 s enter blend from idle', enter[0] < .05 && enter[1] < .05, enter.map(x => x.toFixed(4)).join(' '));
   const ex = [0, 0]; step(s, .8); s.cancelInspect({ exit: true }); step(s, .5, () => worst(g, ex));
-  ok('H1 …and E / G: back to idle with the 0.3 s Inspect → Idle blend', ex[0] < .02 && ex[1] < .05, ex.map(x => x.toFixed(4)).join(' '));
+  ok('H1 …and E / G: back to idle with the 0.3 s Inspect → Idle blend', ex[0] < .05 && ex[1] < .05, ex.map(x => x.toFixed(4)).join(' '));
   const rl = [0, 0]; pin(.25); s.inspect('F'); step(s, 1); s.reload(); step(s, .3, () => worst(g, rl));
-  ok('H1 …and an inspect cut by a reload (0.2 s GLOBAL → Reload)', rl[0] < .02 && rl[1] < .05, rl.map(x => x.toFixed(4)).join(' ')); }
+  ok('H1 …and an inspect cut by a reload (0.2 s GLOBAL → Reload)', rl[0] < .05 && rl[1] < .05, rl.map(x => x.toFixed(4)).join(' ')); }
 // H2: one clip on its own plays as made — the IK leaves the arm where the clip has it (FK = target)
 { const { s, g } = mk('ak'); s.hold('ak', { draw: false }); s.update(0); pin(.25); s.inspect('F'); step(s, 1.5); const up = g.scene.getObjectByName('arm_upper_L'), c = g.animations.find(a => a.name === 'inspect');
   const t = s.clipTime, ip = c.tracks.find(x => x.name === 'arm_upper_L.position').createInterpolant(), want = new THREE.Vector3().fromArray(ip.evaluate(t));
@@ -77,7 +78,7 @@ ok('H0 fp-view.js has CS2\'s hand IK (addHandTargets, handIK, the Deagle\'s WPN_
 // H6: the left-hand view (Settings: the whole view mirrored, a negative scale above the set) — the IK works in the set's
 // own frame, so the hands stay on the grip the same
 { const { s, g } = mk('ak'); const mirror = new THREE.Group(); mirror.scale.set(-1.3, 1.3, 1); mirror.add(s.root); s.hold('ak', { draw: false }); s.update(0); pin(.25); s.inspect('F'); step(s, 1.2); pin(.75); s.inspect('F'); const re = [0, 0]; step(s, .5, () => worst(g, re));
-  ok('H6 mirrored (left-hand) view: the re-press keeps both hands on the grip (≤ 0.02 cm)', re[0] < .02 && re[1] < .05, re.map(x => x.toFixed(4)).join(' ')); }
+  ok('H6 mirrored (left-hand) view: the re-press keeps both hands on the grip (≤ 0.05 cm)', re[0] < .05 && re[1] < .05, re.map(x => x.toFixed(4)).join(' ')); }
 // H7: a set from before CS2 data (no metres camera: the packs) gets no targets; nothing else changes for it
 { const g = mkGltf(NAMES, DUR); g.scene.getObjectByName('FPCam').userData = {}; const s = F.buildAuthored(g, null, 'ak', null, null, META); ok('H7 a non-CS2 set: no hand IK', s.handIK === null && !g.scene.getObjectByName('wpnHand_L')); }
 // H8: the importer writes the window (tools/cs2-fp/export_missing.py windows: WPN_DISABLE_LEFT_HAND_IK → noLeftIK, seconds)
@@ -86,6 +87,26 @@ ok('H0 fp-view.js has CS2\'s hand IK (addHandTargets, handIK, the Deagle\'s WPN_
   const PY = `import sys, json\np, t = sys.argv[1], sys.argv[2]; src = open(p).read(); ns = {'__file__': p}; sys.argv = [p, '--work', t]; exec(src[:src.index('def run(')], ns)\nprint(json.dumps(ns['windows'](ns['clip_events'](open(t + '/d.txt').read())[1])))`;
   const R = JSON.parse(execFileSync('python3', ['-I', '-c', PY, EM, tmp], { encoding: 'utf8' }));
   ok('H8 export_missing.py: the Deagle lookat01\'s WPN_DISABLE_LEFT_HAND_IK event → noLeftIK [[0.3, 5.0]] s', JSON.stringify(R.noLeftIK) === '[[0.3,5]]', JSON.stringify(R)); }
+// H10: the knives (CS2: the KnifeGraph state of every knife variation carries WPN_DISABLE_LEFT_HAND_IK — entry, fully in
+// state, exit — so LeftHandIK is never on there; only the right hand is IK'd): no left target, left weight 0 through an
+// inspect, a re-press and E, and in the re-press blend the left hand goes where the blended clips put it (off the grip, as in
+// CS2), the right hand stays on its grip
+{ ok('H10 leftIKOffState: every knife set GD has (the default CT / T, the eight star knives, the Karambit), no gun, grenade, C4 or Zeus', ['knife', 'knife-t', 'karambit', 'butterfly', 'stiletto', 'm9', 'bayonet', 'skeleton', 'talon', 'flip', 'nomad', 'cs2_flip'].every(F.leftIKOffState) && !['ak', 'deagle', 'usps', 'zeus', 'c4', 'smoke', 'he', 'molotov', 'revolver', 'elite'].some(F.leftIKOffState));
+  const { s, g } = mk('flip', { variants: { inspect: [1, 1], t: {} } }); s.hold('flip', { draw: false }); s.update(0); step(s, .5); const Ls = [];
+  pin(.25); s.inspect('F'); step(s, 1.2, () => Ls.push(s.handIKWeights.L)); pin(.75); s.inspect('F'); let offL = 0, onR = 0, bf = 0; step(s, .5, () => { Ls.push(s.handIKWeights.L); if (s.blending) { bf++; offL = Math.max(offL, gripErr(g, 'L')[0]); onR = Math.max(onR, gripErr(g, 'R')[0]); } });
+  s.cancelInspect({ exit: true }); step(s, .4, () => Ls.push(s.handIKWeights.L));
+  ok('H10 a knife: no left-hand target, the left weight 0 every frame of an inspect, a re-press and E', !s.handIK?.L && !!s.handIK?.R && !g.scene.getObjectByName('wpnHand_L') && Ls.length > 100 && Ls.every(w => w === 0), `${Ls.length} frames, max ${Math.max(...Ls)}`);
+  ok('H10 …in its re-press blend the left hand is the blended clips\' (off the grip, > 1 cm), the right hand on its grip (< 0.05 cm)', bf >= 15 && offL > 1 && onR < .05, `L ${offL.toFixed(2)} cm, R ${onR.toFixed(4)} cm over ${bf} blend frames`);
+  // a gun drawn after a knife: its left hand's IK blends in over 0.2 s (the knife state's exit); after a gun: on at once
+  const { s: gun } = mk('ak'); gun.hold('ak', { draw: false }); gun.hold('ak', { draw: true }); const w0 = gun.handIKWeights.L; step(gun, .1); const w1 = gun.handIKWeights.L; step(gun, .15); const w2 = gun.handIKWeights.L;
+  s.hold('flip', { draw: false }); gun.hold('ak', { draw: true }); const w3 = gun.handIKWeights.L; step(gun, .1); const w4 = gun.handIKWeights.L; step(gun, .15);
+  ok('H10 …a gun drawn after the knife: left weight 0 → 1 over 0.2 s; after a gun: 1 at once', w3 === 0 && w4 > .3 && w4 < .7 && gun.handIKWeights.L === 1 && w0 === 1 && w1 === 1 && w2 === 1, [w0, w1, w2, w3, w4, gun.handIKWeights.L].map(x => x.toFixed(2)).join(' ')); }
+// H11: a clip whose left arm has two keys while the gun moves at 30 keys a second (the Smoke's, Flash's and Decoy's
+// inspects): played alone, the IK leaves the left hand where the clip puts it every frame (the target keyed only at the
+// hand's own key times was a straight blend between its end poses — the left hand pulled up to an arm's length away)
+{ const { s, g } = mk('smoke', { variants: { inspect: [1], t: {} } }, NAMES, [], ['inspect']); const c = g.animations.find(a => a.name === 'inspect'), up = g.scene.getObjectByName('arm_upper_L'), ip = c.tracks.find(x => x.name === 'arm_upper_L.position').createInterpolant();
+  s.hold('smoke', { draw: false }); s.update(0); step(s, .5); pin(.1); s.inspect('F'); let worstMm = 0, nf = 0; step(s, 5, () => { if (s.blending) return; nf++; worstMm = Math.max(worstMm, up.position.distanceTo(new THREE.Vector3().fromArray(ip.evaluate(s.clipTime))) * 1000); });
+  ok('H11 sparse left-arm keys, a clip alone: the left arm stays on the clip\'s own pose (≤ 0.5 mm) every frame', nf > 200 && worstMm <= .5, `${worstMm.toFixed(3)} mm over ${nf} frames`); }
 // H9: the installed CS2 sets (skipped without them): every set's every inspect variant, F again at 25 %, 50 % and 75 %
 // of it into each variant, and E at 50 %: both hands on CS2's targets every frame (the Deagle's left hand inside its
 // window excepted: it lets go there in CS2 too)
@@ -93,15 +114,19 @@ const UA = ROOT + 'user-assets/';
 if (!existsSync(UA + 'fp/cs2_ak.glb') || !existsSync(UA + 'manifest.json')) console.log('SKIP H9: no CS2 first-person sets on this computer');
 else { const { gltfLoader } = await import('../dist/gltf-loader.js'), VM = JSON.parse(readFileSync(UA + 'manifest.json', 'utf8')).models.viewmodels;
   const parse = f => { const b = readFileSync(f); return new Promise((res, rej) => gltfLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '', res, rej)); };
-  const I = new THREE.Matrix4(), a = new THREE.Vector3(), c = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(); const rows = []; let sets = 0, frames = 0, worstAll = [0, ''];
+  const I = new THREE.Matrix4(), a = new THREE.Vector3(), c = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(); const rows = []; let sets = 0, frames = 0, worstAll = [0, ''], soloN = 0, soloW = [0, ''];
   for (const key of Object.keys(VM).filter(k => k.startsWith('cs2_')).sort()) { const id = key.slice(4); if (!existsSync(UA + 'fp/' + key + '.glb')) continue; const g = await parse(UA + 'fp/' + key + '.glb'), s = F.buildAuthored(g, null, id, null, null, VM[key]), K = s.handIK; sets++;
     if (!K) { rows.push(id + ': no targets'); continue; } const sc = g.scene, V = F.inspectVariants(VM[key]?.variants, x => s.hasClip(x), id), names = V.inspect.map(d => d[0]);
     const roll = i => { let t = 0; for (const w of V.inspW) t += w; let u = 0; for (let k = 0; k < i; k++) u += V.inspW[k]; return (u + V.inspW[i] / 2) / t; };
-    let W = [0, 0, '']; const meas = tag => { frames++; s.root.updateMatrixWorld(true); I.copy(sc.matrixWorld).invert(); for (const sd of ['L', 'R']) { const k = K[sd]; if (!k || (sd === 'L' && s.handIKWeights.L < 1)) continue;
+    const own = {}; for (const nm of names) { const c = g.animations.find(x => x.name === nm); own[nm] = {}; for (const sd of ['L', 'R']) { const tr = c.tracks.find(x => x.name === 'arm_upper_' + sd + '.position'); if (tr) own[nm][sd] = tr.createInterpolant(); } }
+    const solo = () => { if (s.blending || !s.inspectActive || [...s.liveActions].filter(x => x.getEffectiveWeight() > 0).length !== 1) return; const O = own[s.inspectClip]; if (!O) return; soloN++; for (const sd of ['L', 'R']) { const ip = O[sd]; if (!ip) continue; const d = K[sd] || sd === 'L' ? sc.getObjectByName('arm_upper_' + sd).position.distanceTo(a.fromArray(ip.evaluate(s.clipTime))) * 100 : 0; if (d > soloW[0]) soloW = [d, `${id} ${sd} ${s.inspectClip}@${s.clipTime.toFixed(2)}`]; } };
+    let W = [0, 0, '']; const meas = tag => { frames++; solo(); s.root.updateMatrixWorld(true); I.copy(sc.matrixWorld).invert(); for (const sd of ['L', 'R']) { const k = K[sd]; if (!k || (sd === 'L' && s.handIKWeights.L < 1)) continue;
       a.setFromMatrixPosition(k.h.matrixWorld).applyMatrix4(I); c.setFromMatrixPosition(k.t.matrixWorld).applyMatrix4(I); k.h.getWorldQuaternion(qa); k.t.getWorldQuaternion(qb); const d = a.distanceTo(c) * 100, an = qa.angleTo(qb) * 180 / Math.PI; if (d > W[0] || an > W[1]) W = [Math.max(d, W[0]), Math.max(an, W[1]), sd + ' ' + tag]; } };
     for (const [vi, nm] of names.entries()) { const D = g.animations.find(x => x.name === nm).duration;
       for (const f of [.25, .5, .75]) for (const [vj, nj] of names.entries()) { s.cancelInspect(); s.hold(id, { draw: false }); s.update(0); step(s, .3); pin(roll(vi)); s.inspect('F'); step(s, D * f); pin(roll(vj)); s.inspect('F'); step(s, .45, () => meas(`${nm}@${(D * f).toFixed(2)}→${nj}`)); }
+      s.cancelInspect(); s.hold(id, { draw: false }); s.update(0); step(s, .3); pin(roll(vi)); s.inspect('F'); step(s, D + .2, solo);   // (the whole clip alone: H12)
       s.cancelInspect(); s.hold(id, { draw: false }); s.update(0); step(s, .3); pin(roll(vi)); s.inspect('F'); step(s, D * .5); s.cancelInspect({ exit: true }); step(s, .4, () => meas(`${nm} E@${(D * .5).toFixed(2)}`)); }
     if (W[0] > worstAll[0]) worstAll = [W[0], id + ' ' + W[2]]; if (W[0] >= .1 || W[1] >= .5) rows.push(`${id} ${W[0].toFixed(3)} cm ${W[1].toFixed(2)}° (${W[2]})`); }
-  ok(`H9 the installed sets (${sets}): through re-press restarts and E, both hands on CS2's targets (< 0.1 cm, < 0.5°) every frame`, sets > 0 && rows.length === 0, rows.join(' | ') || `${frames} frames, worst ${worstAll[0].toFixed(4)} cm (${worstAll[1]})`); }
+  ok(`H9 the installed sets (${sets}): through re-press restarts and E, both hands on CS2's targets (< 0.1 cm, < 0.5°) every frame`, sets > 0 && rows.length === 0, rows.join(' | ') || `${frames} frames, worst ${worstAll[0].toFixed(4)} cm (${worstAll[1]})`);
+  ok(`H12 the installed sets: every inspect clip played alone keeps both arms on the clip's own pose (< 0.1 cm) — the IK changes nothing CS2's clip did not have`, soloN > 1000 && soloW[0] < .1, `${soloN} frames, worst ${soloW[0].toFixed(4)} cm (${soloW[1]})`); }
 console.log(`gd-fp-hand-ik: ${n} checks passed`);

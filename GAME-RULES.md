@@ -1477,16 +1477,31 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   a shot cutting in, an inspect started during a draw. After the clips, the left hand is put on the weapon's left-hand target, then
   the right hand on its right-hand target (place and turn). The targets ride on the weapon and blend with it, so in a crossfade the
   hands follow the gun instead of drifting off it [CS2: animation/graphs/viewmodel/viewmodel.vnmgraph — LeftHandIK, a Two Bone IK on
-  hand_L to the bone wpnHand_L, 0.2 s blend, enabled unless the clip event WPN_DISABLE_LEFT_HAND_IK is on; then RightHandIK, hand_R to
+  hand_L to the bone wpnHand_L, 0.2 s blend, enabled unless the event WPN_DISABLE_LEFT_HAND_IK is on; then RightHandIK, hand_R to
   wpnHand_R, 0 s blend, always on; wpnHand_L / _R are children of the clip skeleton's wpn bone keyed to each hand's own pose in every
-  clip (all 104 inspect clips: within 0.06 cm), so a clip played alone looks as made]. The Deagle's left hand lets go of the gun for its
-  flips: IK off 0.30–5.00 s of lookat01 and 0.27–5.10 s of lookat02, blended out and back in over 0.2 s [CS2: those two clips'
-  WPN_DISABLE_LEFT_HAND_IK events, the only ones in the 412 CS2 clips GD's sets use]. GD's sets have no wpnHand bones: they are made
-  when a set loads, from each clip's own frames [GD]. The arm GD draws is one straight piece (arm_upper is rigid on arm_lower in every CS2
-  clip), so it is turned about its root and slid to reach, where CS2 bends about its shoulder bone, which the sets do not carry: the
-  hands land where CS2's do, the elbow may sit a little differently in a blend [GD]. Measured on all 53 installed sets (69 inspects): a
-  hand's worst distance from the gun in a re-press went from 51.7 cm (median 15.2 cm) to 0.00 cm; E from 56.9 to 0.00 cm; F during a
-  draw from 39.9 to 0.00 cm. (fp-view.js · addHandTargets, handIK, NO_LEFT_IK; tools/cs2-fp/export_missing.py · windows: noLeftIK)
+  clip (all 104 inspect clips: within 0.06 cm), so a clip played alone looks as made]. The left hand's IK is off [CS2]:
+  - on every knife, the whole time: the KnifeGraph state of every knife variation (default CT and T, Bayonet, Bowie, Butterfly,
+    Classic, M9, Gut, Huntsman, Flip, Navaja, Falchion, Survival, Talon, Paracord, Nomad, Skeleton, Stiletto, Ursus, Kukri,
+    Karambit) carries WPN_DISABLE_LEFT_HAND_IK as a state event (entry, fully in state and exit all on); only the Shadow Daggers'
+    has none (not in GD). LeftHandIK's event condition is Or / SearchAll, so a knife's left hand goes where the clips put it,
+    crossfades too; its right hand is still IK'd. A gun drawn after a knife takes its left hand's IK back over 0.2 s (the state's
+    exit) [CS2; the blend time GD]. GD makes no left target on a knife set [GD].
+  - inside a clip's own WPN_DISABLE_LEFT_HAND_IK event: the Deagle's flips, 0.30–5.00 s of lookat01 and 0.27–5.10 s of lookat02,
+    blended out and back in over 0.2 s (the only clip events of the kind in the 412 CS2 clips GD's sets use).
+  GD's sets have no wpnHand bones: they are made when a set loads, from each clip's own frames — keyed wherever the weapon's or the
+  arm's chain has a key (not only the hand's own: the Smoke, Flash and Decoy hold their left arm on 2 keys while the gun moves), and
+  halved down to 1/8 of the gap wherever a straight blend between two keys would leave the hand more than 0.03 cm / 0.2° off the
+  clip's own pose [GD]. Each frame the arms are put back to the clips' pose before the clips run again (three.js writes a bone only
+  when its value changes, so a bone a clip holds still kept the IK's last pose) [GD]. The arm GD draws is one straight piece
+  (arm_upper is rigid on arm_lower in every CS2 clip; CS2's real upper arm, armUpperShoulder, is not in the sets), so it is turned
+  about its root and slid to reach, where CS2 bends about its shoulder: the hands land where CS2's do, the arm's far end may sit
+  differently in a blend [GD]. Measured on all 53 installed sets (69 inspects) against 1.9.3 (gd-plans/b16/inspect/r3): a hand's
+  worst distance from its grip in a blend went from 49.9 cm (Sawed-Off, F again) to 0.00 cm; a clip played alone stays on CS2's
+  clip within 0.03 cm (the 1.9.4 draft: up to 64 cm on the Smoke's left hand); a knife's left hand is where 1.9.3 and CS2 put it
+  (the draft pinned it, up to 53.8 cm off). The arm's root moves up to 41 cm from 1.9.3's in a blend (Sawed-Off F again late in
+  its inspect, the left arm back from hanging below the view); over 43 000 measured blend frames the far end of the sleeve came
+  into a 16:9 view where 1.9.3's did not on 2 (that one case, about 33 ms) [GD].
+  (fp-view.js · addHandTargets, handIK, handIKRestore, leftIKOffState, NO_LEFT_IK; tools/cs2-fp/export_missing.py · windows: noLeftIK)
 - Sway (look lag), the walking bob and breathing act on top of an inspect, after its clip [WEB / GD: not in CS2's graphs]. (fp-view.js · update; weapons.js · update)
 - R with a full magazine, or with no reserve, is a fresh inspect press on a gun (not the Zeus, a knife, a grenade or the C4); a held R never is. (weapons.js · R_INSPECTS_WHEN_FULL)
 - Ends an inspect at once: a shot, a knife swing, scoping in (0 s cut), a reload, a weapon switch (number keys, Q, the wheel's invprev / invnext — a 0 s cut, the new weapon's draw takes over), a grenade's pin,
@@ -2495,9 +2510,12 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   inertialized pose matching (~0.15 s) and an 85 / 15 split are contradicted (eased crossfades of 0.30 / 0.20 s; weights 2 : 1, AK 5 : 1,
   2 : 1 : 1); Intro / Loop / Outro is on every inspect clip, not only the Butterfly, Talon, Revolver and Molotov; 11 inspect sound events lack
   "localplayeronly" (Inspect.Gear.*, the Skeleton's spin, …). Weapon charms and inspect links / paint seeds are not done: GD has neither. [GD]
-- Hand IK: CS2's Two Bone IK bends the arm about armUpperShoulder (animated in CS2's clips, not baked into GD's sets); GD turns its
-  straight arm piece about arm_upper's root and slides it, so during a crossfade the elbow and upper arm can sit differently from CS2
-  while the hands match. That an unwired Enabled pin (RightHandIK) means "always on" is GD's reading of the graph. [GD]
+- Hand IK: CS2's Two Bone IK bends the arm about armUpperShoulder (animated in CS2's clips, moving up to 55 cm over an inspect; not
+  baked into GD's sets); GD turns its straight arm piece about arm_upper's root and slides it (the least root movement that puts the
+  hand on its target), so during a crossfade the arm's far end can sit differently from CS2 while the hands match — once measured in
+  view where 1.9.3's was not (Sawed-Off, F again late in its inspect, 2 frames). Carrying armUpperShoulder in the sets (a new import)
+  would let GD bend the arm as CS2 does. That an unwired Enabled pin (RightHandIK) means "always on", and the 0.2 s for a gun's left
+  hand after a knife, are GD's reading of the graph. [GD]
 - StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
   holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
   player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
