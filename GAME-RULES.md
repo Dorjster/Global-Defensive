@@ -1473,6 +1473,20 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   independent fields: 122 of the 262 inspect events with a length continue yet have thresholds 0.3–0.9; reading the threshold as the
   cut point GD; the fade WEB]. One-shots play out. At most 8 such voices are tracked (CS2's tables reach 5); a 9th lets the oldest
   go by the same cut rule [GD]. (fp-sounds.js · createClipChannel)
+- Hand IK (1.9.4): both hands stay on the weapon through every crossfade — an inspect's start and end, F again, E / G, a reload or
+  a shot cutting in, an inspect started during a draw. After the clips, the left hand is put on the weapon's left-hand target, then
+  the right hand on its right-hand target (place and turn). The targets ride on the weapon and blend with it, so in a crossfade the
+  hands follow the gun instead of drifting off it [CS2: animation/graphs/viewmodel/viewmodel.vnmgraph — LeftHandIK, a Two Bone IK on
+  hand_L to the bone wpnHand_L, 0.2 s blend, enabled unless the clip event WPN_DISABLE_LEFT_HAND_IK is on; then RightHandIK, hand_R to
+  wpnHand_R, 0 s blend, always on; wpnHand_L / _R are children of the clip skeleton's wpn bone keyed to each hand's own pose in every
+  clip (all 104 inspect clips: within 0.06 cm), so a clip played alone looks as made]. The Deagle's left hand lets go of the gun for its
+  flips: IK off 0.30–5.00 s of lookat01 and 0.27–5.10 s of lookat02, blended out and back in over 0.2 s [CS2: those two clips'
+  WPN_DISABLE_LEFT_HAND_IK events, the only ones in the 412 CS2 clips GD's sets use]. GD's sets have no wpnHand bones: they are made
+  when a set loads, from each clip's own frames [GD]. The arm GD draws is one straight piece (arm_upper is rigid on arm_lower in every CS2
+  clip), so it is turned about its root and slid to reach, where CS2 bends about its shoulder bone, which the sets do not carry: the
+  hands land where CS2's do, the elbow may sit a little differently in a blend [GD]. Measured on all 53 installed sets (69 inspects): a
+  hand's worst distance from the gun in a re-press went from 51.7 cm (median 15.2 cm) to 0.00 cm; E from 56.9 to 0.00 cm; F during a
+  draw from 39.9 to 0.00 cm. (fp-view.js · addHandTargets, handIK, NO_LEFT_IK; tools/cs2-fp/export_missing.py · windows: noLeftIK)
 - Sway (look lag), the walking bob and breathing act on top of an inspect, after its clip [WEB / GD: not in CS2's graphs]. (fp-view.js · update; weapons.js · update)
 - R with a full magazine, or with no reserve, is a fresh inspect press on a gun (not the Zeus, a knife, a grenade or the C4); a held R never is. (weapons.js · R_INSPECTS_WHEN_FULL)
 - Ends an inspect at once: a shot, a knife swing, scoping in (0 s cut), a reload, a weapon switch (number keys, Q, the wheel's invprev / invnext — a 0 s cut, the new weapon's draw takes over), a grenade's pin,
@@ -2481,6 +2495,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   inertialized pose matching (~0.15 s) and an 85 / 15 split are contradicted (eased crossfades of 0.30 / 0.20 s; weights 2 : 1, AK 5 : 1,
   2 : 1 : 1); Intro / Loop / Outro is on every inspect clip, not only the Butterfly, Talon, Revolver and Molotov; 11 inspect sound events lack
   "localplayeronly" (Inspect.Gear.*, the Skeleton's spin, …). Weapon charms and inspect links / paint seeds are not done: GD has neither. [GD]
+- Hand IK: CS2's Two Bone IK bends the arm about armUpperShoulder (animated in CS2's clips, not baked into GD's sets); GD turns its
+  straight arm piece about arm_upper's root and slides it, so during a crossfade the elbow and upper arm can sit differently from CS2
+  while the hands match. That an unwired Enabled pin (RightHandIK) means "always on" is GD's reading of the graph. [GD]
 - StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
   holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
   player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
