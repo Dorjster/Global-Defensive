@@ -5,6 +5,7 @@ import * as THREE from './three.module.js';
 import { ARENA } from './facility-layout.js';
 import { walkWhenMoved } from './render-optimizer.js';
 import { ARENA_MAPS, MAP_LIST, mapBoxes, walkable, applyMapState, DOOR_SWING, bodyInBox } from './arena-maps.js';
+import { doorStage } from './gd-doors.js';   // (1.9.4: a breakable door's damage model)
 import { createCollisionView, COLLISION_VIEW } from './gd-collision-view.js';
 import { fx } from './sound-bank.js';
 import { THEMES } from './cs-maps/themes.js';
@@ -114,6 +115,10 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
   // Glass shards when a pane breaks: one small instanced pool, made once (no allocation in play).
   const SH = 72, shards = new THREE.InstancedMesh(new THREE.BoxGeometry(.32, .2, .02), new THREE.MeshBasicMaterial({ color: 0xcfe6ee, transparent: true, opacity: .7, depthWrite: false }), SH), shP = new Float32Array(SH * 3), shV = new Float32Array(SH * 3), shL = new Float32Array(SH), shM = new THREE.Matrix4(), shQ = new THREE.Quaternion(), shE = new THREE.Euler(), shS = new THREE.Vector3(1, 1, 1), shT = new THREE.Vector3(); let shI = 0, shAlive = 0;
   shards.frustumCulled = false; shards.visible = false; shards.userData.keep = true; shards.userData.noShadow = true; for (let i = 0; i < SH; i++) { shM.makeScale(0, 0, 0); shards.setMatrixAt(i, shM); } group.add(shards);
+  // (1.9.4: a door's whole span in the doorway — its shut parts are pieces: the box round them all, the one in view's
+  // side of the leaf; no allocation past the first)
+  const SPAN = { minX: 0, maxX: 0, minZ: 0, maxZ: 0, y0: 0, y1: 0 }, doorSpan = (id, b) => { if (!b.stg) return b; SPAN.minX = SPAN.minZ = SPAN.y0 = Infinity; SPAN.maxX = SPAN.maxZ = SPAN.y1 = -Infinity;
+    for (const q of boxes.movers) if (q.mover === id && q.base === 'shut' && q.stg === b.stg) { SPAN.minX = Math.min(SPAN.minX, q.minX); SPAN.maxX = Math.max(SPAN.maxX, q.maxX); SPAN.minZ = Math.min(SPAN.minZ, q.minZ); SPAN.maxZ = Math.max(SPAN.maxZ, q.maxZ); SPAN.y0 = Math.min(SPAN.y0, q.y0); SPAN.y1 = Math.max(SPAN.y1, q.y1); } return SPAN; };
   const shatter = (b, glass) => { const cx = (b.minX + b.maxX) / 2, cy = (b.y0 + b.y1) / 2, cz = (b.minZ + b.maxZ) / 2, n = glass ? 26 : 14;
     for (let k = 0; k < n; k++) { const i = shI++ % SH; shP[i * 3] = b.minX + Math.random() * (b.maxX - b.minX); shP[i * 3 + 1] = b.y0 + Math.random() * (b.y1 - b.y0); shP[i * 3 + 2] = b.minZ + Math.random() * (b.maxZ - b.minZ);
       shV[i * 3] = (Math.random() - .5) * 8; shV[i * 3 + 1] = Math.random() * 4; shV[i * 3 + 2] = (Math.random() - .5) * 8; shL[i] = 1.2 + Math.random() * .6; }
@@ -167,7 +172,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
       // doorway: their glass is another material) still breaks from a shot or a knife: an empty group stands for it
       // (glass collision round a tree trunk or a lamp — thick, not pane-shaped — doesn't).
       (map.movers || []).forEach((m, id) => { let G = builtLook.userData.movers?.get(m.e); if (!G && paneShaped(m, map.hammer.U) && builtLook.userData.movers) { G = new THREE.Group(); G.name = 'mover_e' + m.e; builtLook.add(G); builtLook.userData.movers.set(m.e, G); } if (!G) return; const pv = new THREE.Group(); pv.userData.cs2Mover = true; pv.userData.home = builtLook;
-        if (m.kind === 'rotdoor') pv.position.set(cx + m.hinge[0], m.hinge[1], cz + m.hinge[2]); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); if (!globalThis.GD_PERF_AB?.noSleepWalk) walkWhenMoved(pv); G.userData.setBroken?.(false); movers.push({ id, m, g: pv, base: pv.position.clone(), at: 0, broken: false, hook: G.userData.setBroken || null }); });   // (hook: a window pane folds its triangles in the look — cs2-render.js)
+        if (m.kind === 'rotdoor') pv.position.set(cx + m.hinge[0], m.hinge[1], cz + m.hinge[2]); pv.userData.base0 = pv.position.clone(); group.add(pv); pv.updateMatrixWorld(true); pv.attach(G); if (!globalThis.GD_PERF_AB?.noSleepWalk) walkWhenMoved(pv); G.userData.setBroken?.(false); G.userData.setStage?.(0); movers.push({ id, m, g: pv, base: pv.position.clone(), at: 0, broken: false, hook: G.userData.setBroken || null, look: G, stage: 0 }); });   // (hook: a window pane folds its triangles in the look — cs2-render.js)
       // Its physics props (pots, cans, stools): each on a pivot at its foot, pushed, knocked and tipped over in play
       // (arena-physprops.js); on leaving they go back into the look where they stood, as the doors do.
       const pivots = new Map(); for (const p of map.physProps || []) { const G = builtLook.userData.props?.get(p.i); if (!G) continue; const pv = new THREE.Group(); pv.userData.cs2Mover = true; pv.userData.home = builtLook;
@@ -216,7 +221,10 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
       if (state !== lastState || v !== lastV || t >= swingNext) { swingNext = applyMapState(boxes, state, t, since, inWay); lastState = state; lastV = v; }
       for (const M of movers) { const d = state?.doors?.[M.id], br = !!state?.broken?.[M.id];
         if (M.m.kind === 'break') { if (br !== M.broken) { M.broken = br; M.g.visible = !br; M.hook?.(br); if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && x.role === 'shut'); if (b) shatter(b, M.m.glass); } } continue; }
-        if (br !== M.broken) { M.broken = br; M.g.visible = !br; if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && x.role === 'shut'); if (b) shatter(b, false); } }   // a door a grenade blew off: gone (back next round)
+        if (br !== M.broken) { M.broken = br; M.g.visible = !br; if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } }   // a door broken (1.9.4: CS2's breakable doors — shot to its last stage, then an HE or a knife): gone (back next round)
+        // (1.9.4: a breakable door's damage model — gd-doors.js doorStage from the health the host keeps; a new stage
+        // throws its pieces as shards, round the shot-away part)
+        if (M.m.breaks) { const sg = br ? 0 : doorStage(state?.hp?.[M.id]); if (sg !== M.stage) { const up = sg > M.stage; M.stage = sg; M.look?.userData.setStage?.(sg); if (up && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } } }
         if (br) continue;
         const goal = d?.open ? 1 : 0, sign = d?.open ? (d.side < 0 ? -1 : 1) : M.sign || 1; if (d?.open) M.sign = sign;
         const step = first ? 1 : dt * (M.m.swing || DOOR_SWING[M.m.kind] || DOOR_SWING.door); M.at = goal > M.at ? Math.min(goal, M.at + step) : Math.max(goal, M.at - step);
@@ -229,7 +237,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     doorNear(x, y, z, reach = 4.5) { let best = null; for (const b of boxes.movers || []) { if (b.off || movers.length === 0) continue; const M = movers.find(q => q.id === b.mover); if (!M || M.m.kind === 'break') continue;
         const dx = Math.max(b.minX - x, 0, x - b.maxX), dz = Math.max(b.minZ - z, 0, z - b.maxZ), dy = Math.max(b.y0 - y, 0, y - b.y1 - 2), d = Math.hypot(dx, dy, dz); if (d < reach && (!best || d < best.dist)) best = { id: b.mover, dist: d }; } return best; },
     // A breakable's id if this box is one (shots: weapons.js), else null.
-    breakableOf: b => b && b.mover !== null && b.mover !== undefined && b.role === 'shut' && movers.some(q => q.id === b.mover && q.m.kind === 'break') ? b.mover : null,
+    breakableOf: b => b && b.mover !== null && b.mover !== undefined && ((b.role === 'shut' && movers.some(q => q.id === b.mover && q.m.kind === 'break')) || (b.stg && ARENA_MAPS[current]?.movers?.[b.mover]?.breaks)) ? b.mover : null,   // (1.9.4: and a breakable door's parts — open or shut)
     // The collision view (gd-collision-view.js) on / off (no argument: switched); returns whether it is on.
     debugCollision(on) { COLLISION_VIEW.on = on === undefined ? !COLLISION_VIEW.on : !!on; COLLISION_VIEW.dev = COLLISION_VIEW.on; return COLLISION_VIEW.on; },
     get map() { return current; }, get boxes() { return boxes; }, get ladders() { return ladders; }, get bounds() { return bounds; }, get water() { return waterOf(ARENA_MAPS[current], ARENA.cx, ARENA.cz); }, get shown() { return group.visible; },

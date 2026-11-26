@@ -172,7 +172,7 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
 
 ### 1.5 Round start
 
-- Every new round: doors close, glass is restored, HP resets to 100 for everyone (survivors too),
+- Every new round: doors close and are whole again (1.9.4: breakable doors' damage cleared), glass is restored, HP resets to 100 for everyone (survivors too),
   and grenades in flight, smokes, fires, dropped items, the damage tally and the buy log are cleared. (arena-defuse.js · newRound)
   Every item lying on the ground goes: guns, grenades, the Zeus, kits and the C4. CS2 does the same: its round restart (CleanUpMap)
   removes every weapon that has no owner [CS:GO SDK cs_gamerules CleanUpMap; WEB for CS2: no cvar keeps them, and both cleanup cvars are off].
@@ -1540,7 +1540,29 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 
 - A bullet crossing glass, a vent grate or a breakable breaks it (damage = gun damage × pellets). (weapons.js · fire)
 - Breakables take 1–500 per hit and break at their health; glass breaks on any hit. (arena-logic.js · 'break')
-- Doors never break (bullets or HE). (gd-doors.js · DOOR_BREAKS)
+- 1.9.4 breakable doors. A CS2 door breaks when its model has damage models (door_options damage1 … damage4): all four of
+  Nuke's doors (metal_door_001_br), Overpass's bathrooms door (metal_door_112) and Inferno's wooden door
+  (break_wooden_door_01). [CS2: the models' keyvalues] Cache's door never breaks: its model has none and the map sends it
+  SetUnbreakable on spawn. [CS2: the entity lump] Doors of GD's own maps never break. (gd-doors.js · doorBreakOf)
+- Health 1000 (prop_data base Door.Standard). A bullet takes its damage × 1.0, an HE × 1.5, a knife × 1 (CS2's knife is
+  DMG_SLASH, which Door.Standard has no multiplier for). [CS2 scripts/propdata.vdata; Source SDK GetBreakableDamage] A
+  bullet's damage is what it has where it meets the door: the gun's, × its range modifier per 500 HU, less what walls and
+  doors before took off it (wallbangs). Each pellet counts; a pellet meets a door once. (weapons.js · doorHit; arena-logic.js · hurtDoor)
+- Damage models: whole above 800, damage1 at 800 or less, damage2 at 600, damage3 at 400, damage4 at 200 (four models
+  spread evenly over the health). [GD: CS2's files do not say where the models change]
+- Each damage model is the leaf with more of it shot away (Nuke's: none at damage1, ≈ 15 × 12 HU at damage2,
+  ≈ 35 × 24 at damage3, ≈ 36 × 63 at damage4). Bullets, sight lines, the knife and grenades go through the hole; a
+  player never fits through it (the biggest has no 32 × 54 HU space), so bodies are stopped by the whole door until it
+  breaks. The hole turns with the door when it swings. [CS2: each stage model's collision, tools/maps/door-holes.mjs →
+  cs-maps/cs2-door-holes.js, 4 HU cells] (arena-maps.js · mapBoxes, applyMapState)
+- damage4's own prop_data has dmg.bullets 0: at damage4 bullets do nothing more, so guns alone never remove a door —
+  an HE or the knife finishes it. [CS2: the stage models' prop_data; GD reading: the door takes its current model's
+  multiplier] At 0 the door is broken: gone, the doorway open to everyone and to bots' paths; its double-door leaf stays.
+- Each stage change and the break throw shards from the door (GD's shards; CS2 throws the old model's break pieces).
+  Without the damage models imported (node tools/import-cs2-doors.mjs) the whole door stays drawn at every stage; its
+  holes are there all the same. (gd-door-look.js)
+- Bots' bullets hurt doors the same way. The host keeps each door's health (the map state's hp); every page draws the
+  stage from it, and a late joiner gets it with the map state. (arena-logic.js · shotGlass, hurtDoor)
 
 ### 5.13 Bots' guns (host)
 
@@ -1709,7 +1731,7 @@ The host flies every grenade. Clients fly copies with the same stepper.
 - "Seen": chest 0.4, head (1 HU under the hull's top) 0.2, feet 0.2, and two side points 16 HU left and right of the chest 0.1 each; each counts only with a clear line
   (walls, floors, shut doors, crates, panes block). [CS:GO GetAmountOfEntityVisible] (arena-nades.js · blastClear)
 - Armor: a chest hit with ap 0.6 [CS2 armor ratio 1.2]; at least 1 HP. Helmet irrelevant. (arena-nades.js · NADES.he.ap)
-- Breakables within 350 HU take damage × (1 − d/r)^1.3, with no line-of-sight check; glass breaks; doors never. (arena-logic.js · blastMovers)
+- Breakables within 350 HU take damage × (1 − d/r)^1.3, with no line-of-sight check; glass breaks; a breakable door takes it × 1.5 (1.9.4). (arena-logic.js · blastMovers, hurtDoor)
 - An HE in or next to a smoke opens a hole (6.11). The victim's damage indicator points to the blast.
 - HE and fire damage count as "utility damage" (not against teammates). (combat-logic.js · hurt)
 
@@ -2316,7 +2338,7 @@ Damage at distance (no armor / kevlar):
 - Doors [CS2 prop_door_rotating]: E within 7 u opens a door away from you or shuts it; walking into a door never opens it.
   A swing takes ≈ 0.445 s (200°/s, metal doors: Nuke, Overpass, Cache) or ≈ 0.556 s (160°/s, Inferno's wooden door).
   A door will not shut onto or swing into a living body (it tries its other side). A second press within 300 ms is ignored. Double doors swing together.
-  Doors never break. Every round shuts all doors and restores all glass. (gd-doors.js)
+  Nuke's, Overpass's and Inferno's doors break (5.12, 1.9.4); Cache's never. Every round shuts all doors, makes them whole and restores all glass. (gd-doors.js)
 - Doors that stand open in CS2 and never move (Dust II's long doors, mid doors and B doors) are part of the map: no E, always open, passable between and around the leaves as in CS2 (3.7). [CS2]
 - Water: see 3.10. Bomb reset volumes: Cache only (7.7).
 - CS2's Wingman / Retakes-only walls, doors and props are removed from maps imported before v52. (cs-maps/cs2-mode-props.js)
@@ -2554,7 +2576,7 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   the flash fall-off exponent 1.4, the 4.87 s maximum and the decoy pop (5 HP / 64 HU) are GD's own.
 - Human flash blindness is cosmetic (a white screen; you can still shoot) and computed from your camera; only bots are prevented from shooting.
 - Smoke has CS2's size (1.9.2 ITEM 21), but its fill (step-up cost, volume share), spill, bullet tunnels and light constant are tuned by eye; CS2's voxel rules are not in its data.
-- HE damage to breakables has no line-of-sight check; doors never take damage.
+- HE damage to breakables and doors has no line-of-sight check.
 - A grenade release 7.6–13.4 ticks before a jump is a ground throw (CS2 builds it mid-jump). The ground part of the 109 ms throw delay ignores friction (up to ~2 HU off).
 - Railings and grenade-excluded meshes pass grenades only on maps re-imported with CS2 collision data.
 - Anyone, not just the host, can add or remove bots and change Practice settings.

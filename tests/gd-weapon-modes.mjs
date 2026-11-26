@@ -66,7 +66,7 @@ const close = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
     const run = (wm, nn) => { t += 100; return sp.tick(game, [{ name: 'Ann', pose: { x: 0, y: 9.7, z: 0, yaw: 0, weapon: 'm4s', shot: { n: nn, wm } } }, { name: 'Bo', pose: { x: 40, y: 9.7, z: 0, yaw: 0, weapon: 'knife', shot: { n: 1 } } }], t).get('ann'); };
     run(1, 10); const quiet = run(1, 11); run(0, 11); const loud = run(0, 12);
     ok('radar (the host\'s spotter): an enemy near hears a silenced M4A1-S never, the silencer off — heard (sp 2)', quiet === 0 && loud === 2, [quiet, loud].join()); }
-  ok('NET_PROTOCOL gd1-4 (1.9.2 stage 2: the pose\'s wm and combat.wm ride on it — gd1-3; stage 4: fire on water and ITEM 14\'s `ga` bumped it)', NET_PROTOCOL === 'gd1-4'); }
+  ok('NET_PROTOCOL gd1-5 (1.9.4: breakable doors\' health in the map state) (1.9.2 stage 2: the pose\'s wm and combat.wm ride on it — gd1-3; stage 4: fire on water and ITEM 14\'s `ga` bumped it)', NET_PROTOCOL === 'gd1-5'); }
 
 // ── The shooter: the real weapons.js on a fake clock ─────────────────────────────────────────────────────────────────
 function rig(own, { at = [0, 9.7, 0] } = {}) {

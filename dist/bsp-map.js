@@ -6,7 +6,7 @@
 // data of the same map, matched to this file by aligning the spawns and bomb sites (the community ports are often
 // moved, rotated or scaled). The rest (boxes, navigation, routes, radar) is the classic maps' own (finishMap).
 import { modelSurface } from './gd-surface-props.js';
-import { doorSwing, pairDoors } from './gd-doors.js';
+import { doorSwing, pairDoors, doorTint, modelBase, doorBreakOf } from './gd-doors.js';
 import { solidSpans, solidAt, hullSolid, hullSpans, vec, modelOf } from './bsp30.js';
 import { CELL, MAXF, NONE, SITE, STEP } from './cs-columns.js';
 import { finishMap, mergeSegs, U } from './cs-mapbuild.js';
@@ -225,6 +225,8 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   bsp.entities.forEach((e, ei) => { const kind = moverOf(e, bsp.format === 'vbsp' && !bsp.cs2), mi = modelOf(e); if (!kind || mi <= 0 || !bsp.models[mi]) return; const off = e.origin ? vec(e.origin) : [0, 0, 0], b = bounds(bsp.models[mi], off), box = boxOf(b.mins, b.maxs), m = { e: ei, mi, kind, box };
     if (e.cs2) { const sf = modelSurface(e.cs2); if (sf) m.surf = sf; }   // (v53: what a CS2 door or breakable is made of — its model's own surface property, gd-surface-props.js: bullets and impacts treat it as that)
     if (kind === 'rotdoor') { const h = toGame(off[0], off[1], off[2]), deg = +e.distance || 90; m.hinge = h.map(v => +v.toFixed(3)); m.angle = deg * Math.PI / 180; m.open = {}; { const sw = doorSwing(e, deg); if (sw) m.swing = sw; }
+      // (1.9.4: a CS2 door's model — whether it breaks, gd-doors.js doorBreakOf — and its tint, CS2's rendercolor)
+      if (e.cs2) { m.model = modelBase(e.cs2); if (doorBreakOf(m)) m.breaks = true; const tint = doorTint(id, e); if (tint) m.tint = tint; }
       // (a CS2 door whose box came from its look's bounds — Cache's ch2_door_001 has no collision file — is its handles' depth thick, 8.3 HU: its leaf is CS2's 2-unit slab on the hinge's line, as every door with collision is — Nuke's, Overpass's, Inferno's; the handles never stop a bullet or a body)
       if (e.cs2) { const thinX = box[1] - box[0] < box[3] - box[2], k = thinX ? 0 : 2, hc = thinX ? h[0] : h[2]; if (box[k + 1] - box[k] > 3 * U && hc > box[k] && hc < box[k + 1]) { box[k] = +(hc - U).toFixed(3); box[k + 1] = +(hc + U).toFixed(3); } }   /* (swings a second: the entity's speed over its distance — CS2's 200°/s, Inferno's wooden door 160: gd-doors.js) */
       for (const sg of [1, -1]) { const t = sg * m.angle, c = Math.cos(t), sn = Math.sin(t), xs = [], zs = []; for (const x of [box[0], box[1]]) for (const z of [box[2], box[3]]) { const dx = x - h[0], dz = z - h[2]; xs.push(h[0] + dx * c + dz * sn); zs.push(h[2] - dx * sn + dz * c); }

@@ -131,3 +131,49 @@ through.
 The pictures are in the b16 doors scratch folder (`gd-plans/b16/doors/r2/e3/`), one folder per map: `head` is 1.9.4,
 `parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer. The desktop app's pictures
 are in `gd-plans/b16/doors/r3/play-released/` (1.9.3) and `gd-plans/b16/doors/r3/play-dev2/` (with the fix).
+
+## Door colours
+
+**Before:** Cache's door drew white. In CS2 it is blue painted metal. Inferno's wooden door, Overpass's bathroom door and
+Nuke's doors were also drawn without their own colour.
+
+**Why:** CS2 colours a door by tinting its model with the entity's colour (Cache's door 101 161 191, Nuke's 223 149 32
+and 255 153 0, Inferno's 161 74 74, Overpass's 117 134 93). The pictures themselves are almost white. The map's fixed
+props carry their tint into GD's look, but the doors are exported apart and lost it. Nuke's doors only looked orange
+because they borrowed the colour of a fixed copy of the same door nearby, which was not always their own. Cache's door
+also lost its picture: the export wrote the door's pictures beside it, and the look's build never found them, so it
+drew a flat 0.5 grey. Lit, that looked white.
+
+**After:** every door gets CS2's own tint. New map imports take it from the map (the importer now passes the
+entity's colour). Older map files take it from a small table of the seven doors' values. Cache's door gets the
+picture of the same CS2 material from the rest of the look. Every other door, gate and shutter material on all
+eight maps was checked and already has its picture and tint (they are fixed props).
+
+## Breakable doors
+
+**Before:** no door ever broke, from bullets or from an HE.
+
+**Why:** Nuke's four doors, Overpass's bathroom door and Inferno's wooden door are CS2 breakable doors. Each model
+names four damage models (damage1 … damage4), each one with more of the leaf shot away. The door's health is its
+model's: Door.Standard, 1000. Cache's door has no damage models, and the map makes it unbreakable when it starts.
+
+**After:**
+- Every shot that hits one of these doors hurts it, and so does every pellet and every bot's bullet. A bullet does
+  what it has left where it meets the door: the gun's damage, less range loss and less what it lost going through
+  walls first. An HE does × 1.5 and the knife does × 1.
+- The door changes to CS2's damage models at 800, 600, 400 and 200 health. From damage2 on there is a hole. At damage4
+  (Nuke) it is about 36 × 63 units. You can shoot, see and throw grenades through it, but you can't walk through it,
+  because no body fits. The hole turns with the door when you open it.
+- At damage4, bullets stop hurting the door: CS2's damage4 model says bullets do 0. An HE or the knife finishes it.
+  Then the door is gone and the doorway is open.
+- Shards fly at each new stage and when it breaks. This is GD's own effect: CS2 throws the old model's pieces.
+- The host keeps each door's health. LAN guests and late joiners draw the same stage. Every new round the doors are
+  whole again. The network version is now gd1-5, so a 1.9.3 page is told to reload instead of drawing whole doors.
+- CS2's damage models are imported from your CS2 files: `node tools/import-cs2-doors.mjs` (it is already done on this
+  computer). Without that import the whole door stays drawn at every stage, but its holes still let shots through.
+
+**How many shots:** with an AK (36 a bullet, close up), a door reaches damage1 after 6 shots, damage2 after 12,
+damage3 after 17 and damage4 after 23.
+
+**Not CS2-exact:** CS2's files don't say at what health a door changes model. GD changes it at every fifth of its
+health. That bullets stop at damage4 is GD's reading of that model's own settings.
