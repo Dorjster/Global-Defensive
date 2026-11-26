@@ -58,7 +58,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applic
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 500) : '')); };
 const W = 1280, H = 720, p = await b.newPage({ viewport: { width: W, height: H } }), errs = [], shaderErr = [];
 p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); p.on('console', m => { const t = m.text(); if (/Shader Error|ERROR: 0:|VALIDATE_STATUS/i.test(t)) shaderErr.push(t.slice(0, 800)); });
-await p.addInitScript(g => { localStorage.setItem('infra-name', 'Viewer'); localStorage.setItem('infra-face-name', 'Viewer'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: g })); }, PRESET);
+await p.addInitScript(g => { localStorage.setItem('infra-name', 'Viewer'); localStorage.setItem('infra-face-name', 'Viewer'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: g, gdPreset: g })); }, PRESET);   // (gdPreset: the preset itself — without it Auto picks one and steps it down mid-run)
 await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(800);
 await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
 await p.selectOption('#ss-ar-kind', 'practice'); await p.waitForTimeout(200); await p.selectOption('#ss-ar-map', opt.map || 'mirage').catch(() => p.selectOption('#ss-ar-map', 'dust2')); await p.selectOption('#ss-ar-bots', '0').catch(() => {}); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
@@ -177,6 +177,7 @@ for (const [model, kit] of opt.part === 'knives' ? [] : [['ak', 'cu_ak47_asiimov
 console.log('map Y settled:', JSON.stringify(settled));
 if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; } catch { return {}; } })(); if (!Object.keys(ref).length) check('the map\'s brightness before (mapref) read', false, opt.mapref); for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within 3 %)`, Math.abs(v / ref[k] - 1) <= .03, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
 await p.evaluate(() => clearInterval(globalThis.__skInt));
+{ const pr = await p.evaluate(async () => (await import('/gd-preset.js')).gdPresetNow()?.name); check(`the run drew in ${PRESET} throughout (not Auto's pick)`, pr === PRESET, pr); }
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 const data = await p.evaluate(async ({ title, rows, cols }) => {
   const cw = 330, ch = 186, pad = 6, lab = 20, left = 190, head = 74, Wd = left + cols.length * (cw + pad) + pad, Hd = head + rows.length * (ch + lab + pad) + pad, cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd; const g = cv.getContext('2d');

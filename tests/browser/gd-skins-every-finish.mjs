@@ -31,7 +31,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applic
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 700) : '')); };
 const p = await b.newPage({ viewport: { width: 960, height: 540 } }), errs = [], shaderErr = [];
 p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); p.on('console', m => { const t = m.text(); if (/Shader Error|ERROR: 0:|VALIDATE_STATUS/i.test(t)) shaderErr.push(t.slice(0, 600)); });
-await p.addInitScript(g => { localStorage.setItem('infra-name', 'Viewer'); localStorage.setItem('infra-face-name', 'Viewer'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: g })); }, PRESET);
+await p.addInitScript(g => { localStorage.setItem('infra-name', 'Viewer'); localStorage.setItem('infra-face-name', 'Viewer'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: g, gdPreset: g })); }, PRESET);   // (gdPreset: the preset itself — without it Auto picks one and steps it down mid-run)
 await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(800);
 await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
 await p.selectOption('#ss-ar-kind', 'practice'); await p.waitForTimeout(200); await p.selectOption('#ss-ar-map', opt.map || 'mirage').catch(() => p.selectOption('#ss-ar-map', 'dust2')); await p.selectOption('#ss-ar-bots', '0').catch(() => {}); await p.evaluate(() => document.getElementById('ss-ar-solo').click());
@@ -80,5 +80,6 @@ console.log('lowest changed shares:', rows.slice().sort((a, b) => a.share - b.sh
 check(`all ${rows.length} finishes (${PART}) drawn from their CS2 bake in your hand (mode 3)`, rows.length === LIST.length && !notThree.length, notThree.slice(0, 12).map(r => `${r.model} ${r.finish} mode ${r.mode}`).join(', '));
 check(`every finish paints the weapon: ≥ ${MIN_SHARE * 100} % of its pixels changed against the bare weapon (no bare-gun bake)`, rows.length > 0 && !bareish.length, bareish.slice(0, 12).map(r => `${r.model} ${r.name} ${r.finish} ${r.share.toFixed(2)}`).join(', '));
 console.log(`(info) painted share of the texture under ${MIN_COVER * 100} % of its model's most — an HD-layout finish next to legacy ones, or a patina on a few parts; the pixels changed in hand are the check): ` + thin.map(r => `${r.model} ${r.name} ${r.coverRel.toFixed(2)} (changed ${r.share.toFixed(2)})`).join(', '));
+{ const pr = await p.evaluate(async () => (await import('/gd-preset.js')).gdPresetNow()?.name); check(`the run drew in ${PRESET} throughout (not Auto's pick)`, pr === PRESET, pr); }
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: every finish (${PART}, ${PRESET}) · ${ok}/${n}`); await b.close(); process.exit(ok === n ? 0 : 1);

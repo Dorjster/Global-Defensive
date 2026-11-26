@@ -7,15 +7,16 @@
 // gloves (spectate-view.js) and your own view takes them back; no page errors. Pictures: a sheet per finish — CS2's icon |
 // CT rifle idle | CT knife inspect | T rifle idle | T knife inspect — under the picker's screenshot.
 // Skipped without the gloves import or the CS2 first-person sets.
-//   node tests/browser/gd-gloves-skins-e2e.mjs <repo-root> <out-dir> [map=dust2] [desktop=1] [sport=4]
+//   node tests/browser/gd-gloves-skins-e2e.mjs <repo-root> <out-dir> [map=dust2] [desktop=1] [sport=4] [kits=<finish>,<finish>] (only those)
 // desktop=1 also writes ~/Desktop/GD-v52-gloves-in-game.jpg.
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-gloves-skins'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const opt = Object.fromEntries(rest.map(a => a.split('=')));
-const man = (() => { try { return JSON.parse(readFileSync(path.join(root, 'user-assets', 'manifest.json'), 'utf8')); } catch { return null; } })(), GL = (() => { try { return JSON.parse(readFileSync(path.join(root, 'user-assets', 'gloves', 'gloves.json'), 'utf8')); } catch { return null; } })();
+const UA = process.env.GD_ASSETS_DIR || path.join(root, 'user-assets');   // (the app's own import when GD_ASSETS_DIR names it: the server serves it as /user-assets)
+const man = (() => { try { return JSON.parse(readFileSync(path.join(UA, 'manifest.json'), 'utf8')); } catch { return null; } })(), GL = (() => { try { return JSON.parse(readFileSync(path.join(UA, 'gloves', 'gloves.json'), 'utf8')); } catch { return null; } })();
 if (!man?.models?.viewmodels?.cs2_ak || !man?.models?.fpGloves || !GL) { console.log('SKIP: no CS2 gloves import / first-person sets on this computer'); process.exit(0); }
 const ORDER = ['sporty', 'slick', 'handwrap', 'motorcycle', 'specialist', 'bloodhound', 'hydra', 'brokenfang'].filter(t => GL.types[t]);
-const KITS = [...GL.types.sporty.finishes.slice(0, +(opt.sport || 4)), ...ORDER.slice(1).map(t => GL.types[t].finishes[0])];   // (Sport Gloves: several finishes; every other type: its first)
+const KITS = opt.kits ? opt.kits.split(',').filter(k => GL.finishes[k]) : [...GL.types.sporty.finishes.slice(0, +(opt.sport || 4)), ...ORDER.slice(1).map(t => GL.types[t].finishes[0])];   // (Sport Gloves: several finishes; every other type: its first)
 const servers = [];
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GLSK01', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'glsk-')), 's.json') }, stdio: ['ignore', 'pipe', 'inherit'] }); servers.push(server);
 process.on('exit', () => { for (const s of servers) try { s.kill(); } catch {} });

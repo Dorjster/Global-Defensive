@@ -1560,7 +1560,8 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   gun's diffuse light is ×5 and its satin metal's reflection of the map's light ×3.5 (that light taken grey of its own
   brightness), and where a ray toward the map's sun is clear the map's own sun lights it (×2, its colour and direction);
   your arms and gloves take a gentler ×2 and half that sun, and the gun's chroma is ×1.2 after the map's grade (its filmic
-  curve greys bright colours). Indoors and in shade: as before. Chosen against the owner's
+  curve greys bright colours). Only a CS2 finish's paint takes this (a gun's own unpainted metal and polymer, and a gun
+  with no finish, look as before). Indoors and in shade: as before. Chosen against the owner's
   CS2 screenshots on Mirage's A site [GD measured against CS2 pictures: AWP | Gungnir's blue H 207 S .59 V .69, AK-47 |
   Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
   as they would be without that daylight, so the map draws exactly as bright as before whatever you hold or where [GD].
