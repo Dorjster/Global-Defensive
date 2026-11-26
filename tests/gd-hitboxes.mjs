@@ -122,8 +122,8 @@ function agreement(label, minTried) {
 useHitboxes(fake); agreement('made-up set', 150);
 { const { createPoseHistory, rewound } = await import('../dist/lag-comp.js'), h = createPoseHistory(), P0 = { x: 1, y: 9.8, z: 1, yaw: 0, crouched: false, weapon: 'ak', shot: { pitch: 0 } }, P1 = { ...P0, weapon: 'knife', shot: { pitch: .9 } };
   h.record('b', 1000, P0); h.record('b', 1100, P1); const roster = [{ id: 'b', name: 'Bob', pose: P1 }];
-  const r0 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1000 }, 'x')[0].pose, r5 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1050 }, 'x')[0].pose, r8 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1080 }, 'x')[0].pose;
-  check('lag-comp rewinds the target\'s look pitch and item to the moment seen (pose.weapon stays the live one)', r0.hbPitch === 0 && r0.hbWeapon === 'ak' && r0.weapon === 'knife' && Math.abs(r5.hbPitch - .45) < 1e-9 && r8.hbWeapon === 'knife', `${r0.hbPitch}/${r0.hbWeapon} ${r5.hbPitch}/${r5.hbWeapon} ${r8.hbWeapon}`); }
+  const r0 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1000 }, 'x')[0].pose, r5 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1050 }, 'x')[0].pose, r8 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1080 }, 'x')[0].pose, r10 = rewound(h, roster, { type: 'hit', target: 'b', seen: 1100 }, 'x')[0].pose;
+  check('lag-comp rewinds the target\'s look pitch and item to the moment seen (pose.weapon stays the live one); the item is the pose drawn past\'s — a switch from its own pose on, as multiplayer.js draws it (1.9.4)', r0.hbPitch === 0 && r0.hbWeapon === 'ak' && r0.weapon === 'knife' && Math.abs(r5.hbPitch - .45) < 1e-9 && r8.hbWeapon === 'ak' && r10.hbWeapon === 'knife', `${r0.hbPitch}/${r0.hbWeapon} ${r5.hbPitch}/${r5.hbWeapon} ${r8.hbWeapon} ${r10.hbWeapon}`); }
 
 // 6. Cost and allocation: one ray against a body (the bounding cylinder first), bent and not, against rayBody's. Run in
 // a fresh Node with only gd-hitboxes.js loaded: with three.js and the game's modules loaded first (above) V8 inlines

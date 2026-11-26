@@ -19,7 +19,7 @@ import { ARENA } from './facility-layout.js';
 import { smokeBlocks } from './arena-nades.js';
 import { KNIFE_IDS } from './gd-knives.js';   // (v53 KNIVES: the knives a player may pick)   /* kill-feed mark: shot through smoke (only used at call time: no load-order issue) */
 import { checkKnifeFx, pushKnifeFx } from './gd-knife-fx.js';   // (b12 knife: a knife's hit on the world — the record everyone draws)
-import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js'; import { animOf, duckOf, plantT } from './gd-agent-anim.js';
+import { rayHit, hitboxesOn, bodyFor } from './gd-hitboxes.js'; import { animOf, duckOf, plantT, defuseT, throwT } from './gd-agent-anim.js';
 import { modeOf, modeDefault, cleanMode, switchMs, minSpanMs, isSilencerGun, MODE_SWITCH_SLACK_MS, MODE_LATE_MS } from './gd-weapon-modes.js';   // (1.9.2 ITEM 10: burst fire and the detachable silencer — the host's mode)
 import { bombActRefusal } from './gd-bomb-rules.js';   // (b13 plantdefuse: a defuser fires nothing — CS2)   // (v53 AGENTS H8: CS2's hit capsules from the agents' models when imported, else rayBody — traceShot below)
 
@@ -457,6 +457,7 @@ const SIDE = new WeakMap(), sideOf = c => { let s = SIDE.get(c); if (!s) SIDE.se
 // looked' whenever the hit beat the pose that showed the turn); between two poses it is judged against either one's
 // facing (a flick between them faces anywhere along the turn). Approximations, ours.
 export const SHOT_TOL = { eye: 4, look: 1.2, pad: .35, run: .06, lead: 200 };
+export const STEP_EASE = 3;   // (1.9.4 AGENTS: game units — the most lab.js's view easing puts the shot's eye off the pose's eye: a step, MOVE.step = 18 HU = 2.77, or a teleport's ±3)
 // The biggest aim punch a gun's spray reaches (°: weapons-data punchBound — CS2's recoil at 0.75 of the cycle, both
 // modes, × 1.2), plus the flinch's.
 const punchMax = w => punchBound(w);
@@ -488,14 +489,14 @@ export function traceShot(game, wpn, a, n, from, to, who = null, now = Date.now(
   const eye = a.eye.map(Number), look = a.look.map(Number), pu = Array.isArray(a.pu) ? a.pu.map(Number) : [0, 0], sc = !!a.sc && !!wpn.accZ, acc = accOf(wpn, sc);
   if (eye.length !== 3 || look.length !== 2 || pu.length !== 2 || ![...eye, ...look, ...pu].every(Number.isFinite) || !Number.isFinite(n)) throw Error('Bad shot');
   const lead = from && Number.isFinite(from.lead) ? Math.min(SHOT_TOL.lead, Math.max(0, from.lead)) : 0;
-  if (from && Math.hypot(eye[0] - from.x, eye[1] - (from.y ?? EYE), eye[2] - from.z) > SHOT_TOL.eye + lead * SHOT_TOL.run) throw Error('Not where you stood');
+  if (from && Math.hypot(eye[0] - from.x, Math.max(0, Math.abs(eye[1] - (from.y ?? EYE)) - STEP_EASE), eye[2] - from.z) > SHOT_TOL.eye + lead * SHOT_TOL.run) throw Error('Not where you stood');   // (1.9.4 AGENTS: the pose's eye is the movement's own, the shot leaves from the view — which eases over a step or a teleport, up to STEP_EASE from it: lab.js eyeY)
   if (from && Number.isFinite(from.yaw) && !(from.lead > 0)) { let dv = Math.abs(wrapA(look[1] - from.yaw)); if (Number.isFinite(from.ya)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.ya))); if (Number.isFinite(from.yb)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.yb)));
     if (dv > SHOT_TOL.look) throw Error('Not where you looked'); }
   const pm = punchMax(wpn), fl = 2 * FLINCH.max + 1; if (pu[0] < pm.lo - fl || pu[0] > pm.p + fl + 1 || Math.abs(pu[1]) > pm.y + fl + 1) throw Error('Recoil out of bounds');
   const ia = Math.min(1, Math.max(minInaccuracy(wpn, acc, from, sc), Number.isFinite(+a.ia) ? +a.ia : 0)), reach = wpn.reach ?? wpn.range, boxes = to ? boxesOf(game) : [];
   if (!to) return { hits: [{ zone: HIT_GROUPS[a.zone] ? a.zone : 'chest', f: 1 }], dist: 0, factor: 1 };   // (no pose for the target: nothing to trace against)
   const fx = to.x, fy = poseFeet(to), fz = to.z, cr = !!to.crouched, hits = [], dir = [0, 0, 0], tyaw = Number.isFinite(to.yaw) ? to.yaw : 0, hbOn = hitboxesOn(), B = bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB), tside = B.side, theld = B.held, tpitch = B.pitch, tan = to.hbAnim || animOf(to.ga, to.mv, TA); let dist = Infinity, factor = 1;
-  if (tan === TA) { TA.dk = duckOf(to.ey); TA.rl = NaN; } tan.pl = plantT(game?.combat?.d?.round, String(who || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer', now - PLANT_SEEN); const crd = Number.isFinite(tan.dk) ? tan.dk : cr ? 1 : 0;   // (1.9.4 AGENTS)   // (1.9.2 ITEM 14: tan — the body's animation state then: its capsules posed as it moved, gd-hitboxes.js)
+  if (tan === TA) { TA.dk = duckOf(to.ey); TA.rl = NaN; TA.dr = NaN; TA.sh = NaN; } { const rk = String(who || 'Engineer').trim().toLowerCase().slice(0, 40) || 'engineer', rr = game?.combat?.d?.round; tan.pl = plantT(rr, rk, now - PLANT_SEEN); tan.df = defuseT(rr, rk, now - PLANT_SEEN); tan.th = throwT(game?.combat?.nades, who, now - PLANT_SEEN); }   /* (round 2: and the defuser's clip, from the round's defuse) */ const crd = Number.isFinite(tan.dk) ? tan.dk : cr ? 1 : 0;   // (1.9.4 AGENTS)   // (1.9.2 ITEM 14: tan — the body's animation state then: its capsules posed as it moved, gd-hitboxes.js)
   shotBase(look[0], look[1], pu[0], pu[1], SB); const k = shotOffsets(wpn, n, ia, acc.spread, SO);
   for (let i = 0; i < k; i++) { offsetDir(SB, SO[2 * i], SO[2 * i + 1], SD); let t = hbOn ? rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, crd, 0, SZ, theld, tside, tpitch, tan) : -1; if (t < 0) t = rayHit(eye[0], eye[1], eye[2], SD[0], SD[1], SD[2], fx, fy, fz, tyaw, hbOn ? crd : cr, SHOT_TOL.pad, SZ, theld, tside, tpitch, tan); if (t < 0 || t > reach) continue;   // (CS2's capsules: their own hit group first — the shooter's — the pad only to accept a near miss)
     if (SD[1] < -1e-6 && -eye[1] / SD[1] < t) continue;   // (the floor plane first: as the shooter's own trace)

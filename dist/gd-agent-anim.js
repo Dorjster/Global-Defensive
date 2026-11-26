@@ -130,3 +130,39 @@ export const sinceStamp = (rl, t) => Number.isFinite(rl) && Number.isFinite(t) &
 export const PLANT_S = 3.2;   // (arena-defuse.js DEFUSE.plantMs: CS2's 3.2 s — tests/gd-hitboxes-acts.mjs checks they agree)
 export const plantT = (round, key, now) => !Number.isFinite(now) ? NaN : round?.plant && round.plant.by === key && Number.isFinite(round.plant.start) ? Math.max(0, (now - round.plant.start) / 1000)
   : round?.planted && round.planted.by === key && Number.isFinite(round.planted.at) && now >= round.planted.at && now - round.planted.at < 300 ? PLANT_S + (now - round.planted.at) / 1000 : NaN;
+// (1.9.4 AGENTS round 2) The draw and the shot, from the pose stream as the reload is — so the drawn agent (cs2-agents.js
+// drT / shT) and the host's hit capsules (gd-hitboxes.js: the file's acts.upper samples) play the same clip at the same
+// moment. A draw starts at the first pose with another item in hand (a body's first pose starts nothing: joined,
+// respawned — holding it already); a shot clip at the first pose whose shot number (shot.n; a knife's swing: shot.k)
+// differs from the one before — a shot within SHOT_GAP of the clip's start is the same clip (the arms kick once per
+// 0.2 s of a spray, as the agent played it before 1.9.4); a switch ends a shot clip. state: { w, n, k, dw, sh } kept
+// per body; dw / sh: the stamps (NaN: none) stored with the pose. Allocation-free.
+export const SHOT_GAP = 200;   // ms
+export function oneStep(state, s, shot, weapon) {
+  const w = typeof weapon === 'string' ? weapon : null, n = Number.isFinite(shot?.n) ? shot.n : null, k = Number.isInteger(shot?.k) ? shot.k : null;
+  if (state.dw === undefined) { state.dw = NaN; state.sh = NaN; }
+  if (state.w !== undefined && w !== state.w) { state.dw = s; state.sh = NaN; }
+  else if ((n !== null && state.n !== undefined && n !== state.n) || (k !== null && state.k !== undefined && k !== state.k)) { if (!(s - state.sh <= SHOT_GAP)) state.sh = s; }
+  state.w = w; if (n !== null) state.n = n; if (k !== null) state.k = k;
+}
+// The defuser's clip: seconds into the round's defuse (round.defuse: by, start on the host's clock) at the host moment
+// `now`; NaN when this body is not defusing. (CS2's defuse/enter, then defuse/loop for as long as it lasts — standing,
+// or crouched when ducked: cs2-agents.js, gd-hitboxes.js.)
+export const defuseT = (round, key, now) => Number.isFinite(now) && round?.defuse && round.defuse.by === key && Number.isFinite(round.defuse.start) ? Math.max(0, (now - round.defuse.start) / 1000) : NaN;
+// Which of a draw (dr) and a shot clip (sh) — seconds since each began, NaN / negative: none — plays over the hold: the one
+// begun last (1 the draw, 2 the shot, 0 neither). The drawn agent and the hit capsules both ask this.
+export const newerOne = (dr, sh) => dr >= 0 ? (sh >= 0 && sh < dr ? 2 : 1) : sh >= 0 ? 2 : 0;
+// The thrower's clip: seconds since this body's newest grenade left its hand (combat nades: by — the thrower's name as the
+// host keeps it, at — the host's moment of the release) at the host moment `now`; NaN when none within THROW_KEEP. CS2's
+// nade/throw (crouched: nade/throw_crouch) is played from the release on, as before 1.9.4 when the grenade was seen —
+// now on the host's clock, so the drawn thrower and his hit capsules play the same moment. Allocation-free.
+export const THROW_KEEP = 2;   // s (longer than the clip, 1.13 s)
+export function throwT(nades, name, now) {
+  if (!Array.isArray(nades) || !Number.isFinite(now)) return NaN; const by = String(name || '').slice(0, 40); let best = NaN;
+  for (let i = nades.length - 1; i >= 0; i--) { const g = nades[i]; if (!g || g.by !== by || !Number.isFinite(g.at)) continue; const t = (now - g.at) / 1000; if (t >= 0 && t < THROW_KEEP && !(t >= best)) best = t; }
+  return best;
+}
+// Which of a draw (dr), a shot clip (sh) and a throw (th) — seconds since each began, NaN / negative: none — plays over
+// the hold: the one begun last (1 the draw, 2 the shot, 3 the throw, 0 none; a tie: the throw). A switch after a throw
+// (the next grenade, the gun) draws it from its own pose on, over the throw's end. The drawn agent and the capsules both ask.
+export const newestOf = (dr, sh, th) => th >= 0 && !(dr >= 0 && dr < th) && !(sh >= 0 && sh < th) ? 3 : newerOne(dr, sh);

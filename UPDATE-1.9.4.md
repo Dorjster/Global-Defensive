@@ -31,6 +31,17 @@ three cases, on the host and on every player's screen the same way.
 - **Reloads are drawn at the right moment.** Another player's reload used to start when the message arrived, about one
   interpolation delay (~0.1 s) ahead of where his body was drawn. It now starts at the moment of his own pose, so the reload, the
   body and the hit boxes all line up.
+- **Draws, shots, knife swings, throws and defuses.** These clips move the head and arms too: a draw up to 5 HU at the head, a
+  shot's kick up to 5.7 HU, a throw 4.6 HU, and the whole defuser's body. The capsules now follow each of them, at the same moment
+  as the drawn body, so the head stays a head shot to its edge while someone pulls out a gun after a kill, fires, swings, throws or
+  defuses. A draw after a throw now plays from the moment the next item comes out (before, it waited for the throw clip).
+- **Walking up stairs.** Another player climbing stairs was drawn half crouched, his head about 6.5 HU low (his hit boxes went
+  down with it). The game sent the camera's height, which eases over each step. It now sends the player's real eye height, so a
+  player on stairs stands upright, as in CS2. If you spectate him, your view still eases over the steps as your own view does.
+- **A bot planting the bomb** now holds the bomb in his hands while he plants. Before, he kept his pistol out and the bomb stayed
+  on his back.
+- **An old clip no longer plays on.** A body that was not animated for a while (hidden in smoke, or the page stalled) used to play
+  the rest of an old draw when it came back, for up to a second while its hit boxes were already back in the normal hold.
 
 ### What it does not change
 
@@ -39,9 +50,12 @@ three cases, on the host and on every player's screen the same way.
   covered almost completely.
 - At the sides and bottom of the head, CS2's neck capsule overlaps the head's and is reached first. A shot there is a neck hit,
   as in CS2.
-- Still not followed: the short draw, throw, knife swing, shot and defuse clips, the jump's take-off, the landing dip and the hit
-  flinch. Their head offsets are small or short (draw: up to 5 HU for 0.1 s on the AWP and about 2 HU on others; throw 4 HU;
-  swing 2 HU; standing defuse 1.2 HU).
+- A kneeling planter seen from behind shows a little of his head above his back. CS2's chest and arm capsules are wider than
+  the drawn back there, so most of those pixels are a chest hit, as in CS2. From the front and the sides the planter's head is a
+  head shot.
+- Still not followed: the jump's take-off, the landing dip and the hit flinch. A fast-moving hand can be up to 7 HU off for a
+  moment (the first 0.1 s of a draw, the swing of a throw), because the clips are sampled 20 times a second.
+- The Dual Berettas are still drawn as one pistol on other players. The hit boxes use the pistol hold, which matches the body you see.
 
 ### Before and after
 

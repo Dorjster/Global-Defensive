@@ -1029,8 +1029,9 @@ function botGait(b, at) {
   return gaWire({ gp: s.gp, vx: s.vx, vz: s.vz, ly: 0 });
 }
 export function botRoster(game) {
+  const plantBy = game.combat?.d?.round?.plant?.by ?? null;   // (1.9.4 AGENTS: a bot planting holds the bomb, as CS2's planter — drawn in his hands, not his gun with the bomb still on his back: gd-c4-back.js)
   return (game.mode === 'arena' && game.arena?.bots || []).map((b, i) => b.ctl || b.ctlGone ? null : ({ id: b.id, name: b.name, role: 'bot', bot: true, color: [0xff879e, 0xe2e779, 0x7ca1ff, 0xc5a27d][i % 4], slot: -1,
-    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 }, ga: botGait(b, game.arena.botAt || 0) } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
+    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: plantBy !== null && plantBy === key(b.name) ? 'c4' : b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 }, ga: botGait(b, game.arena.botAt || 0) } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
 }
 // The player whose gun a bot carries (picked up from the ground), or null: a bot's own guns take no skin.
 const botOwn = b => b.own && b.own.w === b.weapon ? b.own.k : null;

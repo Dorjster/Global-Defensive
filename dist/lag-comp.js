@@ -4,19 +4,20 @@
 // names the moment of the target it saw (`seen`, on that clock) and the shooter's own moment (`ct`), and range, walls
 // and knife reach are checked between those two poses (combat-logic.js) — never further back than MAX_UNLAG behind the
 // newest pose, so an old or forged moment buys nothing.
-import { animBetween, reloadStep, sinceStamp, duckOf } from './gd-agent-anim.js';
+import { animBetween, reloadStep, sinceStamp, duckOf, oneStep } from './gd-agent-anim.js';
 export const MAX_UNLAG = 400, KEEP_MS = 1000, VEL_MS = 150;
 // (1.9.4 AGENTS) With the animation state: how far ducked (dk, from the eye's height then) and how far into a reload
 // (rl, seconds: the newer pose's reload stamp) — the hit capsules pose both as the body is drawn (gd-hitboxes.js).
-const acts = (an, ey, rl, t) => { an.dk = duckOf(ey); an.rl = sinceStamp(rl, t); an.pl = NaN; return an; };
+// (round 2) and how far into a draw (dr) and a shot clip (sh): the newer pose's stamps, as multiplayer.js place draws them.
+const acts = (an, ey, b, t) => { an.dk = duckOf(ey); an.rl = sinceStamp(b.rl, t); an.dr = sinceStamp(b.dw, t); an.sh = sinceStamp(b.sh, t); an.pl = NaN; an.df = NaN; an.th = NaN; return an; };
 export function createPoseHistory() {
   const by = new Map();
   return {
     record(id, s, pose) {
       if (!Number.isFinite(s) || !pose) return; let h = by.get(id); if (!h) by.set(id, h = []);
       const last = h[h.length - 1]; if (last && s <= last.s) { if (s < last.s - 5000) h.length = 0; else return; }   // a restarted clock (reload): start over
-      const rl = reloadStep(h.rk ??= {}, s, pose.shot, pose.weapon);   // (1.9.4 AGENTS: the reload under way then — its start, on this clock)
-      h.push({ s, rl, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, crouched: !!pose.crouched, ey: Number.isFinite(pose.ey) ? pose.ey : undefined,   // (ey: the eye over the feet — a crouch then is a crouch at that moment, not now)
+      const rl = reloadStep(h.rk ??= {}, s, pose.shot, pose.weapon), ok = h.ok ??= {}; oneStep(ok, s, pose.shot, pose.weapon);   // (1.9.4 AGENTS: the reload under way then — its start, on this clock; round 2: the draw's and the shot clip's)
+      h.push({ s, rl, dw: ok.dw, sh: ok.sh, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, crouched: !!pose.crouched, ey: Number.isFinite(pose.ey) ? pose.ey : undefined,   // (ey: the eye over the feet — a crouch then is a crouch at that moment, not now)
         p: Number.isFinite(pose.shot?.pitch) ? pose.shot.pitch : undefined, w: typeof pose.weapon === 'string' ? pose.weapon : undefined,
         ga: Array.isArray(pose.ga) ? pose.ga : undefined, m: Number.isInteger(pose.mv) ? pose.mv : undefined });   // (1.9.2 ITEM 14: the animation state and mover bits then — the hit capsules posed as the body was drawn, gd-hitboxes.js)   // (v53 AGENTS, Global Defensive: the look's pitch and the item in hand then — the body's hit capsules bend and hold as drawn at that moment, gd-hitboxes.js)
       while (h.length > 2 && s - h[0].s > KEEP_MS) h.shift();
@@ -29,10 +30,10 @@ export function createPoseHistory() {
       // ya/yb: the facing of the poses either side — a flick between two poses can face anywhere along the turn)
       const lead = Number.isFinite(s) ? Math.max(0, s - last.s) : 0;
       let i = h.length - 1; while (i > 0 && h[i - 1].s > t) i--; const b = h[i], a = h[i - 1];
-      if (!a || b.s <= t) return { ...b, lead, ya: b.yaw, yb: b.yaw, an: acts(animBetween(b.ga, b.ga, 1, b.m, b.m, {}), b.ey, b.rl, t) }; if (a.s >= t) return { ...a, lead, ya: a.yaw, yb: a.yaw, an: acts(animBetween(a.ga, a.ga, 0, a.m, a.m, {}), a.ey, a.rl, t) };
+      if (!a || b.s <= t) return { ...b, lead, ya: b.yaw, yb: b.yaw, an: acts(animBetween(b.ga, b.ga, 1, b.m, b.m, {}), b.ey, b, t) }; if (a.s >= t) return { ...a, lead, ya: a.yaw, yb: a.yaw, an: acts(animBetween(a.ga, a.ga, 0, a.m, a.m, {}), a.ey, a, t) };
       const k = (t - a.s) / (b.s - a.s), dy = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
       return { s: t, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + dy * k, crouched: k < .5 ? a.crouched : b.crouched, ey: Number.isFinite(a.ey) && Number.isFinite(b.ey) ? a.ey + (b.ey - a.ey) * k : (k < .5 ? a : b).ey, lead, ya: a.yaw, yb: b.yaw,
-        p: Number.isFinite(a.p) && Number.isFinite(b.p) ? a.p + (b.p - a.p) * k : (k < .5 ? a : b).p, w: (k < .5 ? a : b).w, an: acts(animBetween(a.ga, b.ga, k, a.m, b.m, {}), Number.isFinite(a.ey) && Number.isFinite(b.ey) ? a.ey + (b.ey - a.ey) * k : (k < .5 ? a : b).ey, b.rl, t) };   // (1.9.2 ITEM 14: the phase the short way round, velocity and legs' yaw between the two, the nearer pose's mover bits — as multiplayer.js place)   // (v53 AGENTS: the pitch between the two, as multiplayer.js draws it; the item of the nearer)
+        p: Number.isFinite(a.p) && Number.isFinite(b.p) ? a.p + (b.p - a.p) * k : (k < .5 ? a : b).p, w: a.w, an: acts(animBetween(a.ga, b.ga, k, a.m, b.m, {}), Number.isFinite(a.ey) && Number.isFinite(b.ey) ? a.ey + (b.ey - a.ey) * k : (k < .5 ? a : b).ey, b, t) };   // (1.9.4 round 2: the item of the pose drawn past — a switch is drawn at its own pose, its draw from there, as multiplayer.js place)   // (1.9.2 ITEM 14: the phase the short way round, velocity and legs' yaw between the two, the nearer pose's mover bits — as multiplayer.js place)   // (v53 AGENTS: the pitch between the two, as multiplayer.js draws it; the item of the nearer)
     },
     // How fast the body moved through moment s (units/s): { h: across, v: up (−: down) }, the slower of the VEL_MS before
     // and the VEL_MS after it (a counter-strafe decelerates in the window before the shot and stands still after it: only

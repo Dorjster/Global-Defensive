@@ -163,12 +163,12 @@ export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder 
 // (walking, ducking) carry it as they carry the hold (gd-hitboxes.js upperAt); a plant sample: every capsule's end points
 // and the three pivots in the body's frame (plantAt). HU, 0.01.
 export const ACT_HZ = 20;
-const RELOADS = new Set(['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'lmg']);
+const RELOADS = new Set(['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'lmg']); const NADES = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy']);
 export async function poseActs(THREE, CA, side, boxes, out) {
   const { weaponById } = await import('../dist/weapons-data.js'), up = out.lvl.map((l, i) => l > 0 ? i : -1).filter(i => i >= 0), r2 = x => Math.round(x * 100) / 100, res = { hz: ACT_HZ, up, reload: {}, plant: null };
-  const run = (id, duck, key, full) => { const a = CA.makeAgent({ name: 'acts-' + side }, side); a.setWeapon(id); const aim = aimOf(weaponById, id), st = x => ({ speed: 0, crouch: duck > .5, duck, aim, dead: false, pitch: 0, ...x });
-    for (let i = 0; i < 60; i++) a.update(1 / 60, st()); const d = []; let n = 0, began = false;
-    for (let k = 0; k < ACT_HZ * 12; k++) { a.update(1 / ACT_HZ, st({ [key]: k / ACT_HZ })); const on = !!a.clip; if (on) began = true; if (began && !on) break; if (k > 2 && !began) break;
+  const run = (id, duck, key, full, extra = {}, until = Infinity) => { const a = CA.makeAgent({ name: 'acts-' + side }, side); a.setWeapon(id); const aim = aimOf(weaponById, id), st = x => ({ speed: 0, crouch: duck > .5, duck, aim, dead: false, pitch: 0, timed: true, ...extra, ...x });
+    for (let i = 0; i < 60; i++) a.update(1 / 60, st({ act: null })); const d = []; let n = 0, began = false;
+    for (let k = 0; k < ACT_HZ * 12 && k / ACT_HZ < until; k++) { a.update(1 / ACT_HZ, st({ [key]: k / ACT_HZ })); const on = !!a.clip; if (on) began = true; if (began && !on) break; if (k > 2 && !began) break;
       const caps = hangBoxes(THREE, a, boxes), A = aimOfPose(THREE, a, boxes), s1 = A.piv.slice(0, 3); n++;
       if (full) { for (const c of caps) d.push(...c.slice(0, 6)); d.push(...A.piv); }
       else { for (const i of up) for (let e = 0; e < 6; e++) d.push(caps[i][e] - s1[e % 3]); for (let e = 3; e < 9; e++) d.push(A.piv[e] - s1[e % 3]); } }
@@ -176,6 +176,17 @@ export async function poseActs(THREE, CA, side, boxes, out) {
   for (const key of Object.keys(out.poses)) { const w = weaponById(key); if (!w || !RELOADS.has(w.kind)) continue;
     const st = run(key, 0, 'rlT', false), cr = run(key, 1, 'rlT', false); if (st && cr) res.reload[key] = { st, cr }; }
   if (side === 't') res.plant = run('c4', 1, 'plT', true);
+  // (round 2) Every item's draw (drT: its own clip, sped to the deploy time) and shot (shT: its shoot clip, a knife's swing),
+  // standing and crouched, each the capsules above spine_1 as a reload's — the same samples shared between items (sets, by index).
+  const sets = [], key = new Map(), put = e => { const j = JSON.stringify(e); if (!key.has(j)) { key.set(j, sets.length); sets.push(e); } return key.get(j); }, draw = {}, shoot = {};
+  for (const id of Object.keys(out.ids)) { const dst = run(id, 0, 'drT', false), dcr = run(id, 1, 'drT', false); if (dst && dcr) draw[id] = put({ st: dst, cr: dcr });
+    if (id === 'c4' || NADES.has(id)) continue; const sst = run(id, 0, 'shT', false), scr = run(id, 1, 'shT', false); if (sst && scr) shoot[id] = put({ st: sst, cr: scr }); }
+  res.upper = { sets, draw, shoot };
+  // the thrower: CS2's nade/throw (crouched: nade/throw_crouch, by how far down — as the reload), from the release on
+  { const td = CA.clipSeconds('nade/throw'), tst = td > 0 ? run('he', 0, 'thT', false) : null, tcr = td > 0 ? run('he', 1, 'thT', false) : null; if (tst && tcr) { res.upper.throw = put({ st: tst, cr: tcr }); res.upper.td = r2(td * 1000) / 1000; } }
+  // the defuser (CT): CS2's defuse/enter then one turn of defuse/loop, standing and crouched — the whole body, as the plant
+  if (side === 'ct') { const e = CA.clipSeconds('defuse/enter'), l = CA.clipSeconds('defuse/loop'), ec = CA.clipSeconds('defuse/enter_crouch'), lc = CA.clipSeconds('defuse/loop_crouch');
+    if ([e, l, ec, lc].every(v => v > 0)) { const st = run('knife', 0, 'dfT', true, { act: 'defuse' }, e + l), cr = run('knife', 1, 'dfT', true, { act: 'defuse' }, ec + lc); if (st && cr) res.defuse = { st: { ...st, e: r2(e * 1000) / 1000, l: r2(l * 1000) / 1000 }, cr: { ...cr, e: r2(ec * 1000) / 1000, l: r2(lc * 1000) / 1000 } }; } }
   return res;
 }
 export async function nodeAgents(assets) {

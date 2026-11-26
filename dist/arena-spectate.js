@@ -30,6 +30,18 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // (v53 GUNS final: the same eye as your own — arena-move.js EYE_GD, 64.0626 HU standing from CS2's getpos, 46.045 HU
 // crouched, CS:GO's VEC_DUCK_VIEW, unverified in CS2 — where 9.7 / 46 HU were before.)
 export const EYE_STAND = 64.0626 * 2.54 / 16.5, EYE_CROUCH = 46.045 * 2.54 / 16.5;
+const STEP_EYE = 18 * 2.54 / 16.5;   // (arena-move.js MOVE.step: CS2's 18 HU step — the most a stair lifts the feet in one go)
+// (1.9.4 AGENTS) The watched eye eased over a step, as your own view eases it (lab.js amStepOff): a pose's eye is the
+// movement's own (lab.js eyeY — the feet step up 18 HU at a stair, as CS2's server has them), so the watched eye, feet +
+// eye, would jump with each stair. On the ground a change of the feet of up to a step goes into an offset that fades at 16/s
+// (in the air at 30/s, as lab.js); anything bigger (a respawn, a teleport) or someone else watched starts over.
+// S: { id, fy, off } kept by the caller; → the offset to add to the eye this frame. Allocation-free.
+export function easeStep(S, id, fy, ground, dt) {
+  if (S.id !== id || !Number.isFinite(S.fy)) S.off = 0;
+  else { const dy = fy - S.fy; if (Math.abs(dy) > STEP_EYE + 1e-3) S.off = 0; else if (ground && dy !== 0) S.off = Math.max(-STEP_EYE, Math.min(STEP_EYE, S.off - dy)); else if (!ground) S.off *= Math.exp(-dt * 30);
+    S.off *= Math.exp(-dt * 16); if (Math.abs(S.off) < 1e-3) S.off = 0; }
+  S.id = id; S.fy = fy; return S.off;
+}
 // The watched player's eye over their feet: the interpolated one (multiplayer.js place: m.iey), else their pose's
 // (lan/room.mjs ey), else CS2's standing / crouched eye.
 export const eyeOf = (iey, ey, crouched) => Number.isFinite(iey) ? iey : Number.isFinite(ey) ? ey : crouched ? EYE_CROUCH : EYE_STAND;
@@ -116,7 +128,9 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
     o.yaw = Number.isFinite(m.iyaw) ? m.iyaw : pose?.yaw ?? m.g.rotation.y; o.pitch = clampPitch(Number.isFinite(m.ipitch) ? m.ipitch : +pose?.shot?.pitch || 0);
     o.weapon = pose?.gun === false ? null : pose?.weapon || null; o.crouched = !!(m.crouch ?? pose?.crouched); o.eye = eyeOf(m.iey, pose?.ey, o.crouched); }
   // The eye camera from them, and the record the radar / name tags read.
-  function eyeFrom(t) { watched.x = t.pos.x; watched.fy = t.pos.y; watched.y = t.pos.y + t.eye; watched.z = t.pos.z; watched.yaw = t.yaw; watched.pitch = t.pitch; eyeCamera(camera, t.pos.x, t.pos.y, t.pos.z, t.eye, t.yaw, t.pitch); }
+  const SE = { id: null, fy: NaN, off: 0, at: 0 };
+  function stepEased(t) { const now = performance.now(), dt = Math.min(.1, Math.max(0, (now - SE.at) / 1000)), mv = t.m.mv; SE.at = now; return t.eye + easeStep(SE, t.id, t.pos.y, !Number.isInteger(mv) || (mv & 8) !== 0, dt); }   // (mv bit 8: on the ground, gd-step-state.js MV.ground — bots send none and never jump)
+  function eyeFrom(t) { const e = stepEased(t); watched.x = t.pos.x; watched.fy = t.pos.y; watched.y = t.pos.y + e; watched.z = t.pos.z; watched.yaw = t.yaw; watched.pitch = t.pitch; eyeCamera(camera, t.pos.x, t.pos.y, t.pos.z, e, t.yaw, t.pitch); }
   let cur = null;   // (the record watched this frame: follow() re-reads it)
   const byId = id => { const l = alive(); for (let i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; };
   function pick(step) { target = cycleTarget(alive(), target, step); }

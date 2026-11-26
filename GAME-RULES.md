@@ -829,6 +829,17 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
 - On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
   The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)
 - Plant, defuse, reload, shot, throw, knife swing and draw clips are played over the walk as before (b12–b14).
+- Draw, shot, throw and defuse at the moment drawn (1.9.4) [CS2 clips; GD timing], as the reload and plant below: a draw starts at the first pose with another item in hand
+  (its clip sped to end with the item's deploy time; a body's first pose — joined, respawned — starts none), the shot's kick (a knife: its swing) at the first pose with a new
+  shot number (another within 0.2 s of its start is the same clip, as before), the throw (nade/throw; crouched, nade/throw_crouch, the two blended by how far down) at the
+  grenade's release on the host's clock, the defuse (defuse/enter, then its loop; standing or crouched) at the round's defuse start. The plant comes first, then the reload,
+  then whichever of the draw, the shot and the throw began last, then the defuse. No shot clip with a grenade or the bomb in hand. A clip past its end is gone at once (a body not
+  animated for a while — hidden in smoke, a stalled page — used to play the rest of an old draw from where it was held). Before 1.9.4 these clips started when their pose arrived,
+  one interpolation delay ahead of the body, and the draw after a throw waited for the throw clip. (gd-agent-anim.js · oneStep, newestOf, defuseT, throwT; cs2-agents.js · timedClips)
+- The eye others see (1.9.4): a pose's eye is the movement's own — the feet plus the duck's eye height — not your view, which eases over each step (up to 18 HU) and after a
+  teleport. Before 1.9.4 a player walking up stairs sent a lowered eye and was drawn half crouched (his head 6.5 HU low, the hit capsules with it). [CS2: the server's eye has no
+  step smoothing] Spectating in the eye, the watched eye is eased over steps as your own view is (16/s; a teleport or another player: at once). (lab.js · eyeY; arena-spectate.js · easeStep)
+- A bot planting holds the bomb (its pose's item is the C4 for the plant), as a player does: drawn in his hands, not his gun with the bomb still on his back. (arena-logic.js · botRoster)
 - How far ducked (1.9.4): the body crouches with the eye. Every pose carries the eye's height over the feet; between 64.06 HU (standing) and 46.05 HU (ducked) the
   body is drawn part way down by that amount, the crouched hold's chest and gun blended with the standing hold's [CS2 eye heights; GD blend]. Before 1.9.4 the drawn body eased
   toward the crouch bit (set only when fully down, cleared at once on standing up) and its chest snapped about 7 HU at half way. (gd-agent-anim.js · duckOf; cs2-agents.js · animator)
@@ -998,6 +1009,10 @@ Full rules are in sections 6 and 7.
     0.1 HU (before: median 9 HU, worst 40 HU); walking mid-reload worst 0.8 HU; the plant worst 0.2 HU (before 32 HU); ducking worst 1.3 HU (before: the 16 HU jump);
     ducking mid-reload: head within 1.2 HU. A plant started on the run (a bot planting as it arrives): over the clip's 0.08 s fade-in the head within 3.1 HU and
     a striding ankle within 5.3 HU (the mixer turns the legs; the capsules move them straight).
+  - 1.9.4 also: the draw, the shot's kick (a knife's swing), the throw and the defuse, at the moments the body is drawn in them (3.17): every capsule above spine_1 (the defuse:
+    the whole body, its chest bent by the look as drawn) where that clip has it; samples per item, standing and crouched, both sides (`acts.upper`, `acts.defuse`).
+    Measured against the drawn agent (tests/gd-hitboxes-acts.mjs): the head within 0.9 HU at every moment of every such clip (before: the still hold's, up to 5.7 HU off);
+    every capsule within 3 HU firing, 2 HU defusing, 7 HU drawing and throwing (a hand moving fast between two of the 20 samples a second: a draw's first 0.1 s, a throw's swing).
   - Grid of rays across the drawn silhouette (4 views, 0.5 HU apart, 177 poses): head pixels hit as head 80.7 % → 91.2 % on average; mid-reload 62.6 % → 91.5 %, planting
     20.8 % → 98.9 %, ducking 55.1 % → 91.5 %, standing up 56.6 % → 91.4 %; still and moving poses unchanged (91.7 %). The CT agent (SAS) reaches 84 % still: his helmet and mask
     stand outside CS2's head capsule, as in CS2; the T agent (Phoenix) 99 %.
@@ -1017,6 +1032,8 @@ Full rules are in sections 6 and 7.
   A shot that misses on the host is refused ("Missed"). (combat-logic.js · traceShot)
 - Tolerances [GD]: eye within 4 u of the pose (+0.06 u/ms of lead, up to 200 ms); look yaw within 1.2 rad of the pose
   (judged once a later pose arrives); body padded 0.35 u for near misses. (combat-logic.js · SHOT_TOL)
+  1.9.4: the pose's eye is the movement's own (feet + the duck's eye height, 3.17) and a shot leaves the view, which eases over a step
+  (18 HU = 2.77 u) or after a teleport, so up to 3 u of height between them is not counted (combat-logic.js · STEP_EASE).
 - Aim punch must be within the gun's bound + 2 × 4° flinch + 2° ("Recoil out of bounds"). The bound [GD]: the highest and lowest pitch
   and widest yaw the punch reaches (read every 1/128 s) firing CS2's recoil at 0.75 × the cycle (both modes, a magazine or 66 rounds,
   whichever is longer), × 1.2. (weapons-data.js · punchBound; combat-logic.js · punchMax)
@@ -2491,9 +2508,9 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule (arms: public CS2 tools agree; neck: unconfirmed).
-- Hit boxes on a moving body (4.9): the arms of a shot, throw, knife swing or draw clip, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip,
-  a defuse clip and the hit flinch are drawn but not followed by the capsules (measured head-centre offsets: draw up to 5 HU for 0.1 s on the AWP, about 2 HU on others; throw 4 HU at
-  0.25 s; knife swing 2 HU; standing defuse 1.2 HU). Reloads, plants and the crouch's ease are followed (1.9.4). [GD]
+- Hit boxes on a moving body (4.9): the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip and the hit flinch are drawn but not followed by
+  the capsules. Reloads, plants, the crouch's ease, draws, shots, knife swings, throws and defuses are followed (1.9.4); a fast hand can sit up to 7 HU off between two of the
+  20 samples a second (a draw's first 0.1 s, a throw's swing). [GD]
 - The legs' 45° turn limit standing still and the ladder clip's 2.5 cycles a second cap are GD's (3.17). The agents' second and third levels of detail are GD's own (CS2 has one).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
