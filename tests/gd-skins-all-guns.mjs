@@ -104,4 +104,8 @@ ok('the inspect\'s StatTrak module and name tag hang on the Zeus (CS2 attachment
 ok('the loadout\'s Zeus row opens its finishes and shows the one worn', /D\.loRow === 'zeus'\) \{ openSkins/.test(src('gd-loadout-view.js')) && /wornIcon\('zeus', m\.skins\?\.zeus\)/.test(src('gd-loadout-view.js')));
 ok('every page prefetches a carried Zeus\'s CS2 finish (skin-sync wanted) and re-plans when a Zeus changes hands', /if \(l\?\.zeus\) add\('zeus', skinFor\(A, who, 'zeus'\)/.test(src('skin-sync.js')) && /A\.loadout\[n\]\?\.zeus \? 1 : 0/.test(src('skin-sync.js')) && Array.isArray(wanted({ loadout: { bo: { zeus: true } }, skins: {} }, [], 'bo')));
 ok('the in-match skins menu files the Zeus under Gear', /\['gear', 'Gear'\]/.test(src('arena-ui.js')) && /taser: 'gear'/.test(src('arena-ui.js')));
+// (1.9.4) the browser check of every gun over LAN sees the fight as it is: it never opens the skin gate itself — with
+// setSkinGate(() => true) it measured a quiet moment, never a guest alive and out of menus
+{ const b = readFileSync(new URL('./browser/gd-skins-all-guns-lan-e2e.mjs', import.meta.url), 'utf8');
+  ok('tests/browser/gd-skins-all-guns-lan-e2e.mjs never forces the skin gate (no setSkinGate / setFetchGate), checks every gun imported, the ground, the gloves and the loaders\' idle', !/setSkinGate|setFetchGate|skinGate\s*=/.test(b) && /Object\.keys\(man\.weapons\)/.test(b) && /groundModes/.test(b) && /gloveMeshes/.test(b) && /__wake/.test(b)); }
 console.log(`PASS: gd-skins-all-guns · ${n} checks`);

@@ -43,11 +43,20 @@ const W = { pistol: 'glock18/weapon_pist_glock18', usps: 'usp_silencer/weapon_pi
   // (v53 KNIVES: CS2's Bayonet, Skeleton, Talon — weapon_knife_widowmaker, model folder knife_talon —, Flip and Nomad — knife_outdoor)
   bayonet: 'knife/knife_bayonet/weapon_knife_bayonet', skeleton: 'knife/knife_skeleton/weapon_knife_skeleton', talon: 'knife/knife_talon/weapon_knife_talon', flip: 'knife/knife_flip/weapon_knife_flip', nomad: 'knife/knife_outdoor/weapon_knife_outdoor',
   he: 'grenade/hegrenade/weapon_hegrenade', flash: 'grenade/flashbang/weapon_flashbang', smoke: 'grenade/smokegrenade/weapon_smokegrenade', decoy: 'grenade/decoy/weapon_decoy', molotov: 'grenade/molotov/weapon_molotov', incendiary: 'grenade/incendiary/weapon_incendiarygrenade', c4: 'c4/weapon_c4' };
+// (1.9.4) the guns 1.9.2 added (P2000, MAG-7, Sawed-Off, SCAR-20, G3SG1, Zeus x27): CS2's own world models — they were held
+// by a palm grip guessed from their file origin (weapon-models CS2_FIT), not where CS2 hangs them. Not the Dual Berettas
+// (weapon_pist_elite) or the R8 (weapon_pist_revolver): their exports have no `weapon` bone on the bore (refused below,
+// and the ground truth would have none to compare): they keep their palm grip.
+Object.assign(W, { p2000: 'hkp2000/weapon_pist_hkp2000', mag7: 'mag7/weapon_shot_mag7', sawedoff: 'sawedoff/weapon_shot_sawedoff', scar20: 'scar20/weapon_snip_scar20', g3sg1: 'g3sg1/weapon_snip_g3sg1', zeus: 'taser/weapon_pist_taser' });
 // The hold clip each item plays in game (cs2-agents.js setGun): a gun its own (cs2_anims.glb: <id>/hold), each knife
 // its own (CS2's per-knife idle; the karambit's is its own grip), the molotov its own, other grenades the shared one.
 const A = 'animation/anims/world/', EXTRA = { 'knife-ct': 'knife/default_ct/idle%_default_ct', 'knife-t': 'knife/default_t/idle%_default_t', karambit: 'knife/knife_karambit/idle%_karambit', butterfly: 'knife/knife_butterfly/idle%_butterfly',
   stiletto: 'knife/knife_stiletto/idle%_stiletto', m9: 'knife/knife_m9/idle%_m9', molotov: 'grenade/grenade_molotov/idle%_molotov',
   bayonet: 'knife/knife_bayonet/idle%_bayonet', skeleton: 'knife/knife_skeleton/idle%_skeleton', talon: 'knife/knife_talon/idle%_talon', flip: 'knife/knife_flip/idle%_flip', nomad: 'knife/knife_outdoor/idle%_outdoor' };   // (v53 KNIVES: each its own CS2 idle)
+// (1.9.4) Not those guns' own CS2 idles (pistol_hkp2000, rifle_mag7, rifle_sawedoff, rifle_scar, rifle_g3sg1, pistol_revolver,
+// pistol_taser): a new idle moves the body, and the host's hit boxes (assets/hitboxes, import-cs2-sleeves.mjs --hitboxes-only)
+// are posed from the clips at import time — the arms 15–23 cm off the drawn ones until that import is run again. They keep
+// the AK's / the Glock's idle (the Zeus the Glock's: cs2-agents.js setWeapon); only where the gun hangs is CS2's (above).
 const NADES = ['he', 'flash', 'smoke', 'decoy', 'incendiary'];
 const tp = JSON.parse(readFileSync(path.join(CS2, 'export/tp/clips.json'), 'utf8'));   // (what cs2_anims.glb was built from: ~/CS2-extract/build/tp_clips.py)
 const s2v = (vpkPath, out, anim) => { if (existsSync(out)) return out; try { execFileSync(S2V, ['-i', PAK, '-f', vpkPath, '-o', out, '-d', '--gltf_export_format', 'glb', ...(anim ? ['--gltf_export_animations'] : [])], { stdio: 'ignore', cwd: SRC }); } catch {} return existsSync(out) ? out : null; };

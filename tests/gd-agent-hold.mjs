@@ -15,6 +15,15 @@ let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : f
 const v = new THREE.Vector3();
 check('WPN_CARRY: the muzzle (−z) → wpn +x', v.set(0, 0, -1).applyQuaternion(WPN_CARRY).distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-6, v.toArray().map(x => x.toFixed(3)).join(','));
 check('WPN_CARRY: the gun\'s up (+y) → wpn +z', v.set(0, 1, 0).applyQuaternion(WPN_CARRY).distanceTo(new THREE.Vector3(0, 0, 1)) < 1e-6, v.toArray().map(x => x.toFixed(3)).join(','));
+// (1.9.4) The holds exporter measures every gun the game sells and the Zeus (1.9.2's P2000, Dual Berettas, R8, MAG-7,
+// Sawed-Off, SCAR-20, G3SG1 and the Zeus were missing: other players held them by a palm grip guessed from the file's
+// origin). It adds no idle clip for them: a new idle moves the body, and the host's hit boxes are posed from the clips
+// when they are imported (assets/hitboxes) — a new idle without that import would put the drawn arms 15–23 cm off them.
+{ const ex = readFileSync(new URL('../tools/export-cs2-holds.mjs', import.meta.url), 'utf8'), { WEAPON_IDS } = await import('../dist/weapons-data.js');
+  const keys = new Set([...ex.matchAll(/\b([a-z0-9]+): '((?:[a-z0-9_]+\/)+weapon_[a-z0-9_]+)'/g)].map(m => m[1])), clips = new Set([...ex.matchAll(/\b([a-z0-9-]+): '[a-z_]+\/[a-z0-9_]+\/idle%_[a-z0-9_]+'/g)].map(m => m[1]));
+  const want = [...WEAPON_IDS.filter(k => k !== 'elite' && k !== 'revolver'), 'zeus'], added = ['p2000', 'mag7', 'sawedoff', 'scar20', 'g3sg1', 'zeus'];   // (the Dual Berettas' and the R8's exports have no weapon bone: left out, their palm grip kept)
+  check('export-cs2-holds measures every gun the game sells but the Dual Berettas and the R8, and the Zeus (CS2\'s own world model each)', want.every(k => keys.has(k)), want.filter(k => !keys.has(k)).join(','));
+  check('…and gives those guns no idle of their own (the hit boxes would not follow it): knives and the molotov only', clips.size >= 10 && added.every(k => !clips.has(k)) && [...clips].every(k => /knife|karambit|butterfly|stiletto|^m9$|bayonet|skeleton|talon|flip|nomad|molotov/.test(k)), [...clips].join(',')); }
 // The built-in soldiers (gd-soldiers → avatar.js: no CS2 agents imported, as on CI): barrel forward, upright, standing
 // and crouched, T and CT. (Their name / face labels draw on a canvas: a no-op stand-in, removed after.)
 { const ctx = new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 10 }) : /^(get|create)ImageData$/.test(k) ? () => ({ data: new Uint8ClampedArray(4) }) : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : typeof k === 'string' ? (t[k] ?? (() => {})) : undefined, set: (t, k, x) => { t[k] = x; return true; } });

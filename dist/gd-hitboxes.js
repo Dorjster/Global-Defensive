@@ -58,10 +58,12 @@ let T = null;                   // installed: { ct: { poses: { key: { stand, cro
 const KNIFE_ID = /knife|karambit|butterfly|stiletto|^m9$|^(bayonet|skeleton|talon|flip|nomad)$/, NADES = ['he', 'flash', 'smoke', 'molotov', 'incendiary', 'incgrenade', 'decoy'];
 const own = (S, k) => S.ids[k] || null;   // (S.ids has no prototype: only the file's own items)
 export function holdOf(id, side = 'ct') {
-  if (!T) return null; const S = T[side === 't' ? 't' : 'ct']; id = id ? String(id) : 'ak'; const k = own(S, id); if (k) return k;
+  if (!T) return null; const S = T[side === 't' ? 't' : 'ct']; id = id ? String(id) : 'ak'; const k = own(S, id);
+  // (1.9.4: the Zeus x27 in the pistol's hold, as cs2-agents now draws it — a file posed before 1.9.4 names it the AK's: not that)
+  if (k && !(weaponById(id)?.kind === 'taser' && k === own(S, 'ak'))) return k;
   if (KNIFE_ID.test(id)) return own(S, side === 't' ? 'knife-t' : 'knife') || own(S, 'knife') || S.base;
   if (NADES.includes(id)) return own(S, 'he') || S.base; if (id === 'c4') return own(S, 'c4') || S.base;
-  return weaponById(id)?.kind === 'pistol' ? own(S, 'pistol') || S.base : S.base;
+  const k2 = weaponById(id)?.kind; return k2 === 'pistol' || k2 === 'taser' ? own(S, 'pistol') || S.base : S.base;   // (1.9.4: the Zeus as a pistol, as cs2-agents draws it)
 }
 // The item a body is drawn holding: its weapon, but the knife is the one the player chose (game.arena.knives, as the
 // dress draws it: weapon-models.js knifeFor) or the side's own (CS2's T knife on a T).
@@ -221,7 +223,7 @@ function animPose(Sd, S, held, an, crouched, yaw) {
 }
 function animPoseNow(Sd, S, held, an, crouched, yaw) {
   const L = Sd.loco;
-  const C = L.cls[locoClassOf(held || 'ak', weaponById(held)?.kind === 'pistol')] || L.cls.rifle, P = L.P, gp = Number.isFinite(an.gp) ? an.gp - Math.floor(an.gp) : 0, ly = Number.isFinite(an.ly) ? Math.max(-LEG_MAX, Math.min(LEG_MAX, an.ly)) : 0;
+  const C = L.cls[locoClassOf(held || 'ak', weaponById(held)?.kind === 'pistol' || weaponById(held)?.kind === 'taser')] || L.cls.rifle, P = L.P, gp = Number.isFinite(an.gp) ? an.gp - Math.floor(an.gp) : 0, ly = Number.isFinite(an.ly) ? Math.max(-LEG_MAX, Math.min(LEG_MAX, an.ly)) : 0;
   blendStart(); let m = 0;
   if (an.lad && C.ladder) { blendPhased(C.ladder, 0, gp, P, 1); m = 1; }
   else if (an.air && !crouched) { blendAdd(C.air, 0, 0, 0, 1); m = 1; }
