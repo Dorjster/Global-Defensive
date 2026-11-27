@@ -2513,8 +2513,13 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - Hand IK: CS2's Two Bone IK bends the arm about armUpperShoulder (animated in CS2's clips, moving up to 55 cm over an inspect; not
   baked into GD's sets); GD turns its straight arm piece about arm_upper's root and slides it (the least root movement that puts the
   hand on its target), so during a crossfade the arm's far end can sit differently from CS2 while the hands match — once measured in
-  view where 1.9.3's was not (Sawed-Off, F again late in its inspect, 2 frames). Carrying armUpperShoulder in the sets (a new import)
-  would let GD bend the arm as CS2 does. That an unwired Enabled pin (RightHandIK) means "always on", and the 0.2 s for a gun's left
+  view where 1.9.3's was not (Sawed-Off, F again late in its inspect, 2 frames; a 60° 16:9 test camera — filmed in the game at 1/20
+  speed the sleeve's end never shows). The pivot was compared with CS2's own Two Bone IK rebuilt from CS2's raw clips (which keep
+  armUpperShoulder; F again at 25 / 50 / 75 / 90 % and E, 0.3 s crossfades): about the root, the elbow, the middle or 30 cm behind the
+  root, none is closest on every weapon (worst arm-root offset from CS2: root 115 cm, elbow 77 cm, Sawed-Off; elbow worse on the P90),
+  and the elbow pivot puts the sleeve's end in view on the MAC-10 (32 frames against 2), so the root stays (gd-plans/b16/inspect/r4
+  sim.mjs, eval.mjs). CS2's own IK in the same raw crossfades shows the Sawed-Off's sleeve end too (7 frames). Carrying
+  armUpperShoulder in the sets (a new import) would let GD bend the arm as CS2 does. That an unwired Enabled pin (RightHandIK) means "always on", and the 0.2 s for a gun's left
   hand after a knife, are GD's reading of the graph. [GD]
 - StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
   holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched

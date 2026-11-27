@@ -28,7 +28,13 @@ now keeps it there (within 0.03 cm).
   the spin), as in CS2, and takes hold again over 0.2 s.
 - The arm is one straight piece in CS2's models. In a blend the hands are where CS2 puts them, but the far end of the arm
   can sit differently. Once, on the Sawed-Off (F again late in its inspect, when the left arm hangs below the view), the
-  sleeve's end showed at the bottom of the view for 2 frames (about 33 ms).
+  sleeve's end showed at the bottom of the view for 2 frames (about 33 ms) in a test camera. Filmed in the game at 1/20
+  speed (F again at 75 % on the MAC-10 and the Sawed-Off, the worst cases), no sleeve end shows and the arm moves as
+  smoothly as in 1.9.3; the left hand stays on the Sawed-Off's pump the whole time.
+- Other ways to move the arm were tried against CS2's own hand IK (rebuilt from CS2's clips, which carry the shoulder
+  bone GD's arms lack): turning the arm about the elbow, its middle or a point behind it. None was closer to CS2 on
+  every weapon, and turning about the elbow brought the sleeve's end into view on the MAC-10 (32 frames instead of 2),
+  so the arm still turns about its far end.
 - Nothing about inspect is sent over the network. The cost is a few µs a frame and about 10 ms more when a weapon loads
   (on the loading screen, never during a match).
 
@@ -60,6 +66,19 @@ the draw, and each inspect played to its end.
 Every one of the 53 weapons and all 69 inspects (variants included) measured 0.0 cm after, except the Deagle's left hand
 while it lets go and takes hold again (as in CS2). The new test tests/gd-fp-hand-ik.mjs checks all of them on a computer
 that has the imported CS2 files.
+
+### Checked in the game
+
+Every weapon's inspect was filmed in the game (Low, Mirage; a few on Medium, Inferno), each variant, F again in the
+middle, E at the end, and F held: all 53 weapons, every knife, every grenade, the Zeus and the C4.
+
+- In every frame each hand CS2 keeps on the weapon was on its grip (0.0 cm).
+- F again starts the inspect over with a smooth blend, and holding F keeps it looping (Deagle, R8, AK-47, Butterfly,
+  Karambit, Smoke, C4).
+- The variants all play: the Deagle's spin, the AK-47's second inspect, the Butterfly's three, the C4's three.
+- A skin, its StatTrak counter and its name tag stay visible through the whole inspect, on every gun and on all nine
+  star knives (Fade with StatTrak and a name tag, which the 1.9.3 check had not covered).
+- The C4 was filmed in a Defuse round, where Terrorists carry it (in Practice there is no bomb to hold).
 
 ### For a new import
 
