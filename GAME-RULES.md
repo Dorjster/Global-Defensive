@@ -1557,19 +1557,24 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   changes it at once (out of range: clamped) and keeps it on this computer [cvar CS2; range WEB]. Your own gun, knife and gloves are lit by the
   map's light probes (SH9, 4 nearest blended) [GD]. (weapons-data.js · VM_FOV, setViewmodelFov; gd-console.js; gd-vm-probes.js)
 - Daylight on your own view model (1.9.4): under the open sky (a ray straight up from your gun through the map is clear) your
-  gun's diffuse light is ×5 and its satin metal's reflection of the map's light ×3.5 (that light taken grey of its own
+  gun's diffuse light is ×18 (1.9.4 fix: at ×5 the paint's wood and plain paints stayed at about their albedo — Gold
+  Arabesque's wood V .45 for CS2's .76 — while its metal took the map's light) and its satin metal's reflection of the map's light ×3.5 (that light taken grey of its own
   brightness), and where a ray toward the map's sun is clear the map's own sun lights it (×2, its colour and direction);
   your arms and gloves take a gentler ×2 and half that sun, and the gun's chroma is ×1.2 after the map's grade (its filmic
   curve greys bright colours). Only a CS2 finish's paint takes this (a gun's own unpainted metal and polymer, and a gun
   with no finish, look as before). Indoors and in shade: as before. Chosen against the owner's
   CS2 screenshots on Mirage's A site [GD measured against CS2 pictures: AWP | Gungnir's blue H 207 S .59 V .69, AK-47 |
   Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
-  as they would be without that daylight, so the map draws exactly as bright as before whatever you hold or where [GD].
+  as they would be without that daylight, so the map draws as bright as before whatever you hold or where (the exposure
+  reads whole pixels, not blends of neighbours: a blend at the gun's edge counted it at full daylight; measured within 1 %) [GD].
   (skin-render.js · FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, FP_VIVID, fpExpoMark; fp-view.js · armsShader; gd-exposure.js · DOWN_FS)
 - Anodized CS2 finishes (paint styles 4–6: Doppler phases 1–4, Ruby, Sapphire, Black Pearl, Gamma Doppler phases 1–4,
   Emerald, Marble Fade, Fade, the anodized gun finishes) are coloured chrome: sharper reflections, highlights burning to
   white, deep colour where they reflect the dark, a chrome studio in your hand (strip lights, dark floor), and CS2's
-  pearlescence (the hue that turns with the view angle, the kit's g_flPearlescentScale × .25, turned CS2's way). Anodized multi's smoke
+  pearlescence (the hue that turns with the view angle, the kit's g_flPearlescentScale × .1: at ±.25 Black Pearl and
+  Sapphire drew violet-pink in inspect). The anodized colour is taken after every light (the map's sun and its reflection
+  included): its candy's colour at the light's brightness, never the light's tint (Mirage's warm sun had turned Gamma
+  Doppler Emerald yellow-green, H 62–85 for its icon's 154, while inspecting). Anodized multi's smoke
   strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
   family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
   fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)

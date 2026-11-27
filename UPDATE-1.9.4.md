@@ -14,21 +14,32 @@ lemon gold, peach wood). The same for Golden Coil, Royal Paladin, Imperial Drago
 
 After: your own gun is lit by the map's daylight, as in CS2:
 
-- Under the open sky your gun's light is about five times stronger, and its metal reflects the brightness of the map
+- Under the open sky the light on your gun's paint is much stronger (×18 on its diffuse light), and its metal reflects the brightness of the map
   around you. Where the sun reaches you, the map's own sun lights the gun, from its own direction and in its own colour.
 - Indoors and in shade nothing changes, and a gun with no finish looks as before (only a finish's paint takes this light).
 - Your arms and gloves get a gentler share of that light, so black gloves stay dark.
 - In that light the gun's colours are a little richer (×1.2), because the map's tone curve greys bright colours.
-- Measured on Mirage's A site against the owner's CS2 screenshots (Medium and Low the same): Gungnir's blue H 207 S .50
-  V .71 (CS2: H 207 S .59 V .69), its knotwork white (V .92); Gold Arabesque's receiver H 48 S .42 V .80 (CS2: H 54 S .35
-  V .79), its wood H 35 S .40 V .67 (CS2: H 24 S .36 V .75). Before: Gungnir's blue V .37, the gold V .43, the wood V .49.
+- Measured on Mirage's A site against the owner's CS2 screenshots: Gungnir's blue H 207 S .49 V .75 (Medium), S .51
+  V .76 (Low) (CS2: H 207 S .59 V .69), its knotwork white (V .92); Gold Arabesque's receiver H 48 S .43 V .81 (Medium),
+  S .40 V .83 (Low) (CS2: H 54 S .35 V .79).
+
+### Gold Arabesque's wood (fix round 1)
+
+Before: AK-47 | Gold Arabesque's wood was still dark brown in your hand (H 25 S .42 V .45 on Mirage) where CS2 shows a light
+peach (H 26 S .35 V .76). The check that should have caught it measured "wood-coloured" pixels and picked up the gold.
+
+After: the daylight on a finish's paint is stronger for its non-metal parts (wood, plain paint), so the wood is peach:
+H 26 S .37 V .74 (Medium), H 25 S .35 V .76 (Low). Plain paints are as much brighter than their icons as CS2 draws them in
+the sun (Asiimov ×2.3, Hyper Beast ×2.7 of the icon's brightness; CS2 ×2.2). The check now finds the wood exactly: a second
+frame of the same pose with the wood painted magenta.
 
 ### The map stays as bright as before
 
 1.9.3's first try at this (reverted) made the whole map about 14 % darker: the map's automatic exposure measured the
 brighter gun and turned everything down. Now the exposure measures your gun and arms as they would look without the new
-daylight. Measured on Mirage's A site, the map draws within 2 % of 1.9.3 with a rifle or a knife in hand (Medium 1.2 %
-less, Low 2.0 % less).
+daylight. Fix round 1: the exposure now reads whole pixels (it blended neighbouring pixels, and at the edge of your
+bright gun that blend counted the gun at full daylight brightness). Measured on Mirage's A site with a rifle or a knife
+in hand, settled: the map draws 0.3–0.6 % darker than 1.9.3 on Low and 1.0 % on Medium (it was 1.2–2.0 %).
 
 ### Doppler, Gamma Doppler and the other anodized finishes
 
