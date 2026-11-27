@@ -15,6 +15,14 @@ three cases, on the host and on every player's screen the same way.
 
 ### What you see
 
+- **Agents that come back to life in pieces (the "hands backwards" bug).** When a player or bot died, his body became a
+  ragdoll. When he came back (the next round, or a respawn), the ragdoll handed his bones back in the model's rest pose, not the
+  pose they had. The animation only rewrites a bone when its clip value changes, and a still hold does not change, so those bones
+  stayed in the rest pose: the right forearm and hand bent back up to 28 HU, the gun hung 42 HU away from the hand, and the whole
+  body stood about 7 HU off its feet. It stayed like that until a reload, a shot or a weapon switch moved those bones again. The
+  hit boxes were posed from the normal hold, so they no longer sat on the drawn head: up to 6.9 HU off on a head capsule 8.6 HU
+  across, so only the middle of the head you saw was a head shot. Now the ragdoll gives back the pose the body had when it fell,
+  and every bone of a respawned agent is exactly where a never-killed agent's is (0.00 HU, both sides, every gun tried).
 - **Reloads.** CS2's reload clips move the head and arms a lot: up to 6.7 HU for the head (sniper, M4) on a head capsule
   that is only 4.3 HU across. Now the head, neck, chest, arms and hands are hit where the reload clip draws them, at that
   moment of the clip. A crouched reload uses CS2's crouched reload clip. Walking while reloading works too: the legs keep walking.
@@ -72,6 +80,16 @@ and counting how many of the drawn head's pixels are a head shot:
 | Standing up | 56.6 % (0 % in the first frames) | 91.4 % |
 | All poses | 80.7 % | 91.2 % |
 
+After a death and a respawn (round 3: the same ray grid, 5 agents: CT and T with the AK, CT with the USP-S, T with the
+MAG-7 and the Desert Eagle — standing still, 4 views, the drawn body after the ragdoll let go against the host's capsules):
+
+| After a respawn | Before round 3 | Round 3 |
+|---|---|---|
+| Drawn head pixels that are a head shot | 38.0 % (worst view 0 %) | 92.5 % (the same as never killed) |
+| Drawn body pixels the capsules miss | 34.2 % | 5.1 % |
+| Capsule hits outside the drawn body | 30.2 % | 9.4 % |
+| Head capsule off the drawn head | 6.9 HU | 0.00 HU |
+
 Drawn body pixels missed by the capsules dropped from 9.6 % to 7.0 %, and capsule hits outside the body from 11.6 % to 9.5 %.
 Capsule positions against the drawn agent, every gun's reload clip on both sides: head within 0.1 HU, worst capsule 1.8 HU
 (1.9.3: median 9 HU, worst 40 HU). Planting: 0.2 HU (1.9.3: 32 HU). Ducking: 1.3 HU (1.9.3: a 16 HU jump).
@@ -86,10 +104,12 @@ In a real match (the desktop app, Nuke on Low, 9 bots, 260 moments of live bots 
 | All moments | 3.2 % |
 | Planter, kneeling | 1.1 % |
 
-Of the drawn head's pixels, 89.6 % from the front, 81.1 % from the side and 66.7 % from behind are a head shot (the rest
-reach the neck or the chest first, as in CS2). A kneeling planter: 80.8 % from the front, 73.5 % from the side, 39.0 % from
-behind, where his back hides most of the bowed head. The game held 60 fps while this ran (frame time median 16.6 ms, 95 %
-under 17.5 ms).
+(Correction, round 3: an earlier version of this note said 89.6 % of the drawn head's pixels were a head shot from the front
+and 66.7 % from behind. The live test's columns were front, side, back, so it was the other way round: 66.7 % from the front,
+81.1 % from the side, 89.6 % from behind. And that live test counted as "head" every surface above the neck bone near the head,
+which takes in the top of the shoulders and the vest's collar in the bladed stance; those are chest hits in CS2 too. The silhouette
+test above, which tells head from shoulder by the bones the mesh is skinned to, is the one to read.) The game held 60 fps while
+this ran (frame time median 16.6 ms, 95 % under 17.5 ms).
 
 Over LAN (two browsers on Mirage, Darja watching Bob from 12 units away), the head capsule Darja's hit test uses for Bob
 compared with his drawn head, frame by frame:
@@ -102,7 +122,8 @@ compared with his drawn head, frame by frame:
 | Ducking and standing up | 95 % within 14.9 HU, worst 18.3 HU | 95 % within 0.7 HU, worst 0.7 HU |
 
 Darja's shots at the upper edge of Bob's drawn head while he reloaded: the host's verdict matched what her own screen
-predicted every time: two head shots, and one neck hit on the side of the head, where CS2's neck capsule overlaps the head's.
+predicted every time. (Round 3: two of those three shots were aimed below the head's centre, not at its upper edge, so one
+was a neck hit. The test now aims all three at the upper edge and asks for three head shots.)
 In earlier runs on a heavily loaded machine, a few single frames read right at the start or end of a reload were off by
 1–4 HU. Most likely the test read them between two of the page's frames; this was not proven.
 

@@ -379,7 +379,8 @@ export function createRig(def, nodeOf, order, THREE) {
   const sim = createSim({ bodies, joints, root: rootI, mu }), comW = Float64Array.from(com.flatMap(c => c.map(v => v * k))), drive = new Map(nodes.map((n, i) => [n, i])), seq = order.filter(n => n), di = Int32Array.from(seq.map(n => drive.has(n) ? drive.get(n) : -1));
   noteKind(def, bodies, joints, rootI, mu);   // (r2: this kind of ragdoll warmed on the match's map — once per kind)
   const headI = Math.max(0, def.bodies.findIndex(b => /head/.test(b.bone || b.part)));
-  const restL = nodes.map(n => [n.position.clone(), n.quaternion.clone(), n.scale.clone()]), autoL = nodes.map(n => n.matrixAutoUpdate);   // (each driven node's own pose at rest: given back when its owner stands up)
+  const restL = nodes.map(n => [n.position.clone(), n.quaternion.clone(), n.scale.clone()]), autoL = nodes.map(n => n.matrixAutoUpdate);   // (each driven node's own pose at rest: given back when its owner stands up
+  const backL = nodes.map(n => [n.position.clone(), n.quaternion.clone(), n.scale.clone()]); let backOk = false;   // (1.9.4 AGENTS: each driven node's own pose at the death — read(); restore() gives it back)
   // (r2 fix) the body lies in the WORLD: its nodes' local matrices are written against their holder's place at the time
   // (ANC: that place); when the holder moves after the death — the player's group still drawn moving toward where the
   // host has the dead player (seen: a bot's group walked 42 u back to its spawn after its death on Dust II's stairs, and
@@ -391,10 +392,13 @@ export function createRig(def, nodeOf, order, THREE) {
     anchorMoved() { if (!root) return false; root.updateWorldMatrix(true, false); const e = root.matrixWorld.elements; let ch = false; for (let i = 0; i < 16; i++) if (e[i] !== ANC[i]) { ch = true; ANC[i] = e[i]; } return ch; },
     // body index nearest to a world point (the hit bone)
     nearest(x, y, z) { let best = 0, bd = Infinity; for (let i = 0; i < NB; i++) { const d = (sim.X[i * 3] - x) ** 2 + (sim.X[i * 3 + 1] - y) ** 2 + (sim.X[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } } return best; },
-    // the driven nodes back to their rest pose (the owner's animation takes them on from there)
-    restore() { for (let i = 0; i < NB; i++) { nodes[i].position.copy(restL[i][0]); nodes[i].quaternion.copy(restL[i][1]); nodes[i].scale.copy(restL[i][2]); nodes[i].matrixAutoUpdate = autoL[i]; } },
-    // read the nodes' pose now into the bodies (the moment of death)
-    read() { root?.updateWorldMatrix?.(true, true); for (let i = 0; i < NB; i++) { nodes[i].matrixWorld.decompose(pv, qv, sv); const o = i * 3, q = i * 4; sim.Q[q] = qv.x; sim.Q[q + 1] = qv.y; sim.Q[q + 2] = qv.z; sim.Q[q + 3] = qv.w; qnorm(sim.Q, q); rot(sim.Q, q, comW, i * 3, T3, 0); sim.X[o] = pv.x + T3[0]; sim.X[o + 1] = pv.y + T3[1]; sim.X[o + 2] = pv.z + T3[2]; } sim.reset(); },
+    // the driven nodes back to the pose they had when the body fell (read) — the owner's animation takes them on from there.
+    // (1.9.4 AGENTS: not the rest pose. three.js's mixer writes a bone only when its blended value changes, so a bone given
+    // the rest pose while its clip value had not changed — a still hold — kept the rest pose after a respawn: the right
+    // forearm and hand bent back up to 28 HU, the whole body 7 HU off its feet, the gun 42 HU away, until a clip moved that bone.)
+    restore() { for (let i = 0; i < NB; i++) { const L = backOk ? backL[i] : restL[i]; nodes[i].position.copy(L[0]); nodes[i].quaternion.copy(L[1]); nodes[i].scale.copy(L[2]); nodes[i].matrixAutoUpdate = autoL[i]; } backOk = false; },
+    // read the nodes' pose now into the bodies (the moment of death); their own local pose kept for restore()
+    read() { for (let i = 0; i < NB; i++) { backL[i][0].copy(nodes[i].position); backL[i][1].copy(nodes[i].quaternion); backL[i][2].copy(nodes[i].scale); } backOk = true; root?.updateWorldMatrix?.(true, true); for (let i = 0; i < NB; i++) { nodes[i].matrixWorld.decompose(pv, qv, sv); const o = i * 3, q = i * 4; sim.Q[q] = qv.x; sim.Q[q + 1] = qv.y; sim.Q[q + 2] = qv.z; sim.Q[q + 3] = qv.w; qnorm(sim.Q, q); rot(sim.Q, q, comW, i * 3, T3, 0); sim.X[o] = pv.x + T3[0]; sim.X[o + 1] = pv.y + T3[1]; sim.X[o + 2] = pv.z + T3[2]; } sim.reset(); },
     // write the bodies' pose onto the nodes (parents first; the nodes between keep their own local pose)
     write() { root?.updateWorldMatrix?.(true, SUBTREE); if (root) { const e = root.matrixWorld.elements; for (let i = 0; i < 16; i++) ANC[i] = e[i]; }
       for (let n = 0; n < seq.length; n++) { const node = seq[n], i = di[n], par = node.parent;

@@ -1110,6 +1110,10 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
   past that, the oldest body at least 10 s old is hidden [ragdoll_lru_min_age 10, WEB-depot]. (gd-ragdoll.js · RAGDOLL_LIMIT, LRU_MIN_AGE_S)
 - At most 10 bodies are simulated at once (Low presets 4) [GD]. A death past that puts the slowest trembling body to sleep where it lies; if every body is still falling,
   the new body falls the old way (a stiff topple). (gd-ragdoll.js · CAP, CAP_LOW)
+- Standing up again (next round or respawn): the body's bones get back the pose they had when it fell, and its animation takes over from there
+  in the same frame. Every bone is where a never-killed agent's is: the hold, the gun in the hand, the hit boxes on the drawn head [GD].
+  (1.9.4: they were given the model's rest pose, and a bone whose clip value had not changed since the death kept it — a bent-back
+  right forearm, a hanging gun, the body ~7 HU off its feet — and the head capsule was up to 6.9 HU off the drawn head.) (gd-ragdoll.js · read, restore)
 
 ---
 
