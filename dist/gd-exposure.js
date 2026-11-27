@@ -108,8 +108,8 @@ const DOWN = 32;
 // luminance without it ÷ with it, ≤ 1); every other pixel's is 1. So the map's exposure — and how bright the map draws —
 // stays what it was whatever light your gun is in: the 1.9.3 pale-skins round 3 lit the gun by the sun and the whole map
 // drew ~14 % darker (Mirage's A site, a sunlit gun pulled the exposure down).
-const DOWN_FS = `uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
-float lumLog( vec2 p ) { p = ( floor( p / uTexel ) + 0.5 ) * uTexel; vec4 c = texture2D( tSrc, p ); return log2( max( dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * ( c.a > 0.0 ? min( c.a, 1.0 ) : 1.0 ), 0.0 ) + 1e-4 ); }
+const DOWN_FS = `uniform sampler2D tSrc; varying vec2 vUv;
+float lumLog( vec2 p ) { vec4 c = texture2D( tSrc, p ); return log2( max( dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * ( c.a > 0.0 ? min( c.a, 1.0 ) : 1.0 ), 0.0 ) + 1e-4 ); }
 void main() { vec2 cell = 1.0 / vec2( ${DOWN}.0 ), o = vUv - 0.5 * cell; float s = 0.0;
   for ( int y = 0; y < 4; y ++ ) for ( int x = 0; x < 4; x ++ ) s += lumLog( o + ( vec2( float( x ), float( y ) ) + 0.5 ) * 0.25 * cell );
   gl_FragColor = vec4( s / 16.0, 0.0, 0.0, 1.0 ); }`;
@@ -124,7 +124,7 @@ export class ExposurePass extends Pass {
   constructor() {
     super(); this.needsSwap = false; this.isGdExposure = true; const o = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false };
     this.down = new THREE.WebGLRenderTarget(DOWN, DOWN, { ...o, minFilter: THREE.NearestFilter }); const f = { ...o, type: THREE.FloatType }; this.e = [new THREE.WebGLRenderTarget(1, 1, f), new THREE.WebGLRenderTarget(1, 1, f)]; this.i = 0; this.ver = -1;   // (32-bit: a frame's step at 144 fps is ~2e-4, below half-float's 1e-3 near 1 — it stalled there)
-    this.downM = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) } }, vertexShader: VS, fragmentShader: DOWN_FS, depthTest: false, depthWrite: false }); this.downM.name = 'GDExposureDown';
+    this.downM = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: null } }, vertexShader: VS, fragmentShader: DOWN_FS, depthTest: false, depthWrite: false }); this.downM.name = 'GDExposureDown';
     this.adaptM = new THREE.ShaderMaterial({ uniforms: { tDown: { value: this.down.texture }, tPrev: { value: null }, uDt: { value: 0 }, uLo: { value: 1 }, uHi: { value: 1 }, uUp: { value: 1 }, uDn: { value: 1 }, uKey: { value: EXPOSURE_KEY }, uInit: { value: 1 }, uUse: { value: 1 }, uBias: { value: 1 } },
       vertexShader: VS, fragmentShader: ADAPT_FS, depthTest: false, depthWrite: false }); this.adaptM.name = 'GDExposureAdapt';
     this.quad = new FullScreenQuad(this.downM); this.last = 0;
@@ -136,7 +136,7 @@ export class ExposurePass extends Pass {
     if (this.ver !== L.ver) { this.ver = L.ver; U.uInit.value = 1; U.uLo.value = L.lo; U.uHi.value = L.hi; U.uUp.value = L.up; U.uDn.value = L.down; U.uUse.value = L.use; U.uBias.value = L.bias; U.uKey.value = L.key; } else U.uInit.value = 0;
     U.uDt.value = Math.min(.25, Math.max(0, +dt || 0));
     const was = renderer.getRenderTarget(); try {
-      this.downM.uniforms.tSrc.value = readBuffer.texture; this.downM.uniforms.uTexel.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height)); this.quad.material = this.downM; renderer.setRenderTarget(this.down); this.quad.render(renderer);
+      this.downM.uniforms.tSrc.value = readBuffer.texture; this.quad.material = this.downM; renderer.setRenderTarget(this.down); this.quad.render(renderer);
       const from = this.e[this.i], to = this.e[1 - this.i]; U.tPrev.value = from.texture; this.quad.material = this.adaptM; renderer.setRenderTarget(to); this.quad.render(renderer);
       this.i = 1 - this.i; EXPOSURE_U.uExpTex.value = to.texture; EXPOSURE_U.uExpOn.value = 1;
     } finally { renderer.setRenderTarget(was); }

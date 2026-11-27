@@ -1565,8 +1565,8 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   with no finish, look as before). Indoors and in shade: as before. Chosen against the owner's
   CS2 screenshots on Mirage's A site [GD measured against CS2 pictures: AWP | Gungnir's blue H 207 S .59 V .69, AK-47 |
   Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
-  as they would be without that daylight, so the map draws as bright as before whatever you hold or where (the exposure
-  reads whole pixels, not blends of neighbours: a blend at the gun's edge counted it at full daylight; measured within 1 %) [GD].
+  as they would be without that daylight, so the map draws as bright as before whatever you hold or where (measured
+  0.7–2 % darker on Mirage's A site: the gun's edge pixels, half gun half map, are read with the daylight) [GD].
   (skin-render.js · FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, FP_VIVID, fpExpoMark; fp-view.js · armsShader; gd-exposure.js · DOWN_FS)
 - Anodized CS2 finishes (paint styles 4–6: Doppler phases 1–4, Ruby, Sapphire, Black Pearl, Gamma Doppler phases 1–4,
   Emerald, Marble Fade, Fade, the anodized gun finishes) are coloured chrome: sharper reflections, highlights burning to
@@ -1578,6 +1578,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
   family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
   fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)
+- CS2 finish bakes onto a gun with two body layouts (body_legacy → body_hd): texels CS2 leaves at the gun's base are a
+  scope's second material, a never-composited lens, or a minor HD part. A minor part is under 5 % of the HD texels, and a
+  "second material" covering half the gun or more is not one (the Nova: 72 % of its body was left bare under five
+  finishes) [GD]. (tools/cs2-skins/legacy_lookup.py · MINOR_HD; tools/import-cs2-skins.mjs · LUT_VERSION 5)
 - Muzzle flashes (first- and third-person effects), tracers and shell cases come from CS2's particle files (gd-gunfx.js, gd-tracers.js) [CS2].
   Shell cases (1.9.2) are CS2's own casing models — glock_casing (9 mm), ak47_casing (rifles), xm1014_casing (shotguns) — at CS2's size, their colour
   picture baked into vertex colours (tools/import-cs2-casings.mjs); without that import a brass box. One instanced draw per casing model,

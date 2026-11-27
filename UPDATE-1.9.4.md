@@ -37,9 +37,9 @@ frame of the same pose with the wood painted magenta.
 
 1.9.3's first try at this (reverted) made the whole map about 14 % darker: the map's automatic exposure measured the
 brighter gun and turned everything down. Now the exposure measures your gun and arms as they would look without the new
-daylight. Fix round 1: the exposure now reads whole pixels (it blended neighbouring pixels, and at the edge of your
-bright gun that blend counted the gun at full daylight brightness). Measured on Mirage's A site with a rifle or a knife
-in hand, settled: the map draws 0.3–0.6 % darker than 1.9.3 on Low and 1.0 % on Medium (it was 1.2–2.0 %).
+daylight. Measured on Mirage's A site with a rifle or a knife in hand, settled: the map draws 0.7–2.0 % darker than
+1.9.3 (several runs, Medium and Low; with the daylight switched off it draws exactly as 1.9.3). The rest comes from the
+edges of your gun, where a pixel mixes the daylit gun with the map behind it.
 
 ### Doppler, Gamma Doppler and the other anodized finishes
 
@@ -52,8 +52,11 @@ After: they look like CS2's coloured chrome:
 - In your hand they reflect a chrome studio (bright strip lights, a dark floor), as in CS2's pictures of them.
 - The smoke strands of the Doppler pattern are glossier than the rest, so they catch the light.
 - CS2's pearlescence is on: the colour shifts a little as the blade turns (most on Black Pearl).
-- Against CS2's icons the knife colours match within 20° of hue on the karambit (Phase 2 pink, Ruby red,
-  Sapphire blue, Black Pearl blue, Gamma Doppler cyan, Emerald green; the check allows 35°).
+- Fix round 1: the colour is the blade's own colour at the light's brightness, never tinted by the light (Mirage's warm
+  sun had pushed some toward violet or yellow-green), at 80 % of its full strength (Gamma Doppler was too deep).
+- Fix round 1, the check: a karambit Emerald "turned yellow-green while inspecting" (H 62–91 measured for CS2's 154)
+  only in the old measurement — it averaged the warm grey handle in with the green blade. Measured on the blade alone,
+  the karambit's twelve Dopplers and Gamma Dopplers match their icons' hue within 25° idle and inspecting (most within 15°).
 - Every knife family, in first person, while inspecting and in other players' hands. The anodized gun finishes (Glock |
   Gamma Doppler, AWP | Man-o'-war and the others) get the same.
 
@@ -65,6 +68,15 @@ knife) paint the weapon.
 
 A second check holds the guns WITHOUT a finish in the sun and compares them with 1.9.3: they look the same (the first
 try at the daylight drew a default AK-47 silver-white; now only a finish's paint takes it).
+
+### Nova finishes (fix round 1)
+
+Before: five Nova finishes (Wild Six, Smart Gun, Sobek's Bite, Ocular, Rising Sun) painted only about a quarter of the
+gun; the rest showed the bare Nova. The tool that maps CS2's finishes onto the gun took the Nova's main body for a small
+extra part (like a scope lens) and left it unpainted.
+
+After: a part is only treated as a small extra when it really is small. The Nova's finishes were baked again into the
+app's folder (the old ones kept as a backup) and cover the whole gun like every other Nova finish (paint coverage .26 → .89).
 
 ### Gloves
 
