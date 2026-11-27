@@ -668,10 +668,13 @@ Bots use a much simpler mover on the host (3.16).
   - Map files imported from 1.9.4 on are built this way and say so in their header (thinBack 6). [GD] (tools/maps/import-cs2-map.mjs · grid, tools/maps/slant-rule.mjs)
   - Map files imported before 1.9.4 (no thinBack) get the same stretches taken out when the map loads, from a table made from CS2's collision
     (tools/maps/slant-fix.mjs). The table is used only for the exact file it was made from (its grid and stretch count). Any other old file
-    is loaded as it is, with a console warning to re-import it. A fresh import against an old file with the table (every players' and
-    bullets' line compared): Dust II, Mirage, Inferno, Ancient and Cache identical; Nuke 1 line off by 0.5 HU; Anubis 16 lines and Overpass 226
-    lines (all 454+ HU up) a little more open, because the table was made from a near copy of the importer's collision, not the same one.
-    Bullets' lines identical on all eight. [GD] (cs2-map.js · slantFix, cs-maps/cs2-slant-fix.js)
+    is loaded as it is, with a console warning to re-import it. The importer and the table find the stretches from the same soup in one
+    place (slant-rule.mjs · slantTable). A fresh import of all eight maps against the old files with the table, every players' and bullets'
+    line compared: 0 differences. [GD] (cs2-map.js · slantFix, cs-maps/cs2-slant-fix.js)
+  - Next to a breakable (its box, header entities func_breakable, 32 HU round it) the lines stay as the old rule made them. The importer
+    clears the static solid inside a breakable's box, CS2's player clip in front of a window too (Anubis' palace windows). The old rule's
+    column one line further out is then what keeps a body out of a broken window's frame, as in 1.9.3 (CS2: the clip). The importer and
+    the load-time table leave out the same stretches. [GD] (cs2-map.js · slantOffBreaks, breakBoxes)
   - Players only. Bullets have no thin columns, and grenades and smoke use CS2's own triangles, so neither changes. [GD]
   - On all eight CS2 maps: no new standing spot inside CS2's collision, and no slab walked through where CS2's triangles block it. [GD]
 - Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)

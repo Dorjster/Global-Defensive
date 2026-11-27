@@ -36,7 +36,7 @@ export function parseCs2Map(buf) {
   // tools/maps/slant-rule.mjs) have the right lines already. For an older file the stretches only the old rule made go
   // (cs-maps/cs2-slant-fix.js, tools/maps/slant-fix.mjs) — on the very file the table was made from (its grid and
   // stretch count), never another: an older file that is not it is said so (re-import the map), not patched blind.
-  { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack) { if (sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(sf.l, G, P, at, P.fix);
+  { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack) { if (sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(slantOffBreaks(sf.l, breakBoxes(H)), G, P, at, P.fix);
     else console.warn(`[GD] ${H.id}: this map file was imported before 1.9.4 and is not the one cs2-slant-fix.js was made for — doors on the slant (Dust II's long and mid doors) may block: re-import it (tools/maps/import-cs2-map.mjs)`); } }
   // Solid stretches [bottom, top] (Hammer units) on the line through (x, y), clipped to [z0, z1].
   const spans = (g, x, y, z0, z1) => { const i = at(g, x, y), out = []; if (i < 0) return out; const f = g.fix?.get(i);
@@ -126,6 +126,24 @@ function glassFloorFix(H, G, P, B, at) {
     all.sort((p, q) => p[0] - q[0]); const out = []; for (const [b0, t0] of all) { const n = out.length; if (n && b0 <= out[n - 1]) { if (t0 > out[n - 1]) out[n - 1] = t0; } else out.push(b0, t0); }
     fix.set(i, out); }
   return fix;
+}
+
+// Beside a breakable (a window pane, a vent grille: its box, header entities func_breakable) the old rule's stretches stay
+// (b16 doors r3). The importer clears the static solid in a breakable's box, CS2's player clip in front of the window
+// with it (Anubis' palace windows: a clip 6 units proud of the wall, the glass in it); the old rule's column one line
+// out held the body off where the clip had been, and taking it out let a body into the frame once the glass broke —
+// 7 units deeper than 1.9.3, CS2 none. The importer (tools/maps/import-cs2-map.mjs) and the load-time table both leave
+// out these stretches, the same boxes (the file's own breakables: not the panes added on load), so a file made now
+// still holds the very lines an older file holds with the table. pad: Hammer units round a box (its cut reaches 24 at
+// most, a vent's — the lines 8 apart).
+export const SLANT_BREAK_PAD = 32;
+export const breakBoxes = H => { const out = []; for (const e of H.entities || []) { if (e.classname !== 'func_breakable' || e.added || !e.model) continue; const m = H.models?.[+e.model.slice(1)]; if (m) out.push(m); } return out; };
+export function slantOffBreaks(list, boxes, pad = SLANT_BREAK_PAD) {
+  if (!list?.length || !boxes?.length) return list; const out = [];
+  for (const e of list) { const near = boxes.filter(m => e[0] > m.mins[0] - pad && e[0] < m.maxs[0] + pad && e[1] > m.mins[1] - pad && e[1] < m.maxs[1] + pad); if (!near.length) { out.push(e); continue; }
+    const keep = [e[0], e[1]]; for (let q = 2; q + 1 < e.length; q += 2) if (!near.some(m => e[q] < m.maxs[2] + pad && e[q + 1] > m.mins[2] - pad)) keep.push(e[q], e[q + 1]);
+    if (keep.length > 2) out.push(keep); }
+  return out;
 }
 
 // The players' lines less the stretches listed for them (cs-maps/cs2-slant-fix.js: [x, y, bottom, top, …], Hammer units)

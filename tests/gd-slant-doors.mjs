@@ -6,9 +6,9 @@
 // The fix is in two places. The importer (tools/maps/import-cs2-map.mjs grid(), the rule in tools/maps/slant-rule.mjs)
 // finds the stretches only the old rule (10) makes that thinBack 6 doesn't (a half column kept beside a lone solid line)
 // and takes them out of each players' line last, after everything else it does to the line, then writes header.thinBack
-// 6 — so every map file imported from 1.9.4 on has the doors open. (A fresh import against an old file with the table,
-// b16 doors r2: Dust II, Mirage, Inferno, Ancient and Cache line for line the same; Nuke 1 line by half a unit; Anubis
-// 16 lines and Overpass 226, 454+ units up, a little more open — the table's soup is near the importer's, not its own.)
+// 6 — so every map file imported from 1.9.4 on has the doors open. (Both find the stretches with slant-rule.mjs
+// slantTable, from one soup; a fresh import of all eight maps against the old files with the table, b16 doors r3: every
+// players' and bullets' line the same.)
 // Files imported before (no header.thinBack) get the same stretches taken out on load (cs-maps/cs2-slant-fix.js, made by
 // tools/maps/slant-fix.mjs with the same slant-rule.mjs; cs2-map.js slantFix) — only for the exact file the table was
 // made from (grid and stretch count); any other old file is left as it is with a console warning to re-import it.
@@ -56,10 +56,12 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   ok('slant-rule: the old rule less slantDiff opens lines the old rule stood proud of the slab', fix.length > 0 && opened > 0, fix.length + ' lines, ' + opened + ' opened');
   ok('slant-rule: nothing thinBack 6 holds solid is opened, nothing new made solid', !lost && !extra, lost + ' lost, ' + extra + ' extra');
   const imp = readFileSync(REPO + '/tools/maps/import-cs2-map.mjs', 'utf8');
-  ok('importer: each players\' line is the old rule\'s less slantDiff\'s stretches (slant-rule.mjs cutLine), taken out last as the load-time table does', /import \{ THIN_BACK, OLD_THIN_BACK, slantDiff, slantByLine, cutLine \} from '\.\/slant-rule\.mjs'/.test(imp) && /meshSolids\(soup\.pos, soup\.idx, 64, F\.open, F\.piece, 8, 4, soup\.grp, false, true, THIN_BACK\)/.test(imp) && /SLANT = slantByLine\(fix\)/.test(imp) && /if \(SLANT\) \{ const f = SLANT\.get\(x \+ ',' \+ y\); if \(f\) sp = cutLine\(sp\.map\(\(\[b, tp, \.\.\.g\]\) => \[Math\.round\(b \* 2\) \/ 2, Math\.round\(tp \* 2\) \/ 2, \.\.\.g\]\), f\); \}\n\s+for \(const \[b, tp, g\] of sp\) \{ vals\.push/.test(imp));
+  ok('importer: each players\' line is the old rule\'s less slantDiff\'s stretches (slant-rule.mjs cutLine), taken out last as the load-time table does', /import \{ THIN_BACK, OLD_THIN_BACK, slantTable, slantByLine, cutLine \} from '\.\/slant-rule\.mjs'/.test(imp) && /const fix = slantTable\(dir, \{ x0: X0, y0: Y0, cols, rows \}\)/.test(imp) && /SLANT = slantByLine\(kept\)/.test(imp) && /kept = slantOffBreaks\(fix, brk\)/.test(imp) && /if \(SLANT\) \{ const f = SLANT\.get\(x \+ ',' \+ y\); if \(f\) sp = cutLine\(sp\.map\(\(\[b, tp, \.\.\.g\]\) => \[Math\.round\(b \* 2\) \/ 2, Math\.round\(tp \* 2\) \/ 2, \.\.\.g\]\), f\); \}\n\s+for \(const \[b, tp, g\] of sp\) \{ vals\.push/.test(imp));
   ok('importer: the header says so (thinBack: THIN_BACK) — cs2-map.js then skips the load-time table', /pens: PENS, thinBack: THIN_BACK,/.test(imp));
   const sf = readFileSync(REPO + '/tools/maps/slant-fix.mjs', 'utf8');
-  ok('slant-fix.mjs: the load-time table is made with the importer\'s own rule (slant-rule.mjs)', /from '\.\/slant-rule\.mjs'/.test(sf) && /slantDiff\(OLD, NEW, G, lo, hi, Z0, Z1\)/.test(sf)); }
+  ok('slant-fix.mjs: the load-time table is made with the importer\'s own rule and soup (slant-rule.mjs slantTable)', /from '\.\/slant-rule\.mjs'/.test(sf) && /const fix = slantTable\(dir, G\)/.test(sf));
+  const rule = readFileSync(REPO + '/tools/maps/slant-rule.mjs', 'utf8');
+  ok('slant-rule.mjs slantTable: the soup and the old / new solid tests in one place (b16 doors r3: the importer\'s own soup opened lines the table keeps)', /export function slantTable\(dir, G\)/.test(rule) && /return slantDiff\(OLD, NEW, G, lo, hi, lo\[2\] - 8, hi\[2\] \+ 8\)/.test(rule)); }
 { const { slantFix } = await import(REPO + '/dist/cs2-map.js');
   // three lines (x 4, 12, 20 at y 4): runs in half units; the list takes [10, 30] out of the first and [0, 5] out of the third
   const G = { x0: 4, y0: 4, step: 8, cols: 3, rows: 1 }, P = { offs: Uint32Array.from([0, 2, 4, 6]), vals: Int16Array.from([0, 200, 0, 200, 0, 200]) };
@@ -69,6 +71,16 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   ok('slantFix: on top of an earlier fix of the same line', JSON.stringify(slantFix([[4, 4, 10, 30]], G, P, at, new Map([[0, [0, 100]]])).get(0)) === '[0,20,60,100]');
   { const { cutLine } = await import(REPO + '/tools/maps/slant-rule.mjs'), c = cutLine([[0, 100, 7]], [4, 4, 10, 30]), c2 = cutLine([[0, 100, 7]], [20, 4, 0, 5]);
     ok('importer and table cut alike: slant-rule.mjs cutLine (each line as the importer writes it) gives what slantFix gives, the surface kept', JSON.stringify(c) === '[[0,10,7],[30,100,7]]' && JSON.stringify(c2) === '[[5,100,7]]', JSON.stringify([c, c2])); }
+  // (b16 doors r3) beside a breakable the old rule's stretches stay: the importer clears the static solid in a breakable's
+  // box (CS2's player clip in front of a window with it — Anubis' palace windows), and the old rule's column held a body
+  // off where the clip had been; with it taken out a body got 7 units into the frame once the glass broke (CS2: none)
+  { const { slantOffBreaks, breakBoxes, SLANT_BREAK_PAD } = await import(REPO + '/dist/cs2-map.js'), box = { mins: [0, 0, 40], maxs: [40, 2, 130] };
+    const L = [[20, 20, 36, 172], [20, 60, 36, 172], [20, 20, 300, 340, 36, 50], [100, 1, 40, 100]], k = slantOffBreaks(L, [box]);
+    ok('slantOffBreaks: a stretch beside a breakable\'s box stays (out of the list), one further off or above it is taken out as before', JSON.stringify(k) === '[[20,60,36,172],[20,20,300,340],[100,1,40,100]]' && SLANT_BREAK_PAD === 32, JSON.stringify(k));
+    const H = { models: [null, box, { mins: [0, 0, 0], maxs: [1, 1, 1] }, { mins: [5, 5, 5], maxs: [6, 6, 6] }], entities: [{ classname: 'func_breakable', model: '*1' }, { classname: 'func_breakable', model: '*2', added: 1 }, { classname: 'prop_door_rotating', model: '*3' }] };
+    ok('breakBoxes: the file\'s own breakables only (not panes added on load, not doors)', JSON.stringify(breakBoxes(H)) === JSON.stringify([box]));
+    const src = readFileSync(REPO + '/dist/cs2-map.js', 'utf8');
+    ok('cs2-map.js: the load-time table leaves out the stretches beside a breakable, as the importer does', /P\.fix = slantFix\(slantOffBreaks\(sf\.l, breakBoxes\(H\)\), G, P, at, P\.fix\)/.test(src) && /import \{ slantOffBreaks \} from '\.\.\/\.\.\/dist\/cs2-map\.js'/.test(readFileSync(REPO + '/tools/maps/import-cs2-map.mjs', 'utf8'))); }
   const T = (await import(REPO + '/dist/cs-maps/cs2-slant-fix.js')).default, ids = Object.keys(T);
   ok('table: the eight CS2 maps', ['dust2', 'mirage', 'inferno', 'nuke', 'overpass', 'ancient', 'anubis', 'cache'].every(id => T[id]), ids.join());
   let bad = null; for (const id of ids) { const e = T[id]; if (!(Array.isArray(e.g) && e.g.length === 5 && e.g.every(Number.isInteger))) bad ??= id + ' g'; for (const L of e.l) { if (((L[0] % 8) + 8) % 8 !== 4 || ((L[1] % 8) + 8) % 8 !== 4 || L.length < 4 || L.length % 2) bad ??= id + ' ' + L; for (let q = 2; q + 1 < L.length; q += 2) if (!(L[q] < L[q + 1])) bad ??= id + ' ' + L; } }
@@ -123,4 +135,18 @@ for (const id of have) { const E = T[id]; if (!E) continue; const L = load(id), 
       for (let t = 0; t < 192 && Math.hypot(bx - s.x, bz - s.z) >= 4 * U; t++) MV.moveStep(s, { wish: w, look: w, weapon: 'knife' }, world, 1 / 128);
       if (Math.hypot(bx - s.x, bz - s.z) < 6 * U) through.push([e[0], e[1], Math.round(e[q]), a]); } }
   ok(id + ': no slab the slant table thinned is walked through where CS2 blocks (' + tries + ' walks)', !through.length, JSON.stringify(through.slice(0, 6))); }
+// (b16 doors r3) Beside every breakable (window panes, vent grilles) the players' lines are the file's own, the table not
+// applied (a body is held off a broken window's frame as in 1.9.3); and Anubis' palace window (glass at y 1075–1077, CS2's
+// clip 6 units proud of the wall round it, the importer's cut taking it): broken, a body still stops short of its pane
+// (1.9.4 before this: its centre reached 1073, in the frame).
+{ const C = await import(REPO + '/dist/cs2-map.js');
+  for (const id of have) { const E = T[id]; if (!E) continue; const buf = file(id), hl = buf.readUInt32LE(8), H = JSON.parse(buf.subarray(12, 12 + hl).toString()); if (H.thinBack) continue;
+    const A = C.parseCs2Map(buf); delete T[id]; let B; try { B = C.parseCs2Map(buf); } finally { T[id] = E; }
+    let lines = 0; const diff = [], pad = 24;
+    for (const m of C.breakBoxes(H)) for (let x = Math.ceil((m.mins[0] - pad - 4) / 8) * 8 + 4; x <= m.maxs[0] + pad; x += 8) for (let y = Math.ceil((m.mins[1] - pad - 4) / 8) * 8 + 4; y <= m.maxs[1] + pad; y += 8) { lines++;
+      const a = JSON.stringify(A.solidSpans(0, x, y, m.mins[2] - 24, m.maxs[2] + 24)), b = JSON.stringify(B.solidSpans(0, x, y, m.mins[2] - 24, m.maxs[2] + 24)); if (a !== b && diff.length < 4) diff.push([x, y, a, b]); }
+    ok(id + ': beside every breakable the players\' lines are as the file has them (the slant table not applied: ' + lines + ' lines)', !diff.length, JSON.stringify(diff)); }
+  if (have.includes('anubis')) { const L = load('anubis'); for (const b of L.boxes.movers || []) b.off = true;   // (every window broken)
+    const free = [[-810, 1076], [-800, 1078], [-790, 1076]].filter(([hx, hy]) => { const [x, z] = L.G(hx, hy), g = MV.groundAt(L.boxes, x, z, L.gy(60)); return !MV.blocked(L.boxes, null, x, z, g); });
+    ok('anubis: palace window broken — the body is still held off its frame (as 1.9.3; CS2\'s clip keeps it out)', !free.length, JSON.stringify(free)); } }
 console.log(`PASS: Global Defensive slant doors · ${n} checks · maps ${have.join(', ')}`);

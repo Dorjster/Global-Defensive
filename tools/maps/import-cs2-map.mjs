@@ -11,7 +11,8 @@
 //   name, modeOff) — everything else kept byte for byte; the file before goes to ~/CS2-extract/backup/<id>-before-v52.bsp.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
 import { meshSolids } from '../../dist/mesh-solids.js';
-import { THIN_BACK, OLD_THIN_BACK, slantDiff, slantByLine, cutLine } from './slant-rule.mjs';
+import { THIN_BACK, OLD_THIN_BACK, slantTable, slantByLine, cutLine } from './slant-rule.mjs';
+import { slantOffBreaks } from '../../dist/cs2-map.js';
 import { surfaceOf, SURFACES } from '../../dist/map-light.js';
 import { surfaceName as cs2Surface, SURFACE_HASH, MAT_SURFACE } from '../../dist/gd-surface-props.js';
 import { relabelFromSidecar, attrFlags, NOPLAYER, NOGRENADE } from './phys-surfaces.mjs';
@@ -334,15 +335,15 @@ const RADAR = radarMask(path.join(dir, '..', 'radar'), id); console.log(RADAR ? 
 // doorways), less a half column kept beside a lone solid line: the stretches only the old rule made (slantDiff) are
 // taken out of each players' line last, after everything else done to it — just what the load-time table does to a file
 // made before 1.9.4 (dist/cs-maps/cs2-slant-fix.js, cs2-map.js slantFix), so a file made now holds the very lines an
-// older file holds with the table (b16 doors r2: line for line on five maps; Anubis and Overpass a few lines more open,
-// the table's soup being a near copy of this one). header.thinBack (6) says this file has them already (cs2-map.js skips
+// older file holds with the table: the stretches are found by slant-rule.mjs slantTable on the table's own soup (built
+// from the export dir there — this file's players' soup, its window panes out, opened 14 lines on Anubis and 226 on
+// Overpass the table keeps, one at floor height inside CS2's player clip: b16 doors r3), and beside a breakable none are
+// taken out (cs2-map.js slantOffBreaks), as on load. header.thinBack (6) says this file has them already (cs2-map.js skips
 // the table). The ladders' and near-vertical faces' look-ups (ladderClears, steepTop) keep the old rule's test, as before.
 // Grenades keep the old rule (their triangles decide: nade-mesh), bullets have no thin columns.
 function grid(soup, ladderCut = false, pens = false) { const F = openFlags(soup), S = meshSolids(soup.pos, soup.idx, 64, F.open, F.piece, 8, 4, soup.grp, pens, !pens, OLD_THIN_BACK), offs = new Uint32Array(cols * rows + 1), vals = [], surf = []; let t = Date.now();
-  let SLANT = null; if (ladderCut) { const NEW = meshSolids(soup.pos, soup.idx, 64, F.open, F.piece, 8, 4, soup.grp, false, true, THIN_BACK), lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
-    for (let i = 0; i < soup.pos.length; i += 3) for (let k = 0; k < 2; k++) { lo[k] = Math.min(lo[k], soup.pos[i + k]); hi[k] = Math.max(hi[k], soup.pos[i + k]); }
-    const fix = slantDiff(S, NEW, { x0: X0, y0: Y0, cols, rows }, lo, hi, Z0, Z1); SLANT = slantByLine(fix);
-    console.log(`  slabs on the slant: ${fix.length} lines less the old thin rule's stretches (${fix.kept} kept beside a column's lone solid line)`); }
+  let SLANT = null; if (ladderCut) { const fix = slantTable(dir, { x0: X0, y0: Y0, cols, rows }), brk = moverLooks.filter(ml => ml.kind === 'break').map(ml => models[out[ml.ent].model.slice(1)]).filter(Boolean), kept = slantOffBreaks(fix, brk); SLANT = slantByLine(kept);   // (beside a breakable the old rule's stretches stay: cs2-map.js slantOffBreaks, as on load)
+    console.log(`  slabs on the slant: ${kept.length} lines less the old thin rule's stretches (${fix.kept} kept beside a column's lone solid line, ${fix.length - kept.length} lines beside a breakable as they were)`); }
   const cuts = ladderCut ? ladderClears(S) : []; if (cuts.length) console.log(`  ${cuts.filter(k => !k.fill).length} ladders cleared of their rungs, ${cuts.filter(k => k.fill).length} with the void behind walled`);
   // Each breakable's own box is its to block (its mover box, till it breaks): the static solid in it goes — Nuke's vent
   // grille sits in a frame whose 1-unit sill and lintel the solid test read as a block between them, so broken it stayed

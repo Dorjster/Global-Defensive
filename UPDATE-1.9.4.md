@@ -31,8 +31,28 @@ Map files you imported before 1.9.4 don't need to be imported again. When one of
 table made from CS2's own collision (`tools/maps/slant-fix.mjs`). The table only fits the exact files it was made from. An
 older file that doesn't match it loads as before, and the console says to import it again.
 
-How the two were checked against each other: all eight CS2 maps were imported again with the new importer. On every map,
-the new file has exactly the same player lines and bullet lines as the old file with the table applied: 0 differences.
+How the two were checked against each other: all eight CS2 maps were imported again with the new importer, and every
+player line and bullet line of the new file was compared with the old file plus the table. All eight maps match line for
+line: 0 differences. (The first version of the importer did not match everywhere. It worked out the change from its own
+copy of CS2's collision, with the window glass already taken out, so on Anubis it opened 14 lines and on Overpass 226
+lines that the table keeps solid. One of these was at floor height inside an Anubis player clip. Now the importer and
+the table work it out from the same collision, in one place: `tools/maps/slant-rule.mjs`.)
+
+### Windows next to the fix
+
+**Before (the first version of this fix):** on Anubis, once a palace window's glass was broken, you could walk 7 units
+further into its frame than in 1.9.3. In CS2 an invisible player clip in front of the window keeps you out of the frame
+completely.
+
+**Why:** when a map is imported, the solid collision inside a breakable's box (a window pane, a vent grille) is cleared, so
+that the opening becomes passable once the breakable is broken. On Anubis this also clears CS2's player clip in front of
+the window. In 1.9.3 the filled-out column one line further out still held the body back. The fix took that column out
+too.
+
+**After:** next to a breakable, the fix leaves the lines as they were in 1.9.3. This applies within 32 units of the
+breakable's box, and both the importer and the load-time table do it the same way. Anubis' broken palace windows hold you
+back as before. This affects 25 lines on Nuke, 25 on Anubis, 18 on Inferno and 2 on Overpass, plus 1 stretch on Mirage and 2
+on Dust II (not at its long doors or mid doors). The passage walks are the same as with the first version on all eight maps.
 
 ### Every other map
 
@@ -41,7 +61,12 @@ Overpass, Ancient, Anubis and Cache. Places that were narrower than in CS2 now h
 Overpass's walkway, small corners on Nuke's outside roofs and in Ramp, Cache's Sun Room, and Anubis' palace interior.
 How this was checked against CS2's own collision:
 
-- Every spot that became standable is outside CS2's collision (Dust II, Nuke and Overpass checked spot by spot).
+- Every spot where a body can newly stand was checked against CS2's own triangles on all eight maps: 13,881 spots, with a
+  body 20 units wide, from step height (18) up to 71. 27 of them touch a triangle: Ancient 19, Inferno 5, Dust II 2 and
+  Nuke 1 (Mirage, Overpass, Anubis and Cache: none). At those 27, the body's centre is still at least 4 units from CS2's
+  nearest triangle (at 25 of them, 5.8 units or more). GD's body against the map is 17 units wide, so at the closest two
+  (a slanted face on Ancient) it overlaps that face by up to 4.5 units. None of these spots is inside a wall, and none
+  leads through one.
 - Walking straight across each slab that got thinner never gets through where CS2's own triangles block it. On all eight
   maps, 0 of the walks got through.
 - No new area became reachable: at most 3 new floor cells per map, all next to floors you could already reach.
