@@ -833,7 +833,8 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
   (its clip sped to end with the item's deploy time; a body's first pose — joined, respawned — starts none), the shot's kick (a knife: its swing) at the first pose with a new
   shot number (another within 0.2 s of its start is the same clip, as before), the throw (nade/throw; crouched, nade/throw_crouch, the two blended by how far down) at the
   grenade's release on the host's clock, the defuse (defuse/enter, then its loop; standing or crouched) at the round's defuse start. The plant comes first, then the reload,
-  then whichever of the draw, the shot and the throw began last, then the defuse. No shot clip with a grenade or the bomb in hand. A clip past its end is gone at once (a body not
+  then whichever of the draw, the shot and the throw began last, then the defuse; while defusing, a draw, shot or throw begun before the defuse started gives way to it (round 6:
+  the AWP's shot clip, fired as E was let go, came back over the next crouched defuse; nobody fires while defusing — gd-agent-anim.js · beforeDefuse). No shot clip with a grenade or the bomb in hand. A clip past its end is gone at once (a body not
   animated for a while — hidden in smoke, a stalled page — used to play the rest of an old draw from where it was held). Before 1.9.4 these clips started when their pose arrived,
   one interpolation delay ahead of the body, and the draw after a throw waited for the throw clip. (gd-agent-anim.js · oneStep, newestOf, defuseT, throwT; cs2-agents.js · timedClips)
 - The eye others see (1.9.4): a pose's eye is the movement's own — the feet plus the duck's eye height — not your view, which eases over each step (up to 18 HU) and after a
@@ -1006,9 +1007,21 @@ Full rules are in sections 6 and 7.
     body has then (standing or still part way down, the item now in hand) by the clip's weight w = (3.3 s − t) / 0.15 s; the look's pitch comes back at w < ½. The samples
     were made over the bomb's crouched hold, so that hold's share is taken out (gd-hitboxes.js · plantOut). Before: the full plant pose to the last sample, then the hold
     at once — the head capsule up to 13.7 HU from the drawn head over the last 0.1 s. Now: within 2.8 HU (1.0 HU when the eye rises with CS2's duck's end).
-  - A body that comes back (a new round, a respawn) drops any clip the last life was playing once (a shot's kick, a swing, a reload, a throw, a draw): the body is not
-    animated while dead, so it came back holding the last shot's arms over the new gun (cs2-agents.js · revive).
-    Checked over LAN on the host's and the guest's screen (tests/browser/gd-agent-hitboxes-lan-e2e.mjs).
+  - A body that comes back (a new round, a respawn) comes back as its new life (round 6) [GD; CS2 spawns a player standing, holding his gun]. Every page draws others one
+    interpolation delay (~0.1 s) in the past, but "down" was the host's word now, so for that delay a respawned body stood on its last life's poses: no gun in its hands (a
+    dead bot's pose names none), its last life's reload or shot clip playing on, a corpse frame at the spawn, and the host's hit test rewound those same poses. Now:
+    - the host marks every pose of a down player `dn` (lan/room.mjs for players, arena-logic.js · botRoster for bots); NET_PROTOCOL gd1-5;
+    - a page keeps the body down while the pose it draws is a down one, and stands him up with his new life's first pose drawn: its place, its item, standing at once;
+    - that first pose starts nothing of the last life: no reload, draw or shot clip (multiplayer.js and the host's pose history alike: lag-comp.js · record);
+    - each life is numbered on every frame, seen or not, and the agent drops whatever it was playing once (a shot's kick, a swing, a reload, a throw, a draw) on a new life,
+      even when it was never drawn dead (killed and kept hidden by a smoke or out of view until the next round) (cs2-agents.js · revive, s.life);
+    - a hit on the moment of a last life's pose (the shooter saw the body still lying) is refused by the host: nothing standing there to hit (lag-comp.js · rewound hbDown;
+      combat-logic.js · traceShot).
+    Checked in Node (tests/gd-agent-life.mjs) and over LAN on the host's and the guest's screen (tests/browser/gd-agent-hitboxes-lan-e2e.mjs).
+  - A bot's eye (round 6) [CS2 forced duck at a plant; duck speed 8/s, arena-move.js DUCK]: a bot's pose carries its eye over its feet (`ey`), so its duck is the same number
+    on every page and in its hit capsules. A planting bot goes down at the duck speed from the plant's start and stands back up as fast once it is planted (1/8 s); standing
+    otherwise. Before, a bot rose from the plant by an easing of its own on each page (about 0.3 s) while its capsules stood at once: the head capsule up to 11.5 HU off the
+    drawn head for 4–5 frames at every plant's end. (gd-agent-anim.js · botEye; arena-logic.js · botRoster)
   - The samples: the import plays each gun's reload (standing and crouched, both sides) and the plant through cs2-agents' own animator and keeps the capsules 20 times a
     second (`acts` in the version 3 file: 1.9.3 and older read past it, so one file serves both). tools/import-cs2-sleeves.mjs --hitboxes-only --rebake re-poses from the
     CS2 set already read. (gd-hitboxes.js · upperAt, plantAt, blendInto, composed; combat-logic.js · traceShot, PLANT_SEEN; lag-comp.js · record, at)

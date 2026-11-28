@@ -9,7 +9,7 @@
 //  · Bots: added and removed by any player; they walk between spawn points, need real line of sight (map walls),
 //    react after a short delay, miss more at range and reload. They hit through the same damage rules as players.
 import { ARENA } from './facility-layout.js';
-import { gaitOf, cycleRate, wrapPhase, gaWire } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: bots' animation state)
+import { gaitOf, cycleRate, wrapPhase, gaWire, botEye } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: bots' animation state)
 import { ARENA_MAPS, mapBoxes, walkable, lineOfSight, segmentClear, spawnSlots, floorAt, applyMapState, mapMeta, bulletPath, BulletPath } from './arena-maps.js';
 import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullAmmoFor, reserveModeOf, cleanReserveMode, RESERVE_MODES, reserveFor, seatAmmo, defaultPistol, ARMOR, NADE_SLOT, nadeRefusal, nadeSideRefusal } from './weapons-data.js';
 import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
@@ -115,7 +115,11 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // bursting in water fizzles (arena-nades.js infernoFlames / nadesTick, g.wf): every computer works a fire's flames out itself,
 // so a gd1-3 page would draw flames on water the host never burns. ITEM 14: the pose's `ga` (the body's animation state: cycle
 // phase, velocity, legs' yaw — gd-agent-anim.js): everyone draws it and the host poses the hit capsules by it; a gd1-3 page sends none.
-export const NET_PROTOCOL = 'gd1-4';
+// gd1-5: Global Defensive 1.9.4 (agents) — the host marks a down player's poses `dn` (lan/room.mjs, botRoster): every page
+// keeps the body down until his new life's first pose is drawn, and the host refuses a hit on the moment of a last life's
+// pose (lag-comp.js hbDown); a gd1-4 page stands him up early and shoots a body the host has lying there. Bots' poses carry
+// their eye (`ey`: a planter's forced duck, gd-agent-anim botEye).
+export const NET_PROTOCOL = 'gd1-5';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 // Built before play, not inside the host's 50 ms tick: the map's boxes for the host's checks, and on Defuse maps the bots'
@@ -1029,9 +1033,9 @@ function botGait(b, at) {
   return gaWire({ gp: s.gp, vx: s.vx, vz: s.vz, ly: 0 });
 }
 export function botRoster(game) {
-  const plantBy = game.combat?.d?.round?.plant?.by ?? null;   // (1.9.4 AGENTS: a bot planting holds the bomb, as CS2's planter — drawn in his hands, not his gun with the bomb still on his back: gd-c4-back.js)
+  const plantBy = game.combat?.d?.round?.plant?.by ?? null, rnd = game.combat?.d?.round || null; let ey = EYE, dn = false;   // (1.9.4 AGENTS round 6: ey — the eye over the feet, a planter's forced duck: gd-agent-anim botEye; dn — down: the host's mark on a dead player's poses, so every page and the pose history know the last life's poses from the new life's, multiplayer.js / lag-comp.js)   // (1.9.4 AGENTS: a bot planting holds the bomb, as CS2's planter — drawn in his hands, not his gun with the bomb still on his back: gd-c4-back.js)
   return (game.mode === 'arena' && game.arena?.bots || []).map((b, i) => b.ctl || b.ctlGone ? null : ({ id: b.id, name: b.name, role: 'bot', bot: true, color: [0xff879e, 0xe2e779, 0x7ca1ff, 0xc5a27d][i % 4], slot: -1,
-    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: EYE + botFloor(game, b), z: b.z, yaw: b.yaw, crouched: false, active: !isDown(game, b.name), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: plantBy !== null && plantBy === key(b.name) ? 'c4' : b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 }, ga: botGait(b, game.arena.botAt || 0) } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
+    pose: { t: game.arena.botAt || Date.now(), x: b.x, y: (ey = Math.round(botEye(rnd, key(b.name), game.arena.botAt || Date.now()) * 1e4) / 1e4) + botFloor(game, b), ey, z: b.z, yaw: b.yaw, crouched: false, active: !(dn = isDown(game, b.name)), ...(dn ? { dn: 1 } : {}), face: 'smile', skin: ['red', 'blue', 'green', 'pink'][i % 4], hat: 'helmet', outfit: 'vest', carry: null, point: false, gun: true, weapon: plantBy !== null && plantBy === key(b.name) ? 'c4' : b.weapon, ...(botOwn(b) ? { own: botOwn(b) } : {}), shot: { n: b.shotN, pitch: Math.round((b.pitch || 0) * 1e4) / 1e4, r: b.reloadN || 0 }, emote: { id: null, n: 0 }, ga: botGait(b, game.arena.botAt || 0) } })).filter(Boolean);   // (own: the player whose gun it carries — skins.js skinFor's hint)
 }
 // The player whose gun a bot carries (picked up from the ground), or null: a bot's own guns take no skin.
 const botOwn = b => b.own && b.own.w === b.weapon ? b.own.k : null;

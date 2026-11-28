@@ -166,3 +166,21 @@ export function throwT(nades, name, now) {
 // the hold: the one begun last (1 the draw, 2 the shot, 3 the throw, 0 none; a tie: the throw). A switch after a throw
 // (the next grenade, the gun) draws it from its own pose on, over the throw's end. The drawn agent and the capsules both ask.
 export const newestOf = (dr, sh, th) => th >= 0 && !(dr >= 0 && dr < th) && !(sh >= 0 && sh < th) ? 3 : newerOne(dr, sh);
+// (1.9.4 AGENTS round 6) A bot's eye over its feet (its pose's `ey`, arena-logic botRoster): CS2 forces a planter's duck, so
+// a planting bot goes down at the duck speed (arena-move DUCK.speed: 8 a second — fully down in 1/8 s) from the plant's
+// start and back up as fast once it is planted; standing otherwise (bots never crouch). Players send their own eye; with a
+// bot's every page draws its duck from the same number its hit capsules take (duckOf) — before, a bot rose from the plant
+// by an easing of its own on each page while its capsules stood at once (the head up to 11.5 HU off for 4–5 frames).
+export const BOT_DUCK_RATE = 8;
+export function botEye(round, key, now) {
+  if (!Number.isFinite(now)) return EYE_STAND; let d = 0;
+  if (round?.plant && round.plant.by === key && Number.isFinite(round.plant.start)) d = Math.min(1, Math.max(0, (now - round.plant.start) / 1000 * BOT_DUCK_RATE));
+  else if (round?.planted && round.planted.by === key && Number.isFinite(round.planted.at)) d = Math.max(0, Math.min(1, 1 - (now - round.planted.at) / 1000 * BOT_DUCK_RATE));
+  return EYE_STAND + (EYE_DUCK - EYE_STAND) * d;
+}
+// (1.9.4 AGENTS round 6) A draw, a shot's kick or a throw begun before the defuse did gives way to it (CS2's defuse clip
+// takes the body from its start; nobody fires while defusing — a held trigger fires once E is let go): t, seconds since
+// that clip began; df, seconds into the defuse (NaN / negative: none) → t, or NaN when it began before the defuse. One
+// begun during the defuse (a switch, a throw) still plays over it. The drawn agent and the hit capsules both ask this —
+// the AWP's shot clip, fired as E was let go, came back over the next crouched defuse on the host's page.
+export const beforeDefuse = (t, df) => df >= 0 && t > df ? NaN : t;

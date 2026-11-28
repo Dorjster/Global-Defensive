@@ -45,7 +45,7 @@
 // arms, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip, a defuse clip, the flinch.
 // Allocation-free per ray (numbers and typed arrays only); a bounding cylinder rejects most rays before any capsule.
 import { rayBody, weaponById, HU } from './weapons-data.js';
-import { gaitOf, locoClassOf, LEG_MAX, newerOne, newestOf } from './gd-agent-anim.js';
+import { gaitOf, locoClassOf, LEG_MAX, newerOne, newestOf, beforeDefuse } from './gd-agent-anim.js';
 
 // CS2 hit group → our damage zone (see above), and its name (Source's HITGROUP order).
 export const GROUP_ZONE = Object.freeze([null, 'head', 'chest', 'stomach', 'chest', 'chest', 'legs', 'legs', 'chest']);
@@ -330,7 +330,7 @@ function pickAct(Sd, key, held, an, dk) {
   PK.k = 0; PT[0] = -1; PK.set = null; const A = Sd.acts; if (!an || !A) return PK;
   if (an.pl >= 0 && A.plant && an.pl < A.plant.D) { PK.k = 1; PT[0] = an.pl; return PK; }   // (round 5: to the clip's end — its fade out, plantOut)
   if (an.rl >= 0 && upFits(A, A.reload[key], an.rl, dk)) { PK.k = 2; PT[0] = an.rl; PK.set = A.reload[key]; return PK; }
-  const id = held || 'ak', th = an.th < A.td ? an.th : NaN, w = newestOf(an.dr, A.shoot?.[id] ? an.sh : NaN, th), set = w === 1 ? A.draw?.[id] : w === 2 ? A.shoot[id] : w === 3 ? A.throw : null, t = w === 1 ? an.dr : w === 2 ? an.sh : th;   // (no shot clip with a grenade or the bomb in hand: no samples — the drawn agent plays none either)
+  const df = an.df >= 0 && A.defuse ? an.df : -1, id = held || 'ak', th = beforeDefuse(an.th < A.td ? an.th : NaN, df), dr = beforeDefuse(an.dr, df), sh = beforeDefuse(an.sh, df), w = newestOf(dr, A.shoot?.[id] ? sh : NaN, th), set = w === 1 ? A.draw?.[id] : w === 2 ? A.shoot[id] : w === 3 ? A.throw : null, t = w === 1 ? dr : w === 2 ? sh : th;   // (round 6: a clip begun before the defuse gives way to it — gd-agent-anim beforeDefuse, as cs2-agents timedClips)   // (no shot clip with a grenade or the bomb in hand: no samples — the drawn agent plays none either)
   if (set && upFits(A, set, t, dk)) { PK.k = 2; PT[0] = t; PK.set = set; return PK; }
   if (an.df >= 0 && A.defuse) { PK.k = 3; PT[0] = an.df; PK.set = dk > .5 ? A.defuse.cr : A.defuse.st; }
   return PK;

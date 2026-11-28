@@ -33,7 +33,7 @@ import { deathFall, DEATH_FALL_S } from './phys-smooth.js';
 import { gloveLook, gloveMaterial, gloveVersion } from './glove-assets.js';   // (the death fall's curve: package P)
 import { agentRig, startRagdoll, updateRagdoll, stopRagdoll, deathOf, deathCtx, loadCs2Ragdolls, trackVy } from './gd-ragdoll.js';   // (v53 DEATH: the death ragdoll — CS2's own when imported)
 import { useHitboxes } from './gd-hitboxes.js';
-import { gaitOf, cycleRate, wrapPhase, newerOne, newestOf } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
+import { gaitOf, cycleRate, wrapPhase, newerOne, newestOf, beforeDefuse } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
 import { flinchOf, flinchBuf, flinchTurn, FH, FS3, FS2, FS1, FS0, FP } from './gd-flinch.js';   // (2d: the hit flinch on the living — visual only, the hit boxes keep their pose)
 
 const templates = {}; let loading = null;
@@ -225,7 +225,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   // Their gun's mode (multiplayer.js: the pose's shot.wm, gd-weapon-modes poseModeOf): a USP-S / M4A1-S with its silencer
   // off is drawn without it, as CS2 hides the world model's 'silencer' bone (weapon-models.js SILENCER_SPLIT). A compare per frame.
   function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
-  let deadT = 0, fallNew = true, wasDead = false;   // (the death fall: seconds since this body died; first update not yet run)
+  let deadT = 0, fallNew = true, wasDead = false, lifeAt;   // (lifeAt: the life last drawn standing — multiplayer.js numbers them, s.life)   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
     if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * .5; for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? rimFor(shade) : 0; } }
     const k = Math.min(1, dt * 10); st.speed += ((s.speed || 0) - st.speed) * Math.min(1, dt * 8); st.crouch += ((s.crouch ? 1 : 0) - st.crouch) * k; st.gun += ((s.aim && !s.dead ? 1 : 0) - st.gun) * k;
@@ -233,7 +233,8 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     // Death: toppled about the feet as a body falls (phys-smooth.js deathFall: slow to start, fastest as it lands, ~0.5 s,
     // a small rebound; the same at any frame rate) — the old exponential leapt a third of the way over in 60 ms and crept.
     // Already down when first drawn (joined mid-round): lying there. Back up (a new round): eased up as before.
-    if (wasDead && !s.dead) A?.revive(); wasDead = !!s.dead;   // (1.9.4 AGENTS round 5: back up — the last life's one-shot clip goes: animator revive)
+    if (!s.dead && ((wasDead) || (s.life !== undefined && lifeAt !== undefined && s.life !== lifeAt))) { A?.revive(); fall = 0; deadT = 0; }   // (1.9.4 AGENTS round 5: back up — the last life's one-shot clip goes: animator revive; round 6: keyed on the life itself (s.life), not on a dead frame having been drawn — a body hidden through its death (smoke, out of view: not animated) came back in its last life's shot clip — and standing at once, as CS2 spawns him, not eased up from the fall)
+    if (!s.dead && s.life !== undefined) lifeAt = s.life; wasDead = !!s.dead;
     if (rag && !s.dead) trackVy(VY, g, dt);   // (v53 DEATH r2: the body's vertical speed from its place — a remote player's own isn't sent)
     if (rag) { if (s.dead) { if (!ragTried) { ragTried = true; fall = 0; fallG.rotation.x = 0; fallG.position.y = 0; ragOn = startRagdoll(rag, deathOf(p?.name), s.vx || 0, Number.isFinite(s.vy) ? s.vy : VY[1], s.vz || 0, deathCtx()); } }   // (v53 DEATH: down — the ragdoll from this pose; r2: its vertical speed too — a death in a jump or a fall keeps it)
       else if (ragTried) { ragTried = false; if (ragOn) { stopRagdoll(rag); ragOn = false; fallG.visible = true; if (gun) gun.visible = true; } } }
@@ -588,10 +589,11 @@ function animator(body, T) {
   // nade/throw, crouched nade/throw_crouch, from the grenade's release: thT), else the defuse (CS2's enter, then its loop —
   // standing, or crouched when ducked). Each past its end lets go and the next in line is asked.
   function timedClips(s, dt, rlT, plT) {
-    const shT = !s.dead && s.shT >= 0 ? s.shT : -1, dfT = !s.dead && s.dfT >= 0 ? s.dfT : -1, TD = CLIPS.get('nade/throw')?.full.duration || 0, thT = !s.dead && s.thT >= 0 && s.thT < TD ? s.thT : -1, drT = !s.dead && s.drT >= 0 ? s.drT : -1;
+    let shT = !s.dead && s.shT >= 0 ? s.shT : -1, thT = !s.dead && s.thT >= 0 && s.thT < (CLIPS.get('nade/throw')?.full.duration || 0) ? s.thT : -1, drT = !s.dead && s.drT >= 0 ? s.drT : -1; const dfT = !s.dead && s.dfT >= 0 ? s.dfT : -1;
     if (plT >= 0 && synced(PLANT_CLIP, true, plT, dt)) return;
     if (one && !sync && oneName === 'nade/throw') return;
     if (rlT >= 0 && gid && synced(reloadClipOf(gid, cls, 0), false, rlT, dt, reloadClipOf(gid, cls, 1))) return;
+    const dfOn = dfT >= 0 && s.act === 'defuse' ? dfT : -1; if (dfOn >= 0) { drT = beforeDefuse(drT, dfOn); shT = beforeDefuse(shT, dfOn); thT = beforeDefuse(thT, dfOn); }   // (round 6: begun before the defuse — gives way to it, as the capsules: gd-agent-anim beforeDefuse)
     const w = newestOf(drT, curId === 'c4' || NADE_IDS.has(curId) ? -1 : shT, thT);
     if (w === 3) { if (synced('nade/throw', false, thT, dt, 'nade/throw_crouch')) return; }
     if (w === 1) { const n = drawClipOf(curId, gid, cls); if (n && synced(n, false, drT, dt, null, CLIPS.get(n).full.duration / deploySOf(curId))) return; }
