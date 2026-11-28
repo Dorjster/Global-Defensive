@@ -28,13 +28,39 @@ three cases, on the host and on every player's screen the same way.
 - **The moment a far player comes back.** Players far away or out of view are animated every other frame to save CPU. If the
   frame he came back fell on a skipped one, his body lay in its ragdoll at his spawn for one frame while his hit boxes already
   stood (seen 4 times in about 50 Deathmatch respawns). The frame a player dies or comes back is now always drawn.
-- **Reloads.** CS2's reload clips move the head and arms a lot: up to 6.7 HU for the head (sniper, M4) on a head capsule
-  that is only 4.3 HU across. Now the head, neck, chest, arms and hands are hit where the reload clip draws them, at that
+- **Reloads.** CS2's reload clips move the head and arms a lot: up to 6.7 HU for the head (sniper, M4), while the head capsule's
+  radius is only 4.3 HU (8.6 HU across). Now the head, neck, chest, arms and hands are hit where the reload clip draws them, at that
   moment of the clip. A crouched reload uses CS2's crouched reload clip. Walking while reloading works too: the legs keep walking.
 - **Ducking and standing up.** The body now goes down and up with the player's eye, which takes 1/8 s. The capsules go with it.
   Before, the capsules jumped all at once at the crouch key while the drawn body was still easing (up to 16 HU off for about
   0.2–0.3 s every time someone crouch-peeked).
 - **The planter.** The kneel over the bomb moves the head up to 19 HU from a normal crouch. The planter is now hit where he kneels.
+- **The planter standing up (round 5).** In the last 0.15 s of the plant clip the planter stands up: the drawn body fades from
+  the plant back into his normal hold. The hit boxes kept the full kneeling pose until the very end and then jumped to the hold,
+  so for the last ~0.1 s the head capsule was 3 to 13.7 HU below the drawn head (its radius is 4.3 HU). A shot at the head of a
+  planter who had just finished went over him or counted as a body hit, at the moment everyone shoots the planter. The hit boxes
+  now fade out of the plant with the drawn body, into the hold he has at that moment (standing or still crouched, the gun he
+  switched to). Measured in Node against the drawn CS2 agent, every frame of the plant's end at 60, 30 and 20 fps:
+
+  | Planter's last 0.15 s | Before | After |
+  |---|---|---|
+  | Head capsule off the drawn head, body standing up at once | worst 13.6 HU (5 frames over the 4.3 HU radius) | worst 2.6 HU (none over) |
+  | The same, switching to a Galil as he stands | worst 13.8 HU, any capsule 21.9 HU | worst 2.8 HU, any capsule 4.4 HU |
+  | Head capsule, body rising with his eye (CS2's duck ends) | worst 2.9 HU | worst 1.0 HU |
+
+  The remaining 1–3 HU is the drawn bones turning while the capsules move in straight lines between the two poses.
+  The stand-up itself takes 0.15 s on screen, about as long as CS2's own 1/8 s stand-up from a crouch: at 60 fps the hips rise at
+  most 2.4 HU a frame (a bot) or 4.4 HU (a player whose eye stands at once). A bigger jump in one frame only shows when frames
+  are far apart (at 10 fps the whole stand-up is one or two frames).
+- **Coming back with the last life's arms (round 5).** A player killed while firing came back next round still playing his last
+  shot's clip: a CT who died shooting the USP-S stood up with both arms straight out in front of him over the FAMAS he spawned
+  with (seen in 7 of 16 respawns on Ancient). The body is not animated while it lies dead, so that clip waited there and came back
+  with him. Now anything the last life was playing (a shot, a swing, a reload, a throw, a draw) is dropped the moment he comes
+  back. In 36 test respawns (killed mid-shot or mid-swing with the USP-S, FAMAS, AK, Glock, AWP or knife, back with the same or
+  another gun, drawing it or not, both sides) the first frame back is exactly a fresh agent's pose (0.00 HU). Before: 20 of the 36
+  still played the old shot clip, with bones up to 30.9 HU from where they belong.
+  Over LAN (two muted browsers, Mirage, Practice): Bob killed 3 times as the host draws him, and the host killed 2 times while
+  firing as the guest draws her: in every frame of the first 0.6 s back the gun is shown and no old shot clip plays.
 - **A pose bug in the drawn body is fixed.** Halfway through a crouch, the chest, head and gun snapped about 7 HU in one frame
   (the standing hold switched to the crouched hold at the halfway point). They now move smoothly all the way down. A duck in the
   middle of a reload also blends the standing and crouched reload clips, instead of switching clips at halfway. And when a

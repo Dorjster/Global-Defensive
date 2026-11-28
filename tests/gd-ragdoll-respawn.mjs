@@ -73,5 +73,18 @@ else { globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, clos
     for (let i = 0; i < 45; i++) { T += 1000 / 60; R.ragdollFrame(); a.update(1 / 60, st({ ...dx, dead: true })); }
     const f = CA.makeAgent({ name: 'F' }, side); f.setWeapon(item); for (let i = 0; i < 30; i++) { a.update(1 / 60, st(bx)); f.update(1 / 60, st(bx)); }
     const ref = bonesOf(f); for (const [k, p] of bonesOf(a)) { const d = p.distanceTo(ref.get(k)) / HU; if (d > w3) { w3 = d; w3At = `${side} ${item} killed ${dn}, back ${bn}: ${k}`; } } n3++; a.dispose(); f.dispose(); }
-  check(`killed in other states and back up in others (${n3}): every bone where a never-killed agent has it`, w3 < .05, `worst ${w3At} ${w3.toFixed(2)} HU`); }
+  check(`killed in other states and back up in others (${n3}): every bone where a never-killed agent has it`, w3 < .05, `worst ${w3At} ${w3.toFixed(2)} HU`);
+  // Part 4 (round 5): killed while firing (the shot's clip, a knife's swing, playing at the death) and back next round with the
+  // same or another item, the draw from the pose stream or none — the FIRST frame back must be a fresh agent's: the body is not
+  // animated while it lies, so the last life's shot clip came back with it (a CT up with both arms out over his new FAMAS).
+  let w4 = 0, w4At = '', n4 = 0, left = 0;
+  for (const side of ['ct', 't']) for (const [died, back] of [['usps', 'famas'], ['famas', 'm4a1'], ['ak', 'ak'], ['glock', 'galil'], ['knife', 'usps'], ['awp', 'm4a1']]) for (const [mn, bx] of [['no draw', {}], ['drawing', { drT: 0 }], ['an old shot stamp', { shT: 4, shotAt: 1 }]]) {
+    const st = (item, x) => ({ speed: 0, crouch: false, duck: 0, aim: S.aimOf(W.weaponById, item), dead: false, pitch: 0, an: AN, timed: true, ...x });
+    const a = CA.makeAgent({ name: 'A' }, side); a.setWeapon(died); for (let i = 0; i < 30; i++) a.update(1 / 60, st(died));
+    for (let i = 0; i < 6; i++) a.update(1 / 60, st(died, { shT: i / 60, shotAt: 1 }));
+    for (let i = 0; i < 45; i++) { T += 1000 / 60; R.ragdollFrame(); a.update(1 / 60, st(died, { dead: true, shT: (6 + i) / 60, shotAt: 1 })); }
+    a.setWeapon(back); a.update(1 / 60, st(back, bx)); if (a.clip && /shoot|swing/.test(a.clip)) left++;
+    const f = CA.makeAgent({ name: 'F' }, side); f.setWeapon(back); f.update(1 / 60, st(back, bx));
+    const ref = bonesOf(f); for (const [k, p] of bonesOf(a)) { const d = p.distanceTo(ref.get(k)) / HU; if (d > w4) { w4 = d; w4At = `${side} ${died} → ${back}, ${mn}: ${k}`; } } n4++; a.dispose(); f.dispose(); }
+  check(`killed while firing and back next round (${n4}: USP-S, FAMAS, AK, Glock, knife, AWP; the same or another item; drawing or not): the first frame back is a fresh agent's — no shot clip left from the last life`, w4 < .05 && left === 0, `worst ${w4At} ${w4.toFixed(2)} HU, ${left} still playing the old shot`); }
 console.log(`${ok}/${n} passed`); process.exit(ok === n ? 0 : 1);

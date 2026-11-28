@@ -998,10 +998,17 @@ Full rules are in sections 6 and 7.
   - Part way down: every capsule between its standing and crouched place by how far down the eye is (the host from the eye height of the pose at the moment the shooter saw;
     the shooter's page from the body as it draws it). Before 1.9.4 the capsules jumped at the crouch bit, up to 16 HU off the drawn head for 0.2–0.3 s at each duck and stand-up.
   - Mid-reload: every capsule above spine_1 (head, neck, chest, arms, hands) where the gun's own reload clip has it at that moment — CS2's reload clips move the head up to
-    6.7 HU (sniper, M4) and the arms much more; the head's capsule is 4.3 HU across, so before 1.9.4 only the middle of a reloading player's drawn head counted. The legs still
+    6.7 HU (sniper, M4) and the arms much more; the head's capsule has a 4.3 HU radius (8.6 HU across), so before 1.9.4 only the middle of a reloading player's drawn head counted. The legs still
     walk under it. Crouched: the crouched reload's capsules, the two blended part way down.
   - Planting: every capsule where the planter's clip has it (the kneel moves the head up to 19 HU from the crouched hold), no aim pitch over it (as drawn). The host takes the
     round's plant time 25 ms before the hit arrived (PLANT_SEEN: about when a LAN shooter saw it).
+  - The plant's end (round 5) [CS2 clip c4/plant_crouch, 3.3 s; GD fade]: over the clip's last 0.15 s (its fade out, as drawn) the capsules go from the plant to the hold the
+    body has then (standing or still part way down, the item now in hand) by the clip's weight w = (3.3 s − t) / 0.15 s; the look's pitch comes back at w < ½. The samples
+    were made over the bomb's crouched hold, so that hold's share is taken out (gd-hitboxes.js · plantOut). Before: the full plant pose to the last sample, then the hold
+    at once — the head capsule up to 13.7 HU from the drawn head over the last 0.1 s. Now: within 2.8 HU (1.0 HU when the eye rises with CS2's duck's end).
+  - A body that comes back (a new round, a respawn) drops any clip the last life was playing once (a shot's kick, a swing, a reload, a throw, a draw): the body is not
+    animated while dead, so it came back holding the last shot's arms over the new gun (cs2-agents.js · revive).
+    Checked over LAN on the host's and the guest's screen (tests/browser/gd-agent-hitboxes-lan-e2e.mjs).
   - The samples: the import plays each gun's reload (standing and crouched, both sides) and the plant through cs2-agents' own animator and keeps the capsules 20 times a
     second (`acts` in the version 3 file: 1.9.3 and older read past it, so one file serves both). tools/import-cs2-sleeves.mjs --hitboxes-only --rebake re-poses from the
     CS2 set already read. (gd-hitboxes.js · upperAt, plantAt, blendInto, composed; combat-logic.js · traceShot, PLANT_SEEN; lag-comp.js · record, at)

@@ -175,7 +175,7 @@ export async function poseActs(THREE, CA, side, boxes, out) {
     a.dispose?.(); return began && n >= 2 ? { n, d: d.map(r2) } : null; };
   for (const key of Object.keys(out.poses)) { const w = weaponById(key); if (!w || !RELOADS.has(w.kind)) continue;
     const st = run(key, 0, 'rlT', false), cr = run(key, 1, 'rlT', false); if (st && cr) res.reload[key] = { st, cr }; }
-  if (side === 't') res.plant = run('c4', 1, 'plT', true);
+  if (side === 't') { res.plant = run('c4', 1, 'plT', true); const pd = CA.clipSeconds('c4/plant_crouch'); if (res.plant && pd > 0) res.plant.D = +pd.toFixed(9); }   // (1.9.4 round 5: the clip's own seconds — the hit boxes fade it out to there with the drawn body: gd-hitboxes.js plantOut)
   // (round 2) Every item's draw (drT: its own clip, sped to the deploy time) and shot (shT: its shoot clip, a knife's swing),
   // standing and crouched, each the capsules above spine_1 as a reload's — the same samples shared between items (sets, by index).
   const sets = [], key = new Map(), put = e => { const j = JSON.stringify(e); if (!key.has(j)) { key.set(j, sets.length); sets.push(e); } return key.get(j); }, draw = {}, shoot = {};

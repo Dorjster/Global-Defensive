@@ -202,7 +202,11 @@ function packActs(J, lvl, S) {
         if (bent && lvl[i] > 0) { const L = Math.hypot(d[o] - px, d[o + 1] - py, d[o + 2] - pz) + pv + r; R = Math.max(R, Math.hypot(px, pz) + L); top = Math.max(top, py + L); low = Math.min(low, py - L); }
         else { R = Math.max(R, Math.hypot(d[o], d[o + 2]) + r); top = Math.max(top, d[o + 1] + r); low = Math.min(low, d[o + 1] - r); } } } }
     return { n: e.n, d, R, top, low }; };
-  if (J.plant != null) { out.plant = fullSet(J.plant, false); if (!out.plant) return null; }
+  if (J.plant != null) { out.plant = fullSet(J.plant, false); if (!out.plant) return null;
+    // (round 5) its clip's seconds (D; files before it: one sample past the last — the importer samples until the clip is
+    // gone, so the clip ends within that last step; CS2's is 99 frames at 30 a second, 3.3 s, stored as a float: 3.29999995)
+    // and the hold it was sampled over: the bomb's, crouched (CS2's forced duck)
+    out.plant.D = J.plant.D > (J.plant.n - 1) / out.hz && J.plant.D <= J.plant.n / out.hz + 1e-6 ? +J.plant.D : J.plant.n / out.hz - 1e-6; out.plant.hold = S.poses[S.ids.c4 || S.base].crouch; }
   // (1.9.4 round 2) upper: { sets: [{ st, cr }], draw: { item: set index }, shoot: { item: set index }, throw: set index,
   // td: the throw clip's seconds } — each a reload's kind of samples (the capsules above spine_1; the throw: CS2's
   // nade/throw, crouched nade/throw_crouch); defuse: { st, cr } — whole-body sets, each with e (the enter clip's seconds)
@@ -253,10 +257,12 @@ export function capsuleAt(P, i, pitch, out) {
 // crouch walk), in the air the in-air pose, on a ladder the climb — walked down from the root turned by the legs' yaw;
 // the level-0 capsules hung on those bones, everything under spine_1 (the item's hold) carried with spine_1's place.
 // → AP (shared scratch: one posed body at a time), or S itself when nothing moves. yaw: the body's (the look's).
-// Allocation-free.
+// Allocation-free in its own code (no objects, views or arrays made; round 5 measure with CS2's own file, gd-hitboxes alone in
+// a fresh Node 20 / 22: 0 bytes a ray still or part way down; 8–13 bytes a ray mid-reload, planting or walking part way down —
+// doubles V8 boxes where it does not inline; per shot, never per frame).
 const mkPose = () => ({ caps: new Float64Array(64 * STRIDE), n: 0, lvl: null, piv: new Float64Array(9), u: null, R: 0, top: 0, low: 0, np: false }), GO = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
 const PA = mkPose(), PB = mkPose(), PF = mkPose();   // (scratch: the standing and the crouched pose of one body, and the pose rayHit tests — one body at a time)
-function copyPose(S, O) { const n = S.n; O.caps.set(S.caps.subarray(0, n * STRIDE)); O.n = n; O.lvl = S.lvl; O.u = S.u; O.piv.set(S.piv); O.R = S.R; O.top = S.top; O.low = S.low; O.np = false; return O; }
+function copyPose(S, O) { const n = S.n, a = S.caps, c = O.caps; if (a.length <= c.length) c.set(a); else for (let i = 0; i < n * STRIDE; i++) c[i] = a[i];   /* (round 5: the whole filed set at once — a filed set is n capsules long; subarray made a new view per call: ~24–39 B a ray at a still pose part way down) */ O.n = n; O.lvl = S.lvl; O.u = S.u; O.piv.set(S.piv); O.R = S.R; O.top = S.top; O.low = S.low; O.np = false; return O; }
 // → O: the still hold S as it moves (an), or S itself copied when nothing moves.
 function animPoseNow(Sd, S, held, an, crouched, yaw, O) {
   const L = Sd.loco; if (!L || !an || !an.on || !S.lo) return copyPose(S, O);
@@ -322,7 +328,7 @@ const PK = { k: 0, set: null }, PT = new Float64Array(1);   // (PT[0]: t — a t
 const upFits = (A, set, t, dk) => !!set && t >= 0 && t <= ((dk <= 0 ? set.st.n : dk >= 1 ? set.cr.n : Math.max(set.st.n, set.cr.n)) - 1) / A.hz;
 function pickAct(Sd, key, held, an, dk) {
   PK.k = 0; PT[0] = -1; PK.set = null; const A = Sd.acts; if (!an || !A) return PK;
-  if (an.pl >= 0 && A.plant && an.pl <= (A.plant.n - 1) / A.hz) { PK.k = 1; PT[0] = an.pl; return PK; }
+  if (an.pl >= 0 && A.plant && an.pl < A.plant.D) { PK.k = 1; PT[0] = an.pl; return PK; }   // (round 5: to the clip's end — its fade out, plantOut)
   if (an.rl >= 0 && upFits(A, A.reload[key], an.rl, dk)) { PK.k = 2; PT[0] = an.rl; PK.set = A.reload[key]; return PK; }
   const id = held || 'ak', th = an.th < A.td ? an.th : NaN, w = newestOf(an.dr, A.shoot?.[id] ? an.sh : NaN, th), set = w === 1 ? A.draw?.[id] : w === 2 ? A.shoot[id] : w === 3 ? A.throw : null, t = w === 1 ? an.dr : w === 2 ? an.sh : th;   // (no shot clip with a grenade or the bomb in hand: no samples — the drawn agent plays none either)
   if (set && upFits(A, set, t, dk)) { PK.k = 2; PT[0] = t; PK.set = set; return PK; }
@@ -338,6 +344,7 @@ function composed(Sd, P2, key, held, an, dk, yaw, mv) {
   mP = P2; mHeld = held; mSet = PK.set; MK[0] = an ? an.gp : 0; MK[1] = an ? an.vx : 0; MK[2] = an ? an.vz : 0; MK[3] = an ? an.ly : 0; MK[4] = bits; MK[5] = yaw; MK[6] = dk; MK[7] = pk; MK[8] = pt; MK[9] = mv ? 1 : 0;
   if (pk !== 1 && pk !== 3) return normalPose(Sd, P2, held, an, dk, yaw, mv, pk === 2 ? PK.set : null, pt);
   const pl = pt, ref = pk === 3 && dk <= .5 ? P2.stand : P2.crouch, W = pk === 1 ? Sd.acts.plant : PK.set, np = pk === 1;   // (a whole-body clip: the plant, the defuse — the same fade in)
+  if (pk === 1 && pl > W.D - PLANT_OUT) return plantOut(Sd, P2, held, an, dk, yaw, mv, pl);
   if (pl >= PLANT_IN) return plantAt(Sd.acts, pl, ref, PF, W, np);
   {   // (its first 0.08 s: the clip fading in over whatever the body was doing — a bot plants as it arrives): the sample then (the fade from the still hold, as the mixer
     // blends it) plus what this body's pose differs from that still hold by, fading out — P = plant(t) + (1 − t / 0.08) · (now − plant(0))
@@ -346,7 +353,32 @@ function composed(Sd, P2, key, held, an, dk, yaw, mv) {
     plantAt(Sd.acts, pl, ref, PB, W, np); for (let i = 0; i < PF.n * STRIDE; i++) if (i % STRIDE < 6) F[i] += B[i]; for (let e = 0; e < 9; e++) PF.piv[e] += PB.piv[e];
     PF.R = Math.max(PF.R + PB.R, PB.R); PF.top = Math.max(PF.top + Math.abs(PB.top), PB.top); PF.low = Math.min(PF.low - Math.abs(PB.low), PB.low); PF.np = np && pl >= PLANT_IN / 2; return PF; }
 }
-const PLANT_IN = .08;   // (cs2-agents: a clip played once fades in over 0.08 s)
+const PLANT_IN = .08, PLANT_OUT = .15;   // (cs2-agents: a clip played once fades in over 0.08 s, out over its last 0.15 s)
+// (1.9.4 AGENTS round 5) The plant's last 0.15 s: the planter stands up. The drawn body is the clip at weight
+// w = (D − t) / 0.15 over the hold it has now (H: the item now in hand, as far down as the body is now — after the plant
+// CS2's forced duck ends and the body rises), D the clip's seconds; the samples are the same fade, but over the bomb's
+// crouched hold (Hc: the importer's). So the clip C = Hc + (s − Hc) / w, and the body w·C + (1 − w)·H = (1 − w)·H + w·Hc +
+// (s − Hc); past the last sample (tl, ≤ 1/hz before D) the clip as it was there, at the weight now: (w / w(tl))·(s(tl) − Hc).
+// The hit boxes had the full plant pose to tl and then the hold at once: the head capsule 3 → 13.7 HU off the drawn head
+// over the last 0.1 s, the moment the planter stands up and is shot at (verifier: Inferno, Ancient, live and in Node).
+function plantOut(Sd, P2, held, an, dk, yaw, mv, t) {
+  const Pl = Sd.acts.plant, D = Pl.D, w = Math.max(0, (D - t) / PLANT_OUT), tl = (Pl.n - 1) / Sd.acts.hz, te = t < tl ? t : tl, k = w / Math.max(1e-6, (D - te) / PLANT_OUT), Hc = Pl.hold, h = Hc.caps;
+  normalPose(Sd, P2, held, an, dk, yaw, mv, null, -1); plantAt(Sd.acts, te, P2.crouch, PB, Pl, true); const F = PF.caps, B = PB.caps, n = PF.n;
+  for (let i = 0; i < n * STRIDE; i++) if (i % STRIDE < 6) F[i] = (1 - w) * F[i] + w * h[i] + k * (B[i] - h[i]);
+  for (let e = 0; e < 9; e++) PF.piv[e] = (1 - w) * PF.piv[e] + w * Hc.piv[e] + k * (PB.piv[e] - Hc.piv[e]);
+  PF.np = w >= .5; boundsOf(PF, !PF.np); return PF;   // (the look's pitch: let go of as the clip takes the body — cs2-agents fades it by the clip's weight; here at half way, as the fade in)
+}
+// The bounding cylinder of a composed pose: each capsule's reach in plan and height; bent (the look's pitch turns the levels
+// above the hips about their pivots): a point above them within its distance from spine_1 plus twice the farther other
+// pivot's, as fullSet bounds a bent set.
+function boundsOf(O, bent) {
+  const C = O.caps, P = O.piv, px = P[0], py = P[1], pz = P[2]; let R = 0, top = -Infinity, low = Infinity;
+  const a2 = (P[3] - px) ** 2 + (P[4] - py) ** 2 + (P[5] - pz) ** 2, b2 = (P[6] - px) ** 2 + (P[7] - py) ** 2 + (P[8] - pz) ** 2, pv = bent ? 2 * Math.sqrt(a2 > b2 ? a2 : b2) : 0, pr = Math.sqrt(px * px + pz * pz);   // (sqrt, not hypot: hypot's doubles are boxed — ~2 bytes a ray)
+  for (let i = 0, o = 0; i < O.n; i++, o += STRIDE) { const r = C[o + 6] + .5 * HU; for (let q = 0; q < 6; q += 3) { const x = C[o + q], y = C[o + q + 1], z = C[o + q + 2];
+    if (bent && O.lvl[i] > 0) { const L = Math.sqrt((x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz)) + pv + r, rr = pr + L; if (rr > R) R = rr; if (py + L > top) top = py + L; if (py - L < low) low = py - L; }
+    else { const rr = Math.sqrt(x * x + z * z) + r; if (rr > R) R = rr; if (y + r > top) top = y + r; if (y - r < low) low = y - r; } } }
+  O.R = R; O.top = top; O.low = low;
+}
 function normalPose(Sd, P2, held, an, dk, yaw, mv, R, rl) {   // (R: the upper body's samples — a reload's, a draw's, a shot's — rl seconds into them)
   const A = dk < 1 ? (mv ? animPoseNow(Sd, P2.stand, held, an, false, yaw, PA) : copyPose(P2.stand, PA)) : null, B = dk > 0 ? (mv ? animPoseNow(Sd, P2.crouch, held, an, true, yaw, PB) : copyPose(P2.crouch, PB)) : null;
   if (R) { if (A) upperAt(Sd.acts, R.st, rl, A); if (B) upperAt(Sd.acts, R.cr, rl, B); }   // (standing: the standing reload's samples, crouched: the crouched one's; part way down, the two blended — within 2 HU of the drawn chest, whose clip and hold turn change at half way)   // (the drawn agent picks its crouched reload past half way down, as its clip: cs2-agents reloadClipOf)
@@ -381,6 +413,7 @@ export function rayHit(ox, oy, oz, dx, dy, dz, fx, fy, fz, yaw = 0, crouched = f
   // reload: its sphere round spine_1 (acts.rb); a plant: its own)
   const LBd = mv ? Sd.lb : null; let R0 = 0, top0 = -Infinity, low0 = Infinity;
   if (pk === 1 || pk === 3) { const W = pk === 1 ? Sd.acts.plant : PK.set; R0 = W.R; top0 = W.top; low0 = W.low; }   // (a defuse: its own, over every pitch)
+  if (pk === 1 && PT[0] > Sd.acts.plant.D - PLANT_OUT) { const S1 = composed(Sd, P2, key, held, an, dk, yaw, mv); R0 = S1.R; top0 = S1.top; low0 = S1.low; }   // (round 5: standing up from the plant — posed first, its own bounds over its pitch: plantOut)
   if (pk === 0 || pk === 2 || PT[0] < PLANT_IN) for (let q = 0; q < 2; q++) { if (q === 0 ? dk >= 1 : dk <= 0) continue; const S0 = q ? P2.crouch : P2.stand;
     R0 = Math.max(R0, LBd ? Math.max(S0.R + LBd.dU, LBd.R) : S0.R); top0 = Math.max(top0, LBd ? Math.max(S0.top + LBd.dU, LBd.top) : S0.top); low0 = Math.min(low0, LBd ? Math.min(S0.low - LBd.dU, LBd.low) : S0.low);
     if (pk === 2) { const B = Sd.acts.rb, du = LBd ? LBd.dU : 0, p1 = S0.piv; R0 = Math.max(R0, Math.hypot(p1[0], p1[2]) + du + B); top0 = Math.max(top0, p1[1] + du + B); low0 = Math.min(low0, p1[1] - du - B); } }

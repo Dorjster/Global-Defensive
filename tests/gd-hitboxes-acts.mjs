@@ -2,7 +2,7 @@
 // file version 3 + acts, tools/import-cs2-sleeves.mjs poseActs; dist/gd-agent-anim.js duckOf / reloadStep / plantT; lag-comp.js,
 // combat-logic.js traceShot, multiplayer.js, lab.js, weapons.js, cs2-agents.js).
 // Before 1.9.4 a reloading body was hit where its still hold stood (CS2's reload clips move the head up to 6.7 HU: the
-// head's capsule is 4.3 HU across — only the middle of the drawn head counted), a planter's capsules stood over the
+// head's capsule has a 4.3 HU radius — only the middle of the drawn head counted), a planter's capsules stood over the
 // kneeling body (19 HU off), the capsules dropped all at once at the crouch bit while the drawn body eased down (16 HU),
 // and the drawn chest itself snapped 7 HU at half way down.
 // Part 1 needs no CS2 files (CI): a made-up set (reload and plant samples) installs and is posed, blended,
@@ -126,13 +126,31 @@ check('planting: every capsule where the plant clip has it (the head down at 33 
     check('the host (traceShot): the round\'s defuser hit where the defuse clip has him; not a body that is not defusing', d1 === 'head' && d0 !== 'head', `${d1} ${d0}`); useHitboxes(fake); }
   { const from = { x: -40 * U0, y: 64 * U0, z: 0 }, go = dy => { try { traceShot({ combat: { d: { teams: {} } } }, wpn, { eye: [-40 * U0, 64 * U0 + dy, 0], look: [0, -Math.PI / 2], pu: [0, 0], ia: 0 }, 0, from, null, 'Bo'); return true; } catch (e) { return e.message; } };
     check('the host takes a shot whose eye is the shooter\'s view eased over a step (up to STEP_EASE off the pose\'s eye: a pose\'s eye is the movement\'s own, lab.js eyeY), and still refuses one from further off', go(0) === true && go(-2.77) === true && go(2.77) === true && go(-(SHOT_TOL.eye + 3.2)) !== true && go(SHOT_TOL.eye + 3.2) !== true, `${go(-2.77)} ${go(SHOT_TOL.eye + 3.2)}`); } }
-// 9. No allocation per ray, any state.
-if (globalThis.gc) { const D = new Float64Array(64); for (let i = 0; i < 64; i++) D[i] = Math.sin(i * 7.3);
-  const st0 = still({ rl: .3 }), st1 = still({ on: true, gp: .3, vx: 2, vz: -10, ly: .2, rl: .6 }), st2 = still({ pl: .2 }), st3 = still(), states = [st0, st1, st2, st3];
-  const run = n => { let hits = 0; for (let i = 0; i < n; i++) { const k = i & 63, s = states[i & 3], dk = (i % 5) / 4; s.gp = (i % 97) / 97; s.rl = s.rl >= 0 ? (i % 9) / 10 : s.rl; const t = rayHit(-40 * U0 + D[k], (20 + 40 * Math.abs(D[(k + 3) & 63])) * U0, D[(k + 7) & 63] * 10 * U0, 1, 0, 0, 0, 0, 0, D[(k + 11) & 63], dk, 0, O, 'ak', 'ct', D[(k + 5) & 63] * .5, s); if (t > 0) hits++; } return hits; };
-  run(1e5); let best = Infinity, hits = 0; for (let p = 0; p < 3; p++) { gc(); const h0 = process.memoryUsage().heapUsed; hits = run(2e5); const g = process.memoryUsage().heapUsed - h0; best = Math.min(best, g); }
-  check('rayHit allocates nothing per ray mid-reload, planting, part way down, walking (heap growth over 200 000 rays under 1 byte a ray beyond the returned distance\'s box a hit)', (best - hits * 16) / 2e5 < 1, `${(best / 1024).toFixed(1)} KB, ${hits} hits: ${((best - hits * 16) / 2e5).toFixed(2)} bytes a ray`); }
-else console.log('SKIP allocation check (run with --expose-gc)');
+// 9. No allocation per ray, any state. (1.9.4 round 5) Measured in a fresh Node with only gd-hitboxes.js loaded, as
+// tests/gd-hitboxes.mjs part 6: in this process (three.js and the game's modules loaded first) V8 inlines differently and
+// the doubles a caller passes to a call it does not inline are boxed by the CALLER — 13–33 bytes a ray on Node 22 with
+// the CS2 files present (the verifier), none of it rayHit's. States: mid-reload, walking mid-reload, planting, standing up
+// from the plant (its fade out), still part way down, still.
+{ const kid = `
+const H = await import(${JSON.stringify(new URL('../dist/gd-hitboxes.js', import.meta.url).href)}), U0 = (await import(${JSON.stringify(new URL('../dist/weapons-data.js', import.meta.url).href)})).HU;
+H.useHitboxes(${JSON.stringify(fake)}); const O = { zone: null, group: 0, box: -1 }, still = (x = {}) => ({ on: false, gp: 0, vx: 0, vz: 0, ly: 0, air: false, lad: false, rl: NaN, pl: NaN, dr: NaN, sh: NaN, df: NaN, th: NaN, ...x });
+const D = new Float64Array(64); for (let i = 0; i < 64; i++) D[i] = Math.sin(i * 7.3);
+const states = [still({ rl: .3 }), still({ on: true, gp: .3, vx: 2, vz: -10, ly: .2, rl: .6 }), still({ pl: .2 }), still({ pl: .53 }), still(), still()];
+const run = n => { let hits = 0; for (let i = 0; i < n; i++) { const k = i & 63, q = i % 6, s = states[q], dk = q === 4 ? .5 : (i % 5) / 4; s.gp = (i % 97) / 97; s.rl = s.rl >= 0 ? (i % 9) / 10 : s.rl; const t = H.rayHit(-40 * U0 + D[k], (20 + 40 * Math.abs(D[(k + 3) & 63])) * U0, D[(k + 7) & 63] * 10 * U0, 1, 0, 0, 0, 0, 0, D[(k + 11) & 63], dk, 0, O, 'ak', q === 3 ? 't' : 'ct', D[(k + 5) & 63] * .5, s); if (t > 0) hits++; } return hits; };
+run(3e5); let best = Infinity, hits = 0; for (let p = 0; p < 3; p++) { gc(); const h0 = process.memoryUsage().heapUsed; hits = run(6e5); best = Math.min(best, process.memoryUsage().heapUsed - h0); }
+console.log(JSON.stringify({ best, hits }));`;
+  const { execFileSync } = await import('node:child_process'); let r = null; try { r = JSON.parse(execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', kid], { encoding: 'utf8' }).trim().split('\n').pop()); } catch (e) { console.log(String(e.stdout || e.message).slice(0, 400)); }
+  check('rayHit allocates nothing per ray mid-reload, planting, standing up from the plant, part way down, walking (heap growth over 600 000 rays under 1 byte a ray beyond the returned distance\'s box a hit; the least of 3 passes, gd-hitboxes alone in a fresh Node)', !!r && (r.best - r.hits * 16) / 6e5 < 1, r ? `${(r.best / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.best - r.hits * 16) / 6e5).toFixed(2)} bytes a ray` : 'the measuring Node failed'); }
+// 9b. (1.9.4 round 5) The plant's last 0.15 s: the capsules fade out of the plant with the drawn clip (gd-hitboxes plantOut),
+// into the hold the body has now — not the plant's full pose to its last sample, then the hold at once (the head 13.7 HU
+// off the drawn head as the planter stood up). Made-up set: 6 samples at 10 a second (the clip's end D = 0.6 s), the head
+// sampled at (0, 30…36, −10), the crouched hold's at (0, 46…52, 0), the standing one's at (0, 60…66, 0).
+{ useHitboxes(fake); const head = (pl, dk = 0) => { const P = hitboxAnimPose('ak', dk, 't', still({ pl }), 0); return [P.caps[1] / U0, P.caps[2] / U0]; }, near = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+  const a = head(.3), b = head(.46), c = head(.525), d = head(.6), e = head(.525, 1), f = head(.44);
+  // .46: w = 0.933, a sample there: s + (1 − w)(H − Hc) = 30 + 0.067 × 14; .525: past the last sample (0.5): w = 0.5, k = w / w(0.5) = 0.75 → 0.5·60 + 0.5·46 + 0.75·(30 − 46) = 41, z 0.75·(−10); crouched: H = Hc → 46 − 12 = 34
+  check('the planter\'s capsules fade out of the plant over its last 0.15 s with the drawn clip, into the hold the body has now (standing or crouched); the full plant before that, the hold after it', near(a, [30, -10]) && near(f, [30, -10]) && near(b, [30 + (1 - (.6 - 1e-6 - .46) / .15) * 14, -10]) && Math.abs(c[0] - 41) < 1e-3 && Math.abs(c[1] + 7.5) < 1e-3 && Math.abs(e[0] - 34) < 1e-3 && near(d, [60, 0]), `${a} ${f} ${b} ${c} ${e} ${d}`);
+  const t = rayHit(-40 * U0, 41 * U0, -7.5 * U0, 1, 0, 0, 0, 0, 0, 0, 0, 0, O, 'ak', 't', 0, still({ pl: .525 })), z = O.zone;
+  check('…and rayHit hits that head where it is then (its bounds cover the pose part way up)', t > 0 && z === 'head', `${t} ${z}`); }
 // 10. Wiring.
 { const mp = src('dist/multiplayer.js'), lab = src('dist/lab.js'), wp = src('dist/weapons.js'), ca = src('dist/cs2-agents.js'), lc = src('dist/lag-comp.js'), cl = src('dist/combat-logic.js');
   check('multiplayer.js: each pose\'s reload, draw and shot stamps in the buffer (reloadStep / oneStep, as the host\'s history), the duck and those clips at the drawn moment (place), the plant, the defuse and the throw from the round; the agent drawn with duck / rlT / plT / drT / shT / dfT / thT (timed), no reload from when its pose arrived',
@@ -193,6 +211,17 @@ else { useHitboxes(HB);
       const steps = Math.max(1, Math.round(t * 240)); for (let f = 1; f <= steps; f++) a.update(1 / 240, { speed: 170 * HU, crouch: true, duck: 0, aim: null, dead: false, pitch: 0, an, act: 'plant', plT: f / 240 });
       run.push(err(a, 'c4', 0, 't', { ...an, pl: steps / 240 })); a.dispose(); }
     check('…a plant started on the run (a bot planting as it arrives): over the clip\'s 0.08 s fade-in the head within 3.5 HU of the drawn head, a striding ankle within 6 HU (the mixer turns the legs; the capsules move them straight)', Math.max(...run.map(r => r[1])) < 3.5 && Math.max(...run.map(r => r[0])) < 6, 'head ' + run.map(v => v[1].toFixed(2)).join(' ') + ' · any ' + run.map(v => v[0].toFixed(2)).join(' ') + ' HU'); }
+  // c1. (round 5) The plant's end: the planter stands up over the clip's last 0.15 s — every frame from 3.0 s to 3.35 s at 60, 30
+  // and 20 fps, standing up at once (a bot) or with the eye rising (CS2's duck ending over 0.25 s), with the bomb's hold or a Galil
+  // drawn from the plant's end: the head capsule on the drawn head (before round 5: up to 13.7 HU, 5 frames over its 4.3 HU radius).
+  { let head = 0, any = 0, at = '';
+    for (const fps of [60, 30, 20]) for (const rise of [false, true]) for (const back of ['c4', 'galil']) { const dt = 1 / fps, a = CA.makeAgent({ name: 'PE' }, 't'); a.setWeapon('c4');
+      const st = (item, x) => ({ speed: 0, crouch: false, duck: 0, aim: S.aimOf(W.weaponById, item), dead: false, pitch: 0, timed: true, ...x }); for (let f = 0; f < 30; f++) a.update(dt, st('c4', { duck: 1, crouch: true }));
+      for (let k = Math.round(2.6 * fps); k <= Math.round(3.35 * fps); k++) { const t = k / fps, item = t < 3.2 ? 'c4' : back; if (t >= 3.2 && back !== 'c4' && !a.sw) { a.setWeapon(back); a.sw = 1; }
+        const dk = t < 3.2 ? 1 : rise ? Math.max(0, 1 - (t - 3.2) / .25) : 0, drT = t >= 3.2 && back !== 'c4' ? t - 3.2 : NaN, an = { ...still({ pl: t, dr: drT }), dk };
+        a.update(dt, st(item, { duck: dk, crouch: dk > .5, plT: t, drT, act: t < 3.2 ? 'plant' : null, an }));
+        if (t < 3.0) continue; const [w, h] = err(a, item, dk, 't', an); if (h > head) { head = h; at = `${fps} fps, ${rise ? 'rising' : 'standing at once'}, ${back}, t ${t.toFixed(3)} s`; } any = Math.max(any, w); } a.dispose(); }
+    check('the planter standing up (the plant clip\'s last 0.15 s, 60 / 30 / 20 fps, standing at once or with the eye, bomb or Galil): the head capsule within 3.5 HU of the drawn head, every capsule within 5 HU (before round 5: the head 13.7 HU off)', head < 3.5 && any < 5, `head worst ${head.toFixed(2)} HU (${at}), any capsule ${any.toFixed(2)} HU`); }
   // c2. A quick look up or down: the drawn chest bends at once to the pose's pitch, as the capsules do (it was eased again, 12/s)
   { let w = 0; for (const side of ['ct', 't']) for (const [p0, p1] of [[0, .8], [.6, -.6], [-.9, .2]]) { const a = CA.makeAgent({ name: 'PF' }, side); a.setWeapon('ak'); for (let f = 0; f < 30; f++) a.update(1 / 60, { speed: 0, crouch: false, duck: 0, aim: 'rifle', dead: false, pitch: p0 });
       a.update(1 / 60, { speed: 0, crouch: false, duck: 0, aim: 'rifle', dead: false, pitch: p1 }); const drawn = S.hangBoxes(THREE, a, HB.raw[side].boxes), P = hitboxAnimPose('ak', 0, side, null, 0), E = new Float64Array(6); H.capsuleAt(P, 0, p1, E);

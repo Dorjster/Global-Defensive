@@ -45,6 +45,18 @@ const sample = p => p.evaluate(async () => { const THREE = await import('/three.
 });
 const missing = {}; const series = async (P, ms, every = 60) => { const rows = [], t0 = Date.now(); while (Date.now() - t0 < ms) { const r = await sample(P); if (r.missing) missing[r.missing] = (missing[r.missing] || 0) + 1; rows.push(r); await P.waitForTimeout(every); } return rows.filter(r => !r.missing); };
 const stat = rows => { const w = rows.reduce((b, r) => !b || r.err > b.err ? r : b, null), e = rows.map(r => r.err).sort((x, y) => x - y), p95 = +(e[Math.min(e.length - 1, Math.floor(e.length * .95))] ?? NaN).toFixed(2), h = rows.reduce((s, r) => s + r.head, 0) / Math.max(1, rows.length * 5), y = rows.reduce((s, r) => s + r.any, 0) / Math.max(1, rows.length * 12); return { n: rows.length, median: +(e[e.length >> 1] ?? NaN).toFixed(2), p95, worst: +(e.at(-1) ?? NaN).toFixed(2), rimHead: +(h * 100).toFixed(1), rimAny: +(y * 100).toFixed(1), clips: [...new Set(rows.map(r => r.clip))].join(','), at: w && { dk: w.dk, rl: w.rl, clip: w.clip, seen: w.seen, bufRs: w.bufRs, n: w.n, rs: w.rs, wLive: w.wLive } }; };
+// (1.9.4 AGENTS round 5) Respawns as another page draws them: every rendered frame the watched
+// player's agent as drawn (renderer.render wrapped) — dead or not, drawn or not, the one-shot clip it plays, and whether its gun is shown. A body back from
+// the dead must not play the last life's shot clip with its gun hidden (both arms straight out, empty hands: the verifier
+// saw 7 of 16 respawns on Ancient so), on the host's page (Bob) nor on the guest's (Darja).
+const recStart = (P, re) => P.evaluate(re => { const L = __infra.lab.lan, R = globalThis.__rec = [], rd = __infra.renderer, r0 = rd.__r0 ??= rd.render;   // (wrapped: the state as drawn — a requestAnimationFrame callback can run before the frame's update and read the frame before)
+  rd.render = function (...x) { if (globalThis.__rec === R) { const m = [...L.models.values()].find(m => new RegExp(re, 'i').test(m.name || m.pname || '')), a = m?.cs;
+    if (a) { let gun = !!a.gunModel; for (let o = a.gunModel; o && gun; o = o.parent) if (!o.visible) gun = false; R.push({ t: performance.now(), dead: !!(m.csDdDrawn ?? (m.csDeadFn ? m.csDeadFn() : m.csDead)) /* (as the agent was last updated: the death clock read live can turn between the update and the draw) */, vis: !!m.g.visible, clip: a.clip, gun }); } }
+    return r0.apply(this, x); }; }, re);
+const recStop = P => P.evaluate(() => { const R = globalThis.__rec || []; globalThis.__rec = null; const rd = __infra.renderer; if (rd.__r0) rd.render = rd.__r0; return R; });
+// each return to life: the first 0.6 s of drawn frames — how many show an old shot clip ('…/shoot', a swing) or no gun
+const backs = R => { const out = []; for (let i = 1; i < R.length; i++) if (R[i - 1].dead && !R[i].dead) { const t0 = R[i].t, w = R.slice(i).filter(r => r.t - t0 < 600 && !r.dead && r.vis);
+  out.push({ frames: w.length, oldShot: w.filter(r => /shoot|swing/.test(r.clip || '')).length, noGun: w.filter(r => !r.gun).length, first: w[0] ? { clip: w[0].clip, gun: w[0].gun } : null }); } return out; };
 try {
   const D = await open('Darja'), B = await open('Bob');
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400);
@@ -87,6 +99,7 @@ try {
   check('Bob ducking and standing up (4 times): the capsules go down and up with his drawn body — 95 % of the frames (the in-between ones too) within 1.5 HU, the rest within 3.5 HU (the duck moves 18 HU in 1/8 s: a frame the agent is not re-posed on, under load, is 2–3 HU behind), the rim a head shot', dS.p95 < 1.5 && dS.worst < 3.5 && dS.rimHead >= 97 && dS.rimAny >= 97 && mid.length >= 3, `all ${JSON.stringify(dS)} · part way down ${JSON.stringify(mS)}`);
   // 4. The host's verdict: Darja fires at the drawn head's rim while Bob reloads.
   const bobUp = () => D.waitForFunction(() => { const L = __infra.lab.lan, m = [...L.models.values()].find(m => /bob/i.test(m.name || m.pname || '')); return !!m?.cs && !(m.csDeadFn ? m.csDeadFn() : m.csDead) && m.g.visible; }, null, { timeout: 20000 }).catch(() => null);
+  await recStart(D, 'bob');
   const hostHead = []; for (let k = 0; k < 3; k++) { await bobUp(); await B.waitForTimeout(1500); await placeBob(); await D.waitForTimeout(800); for (let i = 0; i < 3; i++) { await B.evaluate(() => __infra.lab.pistol.fire?.()); await B.waitForTimeout(150); } await B.waitForTimeout(300); await B.keyboard.press('KeyR'); await D.waitForTimeout(500 + 250 * k);
     const r = await D.evaluate(async ([k, side]) => { const L = __infra.lab.lan, P = __infra.lab.pistol, c0 = L.combat, s = await (async () => { const m = [...L.models.values()].find(m => /bob/i.test(m.name || m.pname || '')); return m; })(); if (!s?.cs) return { missing: true };
       const THREE = await import('/three.module.js'), raw = globalThis.__hbRaw, a = s.cs; a.g.updateMatrixWorld(true); const box = raw[side].boxes[0], bone = a.g.getObjectByName(box.bone);
@@ -99,6 +112,21 @@ try {
     hostHead.push(r); await D.screenshot({ path: path.join(out, `host-shot-${k}.jpg`), type: 'jpeg', quality: 85 }); await D.waitForTimeout(2500); }
   const zoneOf = r => r?.x?.zone ?? null, sentL = hostHead.filter(r => r?.a), heads = hostHead.filter(r => zoneOf(r) === 'head').length, agree = sentL.filter(r => zoneOf(r) === r?.pred).length, during = hostHead.filter(r => /reload/.test(r?.clip || '')).length;
   check('the host\'s verdict: Darja\'s shots at the drawn head\'s upper rim (0.7 r) while Bob reloads: every hit her page sent is judged by the host in the zone her page predicted, and every one is a head shot', sentL.length >= 2 && agree === sentL.length && heads === sentL.length && during >= 2, `${heads}/${hostHead.length} head, host = shooter ${agree}/${sentL.length} sent, ${during} fired during the drawn reload · ` + JSON.stringify(hostHead.map(r => ({ clip: r?.clip, pred: r?.pred, group: r?.predG, x: JSON.stringify(r?.x ?? r)?.slice(0, 120) }))));
+  { await bobUp(); await D.waitForTimeout(1500); const R = await recStop(D), bk = backs(R); report.respawnHost = bk;
+    check('Bob back after Darja\'s kills, as her page (the host) draws him: no frame of his first 0.6 s back plays his last life\'s shot clip or hides his gun', bk.length >= 1 && bk.every(b => b.frames > 0 && b.oldShot === 0 && b.noGun === 0), `${bk.length} respawns · ` + JSON.stringify(bk)); }
+  // 5. (round 5) The guest's view of a respawn: Darja fires (her shot clip playing) and Bob kills her; on Bob's page, her first frames back.
+  { await recStart(B, 'darja'); let kills = 0;
+    for (let k = 0; k < 2; k++) { const up = () => B.waitForFunction(() => { const L = __infra.lab.lan, m = [...L.models.values()].find(m => /darja/i.test(m.name || m.pname || '')); return !!m?.cs && !(m.csDeadFn ? m.csDeadFn() : m.csDead) && m.g.visible; }, null, { timeout: 20000 }).catch(() => null);
+      await up(); await D.waitForTimeout(1500); await placeBob(); await D.evaluate(() => { const e = __infra.camera.position; __infra.lab.look(e.x, e.z, e.x + .5, e.y + 30, e.z, e.y); }); await D.waitForTimeout(800);   // (Darja fires into the sky)
+      for (let i = 0; i < 25; i++) { await D.evaluate(() => __infra.lab.pistol.fire?.());
+        const dead = await B.evaluate(async () => { const L = __infra.lab.lan, m = [...L.models.values()].find(m => /darja/i.test(m.name || m.pname || '')), a = m?.cs; if (!a) return false; if (m.csDeadFn ? m.csDeadFn() : m.csDead) return true;
+          a.g.updateMatrixWorld(true); const h = a.g.getObjectByName('head_0'); if (!h) return false; const THREE = await import('/three.module.js'), v = new THREE.Vector3(); h.getWorldPosition(v); const e = __infra.camera.position;
+          __infra.lab.look(e.x, e.z, v.x, v.y, v.z, e.y); __infra.lab.pistol.fire?.(); return false; });
+        if (dead) { kills++; break; } await B.waitForTimeout(120); }
+      await B.waitForTimeout(500); }
+    await (async () => { for (let i = 0; i < 40; i++) { const R = await B.evaluate(() => globalThis.__rec?.slice(-1)[0] || null); if (R && !R.dead && R.vis) return; await B.waitForTimeout(500); } })(); await B.waitForTimeout(1500);
+    const R = await recStop(B), bk = backs(R); report.respawnGuest = { kills, bk };
+    check('Darja back after Bob\'s kills while she fired, as his page (a guest) draws her: no frame of her first 0.6 s back plays her last life\'s shot clip or hides her gun', kills >= 1 && bk.length >= 1 && bk.every(b => b.frames > 0 && b.oldShot === 0 && b.noGun === 0), `${kills} kills, ${bk.length} respawns · ` + JSON.stringify(bk)); }
   report.missing = missing; console.log('frames without Bob drawn:', JSON.stringify(missing));
   check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 } catch (e) { check('ran to the end', false, e.stack); }

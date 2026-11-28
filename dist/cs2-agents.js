@@ -225,7 +225,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   // Their gun's mode (multiplayer.js: the pose's shot.wm, gd-weapon-modes poseModeOf): a USP-S / M4A1-S with its silencer
   // off is drawn without it, as CS2 hides the world model's 'silencer' bone (weapon-models.js SILENCER_SPLIT). A compare per frame.
   function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
-  let deadT = 0, fallNew = true;   // (the death fall: seconds since this body died; first update not yet run)
+  let deadT = 0, fallNew = true, wasDead = false;   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
     if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * .5; for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? rimFor(shade) : 0; } }
     const k = Math.min(1, dt * 10); st.speed += ((s.speed || 0) - st.speed) * Math.min(1, dt * 8); st.crouch += ((s.crouch ? 1 : 0) - st.crouch) * k; st.gun += ((s.aim && !s.dead ? 1 : 0) - st.gun) * k;
@@ -233,6 +233,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     // Death: toppled about the feet as a body falls (phys-smooth.js deathFall: slow to start, fastest as it lands, ~0.5 s,
     // a small rebound; the same at any frame rate) — the old exponential leapt a third of the way over in 60 ms and crept.
     // Already down when first drawn (joined mid-round): lying there. Back up (a new round): eased up as before.
+    if (wasDead && !s.dead) A?.revive(); wasDead = !!s.dead;   // (1.9.4 AGENTS round 5: back up — the last life's one-shot clip goes: animator revive)
     if (rag && !s.dead) trackVy(VY, g, dt);   // (v53 DEATH r2: the body's vertical speed from its place — a remote player's own isn't sent)
     if (rag) { if (s.dead) { if (!ragTried) { ragTried = true; fall = 0; fallG.rotation.x = 0; fallG.position.y = 0; ragOn = startRagdoll(rag, deathOf(p?.name), s.vx || 0, Number.isFinite(s.vy) ? s.vy : VY[1], s.vz || 0, deathCtx()); } }   // (v53 DEATH: down — the ragdoll from this pose; r2: its vertical speed too — a death in a jump or a fall keeps it)
       else if (ragTried) { ragTried = false; if (ragOn) { stopRagdoll(rag); ragOn = false; fallG.visible = true; if (gun) gun.visible = true; } } }
@@ -573,6 +574,12 @@ function animator(body, T) {
       const c = nameC && nameC !== name && CLIPS.has(nameC) ? get(nameC, 'upper') : null; if (oneC && oneC !== c) oneC.setEffectiveWeight(0); oneC = c; oneCName = c ? nameC : null; if (c) { c.reset(); c.setLoop(THREE.LoopOnce, 1); c.clampWhenFinished = true; } }
     const D = one.getClip().duration, tt = Math.min(t * sc, D); one.timeScale = 0; one.time = tt; oneD = D / sc; oneT = (loop ? Math.max(t, .08 + dt) : t) - dt; if (oneFull) { oneFull.timeScale = 0; oneFull.time = tt; } if (oneC) { oneC.timeScale = 0; oneC.time = Math.min(t, oneC.getClip().duration); } return true; }
   const stopOne = () => { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } if (oneC) { oneC.setEffectiveWeight(0); oneC = null; } };
+  // (1.9.4 AGENTS round 5) Back from the dead (a new round, a respawn): what the last life was playing once (its last shot's
+  // kick, a swing, a reload, a throw) is not this life's — the mixer is not run while the body lies, so that clip waited
+  // there and came back with the body: a CT killed mid-spray with the USP-S stood up with his arms straight out over the
+  // FAMAS he respawned with (verifier: 7 of 16 respawns on Ancient). Let go of at once, as a fresh agent: this frame's own
+  // timed clip (the draw, a plant) starts from here.
+  function revive() { if (one) stopOne(); else if (oneC) { oneC.setEffectiveWeight(0); oneC = null; } sync = null; drawA = null; drawPend = false; lastAct = null; oneT = 0; turn.visible = true; }
   const letGo = () => { if (sync && one && oneName === sync) { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } sync = null; };   // (over or broken off: let go in 0.15 s)
   const shotClip = () => knifeOn ? 'knife/swing' : gid ? (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot' : null;
   // (1.9.4 AGENTS round 2) Timed (multiplayer.js: every clip from the pose stream / the round, at the drawn moment — the
@@ -665,5 +672,5 @@ function animator(body, T) {
       wpn.updateWorldMatrix(true, false); ikT.addScaledVector(ikD.copy(fitNow.ikL).applyMatrix3(ikM.setFromMatrix4(wpn.matrixWorld)), ikW); ikB.sub(ikA);
       ik(armL[0], armL[1], armL[2], ikLen, ikT, ikB, 1); setWorldQuat(armL[2], ikQ); }
   }
-  return { mixer, update, setGun, carry, turn, get clip() { return one ? oneName : null; } };   // (clip: the one-shot playing — b13 plantdefuse tests)
+  return { mixer, update, setGun, carry, turn, revive, get clip() { return one ? oneName : null; } };   // (clip: the one-shot playing — b13 plantdefuse tests)
 }
