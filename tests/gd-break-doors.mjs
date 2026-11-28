@@ -100,6 +100,32 @@ ok('a file\'s own rendercolor wins', JSON.stringify(D.doorTint('cache', { cs2: '
 ok('Nuke\'s doors are orange (223 149 32; the lower one 255 153 0), Inferno\'s red-brown, Overpass\'s green', JSON.stringify(D.doorTint('nuke', { cs2: 'metal_door_001_br', origin: '305.192474 -1350.382202 -767.98999' })) === '[255,153,0]' && JSON.stringify(D.doorTint('inferno', { cs2: 'break_wooden_door_01', origin: '287.857727 -321.250153 96.0' })) === '[161,74,74]' && JSON.stringify(D.doorTint('overpass', { cs2: 'metal_door_112', origin: '-1748 -889 100' })) === '[117,134,93]');
 ok('another model at that spot, or a door elsewhere: no tint', D.doorTint('cache', { cs2: 'x/other.vmdl', origin: '204 2046 1688' }) === null && D.doorTint('cache', { cs2: 'ch2_door_001', origin: '0 0 0' }) === null);
 
+// ── A door the look baked no light for (gd-door-look.js lightUnbaked: Cache's) ──
+// Its vertex light is a flat 1.0 (drawn at full light in a dim hall: white). It takes the light round it: a light-mapped
+// wall (its own vertex colours all 0 — not light) read in its light map, a vertex-lit trim at its corners. Before the
+// fix the wall's zero vertex colours were taken as light and the door drew black (in play: Cache's door, light 0 0 0).
+{ const THREE = await import(REPO + '/dist/three.module.js'), LK = await import(REPO + '/dist/gd-door-look.js');
+  const quad = (x0, x1, y0, y1, z, nz, rgba, uv1 = null) => { const g = new THREE.BufferGeometry(), P = [x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, nz, 0, 0, nz, 0, 0, nz, 0, 0, nz], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('color', new THREE.Float32BufferAttribute([...rgba, ...rgba, ...rgba, ...rgba], 4)); if (uv1) g.setAttribute('uv1', new THREE.Float32BufferAttribute(uv1, 2)); return g; };
+  const doorG = new THREE.Group(), leaf = new THREE.Mesh(quad(0, .9, 0, 2, 0, 1, [1, 1, 1, 1]), new THREE.MeshBasicMaterial({ vertexColors: true })); doorG.add(leaf);
+  const lmImg = { width: 4, height: 4, tag: 'lm' }, wall = new THREE.Mesh(quad(-.5, 1.4, -.1, 2.4, -.02, 1, [0, 0, 0, 1], [.6, .6, .6, .6, .6, .6, .6, .6]), new THREE.MeshBasicMaterial({ lightMap: new THREE.Texture(), vertexColors: true }));
+  const back = new THREE.Mesh(quad(-.5, 1.4, -.1, 2.4, .05, -1, [.02, .03, .04, 0]), new THREE.MeshBasicMaterial({ vertexColors: true }));   // (vertex-lit, facing the other way)
+  const far = new THREE.Mesh(quad(5, 6, 0, 2, 0, 1, [.9, .9, .9, 1]), new THREE.MeshBasicMaterial({ vertexColors: true }));   // (out of reach)
+  let asked = null; const read = async (img, uvs, n) => { asked ??= { img, n, u: uvs[0], v: uvs[1] }; const px = new Uint8Array(n * 4); for (let j = 0; j < n; j++) px.set(img === lmImg ? [128, 64, 32, 255] : [51, 0, 0, 0], j * 4); return px; };
+  const lit = await LK.lightUnbaked(doorG, [wall, back, far], { lm: lmImg, mask: { width: 4, height: 4 }, read });
+  const C = leaf.geometry.attributes.color, at = (i, c) => C.getComponent(i, c), want = [(128 / 255) ** 2.2, (64 / 255) ** 2.2, (32 / 255) ** 2.2, .2];
+  ok('a door with no baked light takes the light-mapped wall\'s light (its light map, not its zero vertex colours)', lit === 4 && asked?.img === lmImg && Math.abs(asked.u - .6) < 1e-6 && [0, 1, 2, 3].every(i => want.every((w, c) => Math.abs(at(i, c) - w) < 1e-3)), JSON.stringify([0, 1, 2, 3].map(c => +at(0, c).toFixed(3))));
+  ok('…not black, not the flat 1.0', at(0, 0) > .05 && at(0, 0) < .999);
+  // its back face (facing −z) takes the vertex-lit surface facing that way
+  const doorB = new THREE.Group(), leafB = new THREE.Mesh(quad(0, .9, 0, 2, 0, -1, [1, 1, 1, 1]), new THREE.MeshBasicMaterial({ vertexColors: true })); doorB.add(leafB);
+  await LK.lightUnbaked(doorB, [wall, back, far], { lm: lmImg, read }); ok('the side facing the other way takes the vertex-lit surface facing that way', Math.abs(leafB.geometry.attributes.color.getX(0) - .02) < 1e-6);
+  // a door with its own baked light is left as it is; nothing round it to light it: it keeps its own
+  const doorC = new THREE.Group(), leafC = new THREE.Mesh(quad(0, .9, 0, 2, 0, 1, [.3, .3, .3, 1]), new THREE.MeshBasicMaterial({ vertexColors: true })); doorC.add(leafC);
+  ok('a door with baked light of its own is left as it is', await LK.lightUnbaked(doorC, [wall], { lm: lmImg, read }) === 0 && Math.abs(leafC.geometry.attributes.color.getX(0) - .3) < 1e-6);
+  const doorD = new THREE.Group(), leafD = new THREE.Mesh(quad(0, .9, 0, 2, 0, 1, [1, 1, 1, 1]), new THREE.MeshBasicMaterial({ vertexColors: true })); doorD.add(leafD);
+  ok('nothing in reach: the door keeps its own', await LK.lightUnbaked(doorD, [far], { lm: lmImg, read }) === 0 && leafD.geometry.attributes.color.getX(0) === 1); }
+
 // ── The map files ──
 const { mapFile, skipLoud } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;
 if (!file('nuke')) { skipLoud('gd-break-doors: map files (Nuke\'s doors, Cache\'s, the tints)'); console.log(`PASS: gd-break-doors · ${n} checks (map files absent: their part skipped)`); process.exit(0); }

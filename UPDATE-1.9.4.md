@@ -146,12 +146,15 @@ drew a flat 0.5 grey. Lit, that looked white.
 
 Cache's door had one more problem: its light. The export gave the door no baked light at all (every corner of it
 stored as full light, 1.0), so GD drew it as brightly as a sunlit wall even though it stands in the dim Squeaky hall.
-That alone made it glow almost white, and with only the tint fixed it glowed bright sky blue instead.
+That alone made it glow almost white, and with only the tint fixed it glowed bright sky blue instead. A first try at
+the fix copied the light of the wall and frame round it from their corners, but those are lit by the map's light map,
+and their corner values are all 0 (they are not light at all). The door then drew black.
 
 **After:** every door gets CS2's own tint. New map imports take it from the map (the importer now passes the
 entity's colour). Older map files take it from a small table of the seven doors' values. Cache's door gets the
-picture of the same CS2 material from the rest of the look, and the light of the frame and trims around it (each
-corner takes the baked light of the nearest fixed part facing the same way), so it is as dim as the hall it stands in.
+picture of the same CS2 material from the rest of the look, and the light of the frame and wall around it: each
+corner takes the baked light of the nearest fixed surface facing the same way, read from the map's light map where that
+surface is light-mapped. So it is as dim as the hall it stands in, but not black.
 Doors that already had their own baked light (Nuke's, Inferno's, Overpass's) keep it. Every other door, gate and shutter material on all
 eight maps was checked and already has its picture and tint (they are fixed props).
 
@@ -176,6 +179,9 @@ model's: Door.Standard, 1000. Cache's door has no damage models, and the map mak
   in a test, the door untouched), so a door shot to damage4 could only be finished with an HE. CS's knife sweeps a box
   about 32 units wide when its line hits nothing, and the hole is only about 36 units wide, so the blade catches the
   rim. GD now does the same.
+- Grenades bounce off a shut door again from the moment the map loads. While the doors were being made breakable, a
+  door's parts only stood once the round's first door state arrived, so anything that looked before that (the lineup
+  tools, the practice previews) saw no door. Nuke's "Squeaky smoke from Heaven" landed 96 units from CS2's spot; now 1.
 - Shards fly at each new stage and when it breaks. This is GD's own effect: CS2 throws the old model's pieces.
 - The host keeps each door's health. LAN guests and late joiners draw the same stage. Every new round the doors are
   whole again. The network version is now gd1-5, so a 1.9.3 page is told to reload instead of drawing whole doors.

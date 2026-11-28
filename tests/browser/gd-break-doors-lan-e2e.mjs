@@ -92,6 +92,11 @@ try {
   const r = [await state(host), await state(guest), await stageOf(host), await stageOf(guest)];
   check('a new round: the door is whole again on both computers (no health spent, not broken, the whole door drawn)', r[0].hp === null && !r[0].broken && r[1].hp === null && !r[1].broken && r[2].stage === 0 && r[3].stage === 0, JSON.stringify(r));
   await place(guest, [330, -1282, -416], AIM); await guest.waitForTimeout(800); await shot(guest, 'new-round-guest.jpg');
+  // …and it blocks again: the same shot at the old hole now stops at the door (Hammer x ≤ 262) and hurts it.
+  await host.evaluate(() => __infra.lab.pistol.equip('ak')); await host.waitForTimeout(1200); await place(host, [213, -1282, -416], AIM); await host.waitForTimeout(200);
+  await host.evaluate(() => { __infra.lab.pistol.button(0, true); }); await host.waitForTimeout(60); await host.evaluate(() => __infra.lab.pistol.button(0, false)); await host.waitForTimeout(600);
+  const back = await host.evaluate(async () => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'), Hm = ARENA_MAPS.nuke.hammer, L = __infra.lab.pistol.lastShot, e = L?.ends?.[L.ends.length - 1]?.point; return e ? (e.x - ARENA.cx + Hm.W / 2) / Hm.U + Hm.x0 : null; });
+  const s7 = await state(host); check('a new round: a shot at the old hole stops at the door again and hurts it', back !== null && back <= 262 && s7.hp !== null && s7.hp < 1000, 'impact at x ' + (back && back.toFixed(1)) + ', hp ' + s7.hp);
 } catch (e) { check('the run itself', false, e.stack); }
 check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1));

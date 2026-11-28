@@ -1542,8 +1542,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - Breakables take 1–500 per hit and break at their health; glass breaks on any hit. (arena-logic.js · 'break')
 - 1.9.4 doors' looks: each door is drawn in its entity's rendercolor (Cache's 101 161 191 blue, Nuke's 223 149 32 /
   255 153 0, Inferno's 161 74 74, Overpass's 117 134 93). [CS2: the entity lump] A door the look's export baked no light
-  for (its vertex light a flat 1.0 — Cache's) takes, per corner, the baked vertex light of the nearest fixed prop corner
-  facing the same way within 0.8 m; CS2 lights doors from its light probes. [GD] (gd-door-look.js · tintDoor, lightUnbaked)
+  for (its vertex light a flat 1.0 — Cache's) takes, per corner, the baked light of the nearest fixed surface facing the
+  same way within 0.8 m: a light-mapped surface read in the light map at its triangles' middles (rgb^2.2, sun reach from
+  the sun mask), a vertex-lit one at its corners; CS2 lights doors from its light probes. [GD] (gd-door-look.js ·
+  tintDoor, lightUnbaked)
 - 1.9.4 breakable doors. A CS2 door breaks when its model has damage models (door_options damage1 … damage4): all four of
   Nuke's doors (metal_door_001_br), Overpass's bathrooms door (metal_door_112) and Inferno's wooden door
   (break_wooden_door_01). [CS2: the models' keyvalues] Cache's door never breaks: its model has none and the map sends it
@@ -1562,6 +1564,8 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - damage4's own prop_data has dmg.bullets 0: at damage4 bullets do nothing more, so guns alone never remove a door —
   an HE or the knife finishes it. [CS2: the stage models' prop_data; GD reading: the door takes its current model's
   multiplier] At 0 the door is broken: gone, the doorway open to everyone and to bots' paths; its double-door leaf stays.
+- A door stands whole and shut from the map's build, before the round's first map state: what reads the boxes first
+  (grenade lineups, the practice tools, a guest before its first frame) meets the shut door. [GD] (arena-maps.js · mapBoxes)
 - The knife at a damaged door: its swing is a line first; when the line meets nothing in reach (through damage4's hole),
   a hull ±16 × ±16 × ±18 HU along the same reach, the nearest door, pane or vent it meets taking the blow — so a swing
   at the hole still hits the rim and finishes the door. [WEB/Source SDK CKnife::SwingOrStab: TraceLine, then TraceHull

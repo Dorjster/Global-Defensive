@@ -650,7 +650,7 @@ function prepare(id, gltf, light, key = '') {
     root.userData.duplicates = cut; }
   // 1.9.4: each door in CS2's own tint (its entity's rendercolor — gd-doors.js doorTint), after the copies above lent
   // theirs; a breakable door's damage models (gd-door-look.js).
-  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); lightUnbaked(G, still); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
+  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); lightUnbaked(G, still, { lm: light?.tex?.image, mask: light?.mask?.image }).catch(() => 0); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
   // v53 PROPS final: a physics prop's own model a second time as fixed scenery. The export's world holds a copy of each
   // prop_physics model where the map put it (Mirage: a node per model — its seven cinder blocks, pots, cans, bottles —
   // Overpass and Inferno inside the merged world), so a prop the host knocked left its copy standing where it stood, lit
