@@ -109,5 +109,25 @@ tunnel, hall, connector or ramp, or from one named place to the next, plus every
 
 The misses that stay are corners the walk cuts too tightly, the same before and after.
 
+**In the desktop app.** The same walks were played in the desktop app itself: practice on Dust II, no bots, the app's own
+imported map and assets, W held and the mouse turning. Two apps were used: the released 1.9.3 app, and a copy of it
+running this fix (its map files are the ones imported before 1.9.4, so the load-time table is what fixes them).
+
+| Walk | Released 1.9.3 app | App with the fix |
+| --- | --- | --- |
+| Long doors, outside long to long | stopped at 624, 288 | through, ended at 680, 444 |
+| Long doors, long to outside long | stopped at 624, 288 | through, ended at 600, 162 |
+| Mid doors, CT mid to mid | stopped at −410, 1552 | through, ended at −431, 1722 (and −413, 1681 on a straighter line) |
+| Mid doors, mid to CT mid | stopped at −413, 1602 | through, ended at −464, 1516 |
+
+One more walk, straight ahead from outside long (628, 150) toward long, ran into the right-hand leaf's edge at about
+641, 240 in both apps. That is also where CS2 stops you. A CS2-sized body (32 × 32) moved along the same straight lines
+through CS2's own collision first touches that leaf at y 238–245 for every line from x 625 to 660. GD's body stops at
+y 240 on the same lines. Lines further left (x 600–620) miss that leaf and touch the other, slanted leaf further in (in
+CS2 at about y 300); in GD the body slides along it and gets through. So that walk only shows the leaf is still solid,
+as in CS2. In one of the two runs with the fix, the mouse turned the body a little to the left and it got
+through.
+
 The pictures are in the b16 doors scratch folder (`gd-plans/b16/doors/r2/e3/`), one folder per map: `head` is 1.9.4,
-`parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer.
+`parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer. The desktop app's pictures
+are in `gd-plans/b16/doors/r3/play-released/` (1.9.3) and `gd-plans/b16/doors/r3/play-dev2/` (with the fix).
