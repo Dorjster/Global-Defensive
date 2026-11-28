@@ -17,7 +17,7 @@
 // shot away — as it is hurt, from the files tools/import-cs2-doors.mjs puts in the user assets (models.doors: each
 // stage's mesh as Source 2 Viewer exports it, in the model's own frame — the same frame as the door's mesh in the look,
 // so it takes that mesh's matrix and material: the same picture, tint and program, nothing compiled). Their baked light:
-// each corner takes the light of the whole door's nearest corner (CS2 lights its doors from light probes; the look bakes
+// each corner takes the light of the whole door's nearest corner facing the same way (CS2 lights its doors from light probes; the look bakes
 // the whole door's per corner). Without the import the whole door stays drawn at every stage (its holes are still
 // there for bullets, sight and grenades — arena-maps.js); the console says to import.
 import * as THREE from './three.module.js';
@@ -89,10 +89,19 @@ function stageGeometries(model) { if (STAGES.has(model)) return STAGES.get(model
   const p = userAssets().then(ua => { const D = ua?.models?.doors?.[model]; if (!D?.stages?.length) return null;
     return Promise.all(D.stages.map(f => f ? gltfLoader().loadAsync(userAssetURL(ua, f)).then(g => { const list = []; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) list.push({ geo: o.geometry, mat: o.material?.name || '', m: o.matrixWorld.clone() }); }); return list; }).catch(() => null) : null)); }).catch(() => null);
   STAGES.set(model, p); return p; }
-// The nearest whole-door corner's light for each corner of a stage mesh (both in the model's frame).
-function lightFrom(geo, whole) { const P = geo.attributes.position, W = whole.attributes.position, WC = whole.attributes.color; if (!WC) return; const n = P.count, out = new Float32Array(n * 4), w = W.count;
-  for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); let best = 0, bd = Infinity; for (let j = 0; j < w; j++) { const dx = W.getX(j) - x, dy = W.getY(j) - y, dz = W.getZ(j) - z, d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; best = j; } }
-    for (let c = 0; c < 4; c++) out[i * 4 + c] = c < WC.itemSize ? WC.getComponent(best, c) : 1; }
+// The light of the nearest whole-door corner facing the same way, for each corner of a stage mesh (both in the model's
+// frame). The leaf is about 2 HU thick: by position alone a corner of the outer face took the inner face's light, and
+// Overpass's door (sunlit outside, dark inside) went near-black on its sunny side at damage1. A corner takes the nearest
+// whole corner whose normal is within 60° of its own (n·n' > 0.5, as lightUnbaked); a corner no whole corner faces
+// like (a hole's rim) takes the nearest of any.
+export function lightFrom(geo, whole) { const P = geo.attributes.position, W = whole.attributes.position, WC = whole.attributes.color; if (!WC) return; const n = P.count, out = new Float32Array(n * 4), w = W.count;
+  const PN = geo.attributes.normal, WN = whole.attributes.normal, useN = !!(PN && WN);
+  for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); let nx = 0, ny = 0, nz = 0;
+    if (useN) { nx = PN.getX(i); ny = PN.getY(i); nz = PN.getZ(i); const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
+    let best = -1, bd = Infinity, any = 0, ad = Infinity;
+    for (let j = 0; j < w; j++) { const dx = W.getX(j) - x, dy = W.getY(j) - y, dz = W.getZ(j) - z, d = dx * dx + dy * dy + dz * dz; if (d < ad) { ad = d; any = j; }
+      if (useN && d < bd) { const mx = WN.getX(j), my = WN.getY(j), mz = WN.getZ(j), ml = Math.hypot(mx, my, mz) || 1; if ((mx * nx + my * ny + mz * nz) / ml > .5) { bd = d; best = j; } } }
+    const j = best >= 0 ? best : any; for (let c = 0; c < 4; c++) out[i * 4 + c] = c < WC.itemSize ? WC.getComponent(j, c) : 1; }
   geo.setAttribute('color', new THREE.BufferAttribute(out, 4)); }
 // Gives mover group G (a breakable door's: its meshes in the look) setStage(k) — 0 the whole door, 1 … 4 CS2's damage
 // models. The stage meshes come when loaded; until then (or without the import) the whole door shows.

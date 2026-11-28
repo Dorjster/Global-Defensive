@@ -92,6 +92,27 @@ ok('broken: a shot through where it stood passes', (() => { const P = new AM.Bul
   ok('a guest given the frame\'s map state stands the same parts as the host (stage ' + D.doorStage(wire.hp[0]) + ')', on(gb.movers) === on(boxes.movers) && on(gb.bodyMovers) === on(boxes.bodyMovers) && D.doorStage(wire.hp[0]) === 3);
   // An HE beside it: × 1.5, by distance as any breakable (blastMovers through arena-logic's grenade blast).
   const hp0 = AL.mapStateOf(game).hp[0]; AL.hurtDoor(game, 0, 99, 'blast'); ok('an HE\'s 99 takes 148.5 (× 1.5)', Math.abs(AL.mapStateOf(game).hp[0] - (hp0 - 148.5)) < .01);
+  // A shotgun's blast is several hits (CS2: each pellet its own damage event): at damage3 with 220 left, a MAG-7's eight
+  // pellets of 30 — the first takes it to damage4 (190), the other seven do nothing. Before, the blast came as one 240
+  // and broke the door on bullets alone.
+  AD.newRound(game, [], Date.now()); AL.mapStateOf(game).hp[0] = 220; AL.hurtDoorHits(game, 0, Array(8).fill(30), 'bullet');
+  ok('a MAG-7 blast at damage3 (220 left): pellet by pellet it stops at damage4 (190), never broken by bullets', AL.mapStateOf(game).hp[0] === 190 && !AL.mapStateOf(game).broken[0], JSON.stringify(AL.mapStateOf(game)));
+  // The 'break' action as a player sends it: the host takes no more than the gun in their hands can do, never from the dead.
+  { AD.newRound(game, [], Date.now()); const t0 = Date.now() + 1e6, S3 = () => AL.mapStateOf(game);
+    game.arena.loadout ??= {}; game.arena.loadout.ann = { primary: 'mag7', secondary: 'pistol', nades: [] }; const { ARENA } = await import(REPO + '/dist/facility-layout.js'), ann = w => [{ name: 'Ann', pose: { x: ARENA.cx - 2, z: ARENA.cz + 3, weapon: w } }];   // (beside the door: in a knife's reach)
+    const act = (a, w = 'mag7', now = t0) => { try { return AL.arenaApply(game, { type: 'break', id: 0, ...a }, 'Ann', ann(w), now); } catch (e) { return 'ERR ' + e.message; } };
+    S3().hp[0] = 220; act({ dmg: 240, hits: Array(8).fill(30) }); ok('a player\'s MAG-7 blast at damage3: per pellet, 190 left, not broken', S3().hp[0] === 190 && !S3().broken[0], JSON.stringify(S3()));
+    S3().hp[0] = 1000; act({ dmg: 99999 }); ok('a forged 99999 bullet: no more than one pellet of the gun held (MAG-7: 30)', S3().hp[0] === 970, String(S3().hp[0]));
+    S3().hp[0] = 1000; act({ dmg: 99999, hits: Array(40).fill(99999) }); ok('a forged blast of 40 pellets: at most the MAG-7\'s 8 of 30', S3().hp[0] === 760, String(S3().hp[0]));
+    S3().hp[0] = 1000; act({ dmg: 99999, hits: [99999] }, 'pistol'); ok('with the Glock in hand: at most its 30 a shot', S3().hp[0] === 970, String(S3().hp[0]));
+    S3().hp[0] = 1000; ok('a gun they do not own: refused', /Not with that/.test(act({ dmg: 100 }, 'awp')) && S3().hp[0] === 1000);
+    S3().hp[0] = 1000; act({ dmg: 99999, kind: 'slash' }, 'knife'); ok('a forged knife hit: at most the heavy stab\'s 65', S3().hp[0] === 935, String(S3().hp[0]));
+    game.combat.down = { ann: { until: t0 + 5000 } }; S3().hp[0] = 1000; ok('a dead player\'s shot is refused', /dead/.test(act({ dmg: 30 })) && S3().hp[0] === 1000); delete game.combat.down;
+    // no faster than the gun fires: a burst (a stalled link's queued shots) counts, a flood beyond it does not
+    S3().hp[0] = 1000; let took = 0; for (let i = 0; i < 40; i++) if (!/^ERR/.test(act({ dmg: 1, hits: [1] }, 'pistol', t0 + 10))) took++;
+    ok('a flood of 40 Glock actions at once: only a burst of them counts (the rest refused)', took > 0 && took <= 12, took + ' taken');
+    const before = S3().hp[0]; act({ dmg: 1, hits: [1] }, 'pistol', t0 + 10 + 2000); ok('…and a shot after the gun\'s cycle counts again', S3().hp[0] === before - 1);
+    AD.newRound(game, [], Date.now()); }
   delete AM.ARENA_MAPS.bdtest; }
 
 // ── The doors' tints (gd-doors.js doorTint) ──
@@ -125,6 +146,24 @@ ok('another model at that spot, or a door elsewhere: no tint', D.doorTint('cache
   ok('a door with baked light of its own is left as it is', await LK.lightUnbaked(doorC, [wall], { lm: lmImg, read }) === 0 && Math.abs(leafC.geometry.attributes.color.getX(0) - .3) < 1e-6);
   const doorD = new THREE.Group(), leafD = new THREE.Mesh(quad(0, .9, 0, 2, 0, 1, [1, 1, 1, 1]), new THREE.MeshBasicMaterial({ vertexColors: true })); doorD.add(leafD);
   ok('nothing in reach: the door keeps its own', await LK.lightUnbaked(doorD, [far], { lm: lmImg, read }) === 0 && leafD.geometry.attributes.color.getX(0) === 1); }
+
+// ── A damage model's light (gd-door-look.js lightFrom): Overpass's door is sunlit outside, dark inside, its leaf ~2 HU
+// thick. A new corner of a damage model on the sunny face (round a hole) lay nearer a corner of the dark face than any
+// corner of its own face, took its light, and the sunny side went near-black at damage1. It takes the nearest corner
+// facing its way; a corner no whole corner faces like (a hole's rim) the nearest of any.
+{ const THREE = await import(REPO + '/dist/three.module.js'), LK = await import(REPO + '/dist/gd-door-look.js');
+  const g = (pts, nz, rgba) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 0, nz]), 3)); if (rgba) o.setAttribute('color', new THREE.Float32BufferAttribute(pts.flatMap((p, i) => rgba[i] || rgba[0]), 4)); return o; };
+  const t = .15, sun = [.8, .7, .5, 1], dark = [.04, .05, .04, 0];
+  // the whole door: the sunny face at z = +t/2 (its four corners), the dark face at z = −t/2 (four corners and one in the middle)
+  const front = [[0, 0, t / 2], [.9, 0, t / 2], [.9, 2, t / 2], [0, 2, t / 2]], backP = [[0, 0, -t / 2], [.9, 0, -t / 2], [.9, 2, -t / 2], [0, 2, -t / 2], [.45, 1, -t / 2]];
+  const whole = new THREE.BufferGeometry(), wp = [...front, ...backP]; whole.setAttribute('position', new THREE.Float32BufferAttribute(wp.flat(), 3));
+  whole.setAttribute('normal', new THREE.Float32BufferAttribute(wp.flatMap((p, i) => [0, 0, i < 4 ? 1 : -1]), 3)); whole.setAttribute('color', new THREE.Float32BufferAttribute(wp.flatMap((p, i) => i < 4 ? sun : dark), 4));
+  const stage = g([[.45, 1, t / 2], [.45, 1, -t / 2]], 1); stage.attributes.normal.setXYZ(1, 0, 0, -1);   // (a hole's corner on the sunny face, and its twin on the dark face)
+  const rim = g([[.45, 1, 0]], 0); rim.attributes.normal.setXYZ(0, 1, 0, 0);   // (inside the hole: facing along the leaf)
+  LK.lightFrom(stage, whole); LK.lightFrom(rim, whole); const C = stage.attributes.color;
+  ok('a damage model\'s corner on the sunny face takes the sunny face\'s light (not the dark face\'s nearer corner)', Math.abs(C.getX(0) - .8) < 1e-6 && Math.abs(C.getW(0) - 1) < 1e-6, [C.getX(0), C.getW(0)].join());
+  ok('…its twin on the dark face takes the dark face\'s', Math.abs(C.getX(1) - .04) < 1e-6);
+  ok('a hole\'s rim (no corner faces its way) takes the nearest of any', Math.abs(rim.attributes.color.getX(0) - .04) < 1e-6); }
 
 // ── The map files ──
 const { mapFile, skipLoud } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;

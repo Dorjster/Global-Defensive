@@ -57,7 +57,7 @@ export function knifeHull(bx, o, d, range, side = KNIFE.hull, up = KNIFE.hull * 
     if (b && P.stop <= range && P.stop < bt) { bt = P.stop; best = b; } }
   return best; }
 const DOOR_DMG = new Map(), DOOR_SEEN = new Set(), HU_W = 2.54 / 16.5;   // (DOOR_SEEN: the doors this pellet has met — two of a leaf's parts on one line are one hit)
-function doorHit(b, t, path, w) { if (DOOR_SEEN.has(b.mover)) return; DOOR_SEEN.add(b.mover); const d = (w.dmg || 20) * Math.pow(w.rangeMod > 0 ? w.rangeMod : 1, t / HU_W / 500) * path.factor(t - 1e-6); if (d > 0) DOOR_DMG.set(b.mover, (DOOR_DMG.get(b.mover) || 0) + d); }
+function doorHit(b, t, path, w) { if (DOOR_SEEN.has(b.mover)) return; DOOR_SEEN.add(b.mover); const d = (w.dmg || 20) * Math.pow(w.rangeMod > 0 ? w.rangeMod : 1, t / HU_W / 500) * path.factor(t - 1e-6); if (d > 0) { const L = DOOR_DMG.get(b.mover); if (L) L.push(d); else DOOR_DMG.set(b.mover, [d]); } }   // (each pellet its own hit, as CS2 counts it: a shotgun's blast is several — the door's stage can change between them)
 
 // Draw (deploy) time: it swings up from below; no shooting until it's up. CS2's m_flDeployDuration (deployMs: 1 s for
 // most guns, the CZ75-Auto 1.83 s, the AWP 1.27 s…; v53 GUNS: every knife and grenade 1.0 s, the bomb 1.233 s — their

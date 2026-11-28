@@ -1546,6 +1546,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   same way within 0.8 m: a light-mapped surface read in the light map at its triangles' middles (rgb^2.2, sun reach from
   the sun mask), a vertex-lit one at its corners; CS2 lights doors from its light probes. [GD] (gd-door-look.js ·
   tintDoor, lightUnbaked)
+- A breakable door's damage models take, per corner, the baked light of the whole door's nearest corner whose normal is
+  within 60° of its own (else the nearest of any: a hole's rim). The leaf is about 2 HU thick: by position alone a
+  corner on Overpass's sunlit face took the dark inner face's light and the door went near-black at damage1. [GD]
+  (gd-door-look.js · lightFrom)
 - 1.9.4 breakable doors. A CS2 door breaks when its model has damage models (door_options damage1 … damage4): all four of
   Nuke's doors (metal_door_001_br), Overpass's bathrooms door (metal_door_112) and Inferno's wooden door
   (break_wooden_door_01). [CS2: the models' keyvalues] Cache's door never breaks: its model has none and the map sends it
@@ -1553,7 +1557,15 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - Health 1000 (prop_data base Door.Standard). A bullet takes its damage × 1.0, an HE × 1.5, a knife × 1 (CS2's knife is
   DMG_SLASH, which Door.Standard has no multiplier for). [CS2 scripts/propdata.vdata; Source SDK GetBreakableDamage] A
   bullet's damage is what it has where it meets the door: the gun's, × its range modifier per 500 HU, less what walls and
-  doors before took off it (wallbangs). Each pellet counts; a pellet meets a door once. (weapons.js · doorHit; arena-logic.js · hurtDoor)
+  doors before took off it (wallbangs). Each pellet counts; a pellet meets a door once. Each pellet is its own hit,
+  counted one after another (a shotgun's blast is several damage events [CS2]): a pellet that takes the door to damage4
+  leaves the rest of the blast doing nothing. A bot's shotgun the same. (weapons.js · doorHit; arena-logic.js ·
+  hurtDoorHits, hurtDoor, shotGlass)
+- The host checks a player's door hit [GD]: never from the dead; with a gun they own and hold (the pose's gun, or the
+  one its newest shot names; with no pose yet, the strongest they own); a bullet hit at most the gun's pellets, each at
+  most the gun's damage; a knife hit (slash) at most 65 (the heavy stab), within 7 units; and no faster than the gun
+  fires — per player and door a burst of 12 hits, one more back each cycle (the gun's rateMs; the knife's 400 ms).
+  Anything else is refused. (arena-logic.js · doorHits)
 - Damage models: whole above 800, damage1 at 800 or less, damage2 at 600, damage3 at 400, damage4 at 200 (four models
   spread evenly over the health). [GD: CS2's files do not say where the models change]
 - Each damage model is the leaf with more of it shot away (Nuke's: none at damage1, ≈ 15 × 12 HU at damage2,

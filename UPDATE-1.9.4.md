@@ -188,8 +188,22 @@ model's: Door.Standard, 1000. Cache's door has no damage models, and the map mak
 - CS2's damage models are imported from your CS2 files: `node tools/import-cs2-doors.mjs` (it is already done on this
   computer). Without that import the whole door stays drawn at every stage, but its holes still let shots through.
 
-**How many shots:** with an AK (36 a bullet, close up), a door reaches damage1 after 6 shots, damage2 after 12,
-damage3 after 17 and damage4 after 23.
+- A shotgun blast counts pellet by pellet, as in CS2. **Before:** a whole blast came to the host as one number (MAG-7
+  240, Sawed-Off 256), so a door at damage3 with up to about 256 health left was blown away by guns alone. **After:**
+  the pellet that takes the door to damage4 is the last one that counts; the rest of the blast does nothing. Bots'
+  shotguns the same.
+- The host checks every door hit a player sends. **Before:** it took whatever damage the page said (up to 500 a hit),
+  even from a dead player; a made-up hit of 99999 took 500 off and two made-up bullets broke a door. **After:** a hit
+  from a dead player is refused; a bullet hit is at most what the gun in your hands does (its damage per pellet, its
+  number of pellets); a knife hit at most 65; and hits can't come faster than the gun fires.
+- Damaged doors keep their light. **Before:** Overpass's bathroom door is sunny on the outside and dark on the inside;
+  as soon as it took its first hits, its sunny side turned near-black dark green (on screen 56 down to 32). Each
+  corner of a damage model took the light of the nearest corner of the whole door, and the door is so thin that this
+  was often a corner on the dark side. **After:** each corner takes the light of the nearest corner that faces the
+  same way, so the damaged door is lit like the whole one, on both sides.
+
+**How many shots:** with an AK (36 a bullet, 35.9 from 44 units away), a door reaches damage1 after 6 shots, damage2
+after 12, damage3 after 17 and damage4 after 23 (measured over LAN on Nuke's Hut door, one tap at a time).
 
 **Not CS2-exact:** CS2's files don't say at what health a door changes model. GD changes it at every fifth of its
 health. That bullets stop at damage4 is GD's reading of that model's own settings.

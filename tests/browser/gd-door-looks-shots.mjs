@@ -41,7 +41,7 @@ async function play(MAP) {
   await p.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 300000 });
   await p.waitForTimeout(800); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   await p.evaluate(() => { document.querySelector('#ar-buy [data-act="close"]')?.click(); __infra.lab.campaignUI?.close?.(); __infra.lab.arenaUI?.buy?.(false); __infra.lab.enter(); }); await p.waitForTimeout(2500);
-  const doors = await p.evaluate(async id => { const { ARENA_MAPS } = await import('/arena-maps.js'); return ARENA_MAPS[id].movers.map((m, i) => ({ i, e: m.e, kind: m.kind, model: m.model, tint: m.tint, box: m.box, hinge: m.hinge })).filter(m => m.kind === 'rotdoor'); }, MAP);
+  const doors = await p.evaluate(async id => { const { ARENA_MAPS } = await import('/arena-maps.js'); return ARENA_MAPS[id].movers.map((m, i) => ({ i, e: m.e, kind: m.kind, model: m.model, tint: m.tint, box: m.box, hinge: m.hinge, breaks: !!m.breaks })).filter(m => m.kind === 'rotdoor'); }, MAP);
   check(MAP + ': doors found', doors.length > 0, JSON.stringify(doors.map(d => [d.model, d.tint])));
   for (const d of doors) {
     // (the camera 80 units in front of the door's middle, on the side away from the map's centre less often blocked: both sides tried, the clearer kept)
@@ -83,7 +83,23 @@ async function play(MAP) {
     if (relit) check(MAP + ' door e' + d.e + ' (lit by GD from the light round it): on the screen as bright as the wall round it (door ÷ wall 0.35 … 2.5)', scr && scr.ratio >= .35 && scr.ratio <= 2.5, JSON.stringify(scr));
     check(MAP + ' door e' + d.e + ': on the screen neither white nor black (luma 8 … 160)', scr?.door && luma(scr.door) > 8 && luma(scr.door) < 160, JSON.stringify(scr));
     report[report.length - 1].screen = scr;
-    check(MAP + ' door e' + d.e + ': lit by the map\'s baked light where it stands (not the flat 1.0 of no light)', info.mats.every(m => m.light && !m.light.every(v => v >= .999)), JSON.stringify(info.mats.map(m => m.light))); }
+    check(MAP + ' door e' + d.e + ': lit by the map\'s baked light where it stands (not the flat 1.0 of no light)', info.mats.every(m => m.light && !m.light.every(v => v >= .999)), JSON.stringify(info.mats.map(m => m.light)));
+    // A breakable door hurt (its health in the map state, as a shot leaves it — every page draws the stage from it): CS2's
+    // damage models take the whole door's light on the face the camera sees. Overpass's door is sunlit outside and dark
+    // inside; its damage models' sunny face once took the dark face's light (gd-door-look.js lightFrom: nearest corner by
+    // position only) and went near-black at damage1 (screen 56 → 32). The light of the faces toward the camera, and the
+    // door on the screen, at damage1 and damage4 against the whole door's.
+    if (d.breaks) { const faceLight = () => p.evaluate(async ({ d }) => { const THREE = await import('/three.module.js'); let G = null; __infra.scene.traverse(o => { if (o.name === 'mover_e' + d.e) G = o; }); const cam = __infra.camera.getWorldPosition(new THREE.Vector3()), v = new THREE.Vector3(), nv = new THREE.Vector3(), NM = new THREE.Matrix3(), s = [0, 0, 0]; let n = 0, stage = G?.userData.doorStage?.() ?? null;
+        G?.traverse(o => { if (!o.isMesh || !o.visible || o.userData.glass) return; const P = o.geometry.attributes.position, N = o.geometry.attributes.normal, C = o.geometry.attributes.color; if (!P || !N || !C) return; o.updateMatrixWorld(); NM.getNormalMatrix(o.matrixWorld);
+          for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); nv.fromBufferAttribute(N, i).applyMatrix3(NM).normalize(); if (nv.dot(v.sub(cam).negate().normalize()) < .5) continue; for (let c = 0; c < 3; c++) s[c] += C.getComponent(i, c); n++; } });
+        return { stage, n, light: n ? s.map(x => +(x / n).toFixed(4)) : null }; }, { d });
+      const setHp = hp => p.evaluate(({ i, hp }) => { const S = __infra.lab.world.operations.game.combat.mapState ??= { v: 0, broken: {}, doors: {} }; S.hp ??= {}; if (hp == null) delete S.hp[i]; else S.hp[i] = hp; S.v = (S.v || 0) + 1; }, { i: d.i, hp });
+      const L0 = await faceLight(), lum = q => q?.light ? .2126 * q.light[0] + .7152 * q.light[1] + .0722 * q.light[2] : NaN, scrLum = c => c ? .2126 * c[0] + .7152 * c[1] + .0722 * c[2] : NaN;
+      for (const [hp, k] of [[790, 1], [150, 4]]) { await setHp(hp); await p.waitForFunction(({ e, k }) => { let ok = false; __infra.scene.traverse(o => { if (o.name === 'mover_e' + e && o.userData.doorStage?.() === k && o.userData.stageMeshes?.[k]?.length) ok = true; }); return ok; }, { e: d.e, k }, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(700);
+        const Lk = await faceLight(), png2 = await p.screenshot({ path: path.join(out, MAP + '-door-e' + d.e + '-damage' + k + '.png'), type: 'png' }), sk = screenPatches(readPng(png2), info.rect), r = lum(Lk) / lum(L0), rs = scrLum(sk?.door) / scrLum(scr?.door);
+        check(MAP + ' door e' + d.e + ' at damage' + k + ': its damage model takes the whole door\'s light on the face seen (light ÷ whole 0.75 … 1.33)', Lk.stage === k && Lk.n > 0 && r >= .75 && r <= 1.33, JSON.stringify({ whole: L0, ['damage' + k]: Lk, ratio: +r.toFixed(2) }));
+        if (k === 1) check(MAP + ' door e' + d.e + ' at damage1: on the screen as bright as the whole door (÷ 0.75 … 1.33)', rs >= .75 && rs <= 1.33, JSON.stringify({ whole: scr?.door, damage1: sk?.door, ratio: +rs.toFixed(2) })); }
+      await setHp(null); await p.waitForTimeout(300); } }
   await p.close(); }
 try { for (const MAP of ['cache', 'nuke', 'inferno', 'overpass']) { if (ONLY.length && !ONLY.includes(MAP)) continue; if (!existsSync(path.join(MAPS, MAP + '.bsp'))) { console.log('SKIP ' + MAP); continue; } await play(MAP); } }
 catch (e) { check('the run itself', false, e.stack); }
