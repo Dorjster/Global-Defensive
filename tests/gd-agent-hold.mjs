@@ -185,7 +185,10 @@ else {
       for (const s of T.twoHands ? ['R', 'L'] : ['R']) { const p = palm(s), dg = near(D, p), dc = near(cs2[id], p), r = gap[id + ' ' + s] ??= { dg: 0, dc: 0 }; r.dg = Math.max(r.dg, dg); r.dc = Math.max(r.dc, dc); note4('palm' + s, dg - Math.max(dc, .015), `${id} ${team} ${st}: ${(dg * 100).toFixed(1)} vs CS2 ${(dc * 100).toFixed(1)} cm`); }
       a.dispose(); }
     const missing = Object.keys(TRUTH).filter(i => GUNS.has(i) && !cs2[i]);
-    check('CS2 world models: every gun\'s CS2 export has its weapon bone (a bone-less export puts the gun in the model root\'s frame — the AUG, 14.5 cm off)', !missing.length, missing.length ? 'missing / no bone: ' + missing.join(', ') : `${Object.keys(cs2).length} guns`);
+    // (1.9.4) say which: a file holds.json names but src/ lacks is a holds folder out of step (src/ filled by an older export
+    // script — re-run tools/export-cs2-holds.mjs --out <that folder>), not a bone-less export
+    const gone = missing.filter(i => !noBone.includes(i)), why = [gone.length && 'file not in ' + HD + 'src (an older export filled it: node tools/export-cs2-holds.mjs --out ' + HD.replace(/\/$/, '') + '): ' + gone.map(i => i + ' ' + (HOLDS.items[i]?.file || '?')).join(', '), noBone.length && 'no weapon bone: ' + noBone.join(', ')].filter(Boolean).join('; ');
+    check('CS2 world models: every gun\'s CS2 export has its weapon bone (a bone-less export puts the gun in the model root\'s frame — the AUG, 14.5 cm off)', !missing.length, missing.length ? why : `${Object.keys(cs2).length} guns`);
     check('CS2 world models: every drawn gun\'s muzzle on CS2\'s own model\'s, hung by its weapon bone (< 2 cm)', w4.muzzle < .02, cm(w4.muzzle) + (who4.muzzle ? ' (' + who4.muzzle + ')' : ''));
     check('CS2 world models: the right palm on the drawn gun as on CS2\'s model (palm ↔ surface ≤ CS2\'s + 1.5 cm; CS2\'s taken as ≥ 1.5 cm)', w4.palmR <= .015, `+${cm(w4.palmR)}` + (who4.palmR ? ' (' + who4.palmR + ')' : ''));
     check('CS2 world models: the left palm on the drawn gun as on CS2\'s model, where CS2 holds it two-handed (≤ CS2\'s + 1.5 cm; CS2\'s taken as ≥ 1.5 cm: a palm centre sits ~1.5–3 cm inside the hand)', w4.palmL <= .015, `+${cm(w4.palmL)}` + (who4.palmL ? ' (' + who4.palmL + ')' : ''));

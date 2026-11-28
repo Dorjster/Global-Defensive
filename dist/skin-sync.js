@@ -16,7 +16,7 @@ import { gloveCatalogHash, gloveKit } from './skins.js';
 // (your arms; spectating shows a team mate's own gloves in first person; a spectator watches anyone: all at 'fp').
 
 export function createSkinSync({ game, me, quiet = () => true }) {
-  let catAsked = null, lastKey = '', gcatAsked = null, glKey = '';
+  let catAsked = null, lastKey = '', gcatAsked = null, glKey = '', pvKey = '';
   onSkinManifest(m => setSkinCatalog(m));
   function tick() {
     const G = game(), A = G?.arena; if (!A) return;
@@ -24,6 +24,9 @@ export function createSkinSync({ game, me, quiet = () => true }) {
     else if (catAsked === null) { catAsked = ''; loadSkinManifest(); }   // (first look: solo play reads this computer's own)
     if (A.gloveCat !== undefined && A.gloveCat !== gloveCatalogHash() && A.gloveCat !== gcatAsked) { gcatAsked = A.gloveCat; loadGloveManifest(true); }
     else if (gcatAsked === null) { gcatAsked = ''; loadGloveManifest(); }
+    // (1.9.4) every picked finish's 128 preview, in the fight too (skin-textures trickles them: the latest picked first) —
+    // a gun bought mid-round then wears its finish from its first frame. Once per change of the skins or the catalogue.
+    { const pk = (A.srev || 0) + '|' + catalogHash(); if (pk !== pvKey) { pvKey = pk; prefetchSkins(wantedAhead(A)); } }
     if (!quiet()) return;
     { const teams = G.combat?.d?.teams || null, gk = (A.srev || 0) + '|' + gloveCatalogHash() + '|' + (teams ? JSON.stringify(teams) : ''); if (gk !== glKey) { glKey = gk; prefetchGloves(wantedGloves(A, teams, me())); } }
     const ground = G.combat?.ground || [], k = (A.srev || 0) + '|' + (A.lrev ?? '') + '|' + JSON.stringify(A.loadout ? Object.keys(A.loadout).map(n => [n, A.loadout[n]?.primary, A.loadout[n]?.secondary, A.loadout[n]?.zeus ? 1 : 0]) : 0) + '|' + JSON.stringify(A.knives || 0) + '|' + ground.map(it => it.id).join();
@@ -51,6 +54,14 @@ export function wanted(A, ground, mine) {
   for (const who of Object.keys(A?.loadout || {})) { const l = A.loadout[who]; for (const slot of ['primary', 'secondary']) { const id = l?.[slot]; if (!id) continue; const s = skinFor(A, who, id); add(id, s, who === mine ? 'fp' : 'tp'); } if (l?.zeus) add('zeus', skinFor(A, who, 'zeus'), who === mine ? 'fp' : 'tp'); }   // (1.9.2 ITEM 16: the Zeus x27's finish too)
   for (const who of Object.keys(A?.skins || {})) { const km = A.knives?.[who]; if (!km || km === 'default') continue; add(km, A.skins[who]?.knife, who === mine ? 'fp' : 'tp'); }   // (default knives have no CS2 bakes: they draw the built-in stand-in)
   for (const it of ground || []) add(it.item, groundSkin(A, it), 'tp');
+  return out;
+}
+
+// The previews to load (1.9.4): [{ model, finish, tier: 'pv' }] for every CS2 gun finish any player has picked (A.skins),
+// held or not — knives are always in hand and come at 'tp' / 'fp' above (pure: tests).
+export function wantedAhead(A) {
+  const out = [], seen = new Set();
+  for (const who of Object.keys(A?.skins || {})) { const S = A.skins[who]; for (const k of Object.keys(S || {})) { if (k === 'knife' || k === 'gloves') continue; const s = S[k]; if (!isCs2(s) || isCs2(s) !== 'gun' || !finishFiles(k, s.finish)) continue; const key = k + '|' + s.finish; if (seen.has(key)) continue; seen.add(key); out.push({ model: k, finish: s.finish, tier: 'pv' }); } }
   return out;
 }
 
