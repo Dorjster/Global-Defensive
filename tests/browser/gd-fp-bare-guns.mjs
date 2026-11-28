@@ -20,9 +20,14 @@ function png(b) { let o = 8, W, H, ct; const idat = [];
   return { W, H, bpp, px }; }
 // mean V and S and the share of near-white pixels: of the gun's own pixels (buf against hid, the same frame with the gun's
 // meshes hidden; one pixel in from its edge), or with no hid of the gun's corner (lower right, 700–1280 × 420–720)
-function region(buf, hid = null) { const I = png(buf), Z = hid && png(hid), on = new Uint8Array(I.W * I.H); let v = 0, s = 0, w = 0, n = 0;
-  if (Z) for (let j = 0; j < on.length; j++) { const i = j * I.bpp, k = j * Z.bpp; if (Math.abs(I.px[i] - Z.px[k]) + Math.abs(I.px[i + 1] - Z.px[k + 1]) + Math.abs(I.px[i + 2] - Z.px[k + 2]) > 24) on[j] = 1; }
-  for (let y = Z ? 1 : 420; y < (Z ? I.H - 1 : 720); y++) for (let x = Z ? 1 : 700; x < (Z ? I.W - 1 : 1280); x++) { const j = y * I.W + x; if (Z && !(on[j] && on[j - 1] && on[j + 1] && on[j - I.W] && on[j + I.W])) continue;
+// (also: only where = a mask the pixel must be on too — the guns are compared on the pixels that are the gun in BOTH runs:
+// the arms take the daylight now (FP_ARMS), so where the gun shades them the frame with the gun hidden differs more, and
+// the shaded arm counted as the gun's in one run only — the AK's 'own' pixels were 49 673 now, 38 777 before, same pose)
+function gunMask(buf, hid) { const I = png(buf), Z = png(hid), on = new Uint8Array(I.W * I.H), o = new Uint8Array(I.W * I.H);
+  for (let j = 0; j < on.length; j++) { const i = j * I.bpp, k = j * Z.bpp; if (Math.abs(I.px[i] - Z.px[k]) + Math.abs(I.px[i + 1] - Z.px[k + 1]) + Math.abs(I.px[i + 2] - Z.px[k + 2]) > 24) on[j] = 1; }
+  for (let j = I.W; j < on.length - I.W; j++) o[j] = on[j] && on[j - 1] && on[j + 1] && on[j - I.W] && on[j + I.W]; return o; }
+function region(buf, hid = null, only = null) { const I = png(buf), on = hid && gunMask(buf, hid); let v = 0, s = 0, w = 0, n = 0;
+  for (let y = on ? 1 : 420; y < (on ? I.H - 1 : 720); y++) for (let x = on ? 1 : 700; x < (on ? I.W - 1 : 1280); x++) { const j = y * I.W + x; if (on && !on[j] || only && !only[j]) continue;
     const i = j * I.bpp, r = I.px[i] / 255, g = I.px[i + 1] / 255, b = I.px[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b); v += mx; s += mx ? (mx - mn) / mx : 0; if (mn > .7) w++; n++; }
   return { V: v / Math.max(1, n), S: s / Math.max(1, n), white: w / Math.max(1, n), n }; }
 async function shoot(repo, tag) {
@@ -43,12 +48,13 @@ async function shoot(repo, tag) {
       await p.waitForTimeout(3000); const a = await p.screenshot({ path: path.join(out, `${tag}-${g}.png`) });
       await p.evaluate(() => { const mats = __infra.lab.pistol.viewInfo.skinMats; globalThis.__hid = []; __infra.scene.traverse(o => { if (o.isMesh && o.visible && [].concat(o.material).some(m => mats.includes(m))) { o.visible = false; __hid.push(o); } }); });
       await p.waitForTimeout(150); const z = await p.screenshot(); await p.evaluate(() => { for (const o of __hid) o.visible = true; });
-      res[g] = { gun: region(a, z), corner: region(z) }; }
+      res[g] = { a, z, corner: region(z) }; }
   } finally { await b.close(); server.kill(); }
   return res; }
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 const now = await shoot(root, 'now'), before = await shoot(opt.before, 'before'), f = x => x.toFixed(3);
-for (const g of GUNS) { const a = now[g].gun, z = before[g].gun, ac = now[g].corner, zc = before[g].corner;
-  check(`${g} without a finish looks as before in the sun — its own pixels (|ΔV| ≤ .015, |ΔS| ≤ .015, near-white share + ≤ .01)`, a.n > 2000 && z.n > 2000 && Math.abs(a.V - z.V) <= .015 && Math.abs(a.S - z.S) <= .015 && a.white - z.white <= .01, `V ${f(a.V)} (before ${f(z.V)}) · S ${f(a.S)} (${f(z.S)}) · near-white ${f(a.white)} (${f(z.white)}) · ${a.n} / ${z.n} px`);
+for (const g of GUNS) { const both = (() => { const x = gunMask(now[g].a, now[g].z), y = gunMask(before[g].a, before[g].z); for (let j = 0; j < x.length; j++) x[j] &= y[j]; return x; })();
+  const a = region(now[g].a, now[g].z, both), z = region(before[g].a, before[g].z, both), ac = now[g].corner, zc = before[g].corner;
+  check(`${g} without a finish looks as before in the sun — its own pixels in both runs (|ΔV| ≤ .015, |ΔS| ≤ .015, near-white share + ≤ .01)`, a.n > 2000 && z.n > 2000 && Math.abs(a.V - z.V) <= .015 && Math.abs(a.S - z.S) <= .015 && a.white - z.white <= .01, `V ${f(a.V)} (before ${f(z.V)}) · S ${f(a.S)} (${f(z.S)}) · near-white ${f(a.white)} (${f(z.white)}) · ${a.n} / ${z.n} px`);
   console.log(`  (info) ${g}'s corner without the gun — your arms in the daylight (FP_ARMS) and the map behind: V ${f(ac.V)} (before ${f(zc.V)}) · S ${f(ac.S)} (${f(zc.S)})`); }
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: guns without a finish in first person (${PRESET}) · ${ok}/${n}`); process.exit(ok === n ? 0 : 1);

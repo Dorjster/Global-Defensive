@@ -1574,7 +1574,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   pearlescence (the hue that turns with the view angle, the kit's g_flPearlescentScale × .1: at ±.25 Black Pearl and
   Sapphire drew violet-pink in inspect). The anodized colour is taken after every light (the map's sun and its reflection
   included): its candy's colour at the light's brightness, never the light's tint (Mirage's warm sun had turned Gamma
-  Doppler Emerald yellow-green, H 62–85 for its icon's 154, while inspecting). Anodized multi's smoke
+  Doppler Emerald yellow-green, H 62–85 for its icon's 154, while inspecting). A highlight burns toward white by its
+  candy's brightest channel (×.5 from 3 to 8 in linear light, as a display clips a channel: 1.9.4 fix round 2 — by
+  its luminance from .5 at ×.8, the karambit's Emerald drew half its blade white in Mirage's sun and Sapphire never
+  burned) [GD measured against CS2's icons]. Anodized multi's smoke
   strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
   family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
   fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)

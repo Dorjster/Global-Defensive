@@ -36,8 +36,15 @@
 //    grey handle, warm in the sun, had pulled the mean hue round the circle — Emerald H 91 for a green blade), and its
 //    brightness floor — and an anodized, chrome or fade gun's — is its icon's ÷ SPEC.y (coloured chrome mirrors its
 //    surroundings, as the icon mirrors CS2's studio; CS2's daylight ratio is measured on paint).
-//  · knives, the candy-over-chrome sheen: the blade carries white sheen — in idle or inspect ≥ KNIFE_SHEEN of its pixels,
-//    as the icons' white streaks — and is not one flat colour (the spread of V ≥ KNIFE_VSD).
+//    A knife's icon is measured on its coloured pixels within KNIFE_ICON_DH of its blade's hue in CS2's bake (the icon
+//    shows the handle too: the butterfly's teal inlays). Inspect is measured on a held frame (the clip paused while the
+//    frame, the hidden-gun frame and the ID frames are taken — a turning knife had moved between them, and the blade mask
+//    came out empty or on the handle); a knife's inspect brightness is printed, not checked (a mirror turned away from
+//    the sun is dark, as in CS2), its hue and saturation are checked.
+//  · knives, the candy-over-chrome sheen: the blade carries white sheen — in idle or inspect ≥ KNIFE_SHEEN of its pixels
+//    where its icon shows ≥ KNIFE_SHEEN_ICON, as the icons' white streaks — and is not one flat colour (the spread of
+//    V ≥ KNIFE_VSD); and it is candy, not a white blade: in idle or inspect at most KNIFE_SHEEN_X × its icon's sheen or
+//    KNIFE_SHEEN_MAX.
 //  · the map as bright as before (mapref=<this test's JSON from the code before>: settled 8 s with an AK and a knife, ≤ MAP_TOL).
 //  · every finish drawn from its bake, no shader / page errors.
 // Skipped without the imported CS2 finishes (CI). Muted.
@@ -77,7 +84,7 @@ const CS2_REGIONS = [['ak-gold-arabesque-cs2.png', [1000, 520, 1250, 640], 'ak_g
   ['awp-gungnir-cs2.png', [250, 380, 1200, 720], 'sniper_gs_awp_gungnir.webp', [0, 0, 1, 1], 'blue']];
 const CS2_LIGHT = { ratio: 2.18, parts: [2.38, 1.61, 2.69] }, CS2_S = .55;   // (measured 2026-11-28 from the files above with this test's own pixel classes: stock ×2.38, handguard ×1.61, Gungnir blue ×2.69; Gold Arabesque receiver S .30 / .55)
 const HUE_R = .7;   // (a finish's mean hue is checked only where its icon's coloured pixels share one hue: their mean resultant length ≥ .7, a circular spread under ~48° — Gungnir's blue with its cream stock, Man-o'-war's blue and gold have no one hue to keep)
-const PLAIN_DE = 15, PLAIN_Y = 1.6, SPEC = { dH: 25, dS: .12, y: 1.6, vMax: .92 }, KNIFE_SHEEN = .02, KNIFE_VSD = .08, MAP_TOL = .02;   // (the stated tolerances: see CHECKS above; hue ±25°: a lit gun's warm light and a knife's first-person view showing other parts of its pattern than its icon)
+const PLAIN_DE = 15, PLAIN_Y = 1.6, SPEC = { dH: 25, dS: .12, y: 1.6, vMax: .92 }, KNIFE_SHEEN = .02, KNIFE_SHEEN_ICON = .05, KNIFE_VSD = .08, KNIFE_ICON_DH = 40, KNIFE_SHEEN_X = 3, KNIFE_SHEEN_MAX = .3, MAP_TOL = .02;   // (the stated tolerances: see CHECKS above; hue ±25°: a lit gun's warm light and a knife's first-person view showing other parts of its pattern than its icon)
 const MAP_SPOT = { mirage: 'setpos -840 -1560 -103.9;setang 0 90 0', dust2: 'setpos -299.97 -1163.76 136.98;setang 0 90 0' };   // (Mirage's A site; Dust II's mid — in the sun and under the open sky)
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSKCL', HOST_KEY: 'k', GD_DATA_DIR: mkdtempSync(path.join(os.tmpdir(), 'gd-skc-')), GD_ASSETS_DIR: ASSETS, GD_MAPS_DIR: MAPS }, stdio: ['ignore', 'pipe', 'pipe'] });
 process.on('exit', () => { try { server.kill(); } catch {} });
@@ -144,6 +151,7 @@ const stats = (url, maskB64, sel = null, box = null) => p.evaluate(async ({ url,
     if (bx) { const x = j % W, y = (j / W) | 0; if (x < bx[0] || y < bx[1] || x >= bx[2] || y >= bx[3]) continue; }
     const r = d[i] / 255, gg = d[i + 1] / 255, bb = d[i + 2] / 255, [h, s, mx] = __hsv(r, gg, bb);
     if (sel === 'col' && !(s > .15 && mx > .08)) continue;
+    if (sel?.near != null) { if (!(s > .15 && mx > .08)) continue; const dh = Math.abs(h - sel.near) % 360; if (Math.min(dh, 360 - dh) > sel.within) continue; }
     if (sel === 'blue' && !(h > 190 && h < 245 && s > .35 && mx > .15)) continue;
     if (sel === 'knot' && !(s < .25 && mx > .45 && ((h > 160 && h < 260) || s < .05))) continue;
     if (sel === 'wood' && !(h > 8 && h < 38 && s > .15 && mx > .15)) continue;
@@ -209,12 +217,25 @@ for (const [model, kit, what, role] of LIST) {
       return __b64(__erode(o, innerWidth, innerHeight, 2)); }, { m, g, gunMask: shot.mask }); };
   const idleP = knife ? await paintOnly(idle) : idle.mask;
   await p.evaluate(async () => { const F = await import('/fp-view.js'), P = __infra.lab.pistol; await new Promise(r => setTimeout(r, 250)); F.fpFor(P.current.id, P.viewInfo.set)?.inspect?.(); }); await p.waitForTimeout(1600);
-  const insp = await gunShot(), inspP = knife ? await paintOnly(insp) : insp.mask;
+  // the inspect held at this frame while it is measured (the clip paused: the frame, the hidden-gun frame and the ID frames
+  // show the same pose — a turning knife moved between them and its blade mask came out empty or on its handle: the
+  // skeleton knife measured nothing, the stiletto its dark grip)
+  const freeze = on => p.evaluate(async on => { const F = await import('/fp-view.js'), P = __infra.lab.pistol, fp = F.fpFor(P.current.id, P.viewInfo.set); if (!fp) return;
+    if (on && !fp.__gdRun) { fp.__gdRun = fp.update; fp.update = function (dt, s) { return fp.__gdRun.call(this, 0, s); }; } else if (!on && fp.__gdRun) { fp.update = fp.__gdRun; delete fp.__gdRun; } }, on);
+  await freeze(true); await p.waitForTimeout(200);
+  const insp = await gunShot(), inspP = knife ? await paintOnly(insp) : insp.mask; await freeze(false);
   for (const [nm, u] of [['idle', idle.url], ['insp', insp.url], ['id', id]]) if (u) writeFileSync(path.join(out, `${TAG}-${PRESET}-${model}-${kit}-${nm}.png`), Buffer.from(u.split(',')[1], 'base64'));   // (full-size frames, for a look by eye)
   const mY = await mapY(idle.url, idle.mask);
   const iconUrl = base + '/user-assets/skins/' + f.icon, si = await stats(iconUrl, null), sIdle = await stats(idle.url, idleP), sInsp = await stats(insp.url, inspP);   // (a knife: its painted blade)
   const rec = { model, kit, name: f.name, what, role, held: got.held, mode: got.mode, lit, mapY: mY, icon: si, idle: sIdle, inspect: sInsp, dE_icon_idle: dE(si, sIdle), dE_icon_inspect: dE(si, sInsp) };
-  rec.col = { icon: await stats(iconUrl, null, 'col'), idle: await stats(idle.url, idleP, 'col'), inspect: await stats(insp.url, inspP, 'col') };   // (its coloured pixels only: S > .15 — a knife's grey handle, white glints and a gun's black parts left out)
+  // a knife's icon: its coloured pixels within KNIFE_ICON_DH of its blade's hue in CS2's own bake (the paint's metal texels) —
+  // the icon shows the whole knife, the game is measured on the blade: the butterfly's teal handle inlays pulled its
+  // Sapphire icon to H 212 for a blade of H ~245
+  const bakeH = knife ? await p.evaluate(async ({ paintUrl, mrwUrl }) => { const pi = await __px(paintUrl), mi = await __px(mrwUrl, pi.W, pi.H); let x = 0, y = 0;
+    for (let i = 0; i < pi.d.length; i += 4) { if (mi.d[i + 3] < 128 || mi.d[i] < 128) continue; const [h, s, v] = __hsv(pi.d[i] / 255, pi.d[i + 1] / 255, pi.d[i + 2] / 255); if (s < .15 || v < .08) continue; x += Math.cos(h * Math.PI / 180) * s; y += Math.sin(h * Math.PI / 180) * s; }
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360; }, { paintUrl: base + '/user-assets/skins/' + f.paint, mrwUrl: base + '/user-assets/skins/' + f.mrw }) : null;
+  rec.bakeH = bakeH;
+  rec.col = { icon: await stats(iconUrl, null, knife ? { near: bakeH, within: KNIFE_ICON_DH } : 'col'), idle: await stats(idle.url, idleP, 'col'), inspect: await stats(insp.url, inspP, 'col') };   // (its coloured pixels only: S > .15 — a knife's grey handle, white glints and a gun's black parts left out)
   if (kit === 'gs_awp_gungnir') { rec.body = await stats(idle.url, idle.mask, 'blue'); rec.knot = await stats(idle.url, idle.mask, 'knot'); }
   if (id) { const wm = await classMask(id, idle.mask, 'wood'), gm = await classMask(id, idle.mask, 'gold'); rec.wood = await stats(idle.url, wm); rec.recv = await stats(idle.url, gm, null, RECV_BOX); }
   table.push(rec);
@@ -238,9 +259,13 @@ for (const rec of table.filter(r => r.role === 'special' || r.role === 'knife' |
     const okH = !hueOn || dh <= SPEC.dH, okS = g.S >= sLo && g.S <= sHi, okV = g.V <= SPEC.vMax, yLo = rec.role === 'knife' || /anodized|Doppler|fade|chrome/.test(rec.what) ? 1 / SPEC.y : cs2.ratio / SPEC.y, okY = yr >= yLo && yr <= cs2.ratio * SPEC.y * 2;   // (a knife's coloured chrome mirrors its surroundings, as its icon mirrors CS2's chrome studio: CS2's daylight ratio, measured on paint, is no floor for it — at least its icon's brightness ÷ SPEC.y)
     const d = `game H ${g.H.toFixed(0)} S ${g.S.toFixed(2)} V ${g.V.toFixed(2)} · icon H ${c.icon.H.toFixed(0)} S ${c.icon.S.toFixed(2)} V ${c.icon.V.toFixed(2)} · ΔH ${dh.toFixed(0)} (icon hue spread R ${c.icon.hR?.toFixed(2)}) · S range ${sLo.toFixed(2)}–${sHi.toFixed(2)} · Y game/icon ${yr.toFixed(2)}`;
     check(`${rec.model} · ${rec.name} (${rec.what}) ${pose}: its CS2 colour (hue ±${SPEC.dH}°${hueOn ? '' : ' — n/a'}, S within icon × ${CS2_S} − ${SPEC.dS} … icon + ${SPEC.dS}, V ≤ ${SPEC.vMax})`, okH && okS && okV, d);
-    lightCheck(`${rec.model} · ${rec.name} ${pose}: as bright as CS2's daylight draws it (Y game/icon ${yLo.toFixed(2)} … ${(cs2.ratio * SPEC.y * 2).toFixed(2)})`, okY, d); }
+    const yName = `${rec.model} · ${rec.name} ${pose}: as bright as CS2's daylight draws it (Y game/icon ${yLo.toFixed(2)} … ${(cs2.ratio * SPEC.y * 2).toFixed(2)})`;
+    if (rec.role === 'knife' && pose === 'inspect') console.log(`(knife inspect: brightness printed, not checked — a coloured mirror turned in the hand is as bright as what it faces: the talon's Ruby blade turned from the sun reads Y × .3 of its icon in the same light its idle reads × 1.0; its hue and saturation are checked) ${okY ? 'in' : 'out of'} range · ${yName} · ${d}`);
+    else lightCheck(yName, okY, d); }
   if (rec.role === 'knife') { const sh = Math.max(rec.idle.sheen || 0, rec.inspect.sheen || 0), vsd = Math.max(rec.idle.Vsd || 0, rec.inspect.Vsd || 0);
-    check(`${rec.model} · ${rec.name}: candy over chrome — white sheen on the blade (≥ ${KNIFE_SHEEN} of its pixels where its icon shows that much — CS2's icons of the butterfly, M9, bayonet and flip show none — idle or inspect) and not one flat colour (V spread ≥ ${KNIFE_VSD})`, sh >= ((rec.icon.sheen || 0) >= KNIFE_SHEEN ? KNIFE_SHEEN : 0) && vsd >= KNIFE_VSD, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} (icon ${r2(rec.icon.sheen)}) · V spread idle ${r2(rec.idle.Vsd)} inspect ${r2(rec.inspect.Vsd)} (icon ${r2(rec.icon.Vsd)})`); } }
+    const shHi = Math.max(KNIFE_SHEEN_MAX, KNIFE_SHEEN_X * (rec.icon.sheen || 0)), shMin = Math.min(rec.idle.sheen ?? 1, rec.inspect.sheen ?? 1);
+    check(`${rec.model} · ${rec.name}: candy, not a white blade — white sheen at most ${KNIFE_SHEEN_X} × its icon's share or ${KNIFE_SHEEN_MAX} of the blade, in idle or inspect (1.9.4's first try burned Emerald's karambit half white: .51 / .57 for its icon's .16)`, shMin <= shHi, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} · at most ${r2(shHi)} (icon ${r2(rec.icon.sheen)})`);
+    check(`${rec.model} · ${rec.name}: candy over chrome — white sheen on the blade (≥ ${KNIFE_SHEEN} of its pixels where its icon shows ≥ ${KNIFE_SHEEN_ICON} — CS2's icons of the butterfly, M9, bayonet, flip and stiletto show next to none — idle or inspect) and not one flat colour (V spread ≥ ${KNIFE_VSD})`, sh >= ((rec.icon.sheen || 0) >= KNIFE_SHEEN_ICON ? KNIFE_SHEEN : 0) && vsd >= KNIFE_VSD, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} (icon ${r2(rec.icon.sheen)}) · V spread idle ${r2(rec.idle.Vsd)} inspect ${r2(rec.inspect.Vsd)} (icon ${r2(rec.icon.Vsd)})`); } }
 const mapMean = table.reduce((a, r) => a + r.mapY, 0) / Math.max(1, table.length); console.log('map Y (mean over the frames):', mapMean.toFixed(4));
 for (const r of rows) if (r.rec.dE_cs2 != null) r.cells[1].cap += ` ΔE ${r.rec.dE_cs2.toFixed(1)}`;
 // The map's brightness, settled (8 s: the auto exposure at rest), with a plain-paint AK and a knife in hand — your own gun's

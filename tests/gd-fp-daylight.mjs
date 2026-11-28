@@ -42,7 +42,15 @@ const st = (m, f) => finishStyle(m, f);
 check('finishStyle: anodized = items_game paint style 4, 5 or 6 (Doppler / Gamma Doppler / gems 5, Fade 6); its pearl the kit\'s g_flPearlescentScale', st('pistol', 'cs2:am_gamma_doppler_phase2_glock').anodized && st('pistol', 'cs2:am_gamma_doppler_phase2_glock').pearl === -.5 && st('karambit', 'cs2k:aa_fade').anodized && !st('pistol', 'cs2:gs_glock').anodized && !st('karambit', 'cs2k:cu_lore').anodized && st('karambit', 'cs2k:am_blackpearl_marbleized').pearl === 1);
 check('a finish\'s pair carries its look (texEntry: made once)', texEntry('karambit', 'cs2k:am_blackpearl_marbleized', 'fp')?.look?.anodized === true);
 check('shader: anodized reflections sharper (× SKIN_ANO.rough), the map-light floor at SKIN_ANO.floor, highlights to white of their brightest channel', /\* \(uSkAno > 0\.5 \? uAnoR : 1\.0\)/.test(render) && /uSkAno > 0\.5 \? uAnoFloor : smoothstep\(0\.1, 0\.3, material\.roughness\)/.test(render) && /vec3\(max\(skC\.r, max\(skC\.g, skC\.b\)\)\)/.test(render));
-check('SKIN_ANO: rough .55, floor .35, white .8, pearl × .1 (a faint turn: at ±.25 Black Pearl and Sapphire drew violet-pink in inspect, at +1 purple)', SKIN_ANO.rough.value === .55 && SKIN_ANO.floor.value === .35 && SKIN_ANO.white.value === .8 && SKIN_ANO.pearl === .1);
+check('SKIN_ANO: rough .55, floor .35, white .5 from 3 to 8, pearl × .1 (a faint turn: at ±.25 Black Pearl and Sapphire drew violet-pink in inspect, at +1 purple)', SKIN_ANO.rough.value === .55 && SKIN_ANO.floor.value === .35 && SKIN_ANO.white.value === .5 && SKIN_ANO.whiteAt.value.x === 3 && SKIN_ANO.whiteAt.value.y === 8 && SKIN_ANO.pearl === .1);
+// fix round 2: the burn to white by the candy's brightest channel, not its luminance (Emerald's karambit half white in the
+// sun — .51 of its blade for its icon's .16 —, Sapphire never)
+check('shader: an anodized highlight burns to white by its brightest channel (SKIN_ANO.whiteAt), not by its luminance', /uAnoWhite \* smoothstep\(uAnoWhiteAt\.x, uAnoWhiteAt\.y, max\(skC\.r, max\(skC\.g, skC\.b\)\)\)/.test(render) && !/smoothstep\(0\.5, 2\.0, skL\)/.test(render));
+{ const lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], mx = c => Math.max(...c);
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const emer = [.4, 3.2, 1.9], saph = [.5, .9, 5.5];   // (a green and a blue candy in Mirage's sun, linear)
+  const oldW = c => .8 * smooth(.5, 2, lum(c)), newW = c => SKIN_ANO.white.value * smooth(SKIN_ANO.whiteAt.value.x, SKIN_ANO.whiteAt.value.y, mx(c));
+  check('in numbers: a sunlit green candy no longer burns nearly white, a bright blue one now burns a little (as a display clips its blue)', oldW(emer) > .75 && newW(emer) < .15 && oldW(saph) < .6 && newW(saph) > .2, `green: before ${oldW(emer).toFixed(2)} now ${newW(emer).toFixed(2)} · blue: before ${oldW(saph).toFixed(2)} now ${newW(saph).toFixed(2)}`); }
 // 1.9.4 fix round 1: the anodized colour step ran BEFORE the map's sun and its reflection, so those lit the candy in their own
 // tint (Mirage's warm sun: Sapphire violet, Gamma Doppler Emerald yellow-green — H 62–85 for its icon's 154 — in inspect)
 { const i = s => render.indexOf(s), L = render.slice(i('const LIGHT ='), render.indexOf('\n', i('const LIGHT =')));

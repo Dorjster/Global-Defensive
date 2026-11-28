@@ -57,6 +57,21 @@ After: they look like CS2's coloured chrome:
 - Fix round 1, the check: a karambit Emerald "turned yellow-green while inspecting" (H 62–91 measured for CS2's 154)
   only in the old measurement — it averaged the warm grey handle in with the green blade. Measured on the blade alone,
   the karambit's twelve Dopplers and Gamma Dopplers match their icons' hue within 25° idle and inspecting (most within 15°).
+- Fix round 2: the white of a highlight. In the sun the karambit's Gamma Doppler (Emerald) was half white (51 % of its
+  blade nearly white, its CS2 icon 16 %), a flat green-white, while a dark blue like Sapphire never got a white streak.
+  Now a highlight turns white only where its brightest colour channel goes past what the screen can show, as on a real
+  screen: Emerald's blade stays green in your hand with white streaks where the sun catches it, Sapphire is deep blue
+  with its streaks, Ruby red.
+- Fix round 2, the check: while inspecting, the knife turned between the pictures the check took, so it measured empty
+  space or the handle (the skeleton knife measured nothing, the stiletto its dark grip). The inspect is now held still
+  for the moment it is measured. The icon side is measured on the blade's own colour (the butterfly's icon has teal
+  handle inlays that made its Sapphire look cyan).
+- Measured after fix round 2 (Mirage's A site): the karambit's twelve Dopplers and Gamma Dopplers pass every check in
+  Medium and in Low (74/74 each); the butterfly, M9, bayonet and flip 74/74; the talon, stiletto, nomad and skeleton
+  73/74 (the nomad's Ruby blade in its idle pose at .60 of its icon's brightness, the floor is .63). Still open: the
+  anodized GUN finishes Glock | Gamma Doppler Phase 2 and SCAR-20 | Emerald draw 25–30° bluer than their icons (within 5–8°
+  of CS2's own paint for them, which is itself 10–20° bluer than the icons), and knife handles (black by GD's rule) draw
+  light grey in full sun.
 - Every knife family, in first person, while inspecting and in other players' hands. The anodized gun finishes (Glock |
   Gamma Doppler, AWP | Man-o'-war and the others) get the same.
 
@@ -67,7 +82,9 @@ and changes the gun. 1.9.3's reverted try had about 14 finishes that showed the 
 knife) paint the weapon.
 
 A second check holds the guns WITHOUT a finish in the sun and compares them with 1.9.3: they look the same (the first
-try at the daylight drew a default AK-47 silver-white; now only a finish's paint takes it).
+try at the daylight drew a default AK-47 silver-white; now only a finish's paint takes it). Fix round 2: that check compared the AK on
+different pixels in the two versions (where the gun shades your now brighter glove, the glove counted as the gun in one
+of them) and reported the AK 6 % darker; compared on the pixels that are the gun in both, it is the same (V .130 and .130).
 
 ### Nova finishes (fix round 1)
 
