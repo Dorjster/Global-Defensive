@@ -1114,6 +1114,9 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
   in the same frame. Every bone is where a never-killed agent's is: the hold, the gun in the hand, the hit boxes on the drawn head [GD].
   (1.9.4: they were given the model's rest pose, and a bone whose clip value had not changed since the death kept it — a bent-back
   right forearm, a hanging gun, the body ~7 HU off its feet — and the head capsule was up to 6.9 HU off the drawn head.) (gd-ragdoll.js · read, restore)
+- The frame a player dies or comes back is always drawn, even for a far or unseen body that is otherwise animated every other
+  frame [GD]. (1.9.4 round 4: a body skipped on that frame lay in its ragdoll at his spawn for one frame while his hit boxes
+  stood.) (gd-anim-lod.js · agentAnimDt changed; multiplayer.js · csDdDrawn)
 
 ---
 

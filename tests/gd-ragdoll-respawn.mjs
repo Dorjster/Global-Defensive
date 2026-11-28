@@ -61,5 +61,17 @@ else { globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, clos
     for (let i = 0; i < 60; i++) { T += 1000 / 60; R.ragdollFrame(); a.update(1 / 60, st(true)); } for (let i = 0; i < 30; i++) a.update(1 / 60, st(false));
     for (const [k, p] of bonesOf(a)) { const d = p.distanceTo(ref.get(k)) / HU; if (d > worst) { worst = d; wAt = `${side} ${item} ${k}`; } } head = Math.max(head, headErr(a, item, side)); n2++; a.dispose(); }
   check(`CS2 agents killed and respawned (${n2}: both sides, rifle, MAG-7, Sawed-Off, pistol, knife): every bone where a fresh agent has it`, worst < .05, `worst ${wAt} ${worst.toFixed(2)} HU`);
-  check('…and the host\'s head capsule sits on the drawn head (within 1 HU)', head < 1, head.toFixed(2) + ' HU'); }
+  check('…and the host\'s head capsule sits on the drawn head (within 1 HU)', head < 1, head.toFixed(2) + ' HU');
+  // Part 3: killed in other states (crouched, looking up, running, mid-reload, mid-shot, in the air) and back up into
+  // others (crouched, looking down, walking): every bone where a never-killed agent fed the same states has it.
+  const AX = x => ({ ...AN, ...x }), DIE = { crouched: { crouch: true, duck: 1 }, 'looking up': { pitch: -.6 }, running: { speed: 250, an: AX({ vx: 250 }) }, reloading: { act: 'reload', rlT: .3 }, shooting: { shT: .05 }, 'in the air': { an: AX({ air: true }) } };
+  const BACK = { crouched: { crouch: true, duck: 1 }, 'looking down': { pitch: .5 }, walking: { speed: 120, an: AX({ vx: 120 }) } };
+  let w3 = 0, w3At = '', n3 = 0;
+  for (const side of ['ct', 't']) for (const item of ['ak', 'g3sg1', 'deagle', 'he']) for (const [dn, dx] of Object.entries(DIE)) for (const [bn, bx] of Object.entries(BACK)) {
+    const st = x => ({ speed: 0, crouch: false, duck: 0, aim: S.aimOf(W.weaponById, item), dead: false, pitch: 0, an: AN, timed: true, ...x });
+    const a = CA.makeAgent({ name: 'A' }, side); a.setWeapon(item); for (let i = 0; i < 30; i++) a.update(1 / 60, st(dx));
+    for (let i = 0; i < 45; i++) { T += 1000 / 60; R.ragdollFrame(); a.update(1 / 60, st({ ...dx, dead: true })); }
+    const f = CA.makeAgent({ name: 'F' }, side); f.setWeapon(item); for (let i = 0; i < 30; i++) { a.update(1 / 60, st(bx)); f.update(1 / 60, st(bx)); }
+    const ref = bonesOf(f); for (const [k, p] of bonesOf(a)) { const d = p.distanceTo(ref.get(k)) / HU; if (d > w3) { w3 = d; w3At = `${side} ${item} killed ${dn}, back ${bn}: ${k}`; } } n3++; a.dispose(); f.dispose(); }
+  check(`killed in other states and back up in others (${n3}): every bone where a never-killed agent has it`, w3 < .05, `worst ${w3At} ${w3.toFixed(2)} HU`); }
 console.log(`${ok}/${n} passed`); process.exit(ok === n ? 0 : 1);

@@ -52,6 +52,11 @@ check('bone matrix work per pass: 2 skeletons × 6 bones (was 4 × 6)', [...sks]
   check('in view, near: animated every frame (120 of 120)', a.calls === 120 && Math.abs(a.t - 2) < 1e-9, JSON.stringify(a));
   check('out of view, near: every other frame, the same animation time (60 of 120, 2 s)', b.calls === 60 && Math.abs(b.t - 2) < 1e-9, JSON.stringify(b) + ' (before: every frame — out of view cost as much as in view)');
   check('far (≥ ' + NEAR_FULL + ' units), in view or not: every other frame, as before', c.calls === 60 && d.calls === 60 && Math.abs(c.t - 2) < 1e-9);
+  // 1.9.4 AGENTS round 4: the frame a far or unseen body dies or comes back is drawn (not left lying in its ragdoll at his
+  // spawn for a frame while his hit boxes stand); other frames as before
+  check('far / unseen, on a skipped frame: drawn if he just died or came back (its own step), else not', agentAnimDt(200, true, 1, 1 / 60, true) === 1 / 60 && agentAnimDt(40, false, 1, 1 / 60, true) === 1 / 60 && agentAnimDt(200, true, 1, 1 / 60, false) === 0 && agentAnimDt(200, true, 1, 1 / 60) === 0 && agentAnimDt(200, true, 2, 1 / 60, true) === 2 / 60);
+  { const src = (await import('node:fs')).readFileSync(new URL('../dist/multiplayer.js', import.meta.url), 'utf8');
+    check('multiplayer.js: the CS2 agent is animated on the frame his dead state changes (the state it draws remembered)', /const dd=m\.csDeadFn\?m\.csDeadFn\(\):m\.csDead,adt=m\.g\.visible\?agentAnimDt\([^;]*,dd!==m\.csDdDrawn\)/.test(src) && /if\(adt\)\{m\.csDdDrawn=dd;m\.cs\.update\(adt,\{[^]*?,dead:dd,/.test(src)); }
   const cam = new THREE.PerspectiveCamera(78, 16 / 9, .1, 1700); cam.position.set(0, 9.7, 0); cam.lookAt(0, 9.7, -10); cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
   const v = createViewTest(cam); v.frame();
   check('view test: a body ahead is seen, one behind is not, one far off to the side is not, one half past the screen edge is', v.seen(0, 0, -50) && !v.seen(0, 0, 50) && !v.seen(-200, 0, -20) && v.seen(-60, 0, -50) && !v.seen(-200, 0, 30));

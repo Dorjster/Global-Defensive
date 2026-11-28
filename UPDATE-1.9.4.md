@@ -23,6 +23,11 @@ three cases, on the host and on every player's screen the same way.
   hit boxes were posed from the normal hold, so they no longer sat on the drawn head: up to 6.9 HU off on a head capsule 8.6 HU
   across, so only the middle of the head you saw was a head shot. Now the ragdoll gives back the pose the body had when it fell,
   and every bone of a respawned agent is exactly where a never-killed agent's is (0.00 HU, both sides, every gun tried).
+  Round 4 also tried deaths while crouched, looking up, running, reloading, shooting and in the air, and coming back crouched,
+  looking down or walking (144 cases, AK, G3SG1, Desert Eagle, HE grenade): 0.00 HU every time (1.9.3: up to 42 HU).
+- **The moment a far player comes back.** Players far away or out of view are animated every other frame to save CPU. If the
+  frame he came back fell on a skipped one, his body lay in its ragdoll at his spawn for one frame while his hit boxes already
+  stood (seen 4 times in about 50 Deathmatch respawns). The frame a player dies or comes back is now always drawn.
 - **Reloads.** CS2's reload clips move the head and arms a lot: up to 6.7 HU for the head (sniper, M4) on a head capsule
   that is only 4.3 HU across. Now the head, neck, chest, arms and hands are hit where the reload clip draws them, at that
   moment of the clip. A crouched reload uses CS2's crouched reload clip. Walking while reloading works too: the legs keep walking.
