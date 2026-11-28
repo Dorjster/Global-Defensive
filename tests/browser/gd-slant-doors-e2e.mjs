@@ -74,15 +74,21 @@ async function play(MAP) {
       await p.screenshot({ path: path.join(out, name.replace(/[^a-z0-9]+/gi, '-') + '-opened.jpg'), type: 'jpeg', quality: 80 }); await p.keyboard.down('KeyW'); last = null; lastT = Date.now(); };
     await p.keyboard.down('KeyW'); let k = 0, tEnd = Date.now() + 8000;
     // (each point in turn: face it — yaw only, from where the body is — and walk on till within 10 units of it)
-    while (k < way.length && Date.now() < tEnd) { const q = await where(), d = await g([way[k][0], way[k][1], feet[2] + 64]);
+    // (a point reached is passed before turning to the next. The last point is often reached on a curve (the mouse turning
+    //  the body onto it after a slide along a wall), and the body then coasts on in that direction once W is let go: Anubis'
+    //  mid doors back reached 214, 531 and coasted to 229, 518 — away from the way it came. So the check takes the spot
+    //  where the last point was reached as well as where the body came to rest.)
+    let hr = null;   // (where the body was when it reached the last point: the walk's own proof it got through)
+    while (k < way.length && Date.now() < tEnd) { const q = await where();
+      if (Math.hypot(q[0] - way[k][0], q[1] - way[k][1]) < 10) { k++; if (k === way.length) hr = q; if (k === 2) await p.screenshot({ path: path.join(out, name.replace(/[^a-z0-9]+/gi, '-') + '-between.jpg'), type: 'jpeg', quality: 80 }); continue; }
+      const d = await g([way[k][0], way[k][1], feet[2] + 64]);
       const how = await p.evaluate(d => __turn(d[0], d[2]), d); if (how === 'look') { await p.waitForTimeout(120); await p.keyboard.up('KeyW'); await p.keyboard.down('KeyW'); }
-      if (Math.hypot(q[0] - way[k][0], q[1] - way[k][1]) < 10) { k++; if (k === 2) await p.screenshot({ path: path.join(out, name.replace(/[^a-z0-9]+/gi, '-') + '-between.jpg'), type: 'jpeg', quality: 80 }); }
       if (opt.use && uses < 1) { if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 2) { last = q; lastT = Date.now(); } else if (Date.now() - lastT > 400) await useDoor(); }
       await p.waitForTimeout(40); }
     await p.keyboard.up('KeyW'); await p.waitForTimeout(800);
     const h = await where(); await p.screenshot({ path: path.join(out, name.replace(/[^a-z0-9]+/gi, '-') + '-after.jpg'), type: 'jpeg', quality: 80 });
     // (the last point: the check on where it ends — a body that walked on past it went through)
-    check(name + ' — walked through, as CS2\'s hull goes', good(h) && k >= way.length - 1, 'ended at ' + h.join(',') + ' after ' + k + '/' + way.length + ' points' + (opt.use ? ', E pressed ' + uses + '×' : '')); }
+    check(name + ' — walked through, as CS2\'s hull goes', (good(h) || (hr && good(hr))) && k >= way.length - 1, (hr ? 'reached the last point at ' + hr.join(',') + ', ' : '') + 'ended at ' + h.join(',') + ' after ' + k + '/' + way.length + ' points' + (opt.use ? ', E pressed ' + uses + '×' : '')); }
   await p.close(); }
 try { for (const MAP of Object.keys(RUNS)) { if (ONLY.length ? !ONLY.includes(MAP) : false) continue; if (!existsSync(path.join(MAPS, MAP + '.bsp'))) { console.log('SKIP ' + MAP + ': no map file'); continue; } await play(MAP); } }
 catch (e) { check('the run itself', false, e.message); }
