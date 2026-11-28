@@ -31,7 +31,7 @@ for (const id of have) { const raw = parseCs2Map(file(id)); if (!raw.bulletSpans
 // ── Nuke ──
 if (have.includes('nuke')) {
   AM.useMapFile('nuke', file('nuke')); const M = AM.ARENA_MAPS.nuke, Hm = M.hammer, [W, D] = M.size, boxes = AM.mapBoxes(M, 0, 0);
-  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut';   // (doors open, windows whole: B's floor windows are walked on)
+  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;   // (doors open, windows whole: B's floor windows are walked on)
   const world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: [], others: [] };
   const G = (hx, hy) => [(hx - Hm.x0) * Hm.U - W / 2, (Hm.y1 - hy) * Hm.U - D / 2], gy = hz => (hz - Hm.zLow) * Hm.U, toH = (x, z, y) => [(x + W / 2) / Hm.U + Hm.x0, Hm.y1 - (z + D / 2) / Hm.U, y / Hm.U + Hm.zLow];
   // B's glass floor (Hammer x 323…872, y −1084…−702, z −772): a standing body fits nearly everywhere (CS2's hull fits all of it).
@@ -76,7 +76,7 @@ if (have.includes('nuke')) {
 // step into the body (a step up onto a lip under a low roof leaves the head a few units in it, as CS2's own hull test
 // allows nothing deeper). Before the fix Nuke's vents, Ancient's and Inferno's low rooms let the head through.
 for (const id of have) { if (id !== 'nuke' || !AM.ARENA_MAPS.nuke?.columns) AM.useMapFile(id, file(id)); const M = AM.ARENA_MAPS[id], Hm = M.hammer, [W, D] = M.size, U = Hm.U, boxes = AM.mapBoxes(M, 0, 0);
-  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut';
+  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
   const world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: (M.ladders || []).map(([a, b, c, d, y0, y1]) => ({ minX: a, maxX: b, minZ: c, maxZ: d, y0, y1 })), others: [] };
   const G = M.columns.G, MAXF = G.z.length / (G.cols * G.rows), cand = [], R = boxes.bodyRadius ?? MV.MOVE.radius, st = MV.MOVE.step, NB = [];
   for (let i = 0; i < G.cols * G.rows; i++) for (let k = 0; k < G.n[i]; k++) { const h = G.z[i * MAXF + k], c = G.ceil[i * MAXF + k]; if (c - h >= 72 && c - h <= 120) cand.push([i, h]); }
@@ -98,7 +98,7 @@ for (const id of have) { if (id !== 'nuke' || !AM.ARENA_MAPS.nuke?.columns) AM.u
 // sideways (back and to the side) lands on the upper floor at −96 beside it (CS2's hull hangs 16 units out and steps off
 // there; arena-move.js climbs where CS2's player does).
 for (const id of have) { const M = AM.ARENA_MAPS[id]; if (!M?.ladders?.length) continue; const Hm = M.hammer, [W, D] = M.size, U = Hm.U, boxes = AM.mapBoxes(M, 0, 0);
-  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut';
+  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
   const lad = M.ladders.map(([a, b, c, d, y0, y1]) => ({ minX: a, maxX: b, minZ: c, maxZ: d, y0, y1 })), world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: lad, others: [] };
   const toH = (x, z, y) => [(x + W / 2) / U + Hm.x0, Hm.y1 - (z + D / 2) / U, y / U + Hm.zLow].map(Math.round), st = MV.MOVE.step, T = 1 / 128;
   const ov = (A, B) => A.minX < B.maxX && A.maxX > B.minX && A.minZ < B.maxZ && A.maxZ > B.minZ;

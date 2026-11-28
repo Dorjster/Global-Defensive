@@ -73,7 +73,7 @@ else {
   const SCEN = [['dust2', 'Short Stairs', 'Short Stairs', 'stairs', AT.dust2a], ['dust2', 'Tunnel Stairs', 'Tunnel Stairs', 'stairs', AT.dust2b], ['nuke', 'Ramp', 'Ramp', 'ramp', AT.nuke], ['inferno', 'water', null, 'water', AT.inferno]];
   const maps = {};
   const load = id => { if (maps[id]) return maps[id]; const f = `${dir}/${id}.bsp`; if (!existsSync(f)) return null; useMapFile(id, readFileSync(f)); const M = ARENA_MAPS[id], boxes = mapBoxes(M, cx, cz);
-    for (const b of boxes.movers || []) b.off = true; const [W, D] = M.size;
+    for (const b of boxes.movers || []) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true; const [W, D] = M.size;
     const world = { boxes, bounds: { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 }, ladders: (M.ladders || []).map(([a, b, c, d, y0, y1]) => ({ minX: cx + a, maxX: cx + b, minZ: cz + c, maxZ: cz + d, y0, y1 })), water: waterOf(M, cx, cz), others: [] };
     return maps[id] = { M, world }; };
   // One walk: from (x, z) heading (dx, dz) for `secs`, walk held or not; frames of 1/60 s; returns the frames.

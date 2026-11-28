@@ -144,9 +144,15 @@ because they borrowed the colour of a fixed copy of the same door nearby, which 
 also lost its picture: the export wrote the door's pictures beside it, and the look's build never found them, so it
 drew a flat 0.5 grey. Lit, that looked white.
 
+Cache's door had one more problem: its light. The export gave the door no baked light at all (every corner of it
+stored as full light, 1.0), so GD drew it as brightly as a sunlit wall even though it stands in the dim Squeaky hall.
+That alone made it glow almost white, and with only the tint fixed it glowed bright sky blue instead.
+
 **After:** every door gets CS2's own tint. New map imports take it from the map (the importer now passes the
 entity's colour). Older map files take it from a small table of the seven doors' values. Cache's door gets the
-picture of the same CS2 material from the rest of the look. Every other door, gate and shutter material on all
+picture of the same CS2 material from the rest of the look, and the light of the frame and trims around it (each
+corner takes the baked light of the nearest fixed part facing the same way), so it is as dim as the hall it stands in.
+Doors that already had their own baked light (Nuke's, Inferno's, Overpass's) keep it. Every other door, gate and shutter material on all
 eight maps was checked and already has its picture and tint (they are fixed props).
 
 ## Breakable doors
@@ -166,6 +172,10 @@ model's: Door.Standard, 1000. Cache's door has no damage models, and the map mak
   because no body fits. The hole turns with the door when you open it.
 - At damage4, bullets stop hurting the door: CS2's damage4 model says bullets do 0. An HE or the knife finishes it.
   Then the door is gone and the doorway is open.
+- The knife works even when you swing at the hole. Before this fix a swing through damage4's hole hit nothing (40 swings
+  in a test, the door untouched), so a door shot to damage4 could only be finished with an HE. CS's knife sweeps a box
+  about 32 units wide when its line hits nothing, and the hole is only about 36 units wide, so the blade catches the
+  rim. GD now does the same.
 - Shards fly at each new stage and when it breaks. This is GD's own effect: CS2 throws the old model's pieces.
 - The host keeps each door's health. LAN guests and late joiners draw the same stage. Every new round the doors are
   whole again. The network version is now gd1-5, so a 1.9.3 page is told to reload instead of drawing whole doors.

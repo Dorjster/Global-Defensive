@@ -36,15 +36,24 @@ async function play(MAP) {
       // the door's meshes as drawn (cs2-render.js: mover_e<entity>): picture, colour, mean of colour × picture (sRGB)
       let G = null; __infra.scene.traverse(o => { if (o.name === 'mover_e' + d.e) G = o; }); const mats = [];
       G?.traverse(o => { if (!o.isMesh || !o.visible || o.userData.glass) return; const M = o.material, c = M.color, img = M.map?.image; let mean = null;
-        if (img) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'); x.drawImage(img, 0, 0, 64, 64); const px = x.getImageData(0, 0, 64, 64).data, lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }, s = [0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) s[k] += lin(px[i + k]); mean = s.map(v => v / (px.length / 4)); }
+        // (the picture's own colours as the material samples them — through WebGL, not a 2D canvas: a canvas keeps colours
+        // premultiplied by alpha, and Nuke's door picture carries a mask in its alpha (0 over 79 % of it) that the opaque
+        // material never uses — a canvas read it as less than half its brightness)
+        if (img) { const gl = document.createElement('canvas').getContext('webgl2'), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+          const w = img.width, h = img.height, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.getExtension('WEBGL_lose_context')?.loseContext();
+          const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }, s = [0, 0, 0]; let nn = 0; for (let i = 0; i < px.length; i += 16) { for (let k = 0; k < 3; k++) s[k] += lin(px[i + k]); nn++; } mean = s.map(v => v / nn); }
         const srgb = v => Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - .055)), k = M.userData.litK || 1;
-        mats.push({ name: M.name, picture: !!img, color: [c.r, c.g, c.b].map(v => srgb(v / k)), drawn: mean ? mean.map((v, i) => srgb(v * [c.r, c.g, c.b][i] / k)) : [c.r, c.g, c.b].map(v => srgb(v / k)) }); });
+        const ca = o.geometry.attributes.color, vl = ca?.itemSize === 4 ? (() => { const s = [0, 0, 0]; for (let i = 0; i < ca.count; i++) for (let c = 0; c < 3; c++) s[c] += ca.getComponent(i, c); return s.map(v => +(v / ca.count).toFixed(3)); })() : null;
+        mats.push({ name: M.name, picture: !!img, light: vl, color: [c.r, c.g, c.b].map(v => srgb(v / k)), drawn: mean ? mean.map((v, i) => srgb(v * [c.r, c.g, c.b][i] / k)) : [c.r, c.g, c.b].map(v => srgb(v / k)) }); });
       return { mats, cam: [best.ex, best.ez] }; }, { d, id: MAP });
     await p.waitForTimeout(900); const shot = path.join(out, MAP + '-door-e' + d.e + '.jpg'); await p.screenshot({ path: shot, type: 'jpeg', quality: 85 });
     const want = EXPECT[MAP]?.[d.model], got = info.mats[0]?.drawn, diff = want && got ? Math.max(...want.map((v, i) => Math.abs(v - got[i]))) : Infinity;
     report.push({ map: MAP, e: d.e, model: d.model, tint: d.tint, mats: info.mats, want, shot });
     // (a door's colour as CS2 draws its material: within 28 of 255 a channel — GD's look keeps a smaller copy of the picture)
-    check(MAP + ' door e' + d.e + ' (' + d.model + '): its picture and CS2\'s colour (want ≈ ' + (want || []).join(' ') + ')', info.mats.length && info.mats.every(m => m.picture) && diff <= 28, JSON.stringify(info.mats)); }
+    check(MAP + ' door e' + d.e + ' (' + d.model + '): its picture and CS2\'s colour (want ≈ ' + (want || []).join(' ') + ')', info.mats.length && info.mats.every(m => m.picture) && diff <= 28, JSON.stringify(info.mats));
+    // (its light: baked — never the flat 1.0 an export with no light gives, which drew Cache's door at full light in a dim hall)
+    check(MAP + ' door e' + d.e + ': lit by the map\'s baked light where it stands (not the flat 1.0 of no light)', info.mats.every(m => m.light && !m.light.every(v => v >= .999)), JSON.stringify(info.mats.map(m => m.light))); }
   await p.close(); }
 try { for (const MAP of ['cache', 'nuke', 'inferno', 'overpass']) { if (ONLY.length && !ONLY.includes(MAP)) continue; if (!existsSync(path.join(MAPS, MAP + '.bsp'))) { console.log('SKIP ' + MAP); continue; } await play(MAP); } }
 catch (e) { check('the run itself', false, e.stack); }

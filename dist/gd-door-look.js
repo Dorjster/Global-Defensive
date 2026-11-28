@@ -34,6 +34,31 @@ export function borrowDoorMaps(scene, moverOf) { const maps = new Map(); scene.t
 const C = new THREE.Color();
 export function tintDoor(G, rgb) { if (!G || !rgb) return 0; let n = 0; C.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
   G.traverse(o => { if (!o.isMesh || o.userData.glass || o.userData.doorStage) return; const M = o.material, k = M.userData.litK || 1; M.color.copy(C).multiplyScalar(k); n++; }); return n; }
+// LIGHT — the owner's "cache blue door looks white" was its light too: Cache's door came out of the export with its baked
+// vertex light all 1.0 (every corner, every channel — the export baked nothing for it), so the baked shader drew it at full
+// light in the dim Squeaky hall, blue or not, brighter than the wall round it. CS2 lights a door from the light probes
+// where it stands. A door whose vertex light is that flat 1.0 takes, at each corner, the baked light of the nearest
+// corner of the map's fixed props round it (the frame, the wall's trims: CS2 bakes its static props' light per vertex)
+// facing the same way — the light that falls there. Doors with real baked light (Nuke's, Inferno's, Overpass's) are
+// left as they are. still: the look's fixed meshes (in the door's frame: the look's root). Once, at build; returns the
+// corners lit.
+const VA = new THREE.Vector3(), VN = new THREE.Vector3(), NM = new THREE.Matrix3(), BOX = new THREE.Box3();
+export function lightUnbaked(G, still, reach = .8) { if (!G) return 0; const doors = []; G.traverse(o => { if (!o.isMesh || o.userData.glass || o.userData.doorStage) return; const C4 = o.geometry.attributes.color; if (!C4 || C4.itemSize !== 4) return;
+    for (let i = 0; i < C4.count; i++) if (C4.getX(i) < .999 || C4.getY(i) < .999 || C4.getZ(i) < .999) return; doors.push(o); });
+  if (!doors.length) return 0;
+  const area = new THREE.Box3(); for (const o of doors) { o.geometry.computeBoundingBox(); area.union(BOX.copy(o.geometry.boundingBox).applyMatrix4(o.matrix)); } area.expandByScalar(reach);
+  // the fixed props' lit corners in that space: position, normal, light (rgba)
+  const P = [], N = [], L = [];
+  for (const m of still) { const g = m.geometry, C4 = g.attributes.color, pos = g.attributes.position, nor = g.attributes.normal; if (!C4 || C4.itemSize !== 4 || !pos || !nor) continue; if (!g.boundingBox) g.computeBoundingBox(); if (!area.intersectsBox(BOX.copy(g.boundingBox).applyMatrix4(m.matrix))) continue;
+    NM.getNormalMatrix(m.matrix); for (let i = 0; i < pos.count; i++) { VA.fromBufferAttribute(pos, i).applyMatrix4(m.matrix); if (!area.containsPoint(VA)) continue; const r = C4.getX(i), gg = C4.getY(i), b = C4.getZ(i); if (r >= .999 && gg >= .999 && b >= .999) continue;
+      VN.fromBufferAttribute(nor, i).applyMatrix3(NM).normalize(); P.push(VA.x, VA.y, VA.z); N.push(VN.x, VN.y, VN.z); L.push(r, gg, b, C4.getW(i)); } }
+  const k = P.length / 3; if (!k) return 0; let lit = 0;
+  for (const o of doors) { const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, out = new Float32Array(pos.count * 4); NM.getNormalMatrix(o.matrix);
+    for (let i = 0; i < pos.count; i++) { VA.fromBufferAttribute(pos, i).applyMatrix4(o.matrix); if (nor) VN.fromBufferAttribute(nor, i).applyMatrix3(NM).normalize(); else VN.set(0, 0, 0);
+      let best = -1, bd = Infinity, any = -1, ad = Infinity; for (let j = 0; j < k; j++) { const dx = P[j * 3] - VA.x, dy = P[j * 3 + 1] - VA.y, dz = P[j * 3 + 2] - VA.z, d = dx * dx + dy * dy + dz * dz; if (d < ad) { ad = d; any = j; } if (d < bd && N[j * 3] * VN.x + N[j * 3 + 1] * VN.y + N[j * 3 + 2] * VN.z > .5) { bd = d; best = j; } }
+      const j = best >= 0 ? best : any; for (let c = 0; c < 4; c++) out[i * 4 + c] = L[j * 4 + c]; lit++; }
+    const ng = g.clone(); ng.setAttribute('color', new THREE.BufferAttribute(out, 4)); ng.userData = { ...g.userData }; o.geometry = ng; }
+  return lit; }
 // The stage meshes of a breakable door, loaded once per model (Promise of [null, g1 … g4]: BufferGeometries).
 const STAGES = new Map();
 function stageGeometries(model) { if (STAGES.has(model)) return STAGES.get(model);

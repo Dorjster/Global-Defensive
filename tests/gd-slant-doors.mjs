@@ -95,7 +95,7 @@ const MAPS = ['dust2', 'mirage', 'nuke', 'overpass', 'inferno', 'ancient', 'anub
 if (!have.length) { skipLoud('Global Defensive slant doors (part two)'); console.log(`PASS: Global Defensive slant doors · ${n} checks (map files absent: part two skipped)`); process.exit(0); }
 const AM = await import(REPO + '/dist/arena-maps.js'), MV = await import(REPO + '/dist/arena-move.js'), T = (await import(REPO + '/dist/cs-maps/cs2-slant-fix.js')).default;
 const load = id => { AM.useMapFile(id, file(id)); const M = AM.ARENA_MAPS[id], Hm = M.hammer, [W, D] = M.size, U = Hm.U, boxes = AM.mapBoxes(M, 0, 0);
-  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut';   // (doors open, glass whole)
+  for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;   // (doors open, glass whole)
   const world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: [], others: [] };
   return { M, U, boxes, world, G: (hx, hy) => [(hx - Hm.x0) * U - W / 2, (Hm.y1 - hy) * U - D / 2], gy: hz => (hz - Hm.zLow) * U, toH: (x, z, y) => [(x + W / 2) / U + Hm.x0, Hm.y1 - (z + D / 2) / U, y / U + Hm.zLow] }; };
 // W held toward each point in turn (knife, 128 Hz): '' when every leg gets within 8 units of its end, else where it stopped

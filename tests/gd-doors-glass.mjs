@@ -63,7 +63,7 @@ if (file('cache')) { const { M, boxes, G, gy, toH } = load('cache');
   ok('cache: the door\'s collision stands where it is drawn (along x from its hinge)', Math.abs(a[0] - 204) < 3 && Math.abs(c[0] - 261.4) < 3 && a[1] > 2038 && c[1] < 2054, JSON.stringify([a, c].map(v => v.map(Math.round))));
   // Long A's two doorways (the panes' glass round them: one 310 × 110 box over the open door, one 210 × 206): walked standing,
   // the windows whole.
-  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut';
+  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
   const rows = [['east doorway (pane over x 727…1037, y 2058)', [920, 936, 952].map(hx => [hx, 2058]), 1702], ['west doorway (pane over y 2056…2266, x 514; just either side of it — its open span y 2118…2214, where CS2\'s 32-unit hull stands at y 2134…2198: b11 maps · entries)', [[506, 2140], [506, 2160], [522, 2144], [522, 2180]], 1700]];
   for (const [name, pts, fz] of rows) { const bad = [];
     for (const [hx, hy] of pts) { const [x, z] = G(hx, hy), g = MV.groundAt(boxes, x, z, gy(fz + 20)); if (Math.abs(toH(0, 0, g)[2] - fz) > 12 || MV.blocked(boxes, null, x, z, g)) bad.push([hx, hy, +toH(0, 0, g)[2].toFixed(1)]); }
@@ -82,7 +82,7 @@ if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
   const inB = m => { const a = toH(m.box[0], m.box[3], m.box[4]), c = toH(m.box[1], m.box[2], m.box[5]); return a[0] > 300 && c[0] < 900 && a[1] > -1100 && c[1] < -690 && Math.abs(c[2] + 772) < 10; };
   const floor = M.movers.filter(m => m.kind === 'break' && m.pane && m.glass && inB(m)); ok('nuke: B\'s floor windows are breakable glass panes', floor.length >= 43, floor.length + ' panes');
   // All broken: the clip under them holds (nobody falls into B).
-  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut' || floor.includes(M.movers[b.mover]);
+  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut' || floor.includes(M.movers[b.mover]); for (const q of boxes.bodyMovers || []) q.off = true;
   let spots = 0, held = 0; const bad = [];
   for (let hx = 360; hx <= 840; hx += 60) for (let hy = -1060; hy <= -720; hy += 50) { const [x, z] = G(hx, hy), g = MV.groundAt(boxes, x, z, gy(-740)); spots++; if (toH(0, 0, g)[2] > -790) held++; else if (bad.length < 4) bad.push([hx, hy, +toH(0, 0, g)[2].toFixed(0)]); }
   ok('nuke: B\'s floor windows all broken, the floor still holds', held / spots >= .95, held + '/' + spots + ' ' + JSON.stringify(bad));
@@ -93,7 +93,7 @@ if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
   const glass = M.movers.map((m, id) => ({ m, id })).filter(({ m }) => m.kind === 'break' && m.glass && inBAll(m));
   ok('nuke: every glass on B is a breakable glass pane (floor windows, the panels over and under metal, Observation)', glass.length >= 65 && glass.filter(q => q.m.pane).length === glass.length, glass.length + ' panes');
   // A shot at each from two places (bulletPath as weapons.js and the host's bots fire it: a pane crossed breaks).
-  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut';
+  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
   const BP = new AM.BulletPath(), G3 = (hx, hy, hz) => { const [x, z] = G(hx, hy); return [x, gy(hz), z]; }; let shot = 0; const miss = [];
   for (const { m, id } of glass) { const a = toH(m.box[0], m.box[3], m.box[4]), c = toH(m.box[1], m.box[2], m.box[5]), cx = (a[0] + c[0]) / 2, cy = (a[1] + c[1]) / 2, cz = (a[2] + c[2]) / 2, flat = c[2] - a[2] < 15; let got = 0;
     for (const e of flat ? [[cx - 60, cy - 40, -708], [cx + 50, cy + 30, -708]] : [[cx - 48, cy, cz + 10], [cx + 45, cy, cz + 15]]) { const [ex, ey, ez] = G3(...e), [tx, ty, tz] = G3(cx, cy, flat ? c[2] : cz), L = Math.hypot(tx - ex, ty - ey, tz - ez);
@@ -105,7 +105,7 @@ if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
     const firstAdded = r1.entities.findIndex(e => e.added); ok('nuke: the added glass panes are the same on every computer, after the file\'s own entities', sig(r1) === sig(r2) && firstAdded > 0 && r1.entities.slice(firstAdded).every(e => e.added), 'first added entity ' + firstAdded); }
   // All of B's glass broken: the floor holds there too (the panels over metal keep the metal; the windows' floor its own).
   const floorSpots = []; for (let hx = -280; hx <= 860; hx += 40) for (let hy = -1060; hy <= -700; hy += 40) { const [x, z] = G(hx, hy), fz = toH(0, 0, MV.groundAt(boxes, x, z, gy(-740)))[2]; if (Math.abs(fz + 770) < 8) floorSpots.push([x, z]); }   // (B's floor, glass whole)
-  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut' || glass.some(q => q.id === b.mover);
+  for (const b of boxes.movers) b.off = b.mat === 'door' ? true : b.role !== 'shut' || glass.some(q => q.id === b.mover); for (const q of boxes.bodyMovers || []) q.off = true;
   const s2 = floorSpots.length, h2 = floorSpots.filter(([x, z]) => toH(0, 0, MV.groundAt(boxes, x, z, gy(-740)))[2] > -790).length;
   ok('nuke: all of B\'s glass broken, B\'s floor still holds everywhere', s2 > 150 && h2 === s2, h2 + '/' + s2 + ' spots');
   // Bots' bullets break glass (the host: arena-logic.js shotGlass — on every bot shot, hit or miss, along its line), for
@@ -126,7 +126,7 @@ if (file('nuke')) { const { M, boxes, G, gy, toH } = load('nuke');
   // With every pane broken: no body fits through any of them, anywhere across its opening (feet from a crouch under its
   // sill to its top), the run at the Observation window stays in the room, and bullets and sight still go through it.
   { const PC = (await import(REPO + '/dist/cs-maps/cs2-pane-clips.js')).default.nuke || [], U = M.hammer.U, world = { boxes, bounds: null, ladders: [], others: [] };
-    for (const b of boxes.movers) b.off = true;   // (every door open, every pane broken)
+    for (const b of boxes.movers) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true;   // (every door open, every pane broken)
     // (b11 maps · entries: Nuke's twelve window props CS2 breaks — the Observation windows over B (nuke_window_93x76), the two
     // nuke_window_63x76 at y −796 and the eight nuke_window_84x68 in the roofs: prop_data health 1, a 1-unit glass slab — are
     // open to CS2's crouched hull once broken (its own triangles, the slab gone: e.g. a crouch-jump through the Observation

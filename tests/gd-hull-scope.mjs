@@ -21,7 +21,7 @@ else {
   check('the game builds its maps with the hull zones only (HULL_SCOPE.mode \'\')', B.HULL_SCOPE.mode === '');
   const all = argv.includes('--all'), named = argv.filter(a => !a.startsWith('--')), ids = named.length ? named : all ? ['nuke', 'ancient', 'anubis', 'cache', 'dust2', 'inferno', 'mirage', 'overpass'] : ['nuke'];
   const measure = (id, buf, mode) => { B.HULL_SCOPE.mode = mode; const t0 = performance.now(); AM.useMapFile(id, buf); const M = AM.ARENA_MAPS[id], boxes = AM.mapBoxes(M, 0, 0), build = performance.now() - t0; B.HULL_SCOPE.mode = '';
-    const Z = M.hullZones, [W, D] = M.size, G = M.columns.G, cw = M.columns.cell, Hm = M.hammer; for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut';
+    const Z = M.hullZones, [W, D] = M.size, G = M.columns.G, cw = M.columns.cell, Hm = M.hammer; for (const b of boxes.movers || []) b.off = b.mat === 'door' ? true : b.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
     const world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: [], others: [] };
     let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; const spots = []; let inZone = 0;
     for (let i = 0; i < G.n.length; i++) for (let k = 0; k < G.n[i]; k++) { const v = i * 3 + k; if (G.ceil[v] - G.z[v] < 72) continue; const x = -W / 2 + (i % G.cols + .5) * cw, z = -D / 2 + (((i / G.cols) | 0) + .5) * cw, y = (G.z[v] - Hm.zLow) * Hm.U; spots.push([x, z, y]); if (boxes.hull && boxes.hull.ground(x, z, y + .01) > -Infinity) inZone++; }

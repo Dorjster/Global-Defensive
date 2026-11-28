@@ -78,7 +78,7 @@ AM.useMapFile('nuke', nuke.buf); const M = AM.ARENA_MAPS.nuke, Hm = M.hammer, [W
 const world = { boxes, bounds: { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 }, ladders: (M.ladders || []).map(([a, b, c, d, y0, y1]) => ({ minX: a, maxX: b, minZ: c, maxZ: d, y0, y1 })), others: [] };
 const G = (hx, hy) => [(hx - Hm.x0) * U - W / 2, (Hm.y1 - hy) * U - D / 2], gy = hz => (hz - Hm.zLow) * U, toH = (x, z, y) => [(x + W / 2) / U + Hm.x0, Hm.y1 - (z + D / 2) / U, y / U + Hm.zLow];
 const grille = b => b.mat === 'crate' && b.role === 'shut';   // (Nuke's three vent grilles: A's over the shaft, the two over the mouths' floors)
-const setGrilles = broken => { for (const b of boxes.movers || []) { if (b.mat === 'door') b.off = true; else if (grille(b)) b.off = broken; else b.off = b.role !== 'shut'; } };
+const setGrilles = broken => { for (const q of boxes.bodyMovers || []) q.off = true; for (const b of boxes.movers || []) { if (b.mat === 'door') b.off = true; else if (grille(b)) b.off = broken; else b.off = b.role !== 'shut'; } };
 const pen = s => boxes.hull(s.x, s.z, s.y, s.y + MOVE.step + 1e-6, s.y + (s.ducked ? MOVE.duckHeight : MOVE.height) - 1e-6);
 check('N1 Nuke builds its hull zones: the vents (A shaft and ducts) and its narrow ways', Z && Z.vents >= 100 && Z.cells.size > 500 && Z.lines.size > 1000, Z ? `${Z.vents} vent floors, ${Z.tight} narrow-way floors, ${Z.cells.size} cells, ${Z.lines.size} lines` : 'none');
 // A player steering along a Hammer polyline: the wish points 24 HU ahead of the nearest point (pure pursuit). Done when

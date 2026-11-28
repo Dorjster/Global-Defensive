@@ -43,7 +43,7 @@ let ok = 0, n = 0, maps = 0; const check = (name, c, d = '') => { n++; if (c) ok
 const cx = ARENA.cx, cz = ARENA.cz, BOX = [], f1 = v => v === v ? (Math.round(v * 10) / 10).toString() : '–';
 for (const id of ids) { const buf = readFileSync(`${dir}/${id}.bsp`); if (buf.subarray(0, 4).toString() !== 'CS2M') continue;
   useMapFile(id, buf); const M = ARENA_MAPS[id], HM = M.hammer; if (!HM) continue; maps++;
-  const boxes = mapBoxes(M, cx, cz), NM = boxes.nadeMesh, raw = parseCs2Map(buf), R = Number.isFinite(boxes.bodyRadius) ? boxes.bodyRadius : MOVE.radius; for (const b of boxes.movers || []) b.off = true;
+  const boxes = mapBoxes(M, cx, cz), NM = boxes.nadeMesh, raw = parseCs2Map(buf), R = Number.isFinite(boxes.bodyRadius) ? boxes.bodyRadius : MOVE.radius; for (const b of boxes.movers || []) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true;
   const [W, D] = M.size, world = { boxes, bounds: { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 }, ladders: [] };
   const gx = hx => (hx - HM.x0) * HM.U - HM.W / 2 + cx, gz = hy => (HM.y1 - hy) * HM.U - HM.D / 2 + cz, gy = h => (h - HM.zLow) * HM.U, th = y => y / HM.U + HM.zLow;
   // Tops at a Hammer point within [lo, hi]: CS2's player physics (its solid stretches), CS2's triangles (a ray down), the movement's boxes.

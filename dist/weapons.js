@@ -46,6 +46,16 @@ const PATH = new BulletPath();   // (each pellet's way, refilled: no garbage per
 // 1.9.4: what each breakable door a shot hits takes (by mover id): each pellet's damage where it meets the door — the
 // gun's, × its range modifier per 500 units flown, less what the walls and doors before it took (CS2's bullet keeps
 // what it has left: bulletPath factor). The host counts it with the door's multiplier (gd-doors.js doorDamage).
+// 1.9.4: the knife's hull (CS:GO's SDK, CKnife::SwingOrStab: a line first; when it meets nothing, a hull ±16 × ±16 × ±18 HU
+// swept along the same reach — CS2 keeps that feel): what a swing through a breakable door's hole (Nuke's damage4: 36 HU
+// wide — the hull is 32) still meets. Rays along the hull's edges and corners; the nearest door, pane or vent in reach.
+// Only on a swing that met nothing (no per-frame work).
+const HULL_PATH = new BulletPath(), HULL_AT = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [.5, 0], [-.5, 0], [0, .5], [0, -.5]];
+export function knifeHull(bx, o, d, range, side = KNIFE.hull, up = KNIFE.hull * 18 / 16) { let rx = -d.z, rz = d.x; const rl = Math.hypot(rx, rz); if (rl < 1e-6) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
+  const ux = -rz * d.y, uy = rz * d.x - rx * d.z, uz = rx * d.y; let best = null, bt = Infinity;
+  for (const [a, c] of HULL_AT) { const ox = o.x + rx * a * side + ux * c * up, oy = o.y + uy * c * up, oz = o.z + rz * a * side + uz * c * up, P = bulletPath(bx, ox, oy, oz, d.x, d.y, d.z, range, 0, HULL_PATH), b = P.stopBox?.mover != null ? P.stopBox : P.embedded;
+    if (b && P.stop <= range && P.stop < bt) { bt = P.stop; best = b; } }
+  return best; }
 const DOOR_DMG = new Map(), DOOR_SEEN = new Set(), HU_W = 2.54 / 16.5;   // (DOOR_SEEN: the doors this pellet has met — two of a leaf's parts on one line are one hit)
 function doorHit(b, t, path, w) { if (DOOR_SEEN.has(b.mover)) return; DOOR_SEEN.add(b.mover); const d = (w.dmg || 20) * Math.pow(w.rangeMod > 0 ? w.rangeMod : 1, t / HU_W / 500) * path.factor(t - 1e-6); if (d > 0) DOOR_DMG.set(b.mover, (DOOR_DMG.get(b.mover) || 0) + d); }
 
@@ -346,7 +356,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     let res = 0; if (best) { const f = best.tgt.feet, y = best.tgt.yaw, dx = f.x - o.x, dz = f.z - o.z, L = Math.hypot(dx, dz) || 1e-6; res = Number.isFinite(y) && (dx * -Math.sin(y) + dz * -Math.cos(y)) / L > KNIFE.backDot ? 2 : 1; }
     if (best) { const y = Math.min(best.tgt.feet.y + BODY_H, Math.max(best.tgt.feet.y, o.y + d.y * best.t)); report({ type: 'hit', target: best.tgt.id, seen: best.tgt.seen, weapon: current.id, attack: knife.kind, chain: !!knife.chain, zone: zoneAt(y - best.tgt.feet.y) === 'head' ? 'head' : 'chest' }); }
     // No one in reach: the blade meets glass or a vent grate in front (CS: the knife breaks them too).
-    if (!best) { const P = bulletPath(boxes(), o.x, o.y, o.z, d.x, d.y, d.z, K.range, 0, PATH), b = P.stopBox?.mover != null ? P.stopBox : P.embedded;
+    if (!best) { const P = bulletPath(boxes(), o.x, o.y, o.z, d.x, d.y, d.z, K.range, 0, PATH), b = P.stopBox?.mover != null ? P.stopBox : P.embedded || (P.stop > K.range ? knifeHull(boxes(), o, d, K.range) : null);   // (1.9.4: the line met nothing in reach — the hull, as CS's knife: a door's hole is no way past the blade)
       if (b) dispatchEvent(new CustomEvent('gd-break', { detail: { boxes: [b], dmg: knife.kind === 'heavy' ? 65 : 40, kind: 'slash' } }));   // (1.9.4: a knife is DMG_SLASH — a door counts it × 1, gd-doors.js)
       const H = worldHit(P, o.x, o.y, o.z, d.x, d.y, d.z, K.range); if (H) res = 3;   // (b12 knife: the world in reach — 3: CS2's hit clip, no flesh sound; the HitWall, the surface's impact and the slash mark: lab.js → gd-knife-fx-view.js)
       const kd = { ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, reach: Math.min(K.range, wall), attack: knife.kind, hit: H }; dispatchEvent(new CustomEvent('gd-knife', { detail: kd })); if (kd.prop >= 0) res = 3; }   // (review: a physics prop met — gd-knife-fx-view.js sets prop on the detail, the listener runs at once — is a hit too: CS2's hit clip, no miss whoosh for others)   // (v53 PROPS: and a physics prop in reach is the host's to knock — lab.js, gd-props.js)

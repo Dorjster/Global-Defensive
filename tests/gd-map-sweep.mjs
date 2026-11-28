@@ -31,7 +31,7 @@ const FREE = (() => { const s = createMoveState(0); s.x = 0; s.z = 0; const w = 
 for (const f of readdirSync(dir).sort()) { const id = f.replace(/\.bsp$/i, ''); if (!f.endsWith('.bsp') || !FILE_MAP_IDS.includes(id) || (only.length && !only.includes(id))) continue;
   const buf = readFileSync(dir + '/' + f); if (buf.subarray(0, 4).toString() !== 'CS2M') continue;
   useMapFile(id, buf); const M = ARENA_MAPS[id], C = M.columns, G = C?.G; if (!G) { console.log(id + ': no columns'); continue; }
-  const boxes = mapBoxes(M, cx, cz); for (const b of boxes.movers || []) b.off = true;   // (doors open, panes and vents broken: the map's own shapes walked — doors have their own tests)
+  const boxes = mapBoxes(M, cx, cz); for (const b of boxes.movers || []) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true;   // (doors open, panes and vents broken: the map's own shapes walked — doors have their own tests)
   const clips = [...boxes].filter(b => b.mat === 'clip');   // (windows CS2 keeps players out of, broken or not — cs-maps/cs2-pane-clips.js: their sill is no floor anyone stands on)
   const [W, D] = M.size, bounds = { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 }, world = { boxes, bounds, ladders: [] };
   const place = (x, z) => { for (const p of M.places || []) if (p.poly ? false : (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1)) return p.name; return M.calloutAt?.(x - cx, z - cz) || ''; };

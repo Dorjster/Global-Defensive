@@ -38,6 +38,11 @@ const map = { id: 'bdtest', size: [200, 200], solids: [], bulletSolids: [], move
 const boxes = AM.mapBoxes(map, 0, 0);
 ok('the door\'s whole boxes stop players (in the players\' boxes), not shots', boxes.bodyMovers.length === 3 && boxes.bodyMovers.every(b => b.body) && !boxes.bullets.some(b => b.body));
 ok('what shots meet is in pieces, by stage, only in the shots\' boxes', boxes.movers.length > 3 && boxes.movers.every(b => b.stg && b.base) && !boxes.some?.(b => b.stg));
+// As built, before any map state (what grenades' lineups, the practice tools and a guest before its first frame read):
+// the door stands shut and whole, as a new round has it. Before the fix every piece started off, so a grenade flew
+// through the shut door (Nuke's Squeaky smoke from Heaven landed 96 HU from CS2's spot).
+ok('as built: the whole door\'s shut parts stand, nothing of its other stages or swung sides', boxes.movers.some(b => !b.off) && boxes.movers.every(b => b.off === !(b.base === 'shut' && b.stg.includes(0))));
+ok('as built: a shot (and a grenade: the same movers) meets the shut door', (() => { const P = new AM.BulletPath(); AM.bulletPath(boxes, -40 * U, 30 * U, 28 * U, 1, 0, 0, 80 * U, 0, P); return P.stop < Infinity || P.crossed.some(c => c.b?.mover === 0); })());
 const st = { doors: {}, broken: {}, hp: {} };
 const shot = (hp, u, v, open = null) => { st.hp[0] = hp; if (open) st.doors[0] = { open: 1, side: 1, at: 0 }; else delete st.doors[0]; AM.applyMapState(boxes, st); const P = new AM.BulletPath();
   // (a shot across the leaf's plane at (u, v) Hammer units from its hinge and foot — or across the swung-open leaf)
@@ -54,6 +59,17 @@ st.hp[0] = 150; delete st.doors[0]; AM.applyMapState(boxes, st);
 ok('at damage4 the body box still stops players (no body fits the hole)', boxes.bodyMovers.some(b => !b.off && b.base === 'shut' || (!b.off && b.role === 'shut')));
 st.broken[0] = 1; AM.applyMapState(boxes, st); ok('broken: nothing of it stands for shots or bodies', boxes.movers.every(b => b.off) && boxes.bodyMovers.every(b => b.off));
 ok('broken: a shot through where it stood passes', (() => { const P = new AM.BulletPath(); AM.bulletPath(boxes, -40 * U, 100 * U, 4 * U, 1, 0, 0, 80 * U, 0, P); return P.stop === Infinity && !P.crossed.length; })());
+
+// The knife at damage4 (weapons.js knifeHull): its line through the hole meets nothing; CS's knife then sweeps its hull
+// (±16 HU) along the same reach and meets the rim — the swing that finishes the door (in play it failed: 40 swings at the
+// hole, the door untouched). The hull never reaches a door out of reach.
+{ const { knifeHull } = await import(REPO + '/dist/weapons.js'), { KNIFE } = await import(REPO + '/dist/weapons-data.js');
+  st.hp[0] = 150; st.broken[0] = 0; delete st.doors[0]; AM.applyMapState(boxes, st);
+  const eye = { x: -16 * U, y: holeV * U, z: holeU * U }, dir = { x: 1, y: 0, z: 0 }, P = new AM.BulletPath(); AM.bulletPath(boxes, eye.x, eye.y, eye.z, 1, 0, 0, KNIFE.heavy.range, 0, P);
+  ok('damage4: the knife\'s line at the hole meets nothing of the door', P.stop === Infinity && !P.crossed.some(c => c.b?.mover === 0));
+  const hb = knifeHull(boxes, eye, dir, KNIFE.heavy.range); ok('damage4: its hull meets the door\'s rim (a part of the door, in reach)', hb?.mover === 0 && !!hb.stg);
+  ok('the hull: a door beyond the reach is not met', knifeHull(boxes, { ...eye, x: -60 * U }, dir, KNIFE.heavy.range) === null);
+  st.hp[0] = undefined; AM.applyMapState(boxes, st); }
 
 // ── The host (arena-logic.js): damage → stages → broken, the round's reset, the state on the wire ──
 { const AL = await import(REPO + '/dist/arena-logic.js'), AD = await import(REPO + '/dist/arena-defuse.js');

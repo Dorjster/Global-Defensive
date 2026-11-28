@@ -6,7 +6,7 @@
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
 import { userAssets, userAssetURL } from './user-assets.js';
-import { borrowDoorMaps, tintDoor, doorStages } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
+import { borrowDoorMaps, tintDoor, doorStages, lightUnbaked } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
 import { mapFileOf, ARENA_MAPS } from './arena-maps.js'; import { modeOffHit } from './bsp-map.js'; import { islandsOf, sizeOf, dupCut, modeCut, doorTurn, seeThroughName } from './look-cuts.js';
 import { anisotropy } from './texture-quality.js'; import { EXPOSURE_U, BAKED_LIGHTS_U, BAKED_LIGHT_N, setLook, GD_LOOK, EXPOSURE_KEY, EXPOSURE_KEY_FIT } from './gd-exposure.js'; /* (v53 LOOK: CS2's auto exposure and bloom per map — gd-exposure.js) */ import { gdPresetNow } from './gd-preset.js'; /* (v53 stage 6: Very Low's 512 px texture cap on the map's own pictures too) */ import { loadPreferences } from './player-preferences.js'; import { walkFixed } from './render-optimizer.js'; import { noteProgress } from './load-progress.js';
 
@@ -650,7 +650,7 @@ function prepare(id, gltf, light, key = '') {
     root.userData.duplicates = cut; }
   // 1.9.4: each door in CS2's own tint (its entity's rendercolor — gd-doors.js doorTint), after the copies above lent
   // theirs; a breakable door's damage models (gd-door-look.js).
-  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); if (m.breaks) doorStages(G, m.model); }
+  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); lightUnbaked(G, still); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
   // v53 PROPS final: a physics prop's own model a second time as fixed scenery. The export's world holds a copy of each
   // prop_physics model where the map put it (Mirage: a node per model — its seven cinder blocks, pots, cans, bottles —
   // Overpass and Inferno inside the merged world), so a prop the host knocked left its copy standing where it stood, lit
