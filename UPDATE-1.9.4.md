@@ -65,5 +65,7 @@ only ever saw what a quiet moment (freeze time, a menu) loads, never a fight.
   16.7 ms on Medium (60 fps, vsync), the same as at T spawn.
 - From farther away on the ground (23–35 m), the basin's rim hides the water, as in CS2.
 - The water on Ancient, Nuke and Anubis is unchanged. With the water's clock held still, the same view on both versions
-  shows the same water (Nuke: the same 41% of the view is water, and the pictures match by eye).
+  shows the same water: on Anubis the pictures are identical, on Ancient 0.02% of the water's pixels differ by more than a
+  trace. On Nuke the two runs drew at different render scales, so the pixels can't be compared one to one; the same 41% of
+  the view is water and the pictures match by eye.
 
