@@ -461,6 +461,9 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
   graphics card every 0.25 s), drawn meanwhile in the gun's own look or the agent's own gloves; what nobody shows waits for a quiet moment
   (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted, skinFight;
   skin-textures.js · TRICKLE_FETCH, TRICKLE_UP; glove-assets.js · gloveLook)
+  Checked in 1.9.4 in the fight (a LAN guest alive, no menu, nothing forced): all 35 guns' CS2 finishes on the host's gun within 0.9 s on
+  Medium and 1.9 s on Low, never the stand-in; dropped within 1.1 s; the host's CS2 gloves within 2.5 s; with nothing to load, the loaders
+  don't wake (0 timers, 0 frame callbacks in 5 s). [GD] (tests/browser/gd-skins-all-guns-lan-e2e.mjs)
 
 ### 2.7 Refunds ("sell back")
 
@@ -719,6 +722,10 @@ Bots use a much simpler mover on the host (3.16).
   ones, and the fountain's are lit and shadowed across the sun, so a look straight down into the basin from its rim moves on Low too
   (there the reflection alone barely changes). No falling or spouting water: CS2's Inferno has none (no fountain prop, particle or
   second water material in the map). [CS2 vmat; opacity and ripple shading GD] (cs2-render.js · isCs2Water, WATER_LOOK)
+  Checked in 1.9.4 as a player sees it, Low / Medium / High, from the rim (4 m), across B site (15 m) and 18 m off: it moves
+  (17–54 % of its pixels change in 0.5 s), no shimmer (one frame changes ≤ 5 % of what 0.5 s does), no tiling (self-match
+  ≤ 0.62), gd-water-fx.js's extra floor unseen (≤ 2 px), its cost inside the frame-time noise; Ancient's, Nuke's and Anubis'
+  water as before. [GD] (tests/browser/gd-water-fountain-check.mjs)
 
 ### 3.11 Fall damage
 
