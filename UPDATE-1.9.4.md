@@ -55,12 +55,38 @@ three cases, on the host and on every player's screen the same way.
 - **Coming back with the last life's arms (round 5).** A player killed while firing came back next round still playing his last
   shot's clip: a CT who died shooting the USP-S stood up with both arms straight out in front of him over the FAMAS he spawned
   with (seen in 7 of 16 respawns on Ancient). The body is not animated while it lies dead, so that clip waited there and came back
-  with him. Now anything the last life was playing (a shot, a swing, a reload, a throw, a draw) is dropped the moment he comes
-  back. In 36 test respawns (killed mid-shot or mid-swing with the USP-S, FAMAS, AK, Glock, AWP or knife, back with the same or
+  with him. Round 5 dropped anything the last life was playing (a shot, a swing, a reload, a throw, a draw) when he came back,
+  but only if his body had been drawn dead at least once; round 6 fixed the rest (below). In 36 test respawns (killed mid-shot or mid-swing with the USP-S, FAMAS, AK, Glock, AWP or knife, back with the same or
   another gun, drawing it or not, both sides) the first frame back is exactly a fresh agent's pose (0.00 HU). Before: 20 of the 36
   still played the old shot clip, with bones up to 30.9 HU from where they belong.
   Over LAN (two muted browsers, Mirage, Practice): Bob killed 3 times as the host draws him, and the host killed 2 times while
   firing as the guest draws her: in every frame of the first 0.6 s back the gun is shown and no old shot clip plays.
+- **Coming back as the new life (round 6).** You see other players about 0.1 s in the past, so their movement is smooth. But
+  "he is alive again" came from the host straight away. For that 0.1 s a bot that came back stood with his arms out and
+  **no gun in his hands**, because a dead bot's pose names no gun. This happened after every respawn: 13 of 13 on Nuke and
+  19 of 19 on Mirage, for up to 4–6 frames each. In the same window a player could come back still **playing his last life's
+  reload** (12 % of Deathmatch respawns) or shot clip. Sometimes a **corpse frame** showed at the moment he came back.
+  Now the host marks the poses of a player who is down. Your screen keeps the body down until it draws the first pose of his
+  new life, and then he stands up at once, in that place, with that life's gun. Nothing from the last life plays on.
+  This works even if you never saw him dead (killed inside a smoke and hidden until the next round). The host also refuses a hit
+  aimed at the moment the shooter still saw him lying there. Live check in the desktop app (9 bots, every frame drawn):
+
+  | After a respawn | Round 5 | Round 6 |
+  |---|---|---|
+  | Respawns with frames of a standing bot holding no gun | Nuke Low 13 of 13, Mirage Medium 19 of 19 | Nuke Low 0 of 13, Mirage Medium 0 of 16 |
+  | First frame back: the last life's reload or shot clip | Deathmatch 14 of 116 | 0 (Nuke, Mirage; Deathmatch below) |
+  | First frame back: head capsule off the drawn head | up to 3.96 HU (Deathmatch: corpse frames 62–134 HU) | 0.00 HU in all 29 |
+
+- **A bot standing up after planting (round 6).** CS2 makes a planter duck. When the plant ended, a bot stood up by an easing
+  of its own on each screen (about 0.3 s), while its hit boxes stood up at once. So the head capsule ended up as much as 11.5 HU
+  away from the drawn head for 4–5 frames. A bot's pose now carries its eye height, as a player's does. The bot goes down and
+  comes back up at CS2's duck speed (1/8 s), and its hit boxes use the same number. Live, every drawn frame of a plant's end
+  (Nuke Low and Mirage Medium): head capsule at most 2.85 HU off on Mirage (round 5: 8.63 HU). On Nuke the only frame over 3 HU
+  (6.7 HU) was a bot 2 800 HU away, where agents are animated every other frame to save CPU; it lasted one frame, as he
+  switched from the plant to his draw.
+- **No shot over a defuse (round 6).** A CT who fired his AWP as he let go of E, then crouched and began a new defuse, was drawn
+  on the host's screen doing the AWP's shot clip in the middle of his crouched defuse. That broke a LAN test that 1.9.3 passed.
+  A draw, shot or throw that began before the defuse now gives way to the defuse, both in the drawn body and in the hit boxes.
 - **A pose bug in the drawn body is fixed.** Halfway through a crouch, the chest, head and gun snapped about 7 HU in one frame
   (the standing hold switched to the crouched hold at the halfway point). They now move smoothly all the way down. A duck in the
   middle of a reload also blends the standing and crouched reload clips, instead of switching clips at halfway. And when a
@@ -160,7 +186,9 @@ In earlier runs on a heavily loaded machine, a few single frames read right at t
 
 ### For the host
 
-Nothing changes on the wire. The host reads the reload from the reload numbers already in every pose, the crouch from the eye
+Round 6 changes the wire a little, so the LAN version goes up to gd1-5 (a 1.9.3 page is told to update before it joins). The host
+now marks the poses of a player who is down (`dn`), and a bot's pose carries its eye height (`ey`), as a player's already does.
+The host reads the reload from the reload numbers already in every pose, the crouch from the eye
 height already in every pose, and the plant from the round. The hit box file gets the reload and plant clips added (`acts`).
 1.9.3 reads the new file and ignores the addition, so one file serves both versions. The import re-poses them from the CS2
 hit box set already read: `node tools/import-cs2-sleeves.mjs --hitboxes-only --rebake`.
