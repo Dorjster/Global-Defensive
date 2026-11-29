@@ -86,9 +86,9 @@ After: they look like CS2's coloured chrome:
   anodized GUN is deepened toward its strongest colour (paint ^ 1.6), as a candy coat seen through twice: Emerald H 126–135
   for its icon's 130, Glock Gamma Doppler Phase 2 H 159–166 for 150 (measured in the dev app on Mirage's A site). Knives keep
   their look (deepening them made every Doppler too saturated).
-- The view-model light probes are baked in an even order over the map and calibrated on the same first 24, so the gun is
-  as bright on a slow machine (fewer probes in the time budget) as on a fast one: before, Gungnir's blue read V .50 – .74
-  at the same spot run to run.
+- The view-model light probes are baked in an even order over the map, so a slow machine (fewer probes in the time
+  budget) still has probes all over the map. (Fix round 5: they are calibrated on all baked probes again, as in 1.9.3 —
+  calibrating on the first 24 drew the gun, and the map's exposure that reads it, differently from 1.9.3 at the same spot.)
 - The checks: the owner's CS2 screenshots are now measured with the same pixel classes as the game (blue: hue 190–245 and
   S > .35; gold; wood), so the targets are Gungnir H 214 S .77 V .53, Gold Arabesque's receiver H 54 S .39 V .75 and its
   wood H 27 S .42 V .78. The test measures the gun in its idle pose after drawing it (as you see it), at the app's window
