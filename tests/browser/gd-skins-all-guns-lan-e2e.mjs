@@ -2,8 +2,11 @@
 // assets, finishes and maps (GD_ASSETS_DIR, GD_MAPS_DIR). Darja hosts Deathmatch on Freight Yard by default (alive and out of
 // menus there is never a quiet moment: skin-sync skinFight; Deathmatch is only on GD's own maps), kind=defuse: the imported CS2
 // Dust II, freeze 0, no bots; Bob joins. As players do, the skins are picked first (in defuse in the warmup: a pick in a live
-// round applies next round), then each gun is bought in a live round (defuse: a restart for each gun, Darja on the gun's
-// side, its 20 s buy time) — the gate shut, no menu open on the viewer's page.
+// round applies next round), then each gun is bought in a live round (defuse: a restart for each gun, its 20 s buy time;
+// Darja on the gun's side — the T guns first, then the CT guns after one side swap, Bob stepping to Spectator so the two
+// can trade sides — and a gun outside her CS2 loadout, the MAG-7, Sawed-Off or G3SG1, put in it first from her page's
+// loadout store, as a player does in the loadout screen) — the gate shut, no menu open on the viewer's page. The viewer's
+// camera stands ~2 m from her gun where no wall is in between (ray-tested), so the screenshots show the gun and gloves.
 // (1.9.4) The viewer's page samples the gun every frame from before the buy: its very first frame must already wear the
 // CS2 finish (mode 3) and no later frame the plain gun (mode 0, or not yet skinned) or the stand-in (mode 2) — a guest saw
 // the host's AK, Galil, Tec-9 plain for 0.3–1.9 s first. Picked finishes' 128 previews (skin-textures 'pv') reach Bob's
@@ -22,7 +25,7 @@
 //  idle:   after that, Bob's page's skin and glove loaders wake ≤ 10 times a second (their 250 ms idle pump), no frame callbacks.
 // A grenade takes no skin (refused). No page errors, no shader errors. Every step's time in <out>/times-<preset>.json.
 //   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-skins-all-guns-lan-e2e.mjs <repo-root> <out-dir> [preset=Medium]
-//     [kind=dm|defuse] [parts=own,guns,gloves,idle] [guns=all|ak,aug,…]
+//     [kind=dm|defuse] [parts=own,guns,gloves,idle] [guns=all|ak,aug,…] [app=<desktop app binary>: Bob in the desktop app]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out_dir = path.join(os.tmpdir(), 'gd-skins-all-guns-lan'), ...rest] = process.argv.slice(2); mkdirSync(out_dir, { recursive: true });
 const opt = Object.fromEntries(rest.map(a => a.split('='))), PRESET = opt.preset || 'Medium', KIND = opt.kind || 'dm', MAP = KIND === 'dm' ? 'yard' : 'dust2', PARTS = new Set((opt.parts || 'own,guns,gloves,idle').split(','));
@@ -34,12 +37,21 @@ const AUG = Object.keys(man.weapons.aug.finishes)[0], ZEUS = man.weapons.zeus.fi
 const GUNS = Object.keys(man.weapons).filter(w => !opt.guns || opt.guns === 'all' || opt.guns.split(',').includes(w));
 const GLM = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'gloves', 'gloves.json'), 'utf8')); } catch { return null; } })();
 const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: root, env: { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'GDSK16', HOST_KEY: 'k', GD_DATA_DIR: mkdtempSync(path.join(os.tmpdir(), 'gd-sk16-')), GD_ASSETS_DIR: ASSETS, GD_MAPS_DIR: MAPS }, stdio: ['ignore', 'pipe', 'pipe'] });
-process.on('exit', () => { try { server.kill(); } catch {} });
+process.on('exit', () => { try { server.kill(); } catch {} try { for (const a of apps) a.kill('SIGKILL'); } catch {} });
 let log = ''; server.stdout.on('data', d => { log += d; }); server.stderr.on('data', d => { log += d; });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
 const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 300) : '')); }; const errs = [], shaderErr = [], times = [];
-async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
+// app=<the desktop app's binary> (a dev copy whose Resources/app is this worktree's desktop/): Bob plays in the desktop app
+// instead of Chrome — its own temporary data folder (maps / assets linked to the app's), muted, the LAN room's page opened in it.
+const APPX = opt.app || null, apps = [];
+async function openApp() { const { symlinkSync } = await import('node:fs');
+  const userDir = path.join(mkdtempSync(path.join(os.tmpdir(), 'gd-sk-app-')), 'Global Defensive'); mkdirSync(userDir); symlinkSync(MAPS, path.join(userDir, 'maps')); symlinkSync(ASSETS, path.join(userDir, 'assets'));
+  const port = 9400 + Math.floor(Math.random() * 400), env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE')), GD_INFRA_IMPORT: 'skip' };
+  const app = spawn(APPX, ['--mute-audio', '--remote-debugging-port=' + port, '--user-data-dir=' + userDir], { stdio: 'ignore', env }); apps.push(app);
+  let bw = null; for (let i = 0; i < 80 && !bw; i++) { try { bw = await chromium.connectOverCDP('http://127.0.0.1:' + port); } catch { await new Promise(r => setTimeout(r, 500)); } } if (!bw) throw Error('the desktop app did not open');
+  browsers.push(bw); const ctx = bw.contexts()[0]; let p = ctx.pages()[0]; for (let i = 0; !p && i < 40; i++) { await new Promise(r => setTimeout(r, 500)); p = ctx.pages()[0]; } return p; }
+async function open(who) { const app = APPX && who === 'Bob'; let p; if (app) p = await openApp(); else { const bw = await launch(); browsers.push(bw); p = await (await bw.newContext({ viewport: { width: 1100, height: 700 } })).newPage(); } p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
   p.on('console', m => { const t = m.text(); if (/Shader Error|ERROR: 0:|VALIDATE_STATUS/i.test(t)) shaderErr.push(who + ': ' + t.slice(0, 300)); });
   // (the loaders' wake-ups: every setTimeout / requestAnimationFrame scheduled from skin-textures.js or glove-assets.js, counted — the stack read only while counting)
   await p.addInitScript(([n, pr]) => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: pr }));
@@ -68,9 +80,23 @@ const okSample = S => S.appear !== null && S.first === 'finish' && S.plain === 0
 const previews = (p, list) => p.evaluate(async L => { const T = await import('/skin-textures.js'); return L.filter(([g, f]) => T.texEntry(g, f, 'pv')?.state !== 'ready').map(([g]) => g); }, list);
 const waitPreviews = async (p, list, ms) => { const t0 = Date.now(); let left = list.map(x => x[0]); while (Date.now() - t0 < ms) { left = await previews(p, list); if (!left.length) break; await p.waitForTimeout(250); } return { left, ms: Date.now() - t0 }; };
 // One page's camera in front of another player, a little to their right (the gun in their hands faces it)
-const lookAt = async (from, at) => { const dp = await at.evaluate(() => { const c = __infra.camera.position, d = __infra.camera.getWorldDirection(c.clone()); return { x: c.x, y: c.y, z: c.z, dx: d.x, dz: d.z }; });
-  await from.evaluate(b => { const L = Math.hypot(b.dx, b.dz) || 1, fx = b.dx / L, fz = b.dz / L; __infra.lab.look(b.x + fx * 3 - fz * 1.6, b.z + fz * 3 + fx * 1.6, b.x + fx * .4 - fz * .2, b.y - .75, b.z + fz * .4 + fx * .2, b.y - .3); }, dp); };
-const lookGround = async (p, it) => p.evaluate(g => __infra.lab.look(g.x + 1.1, g.z + 1.1, g.x, g.y + .1, g.z, g.y + 1.5), it);
+// One page's camera ~2 m from another player's gun, from her front-right (else front-left, her side…) where nothing stands in
+// between — the map's visible meshes ray-tested from the gun to the camera on the viewer's own page (1.9.3's 3 units put the
+// camera half a metre from her gas mask; a fixed spot off her side could land inside a wall: the picture then showed no gun).
+// Game units ~0.17 m. Her drawn gun (else her chest) on `from`'s screen is the target; she faces root → gun.
+const lookAt = async (from, at) => { const name = await at.evaluate(() => String(__infra.lab.world.localName || '').trim().toLowerCase());
+  return from.evaluate(async name => { const THREE = await import('/three.module.js'), S = __infra.scene;
+    const m = [...__infra.lab.lan.models.values()].find(x => String(x.pname || x.name || '').trim().toLowerCase() === name), root = m?.cs?.g || m?.g; if (!root) return { err: 'no model of ' + name };
+    const r = new THREE.Vector3(), g = new THREE.Vector3(); root.updateWorldMatrix(true, true); root.getWorldPosition(r); const gun = m.cs?.gunModel;
+    if (gun?.visible) gun.getWorldPosition(g); else { g.copy(r); g.y += 7.5; }
+    let fx = g.x - r.x, fz = g.z - r.z, L = Math.hypot(fx, fz); if (L < .3) { const q = new THREE.Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())); fx = q.x; fz = q.z; L = Math.hypot(fx, fz) || 1; } fx /= L; fz /= L;
+    const own = new Set(); root.traverse(o => own.add(o)); const meshes = []; S.traverseVisible(o => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !own.has(o) && o.geometry?.attributes?.position) meshes.push(o); });
+    const rc = new THREE.Raycaster(); rc.firstHitOnly = true; const d = new THREE.Vector3();
+    for (const dist of [11, 15, 8]) for (const deg of [60, -60, 40, -40, 80, -80, 20, -20, 110, -110]) { const a = deg * Math.PI / 180, cx = fx * Math.cos(a) - fz * Math.sin(a), cz = fz * Math.cos(a) + fx * Math.sin(a);
+      const cam = new THREE.Vector3(g.x + cx * dist, g.y + 1.2, g.z + cz * dist); d.subVectors(cam, g); const far = d.length(); d.normalize(); rc.set(g, d); rc.near = 2.2; rc.far = far;
+      const hit = rc.intersectObjects(meshes, false)[0]; if (hit) continue; __infra.lab.look(cam.x, cam.z, g.x, g.y, g.z, cam.y); return { deg, dist }; }
+    __infra.lab.look(g.x + fx * 11, g.z + fz * 11, g.x, g.y, g.z, g.y + 1.2); return { deg: 0, dist: 11, blocked: true }; }, name); };
+const lookGround = async (p, it) => p.evaluate(g => __infra.lab.look(g.x + 6, g.z + 6, g.x, g.y + .1, g.z, g.y + 7), it);   // (~1.5 m off, from above)
 const groundOf = (p, gun, own) => p.evaluate(([gun, own]) => { const it = __infra.lab.world.operations.game.combat?.ground?.filter(x => x.item === gun && x.own === own).at(-1); return it ? { x: it.x, y: it.y || 0, z: it.z, id: it.id } : null; }, [gun, own]);
 try {
   const D = await open('Darja'), B = await open('Bob');
@@ -87,7 +113,10 @@ try {
     await act(D, { type: 'team', team: 't' }); await act(B, { type: 'team', team: 'ct' }); await B.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.teams?.bob === 'ct', null, { timeout: 10000 }).catch(() => {});
     await act(D, { type: 'settings', rules: { start: 16000 } }); }
   // defuse: a new match — a live round at once (freeze 0) with a fresh 20 s buy time; Darja first on `team` (a CT gun from the CT side)
-  const liveRound = async team => { if (KIND !== 'defuse') return null; if (team && team !== dTeam) { await act(D, { type: 'team', team }); dTeam = team; await D.waitForTimeout(400); }
+  // (two people: a side may be at most one ahead, so Darja can't join Bob's side while he is on it — as two friends do, Bob
+  // steps to Spectator, Darja picks the gun's side, Bob takes the other; mid-match each waits for the next round: the restart)
+  const liveRound = async team => { if (KIND !== 'defuse') return null; if (team && team !== dTeam) { const o = team === 't' ? 'ct' : 't';
+      const sw = [await act(B, { type: 'team', team: 'spec' }), await act(D, { type: 'team', team }), await act(B, { type: 'team', team: o })]; if (sw.some(x => x?.error)) console.log('INFO side swap: ' + say(sw)); dTeam = team; await D.waitForTimeout(400); }
     const r = await act(D, { type: 'restart' }); await D.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 15000 }).catch(() => {}); await B.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live', null, { timeout: 15000 }).catch(() => {}); await D.waitForTimeout(900); for (const p of [D, B]) await closeMenus(p); return r; };
   for (const p of [D, B]) await closeMenus(p);
   // the picks first (as a player sets up a loadout; in defuse in the warmup, before the live rounds)
@@ -125,21 +154,28 @@ try {
   if (PARTS.has('guns')) {
     const slots = await D.evaluate(async G => { const W = await import('/weapons-data.js'); return Object.fromEntries(G.map(g => [g, g === 'zeus' ? 'zeus' : W.weaponById(g)?.kind === 'pistol' ? 'secondary' : 'primary'])); }, GUNS);
     const teamOf = await D.evaluate(async G => { const W = await import('/weapons-data.js'); return Object.fromEntries(G.map(g => [g, W.weaponById(g)?.team || null])); }, GUNS);
+    // (defuse: the T guns first, then those both sides buy, then the CT guns — one side swap)
+    const rank = t => t === 't' ? 0 : t === 'ct' ? 2 : 1, ORDER = KIND === 'defuse' ? [...GUNS].sort((a, b) => rank(teamOf[a]) - rank(teamOf[b])) : GUNS;
+    // (defuse: a gun outside Darja's CS2 loadout for her side — the MAG-7, Sawed-Off, G3SG1 by default — is put in it first, as a
+    // player does in the loadout screen: the page's loadout store saves it and sends it to the host; deathmatch has no loadouts)
+    const inLoadout = (gun, team) => D.evaluate(async ([gun, team]) => { const S = await import('/gd-loadout-store.js'), W = await import('/weapons-data.js'), cur = S.loadSlots();
+      if (!W.weaponById(gun)?.kind || !W.slotRefusal(gun, team, cur)) return 'in'; const k = W.LOADOUT_KEYS.find(k => k !== 's0' && W.slotChoices(k, team).includes(gun)); return k ? (S.setSlot(team, k, gun, cur).changed ? 'put in ' + k : 'unchanged') : 'no slot'; }, [gun, team]);
     const res = [];
-    for (const gun of GUNS) {
+    for (const gun of ORDER) {
       const kit = KITS[gun], slot = slots[gun], r = [picks[gun]];
-      await liveRound(teamOf[gun]); await lookAt(B, D); await sampleGun(B, 'darja', gun);
+      await liveRound(teamOf[gun]); if (KIND === 'defuse' && slot !== 'zeus') { const L = await inLoadout(gun, dTeam); if (L !== 'in') { r.push(L); await D.waitForTimeout(300); } }
+      await lookAt(B, D); await sampleGun(B, 'darja', gun);
       r.push(...(slot === 'zeus' ? [await act(D, { type: 'buy-zeus' })] : [await act(D, { type: 'loadout', [slot]: gun }), await act(D, { type: 'buy', [slot]: gun })])); await closeMenus(D); await closeMenus(B);
-      await hold(D, gun, false); await lookAt(B, D);
+      await hold(D, gun, false); { const lv = await lookAt(B, D); if (lv?.err || lv?.blocked) console.log('INFO view of ' + gun + ': ' + say(lv)); }
       const w = await sampled(B), fB = await fight(B); times.push({ step: `Bob sees Darja's ${gun}`, kit, appear: w.appear, finish: w.finish, plainFrames: w.plain });
       const okH = okSample(w) && fB; await B.screenshot({ path: path.join(out_dir, `guns-${PRESET}-${gun}-held.jpg`), type: 'jpeg', quality: 70 });
       const rd = await act(D, { type: 'drop', slot }); await B.waitForTimeout(700); const gp = await groundOf(B, gun, 'darja'); let wg = null;
       if (gp) { await lookGround(B, gp); wg = await watch(B, () => groundModes(B, gp.id)); times.push({ step: `Bob sees the dropped ${gun}`, kit, ms: wg.ms }); await B.screenshot({ path: path.join(out_dir, `guns-${PRESET}-${gun}-ground.jpg`), type: 'jpeg', quality: 70 }); }
       const okG = !!wg?.last?.includes(3) && !wg.all.includes(2);
       res.push({ gun, kit, held: okH, heldMs: w.finish, appear: w.appear, plainFrames: w.plain, ground: okG, groundMs: wg?.ms ?? null });
-      check(`${gun} (${kit}): Bob, in the fight, sees Darja's gun in its CS2 finish (mode 3) from its first frame, never plain or the stand-in; dropped, on the ground too`, okH && okG, say({ held: w, ground: wg, fB, r: r.map(x => x?.error || 'ok'), rd: rd?.error || 'ok' })); }
+      check(`${gun} (${kit}): Bob, in the fight, sees Darja's gun in its CS2 finish (mode 3) from its first frame, never plain or the stand-in; dropped, on the ground too`, okH && okG, say({ held: w, ground: wg, fB, r: r.map(x => x?.error || (typeof x === 'string' ? x : 'ok')), rd: rd?.error || 'ok' })); }
     writeFileSync(path.join(out_dir, `guns-${PRESET}-${GUNS.join('_').slice(0, 60)}.json`), JSON.stringify(res, null, 1));
-    const hm = res.map(x => x.heldMs).sort((a, b) => a - b), gm = res.map(x => x.groundMs ?? 9e3).sort((a, b) => a - b);
+    const hm = res.map(x => x.heldMs).sort((a, b) => a - b), gm = res.filter(x => x.groundMs != null).map(x => x.groundMs).sort((a, b) => a - b);
     console.log(`INFO ${res.length} guns · held: ${res.filter(x => x.held).length} in mode 3 from the first frame, plain frames ${res.reduce((a, x) => a + (x.plainFrames || 0), 0)}, finish median ${hm[hm.length >> 1]} ms, max ${hm.at(-1)} ms · ground: ${res.filter(x => x.ground).length}, median ${gm[gm.length >> 1]} ms, max ${gm.at(-1)} ms`); }
   if (PARTS.has('gloves') && GLM) {
     if (GL) { if (KIND === 'defuse' && !PARTS.has('guns')) await liveRound(); await closeMenus(D); await closeMenus(B);
@@ -156,4 +192,4 @@ try {
     check('Bob\'s skin and glove loaders idle: ≤ 10 timers a second, no frame callbacks (5 s, in the fight)', wk.t <= 50 && wk.raf === 0 && fB, say({ ...wk, perSecond: wk.t / 5, fB })); }
   check('no page errors, no shader errors', !errs.length && !shaderErr.length, [...errs, ...shaderErr].slice(0, 4).join(' | '));
 } catch (e) { check('ran to the end', false, e.stack || e.message); }
-finally { writeFileSync(path.join(out_dir, `times-${PRESET}.json`), JSON.stringify(times, null, 1)); console.log((ok === n ? 'PASS' : 'FAIL') + ': skins for every gun over LAN (' + PRESET + ', ' + KIND + ') · ' + ok + '/' + n); for (const b of browsers) await b.close(); server.kill(); process.exitCode = ok === n ? 0 : 1; }
+finally { writeFileSync(path.join(out_dir, `times-${PRESET}.json`), JSON.stringify(times, null, 1)); console.log((ok === n ? 'PASS' : 'FAIL') + ': skins for every gun over LAN (' + PRESET + ', ' + KIND + ') · ' + ok + '/' + n); for (const b of browsers) await b.close().catch(() => {}); for (const a of apps) { try { a.kill(); } catch {} await new Promise(r => setTimeout(r, 2500)); try { if (a.exitCode === null && a.signalCode === null) a.kill('SIGKILL'); } catch {} } server.kill(); process.exitCode = ok === n ? 0 : 1; }

@@ -39,14 +39,40 @@ and the Zeus x27 is held like a pistol either way.
 only ever saw what a quiet moment (freeze time, a menu) loads, never a fight.
 
 - **Before:** the check forced the gate open. It could not tell whether a guest in the middle of a fight ever sees the host's
-  finish.
-- **After:** the check forces nothing. A guest, alive and out of every menu, watches the host buy, hold and drop each gun.
-- Measured with a LAN guest in Deathmatch on Freight Yard, on Medium and on Low, for all 35 guns (the AUG, Zeus x27 and
-  Tec-9 among them): the host's CS2 finish shows on the gun in her hands within 0.9 s on Medium and within 1.9 s on Low,
-  and never the built-in stand-in in between. Dropped, the gun on the ground wears it within 0.05 s on Medium and 1.1 s
-  on Low. The host's CS2 gloves show on her agent within 2.5 s. A player's own AUG and Zeus are drawn from their CS2
-  bakes with StatTrak and name tag; a Zeus picked up from someone else reads ERROR!, as in CS2.
+  finish. And when the host bought a gun, a guest first saw it plain, with no finish, and only then in its CS2 finish:
+  0.3 to 1.9 s later in a live Dust II round on Medium (AK, Galil, Tec-9), 0.4 to 0.9 s in Deathmatch on Low.
+- **After:** every finish a player has picked is loaded ahead on every other player's computer as a small 128-pixel picture,
+  also in the middle of a fight (slowly, one finish every 1.5 s, the most recently picked first). A gun someone buys wears
+  its finish from the first frame it is drawn, from that small picture, and switches to the sharp one when it arrives. The
+  small pictures cost about 0.17 MB of graphics memory per finish; the sharp one comes from the browser's cache, so nothing
+  is downloaded twice.
+- The check forces nothing. A guest, alive and out of every menu, watches the host buy, hold and drop each gun, and his
+  page looks at the gun on every frame from before the buy. It now fails if any frame shows the gun plain or in the
+  built-in stand-in. The old check only failed on the stand-in, so it missed the plain gun.
+- The check now also runs in competitive (defuse on Dust II). As in a real match, the skins are picked first, in the warmup
+  (a pick in a live round only counts from the next round), and each gun is then bought in a live round's buy time, from
+  the side that can buy it.
+- A player's own AUG and Zeus are drawn from their CS2 bakes with StatTrak and name tag; a Zeus picked up from someone
+  else reads ERROR!, as in CS2. Dropped guns wear the finish at once. The host's CS2 gloves show on her agent.
 - With nothing new to load, the skin and glove loaders don't wake at all (0 timers, 0 frame callbacks over 5 s).
+- Measured with a LAN guest alive and out of every menu, his page looking at the host's gun on every frame:
+  - Deathmatch on Freight Yard, all 35 guns, on Low and on Medium: every gun wore its CS2 finish from the first frame the
+    guest saw it. 0 plain frames, 0 stand-in frames. Dropped, the gun on the ground wore it at once (within 4 ms). Run on
+    the code before this fix, the same check failed all 8 guns it tried: each showed plain for 9 or 10 frames first.
+  - A live Dust II round (competitive), 8 guns on Medium (AK, Galil, Tec-9, Sawed-Off, G3SG1, MAG-7, AUG, Zeus) and 8 on Low
+    (the SCAR-20 instead of the Galil): the same, 0 plain frames.
+  - The host's CS2 gloves showed on her agent, and the guest's own AUG and Zeus were drawn from their CS2 bakes.
+  - The same live Dust II round with the guest playing in the desktop app (a copy running this version) on Low: AK,
+    Sawed-Off, MAG-7 and AUG wore their finish from the first frame, the gloves showed, the loaders stayed idle.
+- No lag measured from this change: on Inferno with no fps cap, the version before it and this one each ran twice on Low and
+  on Medium, in turns. Low: 53.6 and 84.5 fps before, 77.6 and 87.3 after. Medium: 64.7 and 68.2 before, 70.9 and 54.1
+  after. The runs swing by up to 30 fps on their own (other programs were running on the test computer), and neither
+  version is ahead. The change adds no work per frame.
+- The guest's camera in these checks now stands about 2 m from the host's gun, at a spot with no wall in between, so the
+  pictures show the gun's finish and the gloves (the old ones were taken from half a metre off the gas mask).
+- One limit: a finish picked in the middle of a fight reaches the other players as a small picture after about 1.5 s
+  (18 picks at once took 25–29 s, the newest first). A gun bought before its small picture arrives still shows plain until
+  it does. Skins picked before the round (in the warmup, the freeze time or a menu) load at once.
 
 ## Inferno's fountain: checked as a player sees it
 

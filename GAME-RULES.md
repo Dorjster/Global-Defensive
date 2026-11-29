@@ -461,9 +461,17 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
   graphics card every 0.25 s), drawn meanwhile in the gun's own look or the agent's own gloves; what nobody shows waits for a quiet moment
   (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted, skinFight;
   skin-textures.js · TRICKLE_FETCH, TRICKLE_UP; glove-assets.js · gloveLook)
-  Checked in 1.9.4 in the fight (a LAN guest alive, no menu, nothing forced): all 35 guns' CS2 finishes on the host's gun within 0.9 s on
-  Medium and 1.9 s on Low, never the stand-in; dropped within 1.1 s; the host's CS2 gloves within 2.5 s; with nothing to load, the loaders
-  don't wake (0 timers, 0 frame callbacks in 5 s). [GD] (tests/browser/gd-skins-all-guns-lan-e2e.mjs)
+  1.9.4: every CS2 gun finish any player has picked is also loaded ahead on every page as a 128-pixel preview, in the fight too (the same
+  slow trickle, the latest picked first; ≈ 0.17 MB of graphics memory a finish). A gun someone buys then wears its finish from the first
+  frame it is drawn (the preview until its own 512 pictures are in, read from the browser's cache), not the plain gun first — before, a
+  guest saw the host's newly bought AK, Galil, Tec-9 plain for 0.3–1.9 s. [GD] (skin-sync.js · wantedAhead; skin-textures.js · 'pv',
+  readyAlt; skin-render.js · bindTex)
+  Checked in 1.9.4 in the fight (a LAN guest alive, no menu, nothing forced; his page looks at the gun every frame): all 35 guns in
+  Deathmatch on Low and on Medium, and 8 guns in a live Dust II round on Medium (AK, Galil, Tec-9, Sawed-Off, G3SG1, MAG-7, AUG, Zeus)
+  and on Low (the SCAR-20 for the Galil): the host's gun wears its CS2 finish from its first frame, 0 plain or stand-in frames; dropped, at once (≤ 4 ms); the
+  host's CS2 gloves on her agent; with nothing to load, the loaders don't wake (0 timers, 0 frame callbacks in 5 s). A finish picked in
+  the fight reaches the others' pages as a preview within ~1.6 s (18 picks at once: 25–29 s, the latest first): a gun bought before its
+  preview is in still shows plain until it is. [GD] (tests/browser/gd-skins-all-guns-lan-e2e.mjs)
 
 ### 2.7 Refunds ("sell back")
 
