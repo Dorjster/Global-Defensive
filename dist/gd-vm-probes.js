@@ -87,11 +87,11 @@ const interleave = a => { let b = 0; while ((1 << b) < a.length) b++; const rev 
 // one the gun, gloves and skins were tuned at. gain: a by-eye trim (1).
 export const VM_PROBE = { target: .94, gain: 1 };
 const lumOf = (sh, c = 0) => .2126 * sh[c * 3] + .7152 * sh[c * 3 + 1] + .0722 * sh[c * 3 + 2];
-// 1.9.4: the median of the first CALIB_N probes in bake order (vmProbePoints: the spawns, then the grid interleaved), the
-// same set on any machine and preset that bakes that many — not of however many the time budget allowed.
-export const CALIB_N = 24;
+// (1.9.4 fix round 4: the median of every baked probe again, as before 1.9.4 — fix round 3 took the first 24 only, a
+// different level from 1.9.3's on a machine that bakes them all: your gun, and the map's exposure that reads it, drew
+// differently from 1.9.3 at the same spot. The interleaved order above already makes any prefix span the whole map.)
 export function calibrate(probes, target = VM_PROBE.target * VM_PROBE.gain) {
-  const L = probes.slice(0, CALIB_N).map(q => lumOf(q.sh) * .282095).filter(v => v > 0).sort((a, b) => a - b); if (!L.length) return 1;
+  const L = probes.map(q => lumOf(q.sh) * .282095).filter(v => v > 0).sort((a, b) => a - b); if (!L.length) return 1;
   const k = target / L[L.length >> 1]; for (const q of probes) for (let i = 0; i < 27; i++) q.sh[i] *= k; return k;
 }
 

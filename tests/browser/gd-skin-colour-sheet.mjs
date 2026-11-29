@@ -30,7 +30,7 @@
 //    knives3 talon / stiletto, knives3b nomad / skeleton — six or so a part: each holds the shared browser < 5 min), idle AND inspect, on their coloured pixels against the icon's: hue within SPEC.dH where
 //    the icon is coloured in one hue (S ≥ .3, hue spread R ≥ HUE_R; not a chrome); S two-sided — not greyer than CS2 draws it (≥ icon S × CS2_S − SPEC.dS,
 //    CS2_S: the owner's Gold Arabesque receiver, S .30 in CS2 for .55 on its icon: CS2's own daylight greys a bright gold)
-//    and not more than SPEC.dS above the icon; in daylight Y(game) / Y(icon) between CS2's ratio ÷ SPEC.y and × SPEC.y × 2
+//    and not more than SPEC.dS above the icon (not for the two with the owner's CS2 screenshot: CS2 draws Gungnir's blue far above its icon, the screenshot is checked); in daylight Y(game) / Y(icon) between CS2's ratio ÷ SPEC.y and × SPEC.y × 2
 //    (metal takes the sky's reflection on top — the Gold Arabesque receiver ×6 in CS2), V ≤ SPEC.vMax (not burnt white).
 //    A knife is measured on its painted blade alone (an ID frame of the same pose with every painted texel magenta: its
 //    grey handle, warm in the sun, had pulled the mean hue round the circle — Emerald H 91 for a green blade), and its
@@ -39,7 +39,7 @@
 //    A knife's icon is measured on its coloured pixels within KNIFE_ICON_DH of its blade's hue in CS2's bake (the icon
 //    shows the handle too: the butterfly's teal inlays). Inspect is measured on a held frame (the clip paused while the
 //    frame, the hidden-gun frame and the ID frames are taken — a turning knife had moved between them, and the blade mask
-//    came out empty or on the handle); a knife's inspect brightness is printed, not checked (a mirror turned away from
+//    came out empty or on the handle); a knife's (and an anodized gun's) inspect brightness is printed, not checked (a mirror turned away from
 //    the sun is dark, as in CS2), its hue and saturation are checked.
 //  · knives, the candy-over-chrome sheen: the blade carries white sheen — in idle or inspect ≥ KNIFE_SHEEN of its pixels
 //    where its icon shows ≥ KNIFE_SHEEN_ICON, as the icons' white streaks — and is not one flat colour (the spread of
@@ -117,6 +117,11 @@ const POS = opt.pos || MAP_SPOT[MAP]; const here = POS ? await conLine(POS) : nu
 // the view-model light probes as the game baked them behind the loading card (its own time budget: real play — fix round 3:
 // this test re-baked every point without a budget, a different field than the game's, and measured Gungnir's blue V .74
 // where the desktop app drew .51 at the same spot)
+// probes=all (the map check only, both sides): every probe point baked, no time budget — the same field on the code before
+// and after whatever this machine's load (a budgeted bake on a busy machine left Mirage's A site without a probe in
+// 1.9.3's grid order and with one in 1.9.4's, a lighting difference of the bake's budget, not of the finishes)
+if (opt.probes === 'all') console.log('probes re-baked (all points):', await p.evaluate(async () => { const V = await import('/gd-vm-probes.js'), M = await import('/arena-maps.js'), F = await import('/facility-layout.js'), C = await import('/cs2-render.js'), id = __infra.lab.world?.operations?.game?.arena?.map || __infra.lab.arenaScene?.mapId;
+  const key = V.vmProbeField?.()?.key ?? id; V.setVmProbes(key, null); const r = await V.bakeVmProbes(key, { renderer: __infra.renderer, scene: __infra.scene, points: V.vmProbePoints(M.ARENA_MAPS[key], { cx: F.ARENA.cx, cz: F.ARENA.cz, eye: 9.7 }), hide: [__infra.camera], grade: [C.GRADE_U.uGrade, C.GRADE_U.uExpOn], maxMs: 1e9 }); V.useVmProbes(key); return JSON.stringify({ key, n: r?.probes?.length, gain: r?.gain }); }));
 const probes = await p.evaluate(async () => { const V = await import('/gd-vm-probes.js'), f = V.vmProbeField?.(); return { n: f?.probes?.length || 0, gain: f?.gain }; });
 console.log('probes', JSON.stringify(probes)); await p.waitForTimeout(1200);
 if (opt.tweak) console.log('tweak', await p.evaluate(async code => { try { return String(await (0, eval)('(async () => {' + code + '})()')); } catch (e) { return 'ERR ' + e.message; } }, readFileSync(opt.tweak, 'utf8')));   // (tuning: page code run once here)
@@ -211,7 +216,7 @@ for (const [model, kit, what, role] of LIST) {
   check(`${model} · ${f.name}: held, drawn from its CS2 bake (mode 3)`, got.held && got.mode === 3, `mode ${got.mode} · ${said}`);
   if (!got.held) continue;
   await p.waitForTimeout(2500);   // (fix round 3: its idle as you see it after drawing it — not the set's hold(draw: false) pose, the gun pointed up and away, which only this test showed)
-  const lit = await p.evaluate(async () => { const S = await import('/skin-render.js'), V = await import('/gd-vm-probes.js'); return { fpLight: +S.FP_LIGHT.value.toFixed(3), sun: S.fpSunReach?.(), sky: S.fpSkyOpen?.(), day: S.FP_SUN_U?.uFpDay.value, shOn: V.FP_SH_ON.value }; });
+  const lit = await p.evaluate(async () => { const S = await import('/skin-render.js'), V = await import('/gd-vm-probes.js'); return { fpLight: +S.FP_LIGHT.value.toFixed(3), sun: S.fpSunReach?.(), sky: S.fpSkyOpen?.(), day: S.FP_SUN_U?.uFpDay.value, shOn: V.FP_SH_ON.value, sh0: +(V.FP_SH.value[0].x * .2126 + V.FP_SH.value[0].y * .7152 + V.FP_SH.value[0].z * .0722).toFixed(3) }; });   // (sh0: the view-model probe's ambient term where you stand, its luminance — how bright the map's light is there)
   const idle = await gunShot(), id = kit === 'gs_ak47_gold_arabesque' ? await idFrame(model, kit, f) : null;
   // a knife: the painted blade alone (an ID frame with every painted texel magenta, right after the frame) — its grey handle
   // in the sun is warm (S > .15, H ~30) and pulled the blade's mean hue around the circle (Emerald's green read H 91, Doppler
@@ -263,12 +268,12 @@ for (const rec of table.filter(r => r.role === 'plain')) { if (!rec.icon.n || !r
 // special materials and the knives' Dopplers, idle and inspect, on their coloured pixels against the icon's (see CHECKS)
 for (const rec of table.filter(r => r.role === 'special' || r.role === 'knife' || r.role === 'ref')) { const c = rec.col; if (!c?.icon?.n || !c.idle?.n) { check(`${rec.name}: measured`, false); continue; }
   for (const pose of ['idle', 'inspect']) { const g = c[pose], all = rec[pose]; if (!g?.n) { check(`${rec.model} · ${rec.name} ${pose}: measured`, false); continue; }
-    const hueOn = c.icon.S >= .3 && c.icon.hR >= HUE_R && g.n >= 300 && !/chrome/.test(rec.what), dh = dH(g.H, c.icon.H), sLo = c.icon.S * CS2_S - SPEC.dS, sHi = c.icon.S + SPEC.dS, yr = all.Y / rec.icon.Y;
+    const hueOn = c.icon.S >= .3 && c.icon.hR >= HUE_R && g.n >= 300 && !/chrome/.test(rec.what), dh = dH(g.H, c.icon.H), sLo = c.icon.S * CS2_S - SPEC.dS, sHi = rec.role === 'ref' ? Infinity : c.icon.S + SPEC.dS, yr = all.Y / rec.icon.Y;   // (fix round 4: a finish with the owner's CS2 screenshot has no icon ceiling on S — CS2 itself draws AWP | Gungnir's blue far above its icon (S .77 in the blue class, the icon's coloured pixels .31): the screenshot is checked above instead, two-sided)
     const okH = !hueOn || dh <= SPEC.dH, okS = g.S >= sLo && g.S <= sHi, okV = g.V <= SPEC.vMax, yLo = rec.role === 'knife' || /anodized|Doppler|fade|chrome/.test(rec.what) ? 1 / SPEC.y : cs2.ratio / SPEC.y, okY = yr >= yLo && yr <= cs2.ratio * SPEC.y * 2;   // (a knife's coloured chrome mirrors its surroundings, as its icon mirrors CS2's chrome studio: CS2's daylight ratio, measured on paint, is no floor for it — at least its icon's brightness ÷ SPEC.y)
     const d = `game H ${g.H.toFixed(0)} S ${g.S.toFixed(2)} V ${g.V.toFixed(2)} · icon H ${c.icon.H.toFixed(0)} S ${c.icon.S.toFixed(2)} V ${c.icon.V.toFixed(2)} · ΔH ${dh.toFixed(0)} (icon hue spread R ${c.icon.hR?.toFixed(2)}) · S range ${sLo.toFixed(2)}–${sHi.toFixed(2)} · Y game/icon ${yr.toFixed(2)}`;
     check(`${rec.model} · ${rec.name} (${rec.what}) ${pose}: its CS2 colour (hue ±${SPEC.dH}°${hueOn ? '' : ' — n/a'}, S within icon × ${CS2_S} − ${SPEC.dS} … icon + ${SPEC.dS}, V ≤ ${SPEC.vMax})`, okH && okS && okV, d);
     const yName = `${rec.model} · ${rec.name} ${pose}: as bright as CS2's daylight draws it (Y game/icon ${yLo.toFixed(2)} … ${(cs2.ratio * SPEC.y * 2).toFixed(2)})`;
-    if (rec.role === 'knife' && pose === 'inspect') console.log(`(knife inspect: brightness printed, not checked — a coloured mirror turned in the hand is as bright as what it faces: the talon's Ruby blade turned from the sun reads Y × .3 of its icon in the same light its idle reads × 1.0; its hue and saturation are checked) ${okY ? 'in' : 'out of'} range · ${yName} · ${d}`);
+    if ((rec.role === 'knife' || /anodized|Doppler/.test(rec.what)) && pose === 'inspect') console.log(`(knife or anodized gun inspect (fix round 4: the anodized guns are the same coloured chrome — Golden Koi turned from the sun reads Y × .60 of its icon, × 1.3 idle): brightness printed, not checked — a coloured mirror turned in the hand is as bright as what it faces: the talon's Ruby blade turned from the sun reads Y × .3 of its icon in the same light its idle reads × 1.0; its hue and saturation are checked) ${okY ? 'in' : 'out of'} range · ${yName} · ${d}`);
     else lightCheck(yName, okY, d); }
   if (rec.role === 'knife') { const sh = Math.max(rec.idle.sheen || 0, rec.inspect.sheen || 0), vsd = Math.max(rec.idle.Vsd || 0, rec.inspect.Vsd || 0);
     const shHi = Math.max(KNIFE_SHEEN_MAX, KNIFE_SHEEN_X * (rec.icon.sheen || 0)), shMin = Math.max(rec.idle.sheen ?? 1, rec.inspect.sheen ?? 1);   // (fix round 3: idle AND inspect — Overpass's underpass glowed white in both)
