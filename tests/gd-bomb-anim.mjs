@@ -9,7 +9,7 @@
 //  4. avatar.js: the built-in soldier bends to the bomb while planting / defusing;
 //  5. when this computer has the user's imported C4 set (never shipped): its clip names and key moments match.
 //   node --expose-gc tests/gd-bomb-anim.mjs
-import assert from 'node:assert/strict'; import { readFileSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict'; import { readFileSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import v8 from 'node:v8';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') + '/';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); console.log('PASS ' + name); };
 let T = 1000; globalThis.performance = { now: () => T, mark() {}, measure() {}, getEntriesByName: () => [] };
@@ -37,10 +37,29 @@ ok('the holster: in hand at the start, gone after HOLSTER_S', B.holster(0) === 0
   B.bombAnimFeed({ phase: 'over', defuse: { by: 'bo', start: 9000, ms: 5000 } }, 'bo', 14100); ok('the round over: no defuse running (the weapon comes back)', Number.isNaN(B.bombSelf().defuse));
   B.bombAnimFeed(r, 'ann', NaN); ok('no host clock: nothing', Number.isNaN(B.bombSelf().plant));
   B.bombAnimFeed(r, 'ann', 5400); T += 600; ok('a feed 0.6 s old (left the match): null', B.bombSelf() === null); B.resetBombAnim(); }
-if (typeof gc === 'function') { const o = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 }, g = { reach: 0, tap: 0, work: 0, lean: 0 }, r = { phase: 'live', plant: { by: 'ann', start: 1 } }, X = new Float64Array(1);   // (a typed sum: a let double would box per add)
-  const run = k => { for (let i = 0; i < k; i++) { const t = (i % 400) / 100; B.bombAnimFeed(r, 'ann', 1 + i); X[0] += B.plantPose(t, o).ky + B.holster(t) + B.keyTap(t) + B.plantGesture(t, g).reach + B.defuseGesture(t, i & 1, g).work + (B.bombSelf()?.plant || 0); } };
-  run(2e4); gc(); const h0 = process.memoryUsage().heapUsed; run(2e5); const dh = process.memoryUsage().heapUsed - h0;
-  ok('no objects made per frame: under 4 bytes a call over 1.4 M calls (only V8\'s occasional boxed double — a frame makes ~6 calls)', dh / (2e5 * 7) < 4, (dh / 1024).toFixed(0) + ' KB'); B.resetBombAnim(); }
+if (typeof gc === 'function') { const o = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 }, g = { reach: 0, tap: 0, work: 0, lean: 0 }, r = { phase: 'live', plant: { by: 'ann', start: 1 } }, X = new Float64Array(1), SINK = [null];   // (a typed sum: a let double would box per add; SINK: a returned object escapes, so V8 cannot fold a fresh one away)
+  // Each frame call in a loop of its own, its result kept (SINK / X), so V8 optimises each loop whole: what is left is what
+  // the call itself makes. (One loop of all 7 calls ran out of V8's inlining budget and boxed the loop's double t: ~16–60
+  // bytes an iteration depending on the Node version — the harness, not the module.) Bytes made = the heap's growth + what
+  // every collection during the loop freed (v8.GCProfiler): heapUsed growth alone depended on whether V8 happened to
+  // scavenge mid-loop (a bigger module graph grows the young space; then none ran, and the same loop read ~6 MB instead of
+  // ~2–3 MB on every tree, release/1.9.2 too). The rate is the slope between a short and a long run, so what a run makes
+  // once (its loop starting unoptimised until on-stack replacement, compiled code) cancels.
+  const loops = {
+    bombAnimFeed: k => { for (let i = 0; i < k; i++) B.bombAnimFeed(r, 'ann', 1 + i); },
+    plantPose: k => { for (let i = 0; i < k; i++) SINK[0] = B.plantPose((i % 400) / 100, o); },
+    holster: k => { for (let i = 0; i < k; i++) X[0] += B.holster((i % 400) / 100); },
+    keyTap: k => { for (let i = 0; i < k; i++) X[0] += B.keyTap((i % 400) / 100); },
+    plantGesture: k => { for (let i = 0; i < k; i++) SINK[0] = B.plantGesture((i % 400) / 100, g); },
+    defuseGesture: k => { for (let i = 0; i < k; i++) SINK[0] = B.defuseGesture((i % 400) / 100, i & 1, g); },
+    bombSelf: k => { for (let i = 0; i < k; i++) { SINK[0] = B.bombSelf(); X[0] += SINK[0].plant; } },
+  };
+  const made = (run, k) => { gc(); const prof = new v8.GCProfiler(); prof.start(); const h0 = process.memoryUsage().heapUsed; run(k); const h1 = process.memoryUsage().heapUsed;
+    let m = h1 - h0; for (const e of prof.stop().statistics) m += e.beforeGC.heapStatistics.usedHeapSize - e.afterGC.heapStatistics.usedHeapSize; return m; };
+  const rate = {}, raw = {}; for (const [name, run] of Object.entries(loops)) { for (let w = 0; w < 3; w++) run(2e5); const sl = []; for (let j = 0; j < 3; j++) { const m1 = made(run, 2e5), m2 = made(run, 2e6); sl.push((m2 - m1) / 1.8e6); (raw[name] ??= []).push((m1 / 1024 | 0) + '/' + (m2 / 1024 | 0)); } rate[name] = +sl.sort((a, b) => a - b)[1].toFixed(2); }
+  if (process.env.GD_ALLOC_RAW) console.log(JSON.stringify(raw));
+  console.log('  allocation, bytes a call: ' + JSON.stringify(rate));
+  ok('no objects made per frame: under 4 bytes a call for each of the 7 frame calls (the median of 3 slopes between 0.2 M and 2 M calls each, counting what collections freed mid-loop; one 16-byte object a call would be 16)', Object.values(rate).every(v => v < 4), JSON.stringify(rate)); B.resetBombAnim(); }
 else console.log('SKIP allocation check (run with --expose-gc)');
 
 // ── 2. fp-view.js: a synthetic C4 set ──
