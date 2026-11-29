@@ -1546,10 +1546,13 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   same way within 0.8 m: a light-mapped surface read in the light map at its triangles' middles (rgb^2.2, sun reach from
   the sun mask), a vertex-lit one at its corners; CS2 lights doors from its light probes. [GD] (gd-door-look.js ·
   tintDoor, lightUnbaked)
-- A breakable door's damage models take, per corner, the baked light of the whole door's nearest corner whose normal is
-  within 60° of its own (else the nearest of any: a hole's rim). The leaf is about 2 HU thick: by position alone a
-  corner on Overpass's sunlit face took the dark inner face's light and the door went near-black at damage1. [GD]
-  (gd-door-look.js · lightFrom)
+- A breakable door's damage models take, per corner, the whole door's baked light at the nearest point of the whole
+  door's surface facing its way (triangles whose corners' normals are within 60° of its own), interpolated across that
+  triangle as the whole door draws it (rgb and the sun's reach); a corner nothing near faces like (a hole's rim) takes
+  the nearest triangle's. The leaf is about 2 HU thick and Overpass's is sunlit on one side: by the nearest corner by
+  position its sunny face went near-black at damage1; by the nearest facing corner the sun's spread broke into a dark
+  wedge. Each stage mesh is lit in a task of its own at the map's load (about 10–15 ms each). [GD]
+  (gd-door-look.js · lightFrom, doorStages)
 - 1.9.4 breakable doors. A CS2 door breaks when its model has damage models (door_options damage1 … damage4): all four of
   Nuke's doors (metal_door_001_br), Overpass's bathrooms door (metal_door_112) and Inferno's wooden door
   (break_wooden_door_01). [CS2: the models' keyvalues] Cache's door never breaks: its model has none and the map sends it

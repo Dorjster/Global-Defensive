@@ -160,11 +160,11 @@ export function createSpectator({ camera, world, lan, name, boxes = () => [], vi
       if (performance.now() - barAt > 200) { barAt = performance.now();
         const left = Math.max(0, Math.ceil((d.until - hostNow()) / 1000)), next = G.combat?.d ? 'back next round' : 'respawn in ' + left;
         if (t) { const w = t.weapon ? weaponById(t.weapon) : null, hp = hpOf(G, t.name), ar = armorOf(G, t.name), a = w && isFirearm(w) ? G.combat?.ammo?.[key(t.name)]?.[w.id] : null;
-          put(bar, `<small>SPECTATING</small><b>${esc(t.name)}</b><span>✚ ${hp}</span>${w ? `<span>${esc(w.name)}</span>` : ''}<small>click: next player</small><small class="k">killed by ${esc(byName(d))} · ${next}</small>`);
+          put(bar, `<small>SPECTATING</small><b>${esc(t.name)}</b><span>✚ ${hp}</span>${w ? `<span>${esc(w.name)}</span>` : ''}<small>click: next player</small><small class="k">${byName(d) ? 'killed by ' + esc(byName(d)) + ' · ' : ''}${next}</small>`);
           put(hpEl, `<div class="v hp${hp <= 20 ? ' low' : ''}"><span class="ico">✚</span><b>${hp}</b><small>HP</small></div><div class="v arm${ar.kevlar > 0 ? '' : ' none'}"><span class="ico">${ar.helmet ? '⛑' : '⛨'}</span><b>${ar.kevlar | 0}</b><small>ARMOR</small></div>`);
           put(wpEl, w ? `<div class="name">${esc(w.name)}</div>${a ? `<div class="ammo">${a[0]}<small> / ${wholeMags(w, reserveModeOf(G)) ? '</small>' + SP_MAGS[Math.min(SP_MAGS.length - 1, magsIn(w, a[1]))] + '<small>' : a[1]}</small></div>` : ''}` : '');   // (v53 RESERVE final: in the host's Magazines model one icon per magazine left and no number — CS2's in-eye view shows the watched player's own HUD, .show-mags / .reserve-ammo-as-icons)
           hud.hidden = false; }
-        else { put(bar, `<small>killed by</small><b class="k">${esc(byName(d))}</b><small>${next}</small>`); hud.hidden = true; }
+        else { put(bar, byName(d) ? `<small>killed by</small><b class="k">${esc(byName(d))}</b><small>${next}</small>` : `<small>${next}</small>`); hud.hidden = true; }   // (no killer — joined mid-round, so down till the next: no empty 'killed by')
         bar.hidden = false; }
       return true;
     },

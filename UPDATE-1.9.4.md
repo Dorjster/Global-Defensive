@@ -197,10 +197,19 @@ model's: Door.Standard, 1000. Cache's door has no damage models, and the map mak
   from a dead player is refused; a bullet hit is at most what the gun in your hands does (its damage per pellet, its
   number of pellets); a knife hit at most 65; and hits can't come faster than the gun fires.
 - Damaged doors keep their light. **Before:** Overpass's bathroom door is sunny on the outside and dark on the inside;
-  as soon as it took its first hits, its sunny side turned near-black dark green (on screen 56 down to 32). Each
+  as soon as it took its first hits, its sunny side turned near-black dark green (on screen 80 down to about 40). Each
   corner of a damage model took the light of the nearest corner of the whole door, and the door is so thin that this
-  was often a corner on the dark side. **After:** each corner takes the light of the nearest corner that faces the
-  same way, so the damaged door is lit like the whole one, on both sides.
+  was often a corner on the dark side; and even on the right side, one corner's light is not the soft spread of
+  sunlight across the door, so a dark wedge was left. **After:** each corner takes the whole door's light at the
+  nearest spot of the side facing the same way, blended across it as the whole door is drawn, so the damaged door is
+  lit like the whole one on both sides.
+- Joining mid-round no longer says "killed by" with no name. **Before:** a player who joined (or came back) during a
+  round waits for the next one, and the bar at the bottom read "killed by · back next round" with an empty name. It
+  showed in the late-joiner test above. **After:** it reads only "back next round". This was there before 1.9.4.
+- No more "not found" errors for sounds when a page loads. **Before:** a few of GD's own sounds (the shell casings,
+  bounces, wall hits, fire, flash and bomb) are .ogg files, but the game asked for a .wav first, so the browser
+  console showed a "404 not found" for each one before the .ogg loaded. They still played. **After:** they are
+  asked for as .ogg straight away. This was there before 1.9.4.
 
 **How many shots:** with an AK (36 a bullet, 35.9 from 44 units away), a door reaches damage1 after 6 shots, damage2
 after 12, damage3 after 17 and damage4 after 23 (measured over LAN on Nuke's Hut door, one tap at a time).

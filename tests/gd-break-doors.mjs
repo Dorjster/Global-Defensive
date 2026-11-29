@@ -148,22 +148,23 @@ ok('another model at that spot, or a door elsewhere: no tint', D.doorTint('cache
   ok('nothing in reach: the door keeps its own', await LK.lightUnbaked(doorD, [far], { lm: lmImg, read }) === 0 && leafD.geometry.attributes.color.getX(0) === 1); }
 
 // ── A damage model's light (gd-door-look.js lightFrom): Overpass's door is sunlit outside, dark inside, its leaf ~2 HU
-// thick. A new corner of a damage model on the sunny face (round a hole) lay nearer a corner of the dark face than any
-// corner of its own face, took its light, and the sunny side went near-black at damage1. It takes the nearest corner
-// facing its way; a corner no whole corner faces like (a hole's rim) the nearest of any.
+// thick, its light (the sun's reach in alpha) spread over a few big triangles. A damage model's corner takes the whole
+// door's light at the nearest point of its surface facing its way, interpolated across that triangle. Before: the
+// nearest corner by position (a sunny-face corner near the dark face went dark: screen 56 → 32 at damage1), then the
+// nearest facing corner (the sun's soft spread cut into patches: a dark wedge, 80 → 42).
 { const THREE = await import(REPO + '/dist/three.module.js'), LK = await import(REPO + '/dist/gd-door-look.js');
-  const g = (pts, nz, rgba) => { const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 0, nz]), 3)); if (rgba) o.setAttribute('color', new THREE.Float32BufferAttribute(pts.flatMap((p, i) => rgba[i] || rgba[0]), 4)); return o; };
-  const t = .15, sun = [.8, .7, .5, 1], dark = [.04, .05, .04, 0];
-  // the whole door: the sunny face at z = +t/2 (its four corners), the dark face at z = −t/2 (four corners and one in the middle)
-  const front = [[0, 0, t / 2], [.9, 0, t / 2], [.9, 2, t / 2], [0, 2, t / 2]], backP = [[0, 0, -t / 2], [.9, 0, -t / 2], [.9, 2, -t / 2], [0, 2, -t / 2], [.45, 1, -t / 2]];
-  const whole = new THREE.BufferGeometry(), wp = [...front, ...backP]; whole.setAttribute('position', new THREE.Float32BufferAttribute(wp.flat(), 3));
-  whole.setAttribute('normal', new THREE.Float32BufferAttribute(wp.flatMap((p, i) => [0, 0, i < 4 ? 1 : -1]), 3)); whole.setAttribute('color', new THREE.Float32BufferAttribute(wp.flatMap((p, i) => i < 4 ? sun : dark), 4));
-  const stage = g([[.45, 1, t / 2], [.45, 1, -t / 2]], 1); stage.attributes.normal.setXYZ(1, 0, 0, -1);   // (a hole's corner on the sunny face, and its twin on the dark face)
-  const rim = g([[.45, 1, 0]], 0); rim.attributes.normal.setXYZ(0, 1, 0, 0);   // (inside the hole: facing along the leaf)
-  LK.lightFrom(stage, whole); LK.lightFrom(rim, whole); const C = stage.attributes.color;
-  ok('a damage model\'s corner on the sunny face takes the sunny face\'s light (not the dark face\'s nearer corner)', Math.abs(C.getX(0) - .8) < 1e-6 && Math.abs(C.getW(0) - 1) < 1e-6, [C.getX(0), C.getW(0)].join());
-  ok('…its twin on the dark face takes the dark face\'s', Math.abs(C.getX(1) - .04) < 1e-6);
-  ok('a hole\'s rim (no corner faces its way) takes the nearest of any', Math.abs(rim.attributes.color.getX(0) - .04) < 1e-6); }
+  const t = .15, top = [.8, .7, .5, 1], low = [.2, .2, .2, 0], dark = [.04, .05, .04, 0];
+  // the whole door: the sunny face (z = +t/2, sun on its top edge, none at its foot) and the dark face (z = −t/2), two triangles each
+  const V = [[0, 0, t / 2], [.9, 0, t / 2], [.9, 2, t / 2], [0, 2, t / 2], [0, 0, -t / 2], [.9, 0, -t / 2], [.9, 2, -t / 2], [0, 2, -t / 2]], L = [low, low, top, top, dark, dark, dark, dark];
+  const whole = new THREE.BufferGeometry(); whole.setAttribute('position', new THREE.Float32BufferAttribute(V.flat(), 3)); whole.setAttribute('normal', new THREE.Float32BufferAttribute(V.flatMap((p, i) => [0, 0, i < 4 ? 1 : -1]), 3));
+  whole.setAttribute('color', new THREE.Float32BufferAttribute(L.flat(), 4)); whole.setIndex([0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]);
+  // a damage model's corners: on the sunny face half way up (by a hole: nearer the dark face's plane than any sunny
+  // corner), its twin on the dark face, and one on a hole's rim (facing along the leaf)
+  const st = new THREE.BufferGeometry(); st.setAttribute('position', new THREE.Float32BufferAttribute([.45, 1, t / 2, .45, 1, -t / 2, .45, 1, 0], 3)); st.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, -1, 1, 0, 0], 3));
+  LK.lightFrom(st, whole); const C = st.attributes.color, mid = top.map((v, c) => (v + low[c]) / 2);
+  ok('a damage model\'s corner half way up the sunny face takes the sunny face\'s light there (between its foot and top: rgb and the sun\'s reach)', [0, 1, 2, 3].every(c => Math.abs(C.getComponent(0, c) - mid[c]) < 1e-5), [0, 1, 2, 3].map(c => C.getComponent(0, c).toFixed(3)).join());
+  ok('…its twin on the dark face takes the dark face\'s', Math.abs(C.getX(1) - .04) < 1e-6 && C.getW(1) === 0);
+  ok('a hole\'s rim (no triangle faces its way) takes the nearest triangle\'s light', C.getW(2) >= 0 && C.getX(2) > 0); }
 
 // ── The map files ──
 const { mapFile, skipLoud } = await import(REPO + '/tests/lib/maps-dir.mjs'), file = id => mapFile(id)?.buf || null;

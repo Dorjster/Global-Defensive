@@ -17,7 +17,7 @@
 // shot away — as it is hurt, from the files tools/import-cs2-doors.mjs puts in the user assets (models.doors: each
 // stage's mesh as Source 2 Viewer exports it, in the model's own frame — the same frame as the door's mesh in the look,
 // so it takes that mesh's matrix and material: the same picture, tint and program, nothing compiled). Their baked light:
-// each corner takes the light of the whole door's nearest corner facing the same way (CS2 lights its doors from light probes; the look bakes
+// each corner takes the whole door's light at the nearest point of its surface facing the same way (CS2 lights its doors from light probes; the look bakes
 // the whole door's per corner). Without the import the whole door stays drawn at every stage (its holes are still
 // there for bullets, sight and grenades — arena-maps.js); the console says to import.
 import * as THREE from './three.module.js';
@@ -89,19 +89,54 @@ function stageGeometries(model) { if (STAGES.has(model)) return STAGES.get(model
   const p = userAssets().then(ua => { const D = ua?.models?.doors?.[model]; if (!D?.stages?.length) return null;
     return Promise.all(D.stages.map(f => f ? gltfLoader().loadAsync(userAssetURL(ua, f)).then(g => { const list = []; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) list.push({ geo: o.geometry, mat: o.material?.name || '', m: o.matrixWorld.clone() }); }); return list; }).catch(() => null) : null)); }).catch(() => null);
   STAGES.set(model, p); return p; }
-// The light of the nearest whole-door corner facing the same way, for each corner of a stage mesh (both in the model's
-// frame). The leaf is about 2 HU thick: by position alone a corner of the outer face took the inner face's light, and
-// Overpass's door (sunlit outside, dark inside) went near-black on its sunny side at damage1. A corner takes the nearest
-// whole corner whose normal is within 60° of its own (n·n' > 0.5, as lightUnbaked); a corner no whole corner faces
-// like (a hole's rim) takes the nearest of any.
-export function lightFrom(geo, whole) { const P = geo.attributes.position, W = whole.attributes.position, WC = whole.attributes.color; if (!WC) return; const n = P.count, out = new Float32Array(n * 4), w = W.count;
-  const PN = geo.attributes.normal, WN = whole.attributes.normal, useN = !!(PN && WN);
+// The whole door's light where each corner of a stage mesh lies (both in the model's frame): the point of the whole
+// door's surface nearest to it, among the triangles facing its way (their corners' normals within 60° of its own,
+// n·n' > 0.5, as lightUnbaked), the light there interpolated as the whole door draws it (its three corners' light by
+// barycentric weights). A corner no triangle faces like (a hole's rim) takes the nearest triangle of any. Two ways
+// this went wrong before, both on Overpass's door (sunlit outside, dark inside, the leaf ~2 HU thick, its light — the
+// sun's reach in alpha — spread over a few big triangles): by position alone a corner on the sunny face took a dark-face
+// corner's light (near-black at damage1, screen 56 → 32); and the nearest corner's light, not the light across the
+// triangle, cut the sun's soft spread into patches (a dark wedge, screen 80 → 42).
+const CP = new Float32Array(3), CB = new Float32Array(3);
+function closestOnTri(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) {   // (Ericson, Real-Time Collision Detection 5.1.5: the point in CP, its weights in CB)
+  const abx = bx - ax, aby = by - ay, abz = bz - az, acx = cx - ax, acy = cy - ay, acz = cz - az, apx = px - ax, apy = py - ay, apz = pz - az;
+  const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz; let u = 1, v = 0, w = 0;
+  if (d1 <= 0 && d2 <= 0) { u = 1; v = 0; w = 0; }
+  else { const bpx = px - bx, bpy = py - by, bpz = pz - bz, d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+    if (d3 >= 0 && d4 <= d3) { u = 0; v = 1; w = 0; }
+    else { const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { const t = d1 / (d1 - d3); u = 1 - t; v = t; w = 0; }
+      else { const cpx = px - cx, cpy = py - cy, cpz = pz - cz, d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+        if (d6 >= 0 && d5 <= d6) { u = 0; v = 0; w = 1; }
+        else { const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { const t = d2 / (d2 - d6); u = 1 - t; v = 0; w = t; }
+          else { const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const t = (d4 - d3) / ((d4 - d3) + (d5 - d6)); u = 0; v = 1 - t; w = t; }
+            else { const den = 1 / (va + vb + vc); v = vb * den; w = vc * den; u = 1 - v - w; } } } } } }
+  CB[0] = u; CB[1] = v; CB[2] = w; CP[0] = ax * u + bx * v + cx * w; CP[1] = ay * u + by * v + cy * w; CP[2] = az * u + bz * v + cz * w;
+  const dx = CP[0] - px, dy = CP[1] - py, dz = CP[2] - pz; return dx * dx + dy * dy + dz * dz; }
+export function lightFrom(geo, whole) { const P = geo.attributes.position, W = whole.attributes.position, WC = whole.attributes.color; if (!WC) return; const n = P.count, out = new Float32Array(n * 4);
+  const PN = geo.attributes.normal, WN = whole.attributes.normal, WI = whole.index, nT = Math.floor((WI ? WI.count : W.count) / 3), tri = new Int32Array(nT * 3), tn = new Float32Array(nT * 3);
+  for (let t = 0; t < nT; t++) { let sx = 0, sy = 0, sz = 0; for (let q = 0; q < 3; q++) { const k = WI ? WI.getX(t * 3 + q) : t * 3 + q; tri[t * 3 + q] = k; if (WN) { sx += WN.getX(k); sy += WN.getY(k); sz += WN.getZ(k); } }
+    const l = Math.hypot(sx, sy, sz) || 1; tn[t * 3] = sx / l; tn[t * 3 + 1] = sy / l; tn[t * 3 + 2] = sz / l; }
+  // (a grid of the triangles by their boxes over the leaf's two long sides, 24 × 24 cells: a corner checks the triangles
+  // of its cell and the eight round it (as the 4-unit hole cells, nearer than a cell's width) — the whole scan, a few hundred thousand pairs a door, took 0.3–0.5 s at the map's
+  // load; none there: all of them)
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let k = 0; k < W.count; k++) for (let c = 0; c < 3; c++) { const v = W.getComponent(k, c); if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }
+  const ext = [0, 1, 2].map(c => hi[c] - lo[c]), thin = ext.indexOf(Math.min(...ext)), A0 = thin === 0 ? 1 : 0, A1 = thin === 2 ? 1 : 2, G = 24, hA = Math.max(ext[A0], 1e-6) / G, hB = Math.max(ext[A1], 1e-6) / G;
+  const ci = (v, c, h) => Math.max(0, Math.min(G - 1, Math.floor((v - lo[c]) / h))), cells = Array.from({ length: G * G }, () => []);
+  for (let t = 0; t < nT; t++) { let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity; for (let q = 0; q < 3; q++) { const k = tri[t * 3 + q], u = W.getComponent(k, A0), v = W.getComponent(k, A1); a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+    for (let i = ci(a0, A0, hA); i <= ci(a1, A0, hA); i++) for (let j = ci(b0, A1, hB); j <= ci(b1, A1, hB); j++) cells[i * G + j].push(t); }
+  const tb = new Float32Array(nT * 6); for (let t = 0; t < nT; t++) for (let c = 0; c < 3; c++) { let mn = Infinity, mx = -Infinity; for (let q = 0; q < 3; q++) { const v = W.getComponent(tri[t * 3 + q], c); if (v < mn) mn = v; if (v > mx) mx = v; } tb[t * 6 + c] = mn; tb[t * 6 + 3 + c] = mx; }   // (each triangle's box: one farther than the best so far is skipped)
+  const seen = new Int32Array(nT).fill(-1), useN = !!(PN && WN), bw = [1, 0, 0], aw = [1, 0, 0];
   for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); let nx = 0, ny = 0, nz = 0;
     if (useN) { nx = PN.getX(i); ny = PN.getY(i); nz = PN.getZ(i); const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
-    let best = -1, bd = Infinity, any = 0, ad = Infinity;
-    for (let j = 0; j < w; j++) { const dx = W.getX(j) - x, dy = W.getY(j) - y, dz = W.getZ(j) - z, d = dx * dx + dy * dy + dz * dz; if (d < ad) { ad = d; any = j; }
-      if (useN && d < bd) { const mx = WN.getX(j), my = WN.getY(j), mz = WN.getZ(j), ml = Math.hypot(mx, my, mz) || 1; if ((mx * nx + my * ny + mz * nz) / ml > .5) { bd = d; best = j; } } }
-    const j = best >= 0 ? best : any; for (let c = 0; c < 4; c++) out[i * 4 + c] = c < WC.itemSize ? WC.getComponent(j, c) : 1; }
+    let best = -1, bd = Infinity, any = -1, ad = Infinity; const pu = P.getComponent(i, A0), pv = P.getComponent(i, A1), I0 = ci(pu, A0, hA), J0 = ci(pv, A1, hB);
+    const test = t => { if (seen[t] === i) return; seen[t] = i; const ex = Math.max(0, tb[t * 6] - x, x - tb[t * 6 + 3]), ey = Math.max(0, tb[t * 6 + 1] - y, y - tb[t * 6 + 4]), ez = Math.max(0, tb[t * 6 + 2] - z, z - tb[t * 6 + 5]); if (ex * ex + ey * ey + ez * ez >= bd) return; const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
+      const d = closestOnTri(x, y, z, W.getX(a), W.getY(a), W.getZ(a), W.getX(b), W.getY(b), W.getZ(b), W.getX(c), W.getY(c), W.getZ(c));
+      if (d < ad) { ad = d; any = t; aw[0] = CB[0]; aw[1] = CB[1]; aw[2] = CB[2]; }
+      if (useN && d < bd && tn[t * 3] * nx + tn[t * 3 + 1] * ny + tn[t * 3 + 2] * nz > .5) { bd = d; best = t; bw[0] = CB[0]; bw[1] = CB[1]; bw[2] = CB[2]; } };
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const I = I0 + di, J = J0 + dj; if (I < 0 || J < 0 || I >= G || J >= G) continue; for (const t of cells[I * G + J]) test(t); }
+    if (any < 0) for (let t = 0; t < nT; t++) test(t);   // (nothing near at all: all of them; a rim — nothing near facing its way — takes the nearest near of any)
+    const t = best >= 0 ? best : any, wt = best >= 0 ? bw : aw; if (t < 0) continue;
+    for (let c = 0; c < 4; c++) { let v = 0; for (let q = 0; q < 3; q++) v += wt[q] * (c < WC.itemSize ? WC.getComponent(tri[t * 3 + q], c) : 1); out[i * 4 + c] = v; } }
   geo.setAttribute('color', new THREE.BufferAttribute(out, 4)); }
 // Gives mover group G (a breakable door's: its meshes in the look) setStage(k) — 0 the whole door, 1 … 4 CS2's damage
 // models. The stage meshes come when loaded; until then (or without the import) the whole door shows.
@@ -109,7 +144,9 @@ export function doorStages(G, model) { if (!G || !model) return; const whole = [
   let stage = 0, parts = null; const show = () => { for (const o of whole) o.visible = !parts || stage === 0; if (parts) parts.forEach((list, k) => { for (const o of list) { o.visible = k === stage; o.layers.mask = whole[0].layers.mask; } }); };
   G.userData.setStage = k => { stage = k | 0; show(); };
   G.userData.doorStage = () => stage;
-  stageGeometries(model).then(S => { if (!S) { console.info('[GD] ' + model + ': CS2\'s damage models are not imported (node tools/import-cs2-doors.mjs) — its holes are not drawn'); return; }
-    parts = S.map((list, k) => (k === 0 || !list ? [] : list.map(({ geo, mat, m }) => { const own = whole.find(o => base(o.material.name) === base(mat)) || whole[0], g = geo.clone(); g.applyMatrix4(m); lightFrom(g, own.geometry);
-      const mesh = new THREE.Mesh(g, own.material); mesh.matrixAutoUpdate = false; mesh.matrix.copy(own.matrix); mesh.castShadow = own.castShadow; mesh.receiveShadow = own.receiveShadow; mesh.userData = { ...own.userData, doorStage: k }; mesh.visible = false; own.parent.add(mesh); mesh.updateMatrixWorld(true); return mesh; })));
-    G.userData.stageMeshes = parts; show(); }); }
+  // (each stage mesh lit in a task of its own — ~15 ms each on an M-series Mac, a door's 4 stages never one long stall)
+  stageGeometries(model).then(async S => { if (!S) { console.info('[GD] ' + model + ': CS2\'s damage models are not imported (node tools/import-cs2-doors.mjs) — its holes are not drawn'); return; }
+    const built = [[]];
+    for (let k = 1; k < S.length; k++) { const L = []; for (const { geo, mat, m } of S[k] || []) { await new Promise(r => setTimeout(r, 0)); const own = whole.find(o => base(o.material.name) === base(mat)) || whole[0], g = geo.clone(); g.applyMatrix4(m); lightFrom(g, own.geometry);
+      const mesh = new THREE.Mesh(g, own.material); mesh.matrixAutoUpdate = false; mesh.matrix.copy(own.matrix); mesh.castShadow = own.castShadow; mesh.receiveShadow = own.receiveShadow; mesh.userData = { ...own.userData, doorStage: k }; mesh.visible = false; own.parent.add(mesh); mesh.updateMatrixWorld(true); L.push(mesh); } built.push(L); }
+    parts = built; G.userData.stageMeshes = parts; show(); }); }

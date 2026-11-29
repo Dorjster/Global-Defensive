@@ -33,7 +33,7 @@ try {
   await guest.evaluate(() => document.querySelector('[data-start=join]').click()); await guest.waitForSelector('#ss-code'); await guest.fill('#ss-jname', 'Guest'); await guest.fill('#ss-code', code); await guest.evaluate(() => document.getElementById('ss-join').click());
   await guest.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.guest && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), null, { timeout: 300000 });
   await act(host, { type: 'team', team: 't' }); await act(guest, { type: 'team', team: 'ct' }); await host.waitForTimeout(800);
-  await act(host, { type: 'settings', freeze: 0, rules: { start: 16000 } });   // (money for the AK: the round's $800 buys none) await act(host, { type: 'start-match' });
+  await act(host, { type: 'settings', rules: { start: 16000 } }); await act(host, { type: 'settings', freeze: 0 }); await act(host, { type: 'start-match' });   // (money for the AK: the round's $800 buys none; rules go in an action of their own — one with rules returns before the freeze)
   await host.waitForFunction(() => __infra.lab.world.operations.game.arena.lobby?.started && __infra.lab.world.operations.game.combat.d.round.phase === 'live', null, { timeout: 20000 });
   await guest.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.phase === 'live', null, { timeout: 20000 });
   for (const p of [host, guest]) await p.evaluate(() => { if (!document.getElementById('ar-team').hidden) __infra.lab.arenaUI.teamMenu(false); document.querySelector('#ar-buy [data-act="close"]')?.click(); __infra.lab.arenaUI?.buy?.(false); __infra.lab.enter(); });
@@ -64,7 +64,11 @@ try {
     if (await host.evaluate(() => __infra.lab.pistol.ammo) < 1) { await host.evaluate(() => __infra.lab.pistol.reload()); await host.waitForTimeout(2800); }
     await place(host, [213, -1282, -416], AIM); await host.waitForTimeout(80); await host.evaluate(() => __infra.lab.pistol.button(0, true)); await host.waitForTimeout(40); await host.evaluate(() => __infra.lab.pistol.button(0, false));
     await host.waitForFunction(([id, h]) => (__infra.lab.world.operations.game.combat.mapState?.hp?.[id] ?? 1000) < h, [DOOR, hp], { timeout: 1500 }).catch(() => {}); await host.waitForTimeout(320);
-    const h2 = (await state(host)).hp ?? 1000; per.push(+(hp - h2).toFixed(2)); prev = h2; }
+    const h2 = (await state(host)).hp ?? 1000; per.push(+(hp - h2).toFixed(2)); prev = h2;
+    (report.taps ??= []).push(await host.evaluate(() => { const c = __infra.lab.world.operations.game.combat, me = __infra.lab.lan?.id; return { score: c.d?.score, phase: c.d?.round?.phase, gun: __infra.lab.pistol.current?.id, feed: (c.d?.feed || c.feed || []).slice(-2) }; })); }
+  // (one round throughout: a round that ends mid-way — the score moves, the host respawns at its spawn — resets the
+  // door and spoils the counts; it is reported as itself, not as a wrong damage)
+  const T = report.taps || []; check('the shots all fall in the first round (it stays live, no score)', T.length > 0 && T.every(q => q.phase === 'live' && !q.score?.t && !q.score?.ct && q.gun === 'ak'), JSON.stringify(T.filter(q => q.phase !== 'live' || q.score?.t || q.score?.ct || q.gun !== 'ak').slice(0, 2)));
   const s4 = await state(host), d1 = per[0], want = [1, 2, 3, 4].map(k => Math.ceil(200 * k / d1 - 1e-9));
   check('the AK\'s damage a shot at the door from 44 HU: CS2\'s 36 × 0.98^(44/500) = 35.9, every shot the same', Math.abs(d1 - 36 * Math.pow(.98, 44 / 500)) < .1 && per.every(d => Math.abs(d - d1) < .02), JSON.stringify(per));
   check('shot until damage4: each stage at the shot CS2\'s 1000 health gives (at 35.9 a shot: 6, 12, 17, 23)', s4.hp !== null && s4.hp <= 200 && !s4.broken && [1, 2, 3, 4].every((k, i) => at[k] === want[i]) && want.join() === '6,12,17,23', JSON.stringify({ at, want, hp: s4.hp }));
@@ -101,11 +105,14 @@ try {
   const r = [await state(host), await state(guest), await stageOf(host), await stageOf(guest)];
   check('a new round: the door is whole again on both computers (no health spent, not broken, the whole door drawn)', r[0].hp === null && !r[0].broken && r[1].hp === null && !r[1].broken && r[2].stage === 0 && r[3].stage === 0, JSON.stringify(r));
   await place(guest, [330, -1282, -416], AIM); await guest.waitForTimeout(800); await shot(guest, 'new-round-guest.jpg');
-  // …and it blocks again: the same shot at the old hole now stops at the door (Hammer x ≤ 262) and hurts it.
+  // …and it is whole again: the same shot at the old hole now meets the door and hurts it.
   await host.evaluate(() => __infra.lab.pistol.equip('ak')); await host.waitForTimeout(1200); await place(host, [213, -1282, -416], AIM); await host.waitForTimeout(200);
   await host.evaluate(() => { __infra.lab.pistol.button(0, true); }); await host.waitForTimeout(60); await host.evaluate(() => __infra.lab.pistol.button(0, false)); await host.waitForTimeout(600);
-  const back = await host.evaluate(async () => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'), Hm = ARENA_MAPS.nuke.hammer, L = __infra.lab.pistol.lastShot, e = L?.ends?.[L.ends.length - 1]?.point; return e ? (e.x - ARENA.cx + Hm.W / 2) / Hm.U + Hm.x0 : null; });
-  const s7 = await state(host); check('a new round: a shot at the old hole stops at the door again and hurts it', back !== null && back <= 262 && s7.hp !== null && s7.hp < 1000, 'impact at x ' + (back && back.toFixed(1)) + ', hp ' + s7.hp);
+  const back = await host.evaluate(async () => { const { ARENA_MAPS } = await import('/arena-maps.js'), { ARENA } = await import('/facility-layout.js'), Hm = ARENA_MAPS.nuke.hammer, L = __infra.lab.pistol.lastShot, hx = p => (p.x - ARENA.cx + Hm.W / 2) / Hm.U + Hm.x0;
+    return (L?.ends || []).filter(e => !e.exit && !e.sky).map(e => +hx(e.point).toFixed(1)); });
+  // (the AK goes through a 2-unit metal door — its penetration 2, a wallbang as in CS2 — so its impact may land past
+  // it: what counts is the entry hole in the door's face and the damage the door took)
+  const s7 = await state(host); check('a new round: a shot at the old hole meets the door again (its entry hole on the door\'s face) and hurts it by a whole AK bullet', back.some(x => x > 250 && x < 262) && s7.hp !== null && Math.abs(1000 - s7.hp - 35.92) < .05, 'entry holes at x ' + JSON.stringify(back) + ', hp ' + s7.hp);
 } catch (e) { check('the run itself', false, e.stack); }
 check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1));
