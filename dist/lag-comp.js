@@ -5,7 +5,7 @@
 // and knife reach are checked between those two poses (combat-logic.js) — never further back than MAX_UNLAG behind the
 // newest pose, so an old or forged moment buys nothing.
 import { animBetween, reloadStep, sinceStamp, duckOf, oneStep, airStep, airAt } from './gd-agent-anim.js';
-export const MAX_UNLAG = 400, KEEP_MS = 1000, VEL_MS = 150;
+export const MAX_UNLAG = 400, KEEP_MS = 1000, VEL_MS = 150, AS_MS = 100;
 // (1.9.4 AGENTS) With the animation state: how far ducked (dk, from the eye's height then) and how far into a reload
 // (rl, seconds: the newer pose's reload stamp) — the hit capsules pose both as the body is drawn (gd-hitboxes.js).
 // (round 2) and how far into a draw (dr) and a shot clip (sh): the newer pose's stamps, as multiplayer.js place draws them.
@@ -72,5 +72,11 @@ export function rewound(history, roster, action, actor) {
     if (!me) { if (q.dn) pose.hbDown = 1; if (Number.isFinite(q.p)) pose.hbPitch = q.p; if (q.w) pose.hbWeapon = q.w; if (q.an) pose.hbAnim = q.an; }   // (v53 AGENTS, Global Defensive: the target's look and item at the moment seen — combat-logic traceShot's hit capsules; pose.weapon itself stays the live one)
     if (me) { pose.vel = history.vel(p.id, s); pose.lead = q.lead; pose.ya = q.ya; pose.yb = q.yb; pose.ease = history.ease ? history.ease(p.id, s) : 0; } return { ...p, pose }; };   // (round 8: ease — the view's ease over the shooter's recent step, combat-logic traceShot)
   const own = Number.isFinite(action.ft) ? +action.ft : Number.isFinite(action.ct) ? +action.ct : NaN;
-  return roster.map(p => p.id === action.target && Number.isFinite(action.seen) ? back(p, +action.seen, false) : p.id === actor && Number.isFinite(own) ? back(p, own, true) : p);
+  // (1.9.4 AGENTS round 9) action.as: the moment the target's limbs were drawn at (multiplayer.js aSeen) — a body animated
+  // every other frame (far, out of view: gd-anim-lod.js) keeps its limbs a frame back while its place moves on, so its
+  // clips, duck, look and hold come from then and its place and facing from `seen`. At most AS_MS before `seen` (and
+  // never after it): an old or forged moment poses nothing older than two slow frames.
+  const target = p => { const r = back(p, +action.seen, false), as = +action.as; if (r === p || !Number.isFinite(as) || !(as < +action.seen) || +action.seen - as > AS_MS) return r;
+    const q = history.at(p.id, as); if (!q) return r; const pose = r.pose; if (Number.isFinite(q.p)) pose.hbPitch = q.p; if (q.w) pose.hbWeapon = q.w; if (q.an) pose.hbAnim = q.an; return r; };
+  return roster.map(p => p.id === action.target && Number.isFinite(action.seen) ? target(p) : p.id === actor && Number.isFinite(own) ? back(p, own, true) : p);
 }

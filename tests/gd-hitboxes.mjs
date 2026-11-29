@@ -100,8 +100,8 @@ check('hit group → damage zone: 1 head, 2 chest, 3 stomach, 4/5 arms → chest
 { const lab = src('dist/lab.js'), wp = src('dist/weapons.js'), mp = src('dist/multiplayer.js');
   const st = /function shootTargets\(\)\{[\s\S]*?return out;\}/.exec(lab)?.[0] || '';
   check('lab.js shootTargets builds the guest\'s body with bodyFor(g, name, the pose\'s weapon, the pitch multiplayer.js draws it with) and the drawn turn; weapons.js, traceRemote pass held / side / pitch (and, 1.9.2 ITEM 14, the animation state as drawn; 1.9.4, how far ducked and mid-reload / planting)',
-    st.includes('turn:m.g.rotation.y') && st.includes('bodyFor(g,p.name,p.pose?.weapon,Number.isFinite(m.ipitch)?m.ipitch:+p.pose?.shot?.pitch,out[out.length-1])') && mp.includes('pitch:Number.isFinite(m.ipitch)?m.ipitch:m.csPitch') && mp.includes('m.csPitch=+p.pose.shot?.pitch||0')
-    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch, tgt.an)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,tg.duck??!!tg.crouched,0,null,tg.held,tg.side,tg.pitch,tg.an)') && st.includes('an:m.an?{...m.an}:null') && st.includes('duck:Number.isFinite(m.an?.dk)?m.an.dk:undefined') && !/rayBody\(ex,ey,ez/.test(lab));
+    st.includes('turn:m.g.rotation.y') && st.includes('bodyFor(g,p.name,p.pose?.weapon,Number.isFinite(m.pitchD)?m.pitchD:Number.isFinite(m.ipitch)?m.ipitch:+p.pose?.shot?.pitch,out[out.length-1])') && mp.includes('m.pitchD=Number.isFinite(m.ipitch)?m.ipitch:m.csPitch;') && mp.includes('pitch:Number.isFinite(m.ipitch)?m.ipitch:m.csPitch') && mp.includes('m.csPitch=+p.pose.shot?.pitch||0')
+    && wp.includes('tgt.held ?? tgt.weapon, tgt.side, tgt.pitch, tgt.an)') && lab.includes('rayHit(ex,ey,ez,d.x,d.y,d.z,f.x,f.y,f.z,tg.turn,tg.duck??!!tg.crouched,0,null,tg.held,tg.side,tg.pitch,tg.an)') && st.includes('an:(m.anD||m.an)?{...(m.anD||m.an)}:null') && st.includes('duck:Number.isFinite((m.anD||m.an)?.dk)?(m.anD||m.an).dk:undefined') && !/rayBody\(ex,ey,ez/.test(lab));
   const cl = src('dist/combat-logic.js');
   check('combat-logic traceShot builds the target\'s body with bodyFor(game, who, the rewound item / pitch, else the live pose\'s)', cl.includes('bodyFor(game, who, to.hbWeapon || to.weapon, Number.isFinite(to.hbPitch) ? to.hbPitch : +to.shot?.pitch, TB)')); }
 const { traceShot, poseFeet } = await import('../dist/combat-logic.js');
@@ -138,14 +138,24 @@ for (let i = 0; i < 4096; i++) { let x = rnd() * 2 - 1, y = rnd() * .3 - .15, z 
 const runHit = n => { let h = 0; for (let i = 0; i < n; i++) { const k = (i & 4095) * 6; if (H.rayHit(R[k], R[k + 1], R[k + 2], R[k + 3], R[k + 4], R[k + 5], 0, 0, 0, .7, false, .35, o, 'ak', 'ct', PI[i & 7]) > 0) h++; } return h; };
 const runBody = n => { let h = 0; for (let i = 0; i < n; i++) { const k = (i & 4095) * 6; if (W.rayBody(R[k], R[k + 1], R[k + 2], R[k + 3], R[k + 4], R[k + 5], 0, 0, 0, false, .35, o) > 0) h++; } return h; };
 runHit(1e6); runBody(2e5);
-let grow = Infinity, hits = 0; for (let k = 0; k < 10; k++) { gc(); const m0 = process.memoryUsage().heapUsed; hits = runHit(1e6); grow = Math.min(grow, process.memoryUsage().heapUsed - m0); if (k >= 2 && grow < 1e6 + hits * 16) break; }   // (1.9.4 round 8: up to 10 passes on a loaded machine — the optimizing compiler lands late there and the first passes box in unoptimized code; an object a ray would show in every pass)
-let t0 = process.hrtime.bigint(); runHit(1e6); const nsHit = Number(process.hrtime.bigint() - t0) / 1e6; t0 = process.hrtime.bigint(); runBody(1e6); const nsBody = Number(process.hrtime.bigint() - t0) / 1e6;
-console.log(JSON.stringify({ grow, hits, nsHit, nsBody }));`;
-  let r = null; try { r = JSON.parse(execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', kid], { encoding: 'utf8' }).trim().split('\n').pop()); } catch (e) { console.log(String(e.stdout || e.message).slice(0, 400)); }
+// (1.9.4 round 9) Counted so no garbage collection can hide it: the child runs with a 64 MB new space, so no scavenge
+// runs in a pass of 200 000 rays and heapUsed's growth is every byte the pass allocated (round 8's least-of-N heapUsed
+// under the default new space let ~116 scavenges a pass hide a 32-byte object a ray: verifier). A pass a scavenge ran in
+// is set aside. The caller boxes the doubles it passes to a call it does not inline (7 × 16 bytes a ray here, not
+// rayHit's): the same loop calling ctl — rayHit's own parameters, never optimized nor inlined — measures that, and
+// rayHit's own allocation is the difference. An object a ray in rayHit shows as 16+ bytes a ray in every pass.
+const { PerformanceObserver, constants: PC } = await import('node:perf_hooks'); let minor = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.detail?.kind === PC.NODE_PERFORMANCE_GC_MINOR) minor++; }).observe({ entryTypes: ['gc'] }); const tick = () => new Promise(r => setTimeout(r, 0));
+function ctl(ox, oy, oz, dx, dy, dz, fx, fy, fz, yaw, crouched, pad, out, held, side, pitch, an) { return ox > 1e9 ? ox + oy + oz + dx + dy + dz + fx + fy + fz + yaw + pad + pitch : -1; }
+eval('%NeverOptimizeFunction(ctl)'); const runCtl = n => { let h = 0; for (let i = 0; i < n; i++) { const k = (i & 4095) * 6; if (ctl(R[k], R[k + 1], R[k + 2], R[k + 3], R[k + 4], R[k + 5], 0, 0, 0, .7, false, .35, o, 'ak', 'ct', PI[i & 7]) > 0) h++; } return h; };
+runCtl(1e6); const NP = 2e5, pass = async f => { gc(); await tick(); const g0 = minor, m0 = process.memoryUsage().heapUsed, h = f(NP), d = process.memoryUsage().heapUsed - m0; await tick(); return minor === g0 ? { d, h } : null; };
+let grow = Infinity, hits = 0, scav = 0, box = 0; for (let k = 0; k < 6; k++) { const c = await pass(runCtl), r = await pass(runHit); if (!c || !r) { scav++; continue; } if (r.d - c.d - r.h * 16 < grow - hits * 16) { grow = r.d - c.d; hits = r.h; box = c.d; } if (k >= 2) break; }
+let nsHit = Infinity, nsBody = Infinity; for (let p = 0; p < 6; p++) { let t0 = process.hrtime.bigint(); runHit(2e5); nsHit = Math.min(nsHit, Number(process.hrtime.bigint() - t0) / 2e5); t0 = process.hrtime.bigint(); runBody(2e5); nsBody = Math.min(nsBody, Number(process.hrtime.bigint() - t0) / 2e5); }   // (round 9: the least of 6 interleaved passes — a loaded machine slows some passes, not the code)
+console.log(JSON.stringify({ grow: Number.isFinite(grow) ? grow : null, hits, nsHit, nsBody, scav, box, np: NP }));`;
+  let r = null; try { r = JSON.parse(execFileSync(process.execPath, ['--expose-gc', '--allow-natives-syntax', '--min-semi-space-size=64', '--max-semi-space-size=64', '--input-type=module', '-e', kid], { encoding: 'utf8' }).trim().split('\n').pop()); } catch (e) { console.log(String(e.stdout || e.message).slice(0, 400)); }
   // (the distance a hit returns is a double: when the caller does not inline rayHit V8 boxes it, 16 bytes a HIT — checked:
   // returning 1 instead leaves 0.66 bytes a ray, the heap's noise. A miss returns −1, a small integer: nothing.)
-  check('rayHit: no allocation per ray (heap growth over 1e6 rays under 1 byte a ray beyond the returned distance\'s 16-byte box a hit; the least of 3–10 passes, gd-hitboxes alone — one object a ray would be 16+ every ray)', !!r && r.grow < 1e6 + r.hits * 16, r ? `${(r.grow / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.grow - r.hits * 16) / 1e6).toFixed(2)} bytes a ray beyond them` : 'the measuring Node failed');
-  check('rayHit cost per ray (7 capsules, bent by a pitch) under 2 µs', !!r && r.nsHit < 2000, r ? `${r.nsHit.toFixed(0)} ns a ray · rayBody ${r.nsBody.toFixed(0)} ns` : ''); }
+  check('rayHit: no allocation per ray (heap growth over 200 000 rays, less the caller\'s own boxing measured on a do-nothing callee, under 1 byte a ray beyond the returned distance\'s 16-byte box a hit; a 64 MB new space, no pass with a scavenge counted — every byte allocated shows; gd-hitboxes alone — one object a ray would be 16+ bytes a ray)', !!r && Number.isFinite(r.grow) && r.grow < r.np + r.hits * 16, r ? `${(r.grow / 1024).toFixed(1)} KB over the caller\'s ${(r.box / 1024).toFixed(0)} KB, ${r.hits} hits: ${((r.grow - r.hits * 16) / r.np).toFixed(2)} bytes a ray beyond them (${r.scav} pass pairs with a scavenge set aside)` : 'the measuring Node failed');
+  check('rayHit cost per ray (7 capsules, bent by a pitch) under 2 µs (the least of 6 passes)', !!r && r.nsHit < 2000, r ? `${r.nsHit.toFixed(0)} ns a ray · rayBody ${r.nsBody.toFixed(0)} ns` : ''); }
 
 // ── Part 2: the imported file (CS2's own numbers, local only) ──
 const root = new URL('..', import.meta.url).pathname, assets = [process.env.GD_ASSETS_DIR, path.join(root, 'user-assets')].filter(Boolean).find(r => existsSync(path.join(r, 'manifest.json'))) || path.join(root, 'user-assets'), man = existsSync(path.join(assets, 'manifest.json')) ? JSON.parse(readFileSync(path.join(assets, 'manifest.json'), 'utf8')) : null;
@@ -217,8 +227,12 @@ const SOME = ['ak', 'pistol', 'usps', 'negev', 'ssg08', 'c4', 'knife', 'knife-t'
 // host = guest on CS2's own set (both sides, deathmatch, the items and pitches above)
 agreement('CS2\'s set', 150);
 // the cost with CS2's 19 capsules (the host traces every pellet of every hit against one body: a Nova's 9 pellets = 9 rays), bent by a pitch
-{ const o = { zone: null, group: 0, box: -1 }; let h = 0; const t0 = process.hrtime.bigint(), n = 1e6;
-  for (let i = 0; i < n; i++) { const a = (i * 2.399963) % 6.283, el = ((i * .618034) % 1 - .5) * .6, d0 = Math.cos(el); if (rayHit(Math.cos(a) * 15, 7 - Math.sin(el) * 15, Math.sin(a) * 15, -Math.cos(a) * d0, Math.sin(el), -Math.sin(a) * d0, 0, 0, 0, .3, false, .35, o, 'ak', 'ct', (i & 7) * .1 - .35) > 0) h++; }
-  const ns = Number(process.hrtime.bigint() - t0) / n; check('CS2\'s 19 capsules: a ray at the body costs under 3 µs (cylinder first, then the capsules; bent by a pitch)', ns < 3000, `${ns.toFixed(0)} ns a ray, ${(h / n * 100).toFixed(0)}% hit — a 10-player round's hits are a few hundred rays a second: < 1 ms`); }
+// (1.9.4 round 9: the least of 8 passes of 200 000 rays — a pass is a cost the code has; a machine loaded by other work (load
+// average 9: 3.7 µs once, 0.96–1.39 alone) only makes some passes slower, never all 8)
+{ const o = { zone: null, group: 0, box: -1 }, n = 2e5; let h = 0, ns = Infinity;
+  for (let p = 0; p < 8; p++) { const t0 = process.hrtime.bigint(); h = 0;
+    for (let i = 0; i < n; i++) { const a = (i * 2.399963) % 6.283, el = ((i * .618034) % 1 - .5) * .6, d0 = Math.cos(el); if (rayHit(Math.cos(a) * 15, 7 - Math.sin(el) * 15, Math.sin(a) * 15, -Math.cos(a) * d0, Math.sin(el), -Math.sin(a) * d0, 0, 0, 0, .3, false, .35, o, 'ak', 'ct', (i & 7) * .1 - .35) > 0) h++; }
+    ns = Math.min(ns, Number(process.hrtime.bigint() - t0) / n); }
+  check('CS2\'s 19 capsules: a ray at the body costs under 3 µs (cylinder first, then the capsules; bent by a pitch; the least of 8 passes)', ns < 3000, `${ns.toFixed(0)} ns a ray, ${(h / n * 100).toFixed(0)}% hit — a 10-player round's hits are a few hundred rays a second: < 1 ms`); }
 console.log(`${fail ? 'FAIL' : 'PASS'}: gd-hitboxes · ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

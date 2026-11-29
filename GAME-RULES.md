@@ -1036,6 +1036,12 @@ Full rules are in sections 6 and 7.
   - Grid of rays across the drawn silhouette (4 views, 0.5 HU apart, 177 poses): head pixels hit as head 80.7 % → 91.2 % on average; mid-reload 62.6 % → 91.5 %, planting
     20.8 % → 98.9 %, ducking 55.1 % → 91.5 %, standing up 56.6 % → 91.4 %; still and moving poses unchanged (91.7 %). The CT agent (SAS) reaches 84 % still: his helmet and mask
     stand outside CS2's head capsule, as in CS2; the T agent (Phoenix) 99 %.
+  - The hit test allocates nothing per ray in any state (still, part way down, walking, mid-reload, planting, standing up from the plant,
+    jumping, landing) (1.9.4 round 9) [GD]: the doubles it computes go to its helpers through typed scratch slots, not as arguments, and it
+    uses Math.sqrt, not Math.hypot. Counted in a child Node with a 64 MB new space (no garbage collection inside a pass, so every byte shows),
+    less the caller's own argument boxing measured on a do-nothing function (tests/gd-hitboxes.mjs part 6, tests/gd-hitboxes-acts.mjs 9).
+    (Before round 9: about 3.4–3.9 KB a ray at a moving body — walking, jumping, landing — whenever its pose is not the one cached for the
+    shot before, 117 bytes mid-reload, 32 standing up from the plant, 6 planting; the old least-of-N heap check could not see it.) (gd-hitboxes.js · DA, PT, PLT, BWS, WL, GAV; gd-agent-anim.js · gaitOfA)
 - Without the import, GD's own body [GD]: torso cylinder radius 1.5 u (9.75 HU) from feet to 9.4 u (61.1 HU);
   head sphere radius 0.7 u (≈ 4.55 HU) centred at 10.25 u (66.6 HU), top ≈ 71 HU.
   Torso zones: chest above 6.85 u (44.5 HU), stomach above 4.77 u (31 HU), legs below. Crouched heights × 0.78. (weapons-data.js · rayBody, zoneAt)
@@ -1141,14 +1147,22 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
 - The frame a player dies or comes back is always drawn, even for a far or unseen body that is otherwise animated every other
   frame [GD]. (1.9.4 round 4: a body skipped on that frame lay in its ragdoll at his spawn for one frame while his hit boxes
   stood.) (gd-anim-lod.js · agentAnimDt changed; multiplayer.js · csDdDrawn)
-- A far or unseen body is also animated every frame while a clip fades in or moves the whole body (1.9.4 round 8) [GD]: a plant, a defuse,
-  the first 0.3 s of a draw (the bomb put away for the next gun), the first 0.5 s of a shot's kick, the first 0.3 s of a throw, the first
-  0.12 s of a reload. Drawn every other frame, such a body stood a frame behind its hit capsules there: the head capsule 5–6.7 HU off the
-  drawn head at a plant's start and end and the c4-to-gun switch. (multiplayer.js · fast)
+- A body animated every other frame keeps its limbs a frame back on the frames it is not animated, while its place and facing move on
+  every frame (1.9.4 round 9) [GD]. A shot names both moments: `seen`, the moment of its place and facing, and `as`, the moment its
+  limbs were last animated at (multiplayer.js aSeen; lab.js shootTargets passes the clips, duck, look and item of that moment). The host
+  takes the place and facing from `seen` and the clips, look, item and duck from `as`, so the hit capsules sit on the limbs drawn, not a
+  frame newer. `as` counts only up to 100 ms before `seen` (lag-comp.js AS_MS) and never after it; else the limbs come from `seen`.
+  A body last animated more than 0.12 s back (out of a smoke, back in view) is animated on the frame it is drawn again. (Round 8 drew a
+  far body every frame through a shot, a draw or a reload instead, seen or not, and still left a running far bot's head capsule up to
+  4.07 HU off the drawn head on every other frame (Nuke Low, bots 2,164 to 3,029 HU away), 2.3–2.5 HU nearer than 2,000 HU; the camera's
+  distance alone picks the rate, so through a scope that was about half the head's width.) (multiplayer.js · aSeen, anD; lag-comp.js · rewound)
+- A plant, a defuse or a throw in view is still animated every frame (1.9.4 round 9) [GD]: the host poses those from the round's own clock
+  at its now, not from the moment the shot names. Out of view they keep the animation LOD. (multiplayer.js · fast)
 - The moment another body is drawn at never steps back (1.9.4 round 8) [GD]: after a dry buffer the play-out clock could step back about
   0.1 s, which un-started a reload (or a draw) already drawn — the drawn reload then ran on at full weight while the hit capsules had the
   hold, the head up to 4.1 HU off for 0.4–0.6 s. Now the body is held at the moment already shown until the clock catches up (a step back
-  of 0.6 s or more, a new clock, is taken at once), and the host rewinds a hit to that same moment. A clip at its moment (reload, draw,
+  of 0.6 s or more, or any step over a new clock — serverNow's jump of more than 250 ms, a host clock reset — is taken at once:
+  round 8 held the body there for as long as the clock stepped back, up to 0.6 s, round 9 takes it at once, as before 1.9.4), and the host rewinds a hit to that same moment. A clip at its moment (reload, draw,
   shot, throw, defuse) that is no longer asked for goes at once on every page, as the capsules drop it; before, a clip past its end
   could let go of the held one without its fade. (multiplayer.js · place rtHi; cs2-agents.js · synced, letGo)
 

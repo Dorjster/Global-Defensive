@@ -40,8 +40,12 @@ export const wrapPhase = p => { p %= 1; return p < 0 ? p + 1 : p; };
 // The way a body moves relative to where its legs face, as two of the eight directions and the blend between them, and
 // how much it walks, runs, moves. vx / vz: world velocity (units/s); yaw: the legs' facing (the look's yaw + the legs'
 // offset: forward is (−sin yaw, −cos yaw), cs2-agents' −z). → out { sp, i0, i1, f, moving, run }.
-export function gaitOf(vx, vz, yaw, out) {
-  vx = +vx || 0; vz = +vz || 0; const sp = Math.hypot(vx, vz), c = Math.cos(+yaw || 0), s = Math.sin(+yaw || 0);
+export function gaitOf(vx, vz, yaw, out) { GA[0] = +vx || 0; GA[1] = +vz || 0; GA[2] = +yaw || 0; return gaitOfA(GA, out); }
+// (1.9.4 AGENTS round 9) The same from a typed array [vx, vz, yaw] — gd-hitboxes' hot path: the doubles a caller computes
+// and passes to a call V8 does not inline are boxed (16 bytes each), a typed array's are not.
+const GA = new Float64Array(3);
+export function gaitOfA(A, out) {
+  const vx = A[0], vz = A[1], sp = Math.sqrt(vx * vx + vz * vz), c = Math.cos(A[2]), s = Math.sin(A[2]);
   const fwd = -vx * s - vz * c, right = vx * c - vz * s, dirA = Math.atan2(right, fwd);
   let k = (dirA / (Math.PI / 4) + 8) % 8, i0 = Math.floor(k) % 8, i1 = (i0 + 1) % 8, f = k - Math.floor(k); if (!(sp > .5)) { i0 = 0; i1 = 1; f = 0; }
   out.sp = sp; out.i0 = i0; out.i1 = i1; out.f = f; out.moving = Math.min(1, sp / MOVING); out.run = Math.min(1, Math.max(0, (sp - WALK) / (RUN - WALK)));

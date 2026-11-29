@@ -4,7 +4,7 @@
 // shooter fired is still hit (the moment seen), not refused as "blocked" — while a moment older than the limit buys
 // nothing, and a shot at someone who was behind the wall all along is still refused.
 import assert from 'node:assert/strict';
-import { createPoseHistory, rewound, MAX_UNLAG } from '../dist/lag-comp.js';
+import { createPoseHistory, rewound, MAX_UNLAG, AS_MS } from '../dist/lag-comp.js';
 import { startArena, arenaApply } from '../dist/arena-logic.js';
 import { combatApply, lineOfFire } from '../dist/combat-logic.js';
 import { ARENA_MAPS, mapBoxes } from '../dist/arena-maps.js';
@@ -54,4 +54,14 @@ assert.throws(() => shot(hist(-1), { seen: 900 }), /wall/); n++;    // behind th
   ok('a target crouched when seen: rewound with its crouched eye height (ey), not today\'s standing one', rw[1].pose.crouched && rw[1].pose.ey === 7.08, JSON.stringify(rw[1].pose));
   ok('the shooter at its trigger moment (ft), not when the hit was sent (ct)', Math.abs(rw[0].pose.x - 42) < 1e-9, rw[0].pose.x);
   ok('…with how fast it moved then (100 units/s across: 1 unit per 10 ms)', Math.abs(rw[0].pose.vel.h - 100) < 1e-6 && Math.abs(rw[0].pose.vel.v) < 1e-9, JSON.stringify(rw[0].pose.vel)); }
+// ── (1.9.4 AGENTS round 9) The moment the limbs were drawn at (as) ──
+// A far body animated every other frame keeps its limbs a frame back while its place moves on (multiplayer.js aSeen):
+// the shot names both moments, and the host takes the place and facing from `seen`, the clips, look, hold and duck from
+// `as` — but only up to AS_MS before `seen`, never after it.
+{ const H = createPoseHistory(); for (let s = 0; s <= 600; s += 16) H.record('b', s, { x: s / 10, y: 9.7, z: 0, yaw: s / 1000, ey: s < 300 ? 11 : 7, weapon: s < 400 ? 'ak' : 'deagle', ga: [(s / 500) % 1, 0, -10, 0], mv: 1, shot: { pitch: s / 1000, n: Math.floor(s / 100) } });
+  const R = [{ id: 'b', name: 'Bob', pose: { x: 60, y: 9.7, z: 0, yaw: 0, weapon: 'deagle', shot: { pitch: 0 } } }], b = (a) => rewound(H, R, { type: 'hit', target: 'b', ...a }, 'x')[0].pose;
+  const P = b({ seen: 400, as: 384 }), Q = b({ seen: 400 }), A = b({ seen: 384 });
+  ok('as: the place and facing at seen, the look, hold and clips at as', Math.abs(P.x - 40) < 1e-9 && Math.abs(P.yaw - .4) < 1e-9 && Math.abs(P.hbPitch - .384) < 1e-9 && P.hbWeapon === 'ak' && Math.abs(P.hbAnim.gp - A.hbAnim.gp) < 1e-12 && P.hbAnim.sh === A.hbAnim.sh && Q.hbWeapon === 'deagle' && Math.abs(Q.hbAnim.gp - A.hbAnim.gp) > 1e-3, JSON.stringify([P.x, P.yaw, P.hbPitch, P.hbWeapon, P.hbAnim.gp, A.hbAnim.gp, Q.hbAnim.gp]));
+  const old = b({ seen: 400, as: 400 - AS_MS - 1 }), late = b({ seen: 400, as: 416 }), bad = b({ seen: 400, as: 'x' });
+  ok('as more than AS_MS before seen, after it, or not a number: ignored (the limbs at seen)', [old, late, bad].every(q => q.hbWeapon === Q.hbWeapon && q.hbPitch === Q.hbPitch && q.hbAnim.gp === Q.hbAnim.gp), JSON.stringify([old.hbPitch, late.hbPitch, bad.hbPitch])); }
 console.log('PASS: lag compensation · ' + n + ' checks (history, limit, clock restart; in a match: hit where seen, too old and always hidden refused; the crouch then, the trigger moment, the shooter\'s speed)');

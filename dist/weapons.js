@@ -339,7 +339,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     // (v53 KNIVES final: from behind — the host's rule, combat-logic knifeCheck: the line to the target within its facing,
     // dot > KNIFE.backDot — for the arms' backstab clip; the target's yaw as drawn: lab.js shootTargets)
     let res = 0; if (best) { const f = best.tgt.feet, y = best.tgt.yaw, dx = f.x - o.x, dz = f.z - o.z, L = Math.hypot(dx, dz) || 1e-6; res = Number.isFinite(y) && (dx * -Math.sin(y) + dz * -Math.cos(y)) / L > KNIFE.backDot ? 2 : 1; }
-    if (best) { const y = Math.min(best.tgt.feet.y + BODY_H, Math.max(best.tgt.feet.y, o.y + d.y * best.t)); report({ type: 'hit', target: best.tgt.id, seen: best.tgt.seen, weapon: current.id, attack: knife.kind, chain: !!knife.chain, zone: zoneAt(y - best.tgt.feet.y) === 'head' ? 'head' : 'chest' }); }
+    if (best) { const y = Math.min(best.tgt.feet.y + BODY_H, Math.max(best.tgt.feet.y, o.y + d.y * best.t)); report({ type: 'hit', target: best.tgt.id, seen: best.tgt.seen, as: best.tgt.as, weapon: current.id, attack: knife.kind, chain: !!knife.chain, zone: zoneAt(y - best.tgt.feet.y) === 'head' ? 'head' : 'chest' }); }
     // No one in reach: the blade meets glass or a vent grate in front (CS: the knife breaks them too).
     if (!best) { const P = bulletPath(boxes(), o.x, o.y, o.z, d.x, d.y, d.z, K.range, 0, PATH), b = P.stopBox?.mover != null ? P.stopBox : P.embedded;
       if (b) dispatchEvent(new CustomEvent('gd-break', { detail: { boxes: [b], dmg: knife.kind === 'heavy' ? 65 : 40 } }));
@@ -436,7 +436,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
       for (const c of path.crossed) if (c.t0 < end && c.b?.mover != null) (broke ??= new Set()).add(c.b); if (path.stopBox?.mover != null && !best && wallT === path.stop) (broke ??= new Set()).add(path.stopBox); if (path.embedded && !best && wallT === path.stop) (broke ??= new Set()).add(path.embedded);
       const sn = path.stopNormal; ends.push({ point: o.clone().addScaledVector(d, end), normal: best ? null : wallT === path.stop && sn ? new THREE.Vector3(sn[0], sn[1], sn[2]) : wallT < path.stop && d.y < -1e-6 && wallT === -o.y / d.y ? new THREE.Vector3(0, 1, 0) : d.clone().negate(), flesh: !!best, mat: !best && wallT === path.stop ? path.stopBox?.surf || path.stopBox?.mat || path.embedded?.surf || path.embedded?.mat || null : null,
         sky: !best && (wallT > zr || !(wallT === path.stop ? path.stop < 2000 : Number.isFinite(wallT))), far: !best && wallT > end && wallT <= zr && (wallT === path.stop ? path.stop < 2000 : Number.isFinite(wallT)) ? o.clone().addScaledVector(d, wallT) : null, dir: d });   // (v53 MAP: sky — nothing met within 2000 units, no impact; far — the wall past the tracer's 400 units, its impact drawn there)   // (v53 GD: a CS2 door's own surface, gd-surface-props.js)   // (the mark lies on the wall or floor it hit; mat: what it is — the impact's sound)
-      if (!best) continue; const h = hits.get(best.tgt.id) || { pellets: 0, seen: best.tgt.seen, zones: {} }, z = best.zone;
+      if (!best) continue; const h = hits.get(best.tgt.id) || { pellets: 0, seen: best.tgt.seen, as: best.tgt.as, zones: {} }, z = best.zone;
       h.pellets++; h.zones[z] = (h.zones[z] || 0) + 1; if (!h.zone || HIT_GROUPS[z] > HIT_GROUPS[h.zone]) h.zone = z; hits.set(best.tgt.id, h);
     }
     lastEnds = { origin: o.clone(), dir: base.clone(), ends, muzzle: muzzle.clone(), cone: ia, n: shots, at: t };   // (tests: where the shot went)
@@ -447,7 +447,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
     const how = { noscope: !!current.zoom && !(scope > 0), air: !m.onGround, blind: blind() > .5 };   // for the kill feed (CS2 marks)
     // Each body hit: the shot's whole record (the host traces it again itself: eye, raw look, aim punch, inaccuracy,
     // shot number; ft the trigger's moment on this page's clock) — zone and pellets only as hints.
-    for (const [target, h] of hits) report({ type: 'hit', target, seen: h.seen, weapon: id, pellets: h.pellets, zones: h.zones, zone: h.zone, head: h.zone === 'head', n: shots, ft: Math.round(t), eye: [o.x, o.y, o.z], look: [a.pitch, a.yaw], pu: [puP, puY], ia, sc: zs ? 1 : 0, ...how });
+    for (const [target, h] of hits) report({ type: 'hit', target, seen: h.seen, as: h.as, weapon: id, pellets: h.pellets, zones: h.zones, zone: h.zone, head: h.zone === 'head', n: shots, ft: Math.round(t), eye: [o.x, o.y, o.z], look: [a.pitch, a.yaw], pu: [puP, puY], ia, sc: zs ? 1 : 0, ...how });
     A.pen += acc.fire; recoilShot(A, current, zs);   // (after the shot, as CS: the first shot from rest has only the floor; zs: the scoped / fan mode's recoil table — and 1.9.2 ITEM 10's second mode: the Glock-18 / FAMAS burst, the USP-S / M4A1-S silencer on — CS2's [1] recoil fields)
     // Bolt-action rifles: the scope drops at once for the bolt; it comes back after the bolt if Auto re-scope is on (Settings).
     if (current.mode === 'pump') clipStart('fire');   // (a pump gun's pump after the shot, as CS2's clip has it)

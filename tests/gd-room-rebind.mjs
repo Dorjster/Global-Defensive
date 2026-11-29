@@ -25,7 +25,8 @@ const post = (r, b, t) => req(r, b ?? {}, t);
   ok('the HTTPS twin\'s key was made here, in the data folder (lan-tls.json: key + certificate)', /BEGIN PRIVATE KEY/.test(tls.key || '') && /BEGIN CERTIFICATE/.test(tls.cert || '') && room.securePort > 0);
   ok('the room reports its data folder', room.dataDir === path.resolve(dir), room.dataDir); }
 
-// ── A match: the host starts Defuse on dust2 with bots and a 1 s freeze ──
+// ── A match: the host starts Defuse on dust2 with bots and a 3 s freeze (1.9.4: was 1 s — on a loaded machine (CI) the
+// requests between the start and the freeze check took over a second once and the round was already live) ──
 const h = (await post('join', { code: 'REBIND', name: 'Ann', hostKey: 'hk' })).body, g = (await post('join', { code: 'REBIND', name: 'Bo' })).body;
 ok('host and guest joined; the join reply carries the gd-1 world and the net protocol', !!h.token && !!g.token && h.isHost && !g.isHost && h.world?.format === 'gd-1' && h.world.operations?.mode === 'free' && h.gd === NET_PROTOCOL, JSON.stringify(h).slice(0, 200));
 for (const t of ['role', 'chat', 'ping']) { const r = await post(t, { role: 'operations', text: 'hi', x: 0, y: 1, z: 0 }, h.token); ok('/api/' + t + ' (Infra Simulator\'s) is gone: 404', r.status === 404, JSON.stringify(r)); }
@@ -33,7 +34,7 @@ for (const t of ['role', 'chat', 'ping']) { const r = await post(t, { role: 'ope
 let rev = h.revision;
 const act = async (a, tok = h.token) => { let r; for (let i = 0; i < 5; i++) { r = await post('action', { revision: rev, action: a }, tok); if (r.status !== 409) break; rev = r.body.revision; } rev = r.body.revision ?? rev; return r; };
 { const r = await act({ type: 'engineering', action: { type: 'mode', mode: 'free' } }, g.token); ok('a guest can\'t start or end the match', r.status === 403 && /Host only/.test(r.body.error), JSON.stringify(r)); }
-{ const r = await act({ type: 'engineering', action: { type: 'mode', mode: 'arena', kind: 'defuse', map: 'dust2', bots: 4, freeze: 1 } });
+{ const r = await act({ type: 'engineering', action: { type: 'mode', mode: 'arena', kind: 'defuse', map: 'dust2', bots: 4, freeze: 3 } });
   ok('the host starts Defuse on dust2: the reply carries the new world', r.status === 200 && r.body.world?.operations?.mode === 'arena' && r.body.world.operations.arena.map === 'dust2', JSON.stringify(r.body).slice(0, 200)); }
 const game = () => room.world.operations.game, match = game().arena.match;
 ok('the room\'s game is the match: { version, mode, payday false, arena, combat } only', JSON.stringify(Object.keys(game()).sort()) === JSON.stringify(['arena', 'combat', 'mode', 'payday', 'version']), JSON.stringify(Object.keys(game())));
