@@ -131,7 +131,7 @@ export function locoSample(a) {
   for (let i = 0; i < B.length; i++) if (i !== 2) { const q = B[i].quaternion; out.push(q.x, q.y, q.z, q.w); }
   return out.map(r5);
 }
-export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder = true } = {}) {
+export async function poseLoco(THREE, { makeAgent, clipSeconds }, side, boxes, lvl, { ladder = true } = {}) {
   const { WALK, RUN, HU: H } = await import('../dist/gd-agent-anim.js'), { weaponById } = await import('../dist/weapons-data.js');
   const lo = lvl.map((L, i) => L === 0 ? i : -1).filter(i => i >= 0), out = { P: LOCO_P, lo, bones: [...LOCO_BONES], parent: [...LOCO_PARENT], cls: {} };
   const ref = makeAgent({ name: 'loco-ref-' + side }, side); ref.setWeapon('ak'); ref.update(1 / 60, { speed: 0, aim: 'rifle' }); ref.g.updateMatrixWorld(true); const RB = bonesOf(ref);
@@ -141,7 +141,7 @@ export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder 
   ref.dispose?.(); const still = new Set([1, 3, 4, 5, 6, 7, 8]);   // (bones whose place must never move: their rest is kept once)
   for (const [cls, item] of Object.entries(LOCO_ITEMS)) {
     const a = makeAgent({ name: 'loco-' + side }, side); a.setWeapon(item); const aim = aimOf(weaponById, item), C = {}, B = bonesOf(a);
-    const st = (gp, vx, vz, crouch, air = false, lad = false) => ({ speed: Math.hypot(vx, vz), crouch, aim, dead: false, pitch: 0, an: { on: true, gp, vx, vz, ly: 0, air, lad } });
+    const st = (gp, vx, vz, crouch, air = false, lad = false, x = null) => ({ speed: Math.hypot(vx, vz), crouch, aim, dead: false, pitch: 0, an: { on: true, gp, vx, vz, ly: 0, air, lad, ...x } });
     const run = (n, s) => { for (let i = 0; i < n; i++) a.update(1 / 60, s); };
     const take = () => { for (const i of still) if (B[i].position.distanceTo(new THREE.Vector3().fromArray(out.rest[i])) > 1e-4) throw Error(LOCO_BONES[i] + ' moved off its rest place: the samples need its place too'); return locoSample(a); };
     for (const [g, sp, crouch] of [['walk', WALK, 0], ['run', RUN, 0], ['crouch', 85 * H, 1]]) {
@@ -150,6 +150,13 @@ export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder 
       C[g] = arr; }
     run(60, st(0, 0, 0, 0, true)); C.air = take();
     C.ladder = null; if (ladder) { run(60, st(0, 0, 0, 0, false, true)); const arr = []; for (let k = 0; k < LOCO_P; k++) { run(2, st(k / LOCO_P, 0, 0, 0, false, true)); arr.push(...take()); } C.ladder = arr; }
+    // (1.9.4 AGENTS round 8) CS2's jump clip alone (the legs from the take-off: an.ja, the air pose's share set to 1) at
+    // ACT_HZ to its end, and the landing's knee dip alone (the class's crouch idle legs: an.dw 1) — the hit capsules blend
+    // them as the drawn body does (gd-agent-anim airWeights). An addition to the class's samples 1.9.3 and older read past.
+    { run(90, st(0, 0, 0, 0)); const jd = clipSeconds ? clipSeconds(cls + '/jump') : NaN; C.jump = null; C.dip = null;   // (after the others, from a settled still body: the samples above stay as baked before)
+      if (jd > 0) { const arr = [], n = Math.floor(jd * ACT_HZ) + 2; for (let k = 0; k < n; k++) { a.update(1 / 60, st(0, 0, 0, 0, true, false, { ja: k / ACT_HZ, aw: 1 })); arr.push(...take()); } C.jump = arr; C.jd = +jd.toFixed(6); }
+      if (clipSeconds && clipSeconds(cls + '/idle_crouch') >= 0) { run(30, st(0, 0, 0, 0, false, false, { ja: NaN, ld: 0, at: 1, aw: 0, dw: 1 })); C.dip = take(); }
+      run(30, st(0, 0, 0, 0)); }
     a.dispose?.(); out.cls[cls] = C; }
   return out;
 }

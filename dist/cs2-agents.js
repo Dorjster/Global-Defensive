@@ -33,7 +33,7 @@ import { deathFall, DEATH_FALL_S } from './phys-smooth.js';
 import { gloveLook, gloveMaterial, gloveVersion } from './glove-assets.js';   // (the death fall's curve: package P)
 import { agentRig, startRagdoll, updateRagdoll, stopRagdoll, deathOf, deathCtx, loadCs2Ragdolls, trackVy } from './gd-ragdoll.js';   // (v53 DEATH: the death ragdoll — CS2's own when imported)
 import { useHitboxes } from './gd-hitboxes.js';
-import { gaitOf, cycleRate, wrapPhase, newerOne, newestOf, beforeDefuse } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
+import { gaitOf, cycleRate, wrapPhase, newerOne, newestOf, beforeDefuse, airWeights, DIP_W, DIP_S } from './gd-agent-anim.js'; const AWD = { aw: 0, jt: 9, dip: 0 };   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
 import { flinchOf, flinchBuf, flinchTurn, FH, FS3, FS2, FS1, FS0, FP } from './gd-flinch.js';   // (2d: the hit flinch on the living — visual only, the hit boxes keep their pose)
 
 const templates = {}; let loading = null;
@@ -570,7 +570,7 @@ function animator(body, T) {
   // loop: a looping clip's turn (the defuse loop) — at full weight from its first frame, as the enter → loop chain plays.
   // → true while held, false when there is none or it is past its end (then let go of, as a clip run out).
   function synced(name, full, t, dt, nameC = null, sc = 1, loop = false) {
-    if (!name || !CLIPS.has(name) || t * sc >= CLIPS.get(name).full.duration) { if (sync && one && oneName === sync) { if (oneName === name) stopOne(); else { one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } } sync = null; return false; }   // (past its end: as a clip run out — its fade out (0.15 s before the end) is over, so it goes at once: a body not animated for a while (hidden in smoke, a stalled page) played the rest of an old draw from where it was held, up to a second after the hit capsules had the hold; nothing new starts)
+    if (!name || !CLIPS.has(name) || t * sc >= CLIPS.get(name).full.duration) { if (sync && one && oneName === sync) { if (oneName === name || timed) stopOne(); else { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } } sync = null; return false; }   // (past its end: as a clip run out — its fade out (0.15 s before the end) is over, so it goes at once: a body not animated for a while (hidden in smoke, a stalled page) played the rest of an old draw from where it was held, up to a second after the hit capsules had the hold; nothing new starts)
     if (sync !== name || !one || oneName !== name) { play(name, full); sync = name; if (!one || oneName !== name) { sync = null; return false; }
       const c = nameC && nameC !== name && CLIPS.has(nameC) ? get(nameC, 'upper') : null; if (oneC && oneC !== c) oneC.setEffectiveWeight(0); oneC = c; oneCName = c ? nameC : null; if (c) { c.reset(); c.setLoop(THREE.LoopOnce, 1); c.clampWhenFinished = true; } }
     const D = one.getClip().duration, tt = Math.min(t * sc, D); one.timeScale = 0; one.time = tt; oneD = D / sc; oneT = (loop ? Math.max(t, .08 + dt) : t) - dt; if (oneFull) { oneFull.timeScale = 0; oneFull.time = tt; } if (oneC) { oneC.timeScale = 0; oneC.time = Math.min(t, oneC.getClip().duration); } return true; }
@@ -581,7 +581,12 @@ function animator(body, T) {
   // FAMAS he respawned with (verifier: 7 of 16 respawns on Ancient). Let go of at once, as a fresh agent: this frame's own
   // timed clip (the draw, a plant) starts from here.
   function revive() { if (one) stopOne(); else if (oneC) { oneC.setEffectiveWeight(0); oneC = null; } sync = null; drawA = null; drawPend = false; lastAct = null; oneT = 0; turn.visible = true; }
-  const letGo = () => { if (sync && one && oneName === sync) { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } sync = null; };   // (over or broken off: let go in 0.15 s)
+  const letGo = () => { if (sync && one && oneName === sync) { if (timed) stopOne(); else { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } } sync = null; };
+  // (1.9.4 AGENTS round 8) Timed (the clip's moment from the pose stream): a clip no longer asked for goes at once, as the
+  // hit capsules drop it — and another clip past its end no longer lets go of the one held without its fade: the held
+  // reload then ran on at full weight to its end (timeScale 1, oneT never moved) while the capsules had the hold, the head
+  // up to 4.1 HU off for 0.4–0.6 s (verifier round 8: LAN MAG-7 / M4 reloads after a shot, the moment drawn stepping back
+  // before the reload's start).   // (over or broken off: let go in 0.15 s)
   const shotClip = () => knifeOn ? 'knife/swing' : gid ? (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot' : null;
   // (1.9.4 AGENTS round 2) Timed (multiplayer.js: every clip from the pose stream / the round, at the drawn moment — the
   // host's hit capsules pose the same, gd-hitboxes.js composed): the plant, else the reload, else the newest of the draw,
@@ -615,7 +620,8 @@ function animator(body, T) {
     // In step: the planted foot keeps pace with the ground (gd-agent-anim cycleRate: each clip's own measured pace); the phase is shared, so blends don't slide.
     const L = loco[cls] || loco.rifle; phase = an ? an.gp : wrapPhase(phase + dt * cycleRate(GW, cr > .5));
     const inAir = !!an?.air && !s.dead, onLad = !!an?.lad && !s.dead && !!L.ladder; if (inAir && !wasAir) jumpT = 0; else if (!inAir && wasAir) landT = 0; wasAir = inAir; jumpT += dt; landT += dt;
-    airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10);
+    airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10); let dipK = !inAir && landT < DIP_S ? DIP_W * (1 - landT / DIP_S) : 0;
+    if (an && an.ja !== undefined && !s.dead) { airWeights(an, AWD); airW = AWD.aw; jumpT = AWD.jt; dipK = AWD.dip; }   // (1.9.4 AGENTS round 8: from the pose stream's take-off / landing — multiplayer.js an.ja / an.ld — the same weights the hit capsules take, gd-agent-anim airWeights; eased here on its own, they trailed by up to 2.5 HU at the take-off and 4.2 HU on landing)
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
     // (1.9.4 AGENTS) A reload / plant at a given moment (s.rlT / s.plT: seconds since it began, on the clock the body is
     // drawn at — multiplayer.js, from the pose stream; the host's hit capsules pose the same clip at the same moment,
@@ -638,7 +644,7 @@ function animator(body, T) {
     // Standing still: the hold's own legs (CS2's per-gun idle is the whole body), else the class idle.
     // (1.9.2 ITEM 14) In the air standing: CS2's jump clip from the take-off, then its in-air pose (crouched in the air: the
     // crouch's legs, as the hit boxes); a landing bends the knees for 0.25 s; on a ladder its climb clip at the climb's cycle.
-    const aOK = !!L.air, aw = aOK ? airW * (1 - cr) : 0, lad = L.ladder ? ladW : 0, dip = !inAir && landT < .25 && L.idleC ? .45 * (1 - landT / .25) * (1 - cr) * (1 - lad) : 0, gnd = lw * (1 - aw) * (1 - lad) * (1 - dip);
+    const aOK = !!L.air, aw = aOK ? airW * (1 - cr) : 0, lad = L.ladder ? ladW : 0, dip = dipK > 0 && L.idleC ? dipK * (1 - cr) * (1 - lad) : 0, gnd = lw * (1 - aw) * (1 - lad) * (1 - dip);
     const still = gnd * (1 - moving), lo = holdLo || L.idle, loC = holdLoC && holdLoC !== holdLo ? holdLoC : L.idleC; if (holdLo) holdLo.setEffectiveWeight(0); if (holdLoC) holdLoC.setEffectiveWeight(0);
     if (lo) lo.setEffectiveWeight(still * (1 - cr)); if (loC) loC.setEffectiveWeight(loC === lo ? still : still * cr);
     set(L.walk, gnd * moving * (1 - cr) * (1 - run)); set(L.run, gnd * moving * (1 - cr) * run); set(L.crouch, gnd * moving * cr);

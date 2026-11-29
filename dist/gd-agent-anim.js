@@ -184,3 +184,33 @@ export function botEye(round, key, now) {
 // begun during the defuse (a switch, a throw) still plays over it. The drawn agent and the hit capsules both ask this —
 // the AWP's shot clip, fired as E was let go, came back over the next crouched defuse on the host's page.
 export const beforeDefuse = (t, df) => df >= 0 && t > df ? NaN : t;
+// (1.9.4 AGENTS round 8) The jump's take-off and the landing, from the pose stream as the reload is — so the drawn agent
+// (cs2-agents.js: CS2's jump clip from the take-off, the in-air pose easing in, the landing's knee dip and the air pose
+// easing out) and the hit capsules (gd-hitboxes.js animPoseNow: the file's jump and dip samples) pose the same moment.
+// Before, the capsules took the in-air pose at once at the take-off and the standing pose at once on landing, while the
+// drawn body eased: the head 2.5 HU off at the take-off and 4.2 HU on landing. The in-air bit flips half way between a
+// ground pose and an air pose (animBetween: the nearer pose's bits) — that moment is the stamp. state: { air, s, ja, ld }
+// per body; ja / ld (NaN: none) are stored with the pose. A body's first pose starts nothing. Allocation-free.
+export function airStep(state, s, mv) {
+  const air = Number.isInteger(mv) && (mv & MV_LADDER) === 0 && (mv & MV_GROUND) === 0;
+  if (state.air !== undefined && Number.isFinite(state.s)) { if (air && !state.air) state.ja = (state.s + s) / 2; else if (!air && state.air) state.ld = (state.s + s) / 2; }
+  if (state.ja === undefined) { state.ja = NaN; state.ld = NaN; } state.air = air; state.s = s; return state;
+}
+// The jump state at moment t from the nearer pose's stamps (q.ja / q.ld, ms) into an (an.air already set): an.ja seconds
+// since the take-off (in the air), an.ld since the landing (on the ground), an.at the last jump's time in the air (NaN: none).
+export function airAt(an, q, t) {
+  an.ja = an.air ? sinceStamp(q?.ja, t) : NaN; an.ld = !an.air && !an.lad ? sinceStamp(q?.ld, t) : NaN;
+  an.at = Number.isFinite(q?.ja) && Number.isFinite(q?.ld) && q.ld > q.ja ? (q.ld - q.ja) / 1000 : NaN; return an;
+}
+// The weights both draw with (cs2-agents.js and gd-hitboxes.js — the same numbers): AW.aw the in-air pose / jump clip's
+// share of the legs, AW.jt seconds into the jump clip (9: past it — the in-air pose), AW.dip the landing knee dip's
+// (CS2's crouch idle legs, 0.45 at the touch-down, gone in 0.25 s), standing (crouched: none, as the drawn body —
+// its crouch legs). The air pose eases in at e^(−15 t) from the take-off and out at the same rate from the landing, from
+// where the jump left it. an.aw / an.dw (finite): set outright (tools/import-cs2-sleeves.mjs samples the clips alone).
+export const AIR_RATE = 15, DIP_W = .45, DIP_S = .25;
+export function airWeights(an, AW) {
+  AW.aw = 0; AW.jt = 9; AW.dip = 0; if (!an || an.lad) return AW;
+  if (an.air) { const ja = an.ja; AW.jt = ja >= 0 ? ja : 9; AW.aw = ja >= 0 ? 1 - Math.exp(-AIR_RATE * ja) : 1; }
+  else { const ld = an.ld; if (ld >= 0) { const A = an.at >= 0 ? 1 - Math.exp(-AIR_RATE * an.at) : 1; AW.aw = A * Math.exp(-AIR_RATE * ld); if (ld < DIP_S) AW.dip = DIP_W * (1 - ld / DIP_S); } }
+  if (Number.isFinite(an.aw)) AW.aw = an.aw; if (Number.isFinite(an.dw)) AW.dip = an.dw; return AW;
+}

@@ -42,10 +42,12 @@
 // 1.9.4 AGENTS: also part way down (the eye's height: the standing and crouched poses blended), mid-reload (each gun's
 // reload clip, standing / crouched: the capsules above spine_1 from the file's `acts` samples, carried by spine_1) and
 // planting (the plant clip's whole body) — tests/gd-hitboxes-acts.mjs. Not followed: a shot / throw / swing / draw clip's
-// arms, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip, a defuse clip, the flinch.
+// arms (round 2: followed), a defuse clip (round 2: followed), the flinch; the jump's take-off clip and a landing's knee dip: followed
+// from round 8 (the file's loco jump / dip samples, gd-agent-anim airWeights).
 // Allocation-free per ray (numbers and typed arrays only); a bounding cylinder rejects most rays before any capsule.
 import { rayBody, weaponById, HU } from './weapons-data.js';
-import { gaitOf, locoClassOf, LEG_MAX, newerOne, newestOf, beforeDefuse } from './gd-agent-anim.js';
+import { gaitOf, locoClassOf, LEG_MAX, newerOne, newestOf, beforeDefuse, airWeights } from './gd-agent-anim.js';
+const AWH = { aw: 0, jt: 9, dip: 0 }, JUMP_HZ = 20;   // (1.9.4 round 8: the jump's weights — scratch; the jump clip's samples a second, tools/import-cs2-sleeves.mjs ACT_HZ)
 
 // CS2 hit group → our damage zone (see above), and its name (Source's HITGROUP order).
 export const GROUP_ZONE = Object.freeze([null, 'head', 'chest', 'stomach', 'chest', 'chest', 'legs', 'legs', 'chest']);
@@ -132,7 +134,8 @@ function packLoco(J, lvl, n) {
   if (!Array.isArray(J.root) || J.root.length !== 12 || !J.root.every(Number.isFinite) || !Array.isArray(J.caps) || J.caps.length !== lo.length || !J.caps.every(c => Array.isArray(c) && c.length === 7 && c.every(Number.isFinite) && Number.isInteger(c[0]) && c[0] >= 0 && c[0] < NB && c[0] !== 2)) return null;
   const arr = (a, len) => Array.isArray(a) && a.length === len && a.every(Number.isFinite) ? Float64Array.from(a) : null;
   const out = { P, lo: Uint8Array.from(lo), rest: Float64Array.from(J.rest.flat()), root: Float64Array.from(J.root), cb: Uint8Array.from(J.caps, c => c[0]), ce: Float64Array.from(J.caps.flatMap(c => c.slice(1))), cls: Object.create(null) };
-  for (const c of ['rifle', 'pistol', 'knife']) { const C = J.cls?.[c]; if (!C) return null; const o = { walk: arr(C.walk, 8 * P * LK), run: arr(C.run, 8 * P * LK), crouch: arr(C.crouch, 8 * P * LK), air: arr(C.air, LK), ladder: C.ladder == null ? null : arr(C.ladder, P * LK) };
+  for (const c of ['rifle', 'pistol', 'knife']) { const C = J.cls?.[c]; if (!C) return null; const o = { walk: arr(C.walk, 8 * P * LK), run: arr(C.run, 8 * P * LK), crouch: arr(C.crouch, 8 * P * LK), air: arr(C.air, LK), ladder: C.ladder == null ? null : arr(C.ladder, P * LK), jump: null, jd: 0, dip: C.dip == null ? null : arr(C.dip, LK) };   // (1.9.4 round 8: jump — CS2's jump clip at ACT_HZ to its end, jd its seconds; dip — the landing's knee dip legs: optional, a file without them takes the in-air pose from the take-off as before)
+    if (Array.isArray(C.jump) && C.jump.length >= 2 * LK && C.jump.length % LK === 0 && C.jd > 0 && C.jd < 5) { o.jump = arr(C.jump, C.jump.length); o.jd = +C.jd; }
     if (!o.walk || !o.run || !o.crouch || !o.air || (C.ladder != null && !o.ladder)) return null; out.cls[c] = o; }
   return out;
 }
@@ -173,7 +176,7 @@ function walkBones(L, ly) {   // BM[b] = the bone's frame in the body's (3 × 4)
 // still place by no more than the pelvis can, with the legs' yaw's swing.
 function locoBounds(L, poses, caps) {
   const Rm = L.root, k = Math.hypot(Rm[0], Rm[4], Rm[8]); let pel = 0, pyLo = Infinity, pyHi = -Infinity, reach = 0, p1 = 0, dU = 0;
-  for (const C of Object.values(L.cls)) for (const a of [C.walk, C.run, C.crouch, C.air, C.ladder]) if (a) for (let o = 0; o + LK <= a.length; o += LK) { pel = Math.max(pel, Math.hypot(a[o], a[o + 2])); pyLo = Math.min(pyLo, a[o + 1]); pyHi = Math.max(pyHi, a[o + 1]); }
+  for (const C of Object.values(L.cls)) for (const a of [C.walk, C.run, C.crouch, C.air, C.ladder, C.jump, C.dip]) if (a) for (let o = 0; o + LK <= a.length; o += LK) { pel = Math.max(pel, Math.hypot(a[o], a[o + 2])); pyLo = Math.min(pyLo, a[o + 1]); pyHi = Math.max(pyHi, a[o + 1]); }
   for (let j = 0; j < L.cb.length; j++) { let len = Math.max(Math.hypot(L.ce[j * 6], L.ce[j * 6 + 1], L.ce[j * 6 + 2]), Math.hypot(L.ce[j * 6 + 3], L.ce[j * 6 + 4], L.ce[j * 6 + 5])); for (let b = L.cb[j]; b > 0; b = L.parent[b]) len += Math.hypot(L.rest[b * 3], L.rest[b * 3 + 1], L.rest[b * 3 + 2]); reach = Math.max(reach, len * k + caps[L.lo[j] * STRIDE + 6] + .5 * HU); }
   const spineLen = (Math.hypot(L.rest[3], L.rest[4], L.rest[5]) + .2) * k;   // (spine_0 + spine_1 below it, with room)
   for (const ps of poses) for (const S of [ps.stand, ps.crouch]) { p1 = Math.max(p1, Math.hypot(S.piv[0], S.piv[2])); dU = Math.max(dU, Math.hypot(S.piv[0], S.piv[1] - pyLo * k, S.piv[2]) + pel * k + spineLen, Math.abs(S.piv[1] - pyHi * k) + pel * k + spineLen); }
@@ -269,11 +272,15 @@ function animPoseNow(Sd, S, held, an, crouched, yaw, O) {
   const C = L.cls[locoClassOf(held || 'ak', weaponById(held)?.kind === 'pistol')] || L.cls.rifle, P = L.P, gp = Number.isFinite(an.gp) ? an.gp - Math.floor(an.gp) : 0, ly = Number.isFinite(an.ly) ? Math.max(-LEG_MAX, Math.min(LEG_MAX, an.ly)) : 0;
   blendStart(); let m = 0;
   if (an.lad && C.ladder) { blendPhased(C.ladder, 0, gp, P, 1); m = 1; }
-  else if (an.air && !crouched) { blendAdd(C.air, 0, 0, 0, 1); m = 1; }
-  else { gaitOf(an.vx, an.vz, yaw + ly, GO); m = GO.moving;
-    if (m > 0) { const lo0 = GO.i0 < GO.i1 ? GO.i0 : GO.i1, hi0 = GO.i0 < GO.i1 ? GO.i1 : GO.i0, wLo = lo0 === GO.i0 ? 1 - GO.f : GO.f, wHi = 1 - wLo;   // (the mixer's own order: the lower direction's clip first)
-      if (crouched) { blendPhased(C.crouch, lo0, gp, P, m * wLo); blendPhased(C.crouch, hi0, gp, P, m * wHi); }
-      else { blendPhased(C.walk, lo0, gp, P, m * wLo * (1 - GO.run)); blendPhased(C.walk, hi0, gp, P, m * wHi * (1 - GO.run)); blendPhased(C.run, lo0, gp, P, m * wLo * GO.run); blendPhased(C.run, hi0, gp, P, m * wHi * GO.run); } } }
+  else { airWeights(an, AWH); const air = crouched ? 0 : (C.jump || C.dip || an.ja !== undefined ? AWH.aw : an.air ? 1 : 0), dip = crouched || !C.dip ? 0 : AWH.dip, g = (1 - air) * (1 - dip);   // (1.9.4 round 8: as the drawn body — the ground legs by (1 − air)(1 − dip), the jump clip / in-air pose by air, the knee dip by dip: gd-agent-anim airWeights; crouched in the air: the crouch legs, as drawn. A file without the jump samples and no stamps: the in-air pose at once, as before)
+    if (dip > 0) blendAdd(C.dip, 0, 0, 0, dip);   // (the mixer's order: the crouch idle (dip) first, the gait, the jump / in-air pose, the hold's still legs last)
+    let mg = 0; if (g > 0) { gaitOf(an.vx, an.vz, yaw + ly, GO); mg = GO.moving;
+      if (mg > 0) { const lo0 = GO.i0 < GO.i1 ? GO.i0 : GO.i1, hi0 = GO.i0 < GO.i1 ? GO.i1 : GO.i0, wLo = (lo0 === GO.i0 ? 1 - GO.f : GO.f) * g, wHi = g * mg - wLo * mg;   // (the mixer's own order: the lower direction's clip first)
+        if (crouched) { blendPhased(C.crouch, lo0, gp, P, mg * wLo); blendPhased(C.crouch, hi0, gp, P, wHi); }
+        else { blendPhased(C.walk, lo0, gp, P, mg * wLo * (1 - GO.run)); blendPhased(C.walk, hi0, gp, P, wHi * (1 - GO.run)); blendPhased(C.run, lo0, gp, P, mg * wLo * GO.run); blendPhased(C.run, hi0, gp, P, wHi * GO.run); } }
+      }
+    m = 1 - g * (1 - mg);   // (the hold's still legs: g · (1 − moving), as drawn — the weights not summing to 1 on landing (air · dip): normalized alike)
+    if (air > 0) { const J = C.jump; if (J && AWH.jt < C.jd) { const nJ = J.length / LK, k = Math.min(nJ - 1, AWH.jt * JUMP_HZ), k0 = Math.floor(k), k1 = Math.min(nJ - 1, k0 + 1); blendAdd(J, k0 * LK, k1 * LK, k - k0, air); } else blendAdd(C.air, 0, 0, 0, air); } }
   if (!(m > 0) && !ly) return copyPose(S, O);
   if (m < 1) blendAdd(S.lo, 0, 0, 0, 1 - m);
   walkBones(L, ly);

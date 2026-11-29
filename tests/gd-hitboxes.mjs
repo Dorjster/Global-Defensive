@@ -5,7 +5,7 @@
 // brute-force pass would (bent too); the hold, knife and side rules equal cs2-agents.js / gd-soldiers.js; the host's
 // traceShot and the shooter's prediction agree through the one body rule both call (bodyFor), on both sides and in
 // deathmatch, and lag-comp rewinds the target's pitch and item; no allocation per ray; the cost per ray measured.
-// Part 2 (skipped without user-assets/hitboxes): the capsules against the agent model data — the raw set as
+// Part 2 (skipped without CS2 hit boxes in user-assets or GD_ASSETS_DIR — the app's imported assets, 1.9.4 round 8): the capsules against the agent model data — the raw set as
 // Source2Viewer reads it from the vmdl (when the CS2 install is here), the bind pose against the vmdl's own
 // m_invBindPose, items' poses re-made from the agents and clips, the pitch against the agent posed at that pitch, a ray
 // through the drawn head at ±0.6 rad, each CS2 hit group reached, the heights, host = guest on CS2's set.
@@ -138,17 +138,17 @@ for (let i = 0; i < 4096; i++) { let x = rnd() * 2 - 1, y = rnd() * .3 - .15, z 
 const runHit = n => { let h = 0; for (let i = 0; i < n; i++) { const k = (i & 4095) * 6; if (H.rayHit(R[k], R[k + 1], R[k + 2], R[k + 3], R[k + 4], R[k + 5], 0, 0, 0, .7, false, .35, o, 'ak', 'ct', PI[i & 7]) > 0) h++; } return h; };
 const runBody = n => { let h = 0; for (let i = 0; i < n; i++) { const k = (i & 4095) * 6; if (W.rayBody(R[k], R[k + 1], R[k + 2], R[k + 3], R[k + 4], R[k + 5], 0, 0, 0, false, .35, o) > 0) h++; } return h; };
 runHit(1e6); runBody(2e5);
-let grow = Infinity, hits = 0; for (let k = 0; k < 3; k++) { gc(); const m0 = process.memoryUsage().heapUsed; hits = runHit(1e6); grow = Math.min(grow, process.memoryUsage().heapUsed - m0); }
+let grow = Infinity, hits = 0; for (let k = 0; k < 10; k++) { gc(); const m0 = process.memoryUsage().heapUsed; hits = runHit(1e6); grow = Math.min(grow, process.memoryUsage().heapUsed - m0); if (k >= 2 && grow < 1e6 + hits * 16) break; }   // (1.9.4 round 8: up to 10 passes on a loaded machine — the optimizing compiler lands late there and the first passes box in unoptimized code; an object a ray would show in every pass)
 let t0 = process.hrtime.bigint(); runHit(1e6); const nsHit = Number(process.hrtime.bigint() - t0) / 1e6; t0 = process.hrtime.bigint(); runBody(1e6); const nsBody = Number(process.hrtime.bigint() - t0) / 1e6;
 console.log(JSON.stringify({ grow, hits, nsHit, nsBody }));`;
   let r = null; try { r = JSON.parse(execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', kid], { encoding: 'utf8' }).trim().split('\n').pop()); } catch (e) { console.log(String(e.stdout || e.message).slice(0, 400)); }
   // (the distance a hit returns is a double: when the caller does not inline rayHit V8 boxes it, 16 bytes a HIT — checked:
   // returning 1 instead leaves 0.66 bytes a ray, the heap's noise. A miss returns −1, a small integer: nothing.)
-  check('rayHit: no allocation per ray (heap growth over 1e6 rays under 1 byte a ray beyond the returned distance\'s 16-byte box a hit; the least of 3 passes, gd-hitboxes alone — one object a ray would be 16+ every ray)', !!r && r.grow < 1e6 + r.hits * 16, r ? `${(r.grow / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.grow - r.hits * 16) / 1e6).toFixed(2)} bytes a ray beyond them` : 'the measuring Node failed');
+  check('rayHit: no allocation per ray (heap growth over 1e6 rays under 1 byte a ray beyond the returned distance\'s 16-byte box a hit; the least of 3–10 passes, gd-hitboxes alone — one object a ray would be 16+ every ray)', !!r && r.grow < 1e6 + r.hits * 16, r ? `${(r.grow / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.grow - r.hits * 16) / 1e6).toFixed(2)} bytes a ray beyond them` : 'the measuring Node failed');
   check('rayHit cost per ray (7 capsules, bent by a pitch) under 2 µs', !!r && r.nsHit < 2000, r ? `${r.nsHit.toFixed(0)} ns a ray · rayBody ${r.nsBody.toFixed(0)} ns` : ''); }
 
 // ── Part 2: the imported file (CS2's own numbers, local only) ──
-const root = new URL('..', import.meta.url).pathname, assets = path.join(root, 'user-assets'), man = existsSync(path.join(assets, 'manifest.json')) ? JSON.parse(readFileSync(path.join(assets, 'manifest.json'), 'utf8')) : null;
+const root = new URL('..', import.meta.url).pathname, assets = [process.env.GD_ASSETS_DIR, path.join(root, 'user-assets')].filter(Boolean).find(r => existsSync(path.join(r, 'manifest.json'))) || path.join(root, 'user-assets'), man = existsSync(path.join(assets, 'manifest.json')) ? JSON.parse(readFileSync(path.join(assets, 'manifest.json'), 'utf8')) : null;
 const file = man?.models?.agents && man?.models?.hitboxes?.file && path.join(assets, man.models.hitboxes.file);
 if (!file || !existsSync(file)) { console.log(`SKIP (CS2 hit boxes): none imported on this computer (tools/import-cs2-sleeves.mjs) · ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); }
 const J = JSON.parse(readFileSync(file, 'utf8'));

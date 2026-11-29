@@ -1053,7 +1053,11 @@ Full rules are in sections 6 and 7.
 - Tolerances [GD]: eye within 4 u of the pose (+0.06 u/ms of lead, up to 200 ms); look yaw within 1.2 rad of the pose
   (judged once a later pose arrives); body padded 0.35 u for near misses. (combat-logic.js · SHOT_TOL)
   1.9.4: the pose's eye is the movement's own (feet + the duck's eye height, 3.17) and a shot leaves the view, which eases over a step
-  (18 HU = 2.77 u) or after a teleport, so up to 3 u of height between them is not counted (combat-logic.js · STEP_EASE).
+  (18 HU = 2.77 u) or after a teleport. Round 8: the host takes off the shot's height check only what the shooter's own pose history shows of
+  that ease — each pose's jump in the feet's height beyond the climb or fall the poses before it were on (a riser taken, a duck's tuck in the
+  air, a teleport), faded as the view lets go of it (e^(−16 t), 62 ms), at most 3 u. A shooter who has not stepped (standing, crouched behind
+  cover, walking on the flat) gets nothing off it. Before round 8 a flat 3 u (about 19.5 HU) came off every shot's height check, so a client
+  could claim an eye up to ~45 HU above or below its pose at any time. [GD] (lag-comp.js · ease; combat-logic.js · traceShot, STEP_EASE)
 - Aim punch must be within the gun's bound + 2 × 4° flinch + 2° ("Recoil out of bounds"). The bound [GD]: the highest and lowest pitch
   and widest yaw the punch reaches (read every 1/128 s) firing CS2's recoil at 0.75 × the cycle (both modes, a magazine or 66 rounds,
   whichever is longer), × 1.2. (weapons-data.js · punchBound; combat-logic.js · punchMax)
@@ -1137,6 +1141,16 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
 - The frame a player dies or comes back is always drawn, even for a far or unseen body that is otherwise animated every other
   frame [GD]. (1.9.4 round 4: a body skipped on that frame lay in its ragdoll at his spawn for one frame while his hit boxes
   stood.) (gd-anim-lod.js · agentAnimDt changed; multiplayer.js · csDdDrawn)
+- A far or unseen body is also animated every frame while a clip fades in or moves the whole body (1.9.4 round 8) [GD]: a plant, a defuse,
+  the first 0.3 s of a draw (the bomb put away for the next gun), the first 0.15 s of a shot's kick, the first 0.3 s of a throw, the first
+  0.12 s of a reload. Drawn every other frame, such a body stood a frame behind its hit capsules there: the head capsule 5–6.7 HU off the
+  drawn head at a plant's start and end and the c4-to-gun switch. (multiplayer.js · fast)
+- The moment another body is drawn at never steps back (1.9.4 round 8) [GD]: after a dry buffer the play-out clock could step back about
+  0.1 s, which un-started a reload (or a draw) already drawn — the drawn reload then ran on at full weight while the hit capsules had the
+  hold, the head up to 4.1 HU off for 0.4–0.6 s. Now the body is held at the moment already shown until the clock catches up (a step back
+  of 0.6 s or more, a new clock, is taken at once), and the host rewinds a hit to that same moment. A clip at its moment (reload, draw,
+  shot, throw, defuse) that is no longer asked for goes at once on every page, as the capsules drop it; before, a clip past its end
+  could let go of the held one without its fade. (multiplayer.js · place rtHi; cs2-agents.js · synced, letGo)
 
 ---
 
@@ -2535,9 +2549,15 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule (arms: public CS2 tools agree; neck: unconfirmed).
-- Hit boxes on a moving body (4.9): the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip and the hit flinch are drawn but not followed by
-  the capsules. Reloads, plants, the crouch's ease, draws, shots, knife swings, throws and defuses are followed (1.9.4); a fast hand can sit up to 7 HU off between two of the
-  20 samples a second (a draw's first 0.1 s, a throw's swing). [GD]
+- Hit boxes on a moving body (4.9): the hit flinch is drawn but not followed by the capsules. Reloads, plants, the crouch's ease, draws, shots, knife swings, throws and
+  defuses are followed (1.9.4); a fast hand can sit up to 7 HU off between two of the 20 samples a second (a draw's first 0.1 s, a throw's swing). [GD]
+- The jump (1.9.4 round 8) [CS2 clips rifle/pistol/knife jump, air, idle_crouch; GD weights]: the take-off and the landing are stamped from the pose stream (the moment the
+  in-air bit flips, half way between a ground pose and an air pose), on the host and every page alike. From the take-off CS2's jump clip plays (0.4 s, then the in-air pose)
+  and its share of the legs eases in as 1 − e^(−15 t); from the landing that share eases out at the same rate from where the jump left it, and the knee dip (CS2's crouch
+  idle legs) is 0.45 at the touch-down, gone in 0.25 s. Crouched in the air: the crouch legs. The capsules' legs blend the same clips by the same weights (the file's
+  `loco.cls.*.jump` 20 samples a second and `dip`, an addition 1.9.3 reads past). Before: the capsules took the in-air pose at once at the take-off and the standing pose
+  at once on landing while the drawn body eased — the head 2.5 HU off at the take-off and 4.2 HU on landing; now within 0.1 HU (every capsule within 1 HU).
+  (gd-agent-anim.js · airStep, airAt, airWeights; gd-hitboxes.js · animPoseNow; cs2-agents.js · animator; tools/import-cs2-sleeves.mjs · poseLoco)
 - The legs' 45° turn limit standing still and the ladder clip's 2.5 cycles a second cap are GD's (3.17). The agents' second and third levels of detail are GD's own (CS2 has one).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).

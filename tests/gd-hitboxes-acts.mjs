@@ -114,7 +114,7 @@ check('planting: every capsule where the plant clip has it (the head down at 33 
     across(58, 12, 0, still({ df: .2 })) === 1 && across(63, 0, 0, still({ df: .2 })) !== 1 && across(58, 12, 0, still({ df: 2.05 })) === 1 && across(63, 14, 0, still({ df: .2, dr: .5 })) === 1 && across(63, 0, 0, still()) === 1 && across(58, 12, 0, still()) !== 1);
   useHitboxes(fake); }
 // 8. The host = the shooter: traceShot from the rewound pose and the round's plant.
-{ const { traceShot, SHOT_TOL, PLANT_SEEN } = await import('../dist/combat-logic.js'), wpn = W.weaponById('ak');
+{ const { traceShot, SHOT_TOL, PLANT_SEEN, STEP_EASE } = await import('../dist/combat-logic.js'), wpn = W.weaponById('ak');
   const shoot = (yHU, zHU, to, game = { combat: { d: { teams: { bo: 'ct' } } } }, now = Date.now()) => { const eye = [-40 * U0, yHU * U0, zHU * U0]; try { return traceShot(game, wpn, { eye, look: [0, -Math.PI / 2], pu: [0, 0], ia: 0 }, 0, null, to, 'Bo', now).hits[0].zone; } catch { return null; } };
   const to = (x = {}) => ({ x: 0, y: EYE_STAND, z: 0, fy: 0, ey: EYE_STAND, yaw: 0, crouched: false, weapon: 'ak', shot: { pitch: 0 }, ...x });
   const r1 = shoot(63, 14, to({ hbAnim: still({ rl: .5, dk: 0 }) })), r0 = shoot(63, 14, to()), M = (EYE_STAND + EYE_DUCK) / 2, r2 = shoot(56, 0, to({ y: M, ey: M })), r3 = shoot(67, 0, to({ y: M, ey: M })), r3s = shoot(67, 0, to());
@@ -124,8 +124,42 @@ check('planting: every capsule where the plant clip has it (the head down at 33 
   { useHitboxes({ version: 3, from: 'test', sides: { ct: side({ ...ACTS, upper: { sets: [{ st: RL(14), cr: RL(14) }], draw: { ak: 0 }, shoot: { ak: 0 } }, defuse: { st: { ...(() => { const d = []; for (let k = 0; k < 6; k++) { d.push(0, 55, 12, 0, 61, 12); for (const c of STAND.caps.slice(1)) d.push(...c.slice(0, 6)); d.push(...STAND.piv); } return { n: 6, d }; })(), e: .3, l: .2 }, cr: { ...(() => { const d = []; for (let k = 0; k < 6; k++) { d.push(0, 55, 12, 0, 61, 12); for (const c of STAND.caps.slice(1)) d.push(...c.slice(0, 6)); d.push(...STAND.piv); } return { n: 6, d }; })(), e: .3, l: .2 } } }), t: side(ACTS) } });
     const gd = { combat: { d: { teams: { bo: 'ct' }, round: { defuse: { by: 'bo', start: now - 500 } } } } }, d1 = shoot(58, 12, to(), gd, now), d0 = shoot(58, 12, to(), { combat: { d: { teams: { bo: 'ct' }, round: {} } } }, now);
     check('the host (traceShot): the round\'s defuser hit where the defuse clip has him; not a body that is not defusing', d1 === 'head' && d0 !== 'head', `${d1} ${d0}`); useHitboxes(fake); }
-  { const from = { x: -40 * U0, y: 64 * U0, z: 0 }, go = dy => { try { traceShot({ combat: { d: { teams: {} } } }, wpn, { eye: [-40 * U0, 64 * U0 + dy, 0], look: [0, -Math.PI / 2], pu: [0, 0], ia: 0 }, 0, from, null, 'Bo'); return true; } catch (e) { return e.message; } };
-    check('the host takes a shot whose eye is the shooter\'s view eased over a step (up to STEP_EASE off the pose\'s eye: a pose\'s eye is the movement\'s own, lab.js eyeY), and still refuses one from further off', go(0) === true && go(-2.77) === true && go(2.77) === true && go(-(SHOT_TOL.eye + 3.2)) !== true && go(SHOT_TOL.eye + 3.2) !== true, `${go(-2.77)} ${go(SHOT_TOL.eye + 3.2)}`); } }
+  { const { createPoseHistory, rewound } = await import('../dist/lag-comp.js'), E = EYE_STAND, ST = 18 * U0;
+    // a shooter's poses 33 ms apart, standing still (flat) or stepping up an 18 HU riser at 1000 ms (step); shot at `at`
+    const hist = step => { const h = createPoseHistory(); for (let s = 500, k = 0; s <= 1300; s += 33, k++) { const up = step && s >= 1000 ? ST : 0; h.record('me', s, { x: -40 * U0, y: up + E, z: 0, yaw: -Math.PI / 2, ey: E }); } return h; };
+    const go = (h, at, dy) => { const me = rewound(h, [{ id: 'me', pose: { x: -40 * U0, y: E, z: 0 } }], { type: 'hit', target: 'bo', ct: at }, 'me')[0].pose; try { traceShot({ combat: { d: { teams: {} } } }, wpn, { eye: [-40 * U0, me.y + dy, 0], look: [0, -Math.PI / 2], pu: [0, 0], ia: 0 }, 0, me, null, 'Bo'); return true; } catch (e) { return e.message; } };
+    const flat = hist(false), step = hist(true), ef = flat.ease('me', 1040), es = step.ease('me', 1040), el = step.ease('me', 1300);
+    check('the host takes a shot whose eye is the shooter\'s view eased over a step it just took (lag-comp ease: the feet\'s jump between poses, fading as the view lets go, ≤ STEP_EASE), and never more: a body that has not stepped (standing, crouched behind cover) gets nothing off the eye check (round 8: a flat STEP_EASE took 45 HU off every shot)',
+      ef === 0 && es > 2 && es <= STEP_EASE && el < .1 && go(step, 1040, SHOT_TOL.eye + 2) === true && go(flat, 1040, SHOT_TOL.eye + 2) !== true && go(flat, 1040, -(SHOT_TOL.eye + 1)) !== true && go(flat, 1040, 2.77) === true && go(step, 1300, SHOT_TOL.eye + 2) !== true && go(step, 1040, SHOT_TOL.eye + STEP_EASE + .5) !== true,
+      `${[go(step, 1040, SHOT_TOL.eye + 2), go(flat, 1040, SHOT_TOL.eye + 2), go(flat, 1040, -(SHOT_TOL.eye + 1)), go(flat, 1040, 2.77), go(step, 1300, SHOT_TOL.eye + 2), go(step, 1040, SHOT_TOL.eye + STEP_EASE + .5)].join(" ")} · ease flat ${ef.toFixed(2)}, just stepped ${es.toFixed(2)}, 260 ms on ${el.toFixed(3)} units`); } }
+// 8b. (1.9.4 round 8) The jump: its take-off and landing from the pose stream (gd-agent-anim airStep / airAt), the
+// weights the drawn body and the capsules share (airWeights), lag-comp's rewind, and the capsules' legs blending the jump
+// clip, the in-air pose and the landing's knee dip as drawn (a made-up set: pelvis 32 HU still, the jump clip 32 + 2k HU
+// at its k-th sample, in the air 40 HU, the dip 24 HU — the head moves with the pelvis).
+{ const { airStep, airAt, airWeights, AIR_RATE, DIP_W, DIP_S } = A, G = 8, st = {}, q = [];   // (MV_GROUND = 8)
+  for (const [s, mv] of [[0, G], [33, G], [66, 0], [99, 0], [300, 0], [333, G], [366, G]]) { airStep(st, s, mv); q.push({ s, ja: st.ja, ld: st.ld }); }
+  const an1 = airAt({ air: true, lad: false }, q[3], 100), an2 = airAt({ air: false, lad: false }, q[6], 400), an0 = airAt({ air: false, lad: false }, q[1], 40), W1 = airWeights(an1, {}), W2 = airWeights(an2, {}), W9 = airWeights({ air: true, ja: NaN }, {});
+  check('airStep / airAt: the take-off and the landing stamped half way between the ground and the air pose (where the drawn bits flip); seconds since the take-off in the air, since the landing on the ground, the last jump\'s time in the air; a body\'s first poses: none',
+    q[2].ja === 49.5 && q[5].ld === 316.5 && Number.isNaN(q[1].ja) && Math.abs(an1.ja - .0505) < 1e-9 && Number.isNaN(an1.ld) && Math.abs(an2.ld - .0835) < 1e-9 && Math.abs(an2.at - .267) < 1e-9 && Number.isNaN(an0.ld) && Number.isNaN(an0.ja), JSON.stringify([q[2], q[5], an1, an2]));
+  check('airWeights: the air pose eases in at e^(−15 t) from the take-off (the jump clip from 0), out from the landing from where the jump left it, the knee dip 0.45 at the touch-down gone in 0.25 s; no stamp in the air (an older pose): the in-air pose at once',
+    Math.abs(W1.aw - (1 - Math.exp(-AIR_RATE * .0505))) < 1e-12 && W1.jt === an1.ja && W1.dip === 0 && Math.abs(W2.aw - (1 - Math.exp(-AIR_RATE * .267)) * Math.exp(-AIR_RATE * .0835)) < 1e-12 && Math.abs(W2.dip - DIP_W * (1 - .0835 / DIP_S)) < 1e-12 && W9.aw === 1 && W9.jt === 9);
+  const { createPoseHistory, rewound } = await import('../dist/lag-comp.js'), h = createPoseHistory(), ga = [0, 0, 0, 0];
+  for (const [s, mv] of [[0, G], [33, G], [66, 0], [99, 0], [300, 0], [333, G], [366, G]]) h.record('b', s, { x: 0, y: EYE_STAND, z: 0, yaw: 0, ey: EYE_STAND, ga, mv });
+  const r1 = h.at('b', 90).an, r2 = h.at('b', 360).an, rw = rewound(h, [{ id: 'b', pose: { x: 0, y: 0, z: 0, yaw: 0 } }], { type: 'hit', target: 'b', seen: 120 }, 'a')[0].pose.hbAnim;
+  check('lag-comp: the host\'s rewound pose carries the same take-off / landing (as every page draws it, multiplayer.js place)', r1.air && Math.abs(r1.ja - .0405) < 1e-9 && !r2.air && Math.abs(r2.ld - .0435) < 1e-9 && Math.abs(r2.at - .267) < 1e-9 && Math.abs(rw.ja - .0705) < 1e-9, JSON.stringify([r1.ja, r2.ld, r2.at, rw.ja]));
+  const J = Array.from({ length: 9 }, (_, k) => smp(32 + 2 * k, 0, 0)).flat(), cj = () => ({ ...clsSet(), air: smp(40, 0, 0), jump: J, jd: .4, dip: smp(24, 0, 0) });
+  const sj = side(ACTS); sj.loco = { ...sj.loco, cls: { rifle: cj(), pistol: cj(), knife: cj() } };
+  const okJ = useHitboxes({ version: 3, from: 'test', sides: { ct: sj, t: sj } }), on = x => still({ on: true, ...x }), hy = an => hitboxAnimPose('ak', 0, 'ct', an, 0).caps[1] / U0, base = hy(on()), aw = 1 - Math.exp(-AIR_RATE * .1);
+  const dIn = hy(on({ air: true, ja: .1 })) - base, dLate = hy(on({ air: true, ja: 2 })) - base, d0 = hy(on({ air: true, ja: 0 })) - base, dOld = hy(on({ air: true })) - base;
+  const A2 = 1 - Math.exp(-AIR_RATE * 1), awL = A2 * Math.exp(-AIR_RATE * .05), dip = DIP_W * (1 - .05 / DIP_S), g = (1 - awL) * (1 - dip), pel = (dip * 24 + g * 32 + awL * 40) / (dip + g + awL), dLand = hy(on({ ld: .05, at: 1 })) - base;
+  check('the capsules\' legs as drawn: at the take-off the still legs (head unmoved), 0.1 s on the jump clip there by the air pose\'s share (4·(1 − e^(−1.5)) HU up), in the air past the clip the in-air pose (8 HU), on landing the knee dip, the air pose and the still legs blended as the mixer does; a pose without stamps: the in-air pose at once, as before',
+    okJ && Math.abs(d0) < 1e-6 && Math.abs(dIn - 4 * aw) < 1e-6 && Math.abs(dLate - 8) < 1e-6 && Math.abs(dLand - (pel - 32)) < 1e-6 && Math.abs(dOld - 8) < 1e-6, [d0, dIn, 4 * aw, dLate, dLand, pel - 32, dOld].map(v => v.toFixed(4)).join(' '));
+  useHitboxes(fake);
+  const ca = src('dist/cs2-agents.js'), mp = src('dist/multiplayer.js');
+  check('wiring (round 8): the drawn agent takes the jump\'s weights from the stamps (airWeights); multiplayer.js stamps the poses and draws the nearer pose\'s; a timed clip no longer asked for goes at once (no free-running reload when the moment drawn steps back); the moment drawn never steps back; a far body animated every frame through a fast clip',
+    ca.includes('if (an && an.ja !== undefined && !s.dead) { airWeights(an, AWD); airW = AWD.aw; jumpT = AWD.jt; dipK = AWD.dip; }') && ca.includes('if (oneName === name || timed) stopOne();') && ca.includes('if (timed) stopOne(); else { oneT = Math.max(oneT, oneD - .15);')
+    && mp.includes('ja:airStep(model.as??={},st,p.pose.mv).ja,ld:model.as.ld') && mp.includes('airAt(m.an,k<.5?a:b,m.seen)') && mp.includes('airAt(m.an,f,m.seen)') && mp.includes('let rt=now;if(m.rtHi>rt&&m.rtHi-rt<600)rt=m.rtHi;m.rtHi=rt;')
+    && mp.includes('adt=m.g.visible?(fast?dt:agentAnimDt(')); }
 // 9. No allocation per ray, any state. (1.9.4 round 5) Measured in a fresh Node with only gd-hitboxes.js loaded, as
 // tests/gd-hitboxes.mjs part 6: in this process (three.js and the game's modules loaded first) V8 inlines differently and
 // the doubles a caller passes to a call it does not inline are boxed by the CALLER — 13–33 bytes a ray on Node 22 with
@@ -137,10 +171,10 @@ H.useHitboxes(${JSON.stringify(fake)}); const O = { zone: null, group: 0, box: -
 const D = new Float64Array(64); for (let i = 0; i < 64; i++) D[i] = Math.sin(i * 7.3);
 const states = [still({ rl: .3 }), still({ on: true, gp: .3, vx: 2, vz: -10, ly: .2, rl: .6 }), still({ pl: .2 }), still({ pl: .53 }), still(), still()];
 const run = n => { let hits = 0; for (let i = 0; i < n; i++) { const k = i & 63, q = i % 6, s = states[q], dk = q === 4 ? .5 : (i % 5) / 4; s.gp = (i % 97) / 97; s.rl = s.rl >= 0 ? (i % 9) / 10 : s.rl; const t = H.rayHit(-40 * U0 + D[k], (20 + 40 * Math.abs(D[(k + 3) & 63])) * U0, D[(k + 7) & 63] * 10 * U0, 1, 0, 0, 0, 0, 0, D[(k + 11) & 63], dk, 0, O, 'ak', q === 3 ? 't' : 'ct', D[(k + 5) & 63] * .5, s); if (t > 0) hits++; } return hits; };
-run(3e5); let best = Infinity, hits = 0; for (let p = 0; p < 3; p++) { gc(); const h0 = process.memoryUsage().heapUsed; hits = run(6e5); best = Math.min(best, process.memoryUsage().heapUsed - h0); }
+run(3e5); let best = Infinity, hits = 0; for (let p = 0; p < 10; p++) { gc(); const h0 = process.memoryUsage().heapUsed; hits = run(6e5); best = Math.min(best, process.memoryUsage().heapUsed - h0); if (p >= 2 && (best - hits * 16) / 6e5 < 1) break; }   // (round 8: up to 10 passes on a loaded machine, as tests/gd-hitboxes.mjs)
 console.log(JSON.stringify({ best, hits }));`;
   const { execFileSync } = await import('node:child_process'); let r = null; try { r = JSON.parse(execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', kid], { encoding: 'utf8' }).trim().split('\n').pop()); } catch (e) { console.log(String(e.stdout || e.message).slice(0, 400)); }
-  check('rayHit allocates nothing per ray mid-reload, planting, standing up from the plant, part way down, walking (heap growth over 600 000 rays under 1 byte a ray beyond the returned distance\'s box a hit; the least of 3 passes, gd-hitboxes alone in a fresh Node)', !!r && (r.best - r.hits * 16) / 6e5 < 1, r ? `${(r.best / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.best - r.hits * 16) / 6e5).toFixed(2)} bytes a ray` : 'the measuring Node failed'); }
+  check('rayHit allocates nothing per ray mid-reload, planting, standing up from the plant, part way down, walking (heap growth over 600 000 rays under 1 byte a ray beyond the returned distance\'s box a hit; the least of 3–10 passes, gd-hitboxes alone in a fresh Node)', !!r && (r.best - r.hits * 16) / 6e5 < 1, r ? `${(r.best / 1024).toFixed(1)} KB, ${r.hits} hits: ${((r.best - r.hits * 16) / 6e5).toFixed(2)} bytes a ray` : 'the measuring Node failed'); }
 // 9b. (1.9.4 round 5) The plant's last 0.15 s: the capsules fade out of the plant with the drawn clip (gd-hitboxes plantOut),
 // into the hold the body has now — not the plant's full pose to its last sample, then the hold at once (the head 13.7 HU
 // off the drawn head as the planter stood up). Made-up set: 6 samples at 10 a second (the clip's end D = 0.6 s), the head
@@ -265,6 +299,25 @@ else { useHitboxes(HB);
     for (const [k, w0] of [['drT', 'pistol'], ['rlT', 'famas'], ['shT', 'famas']]) { const a = CA.makeAgent({ name: 'G' }, 't'); a.setWeapon(w0); for (let f = 0; f < 30; f++) a.update(1 / 60, st());
       if (k === 'drT') a.setWeapon('famas'); for (let f = 0; f < 12; f++) a.update(1 / 60, st({ [k]: f / 60 })); const on = a.clip; a.update(1 / 60, st({ [k]: 4 })); out.push(`${k} ${on} → ${a.clip}`); a.dispose(); }
     check('a draw, a reload or a shot\'s kick let go late (the body not animated for seconds, then 4 s past its start): gone on the first frame back, as the capsules have the hold', out.every(x => / → null$/.test(x) && !/^\w+ null/.test(x)), out.join(' · ')); }
+  // (1.9.4 round 8) The jump: the drawn agent through a take-off, 0.67 s in the air and the landing, standing and running,
+  // both sides, from the stamps multiplayer.js gives it — against the capsules at each frame (before: 2.5 HU off at the
+  // take-off, 4.2 HU on landing — the drawn body eased, the capsules took the in-air pose at once).
+  { const heads = [], all = [], lc = HB.sides.ct.loco.cls.rifle;
+    for (const side of ['ct', 't']) for (const item of ['ak', 'usps', 'knife', 'mag7']) for (const vx of [0, 38]) { const aim = S.aimOf(W.weaponById, item), a = CA.makeAgent({ name: 'J' }, side); a.setWeapon(item); let F = -100;
+      const an = air => ({ on: true, gp: ((F / 40) % 1 + 1) % 1, vx, vz: 0, ly: 0, air, lad: false, rl: NaN, pl: NaN, dr: NaN, sh: NaN, df: NaN, th: NaN, ja: air ? F / 60 : NaN, ld: !air && F >= 40 ? (F - 40) / 60 : NaN, at: F >= 40 ? 40 / 60 : NaN }), st = air => ({ speed: Math.abs(vx), crouch: false, duck: 0, aim, dead: false, pitch: 0, timed: true, an: an(air) });
+      for (let f = 0; f < 40; f++) a.update(1 / 60, st(false));
+      for (F = 0; F < 60; F++) { const air = F < 40; a.update(1 / 60, st(air)); const [w, h] = err(a, item, 0, side, an(air)); all.push(w); heads.push(h); } a.dispose(); }
+    check('a jump (take-off, in the air, landing; standing and running, both sides, rifle / pistol / knife / MAG-7): the capsules on the drawn agent every frame — the head within 0.5 HU, every capsule within 1.5 HU (the file\'s jump clip and knee dip samples: tools/import-cs2-sleeves.mjs poseLoco)', !!lc.jump && !!lc.dip && q(heads, 1) < .5 && q(all, 1) < 1.5,
+      lc.jump ? `head worst ${q(heads, 1).toFixed(2)} HU, any worst ${q(all, 1).toFixed(2)} HU` : 'no jump samples in the installed file: node tools/import-cs2-sleeves.mjs --hitboxes-only --rebake'); }
+  // (round 8) The moment drawn stepping back across a reload's start (verifier: LAN, a dry buffer, the reload un-started
+  // for 40 frames while a shot clip 0.8 s old had ended): the drawn agent drops the reload as the capsules do — it ran on
+  // at full weight to the clip's end, the head up to 3.4 HU (M4) / 4.1 HU (MAG-7) off.
+  { const out = [];
+    for (const item of ['m4', 'mag7', 'ak']) { const aim = S.aimOf(W.weaponById, item), a = CA.makeAgent({ name: 'B' }, 'ct'); a.setWeapon(item); const seen = []; let t = -.5;
+      for (let f = 0; f < 36; f++) { seen.push(t); t += 1 / 60; } for (let f = 0; f < 6; f++) seen.push(.1); for (let f = 0; f < 40; f++) seen.push(-.001); for (let f = 0; f < 20; f++) seen.push(1.283 + f / 60);
+      const an = x => ({ on: true, gp: 0, vx: 0, vz: 0, ly: 0, air: false, lad: false, rl: x >= 0 ? x : NaN, pl: NaN, dr: 9 + x, sh: x + .8, df: NaN, th: NaN }), st = x => { const n = an(x); return { speed: 0, crouch: false, duck: 0, aim, dead: false, pitch: 0, timed: true, an: n, rlT: n.rl, drT: n.dr, shT: n.sh }; };
+      for (let f = 0; f < 40; f++) a.update(1 / 60, st(-.6)); let w = 0; for (const x of seen) { a.update(1 / 60, st(x)); w = Math.max(w, err(a, item, 0, 'ct', an(x))[1]); } a.dispose(); out.push(`${item} ${w.toFixed(2)}`); }
+    check('the moment drawn stepping back before a reload\'s start, then on past it: the drawn head stays on the capsules\' (within 0.5 HU) — the reload is dropped and taken up again as the capsules do', out.every(x => +x.split(' ')[1] < .5), out.join(' · ')); }
 }
 console.log((fail ? 'FAIL' : 'PASS') + `: hit boxes as drawn · ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

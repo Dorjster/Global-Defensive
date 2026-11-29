@@ -457,7 +457,7 @@ const SIDE = new WeakMap(), sideOf = c => { let s = SIDE.get(c); if (!s) SIDE.se
 // looked' whenever the hit beat the pose that showed the turn); between two poses it is judged against either one's
 // facing (a flick between them faces anywhere along the turn). Approximations, ours.
 export const SHOT_TOL = { eye: 4, look: 1.2, pad: .35, run: .06, lead: 200 };
-export const STEP_EASE = 3;   // (1.9.4 AGENTS: game units — the most lab.js's view easing puts the shot's eye off the pose's eye: a step, MOVE.step = 18 HU = 2.77, or a teleport's ±3)
+export const STEP_EASE = 3;   // (1.9.4 AGENTS: game units — the most lab.js's view easing puts the shot's eye off the pose's eye: a step, MOVE.step = 18 HU = 2.77, or a teleport's ±3. Round 8: only as much as the shooter's own recent step left — lag-comp.js ease, from.ease — not a flat 3 off every shot)
 // The biggest aim punch a gun's spray reaches (°: weapons-data punchBound — CS2's recoil at 0.75 of the cycle, both
 // modes, × 1.2), plus the flinch's.
 const punchMax = w => punchBound(w);
@@ -489,7 +489,7 @@ export function traceShot(game, wpn, a, n, from, to, who = null, now = Date.now(
   const eye = a.eye.map(Number), look = a.look.map(Number), pu = Array.isArray(a.pu) ? a.pu.map(Number) : [0, 0], sc = !!a.sc && !!wpn.accZ, acc = accOf(wpn, sc);
   if (eye.length !== 3 || look.length !== 2 || pu.length !== 2 || ![...eye, ...look, ...pu].every(Number.isFinite) || !Number.isFinite(n)) throw Error('Bad shot');
   const lead = from && Number.isFinite(from.lead) ? Math.min(SHOT_TOL.lead, Math.max(0, from.lead)) : 0;
-  if (from && Math.hypot(eye[0] - from.x, Math.max(0, Math.abs(eye[1] - (from.y ?? EYE)) - STEP_EASE), eye[2] - from.z) > SHOT_TOL.eye + lead * SHOT_TOL.run) throw Error('Not where you stood');   // (1.9.4 AGENTS: the pose's eye is the movement's own, the shot leaves from the view — which eases over a step or a teleport, up to STEP_EASE from it: lab.js eyeY)
+  if (from && Math.hypot(eye[0] - from.x, Math.max(0, Math.abs(eye[1] - (from.y ?? EYE)) - (Number.isFinite(from.ease) ? Math.min(STEP_EASE, Math.max(0, from.ease)) : 0)), eye[2] - from.z) > SHOT_TOL.eye + lead * SHOT_TOL.run) throw Error('Not where you stood');   // (1.9.4 AGENTS: the pose's eye is the movement's own, the shot leaves from the view — which eases over a step or a teleport: lab.js eyeY; round 8: by what the pose history shows of the shooter's last step, from.ease ≤ STEP_EASE, else nothing)
   if (from && Number.isFinite(from.yaw) && !(from.lead > 0)) { let dv = Math.abs(wrapA(look[1] - from.yaw)); if (Number.isFinite(from.ya)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.ya))); if (Number.isFinite(from.yb)) dv = Math.min(dv, Math.abs(wrapA(look[1] - from.yb)));
     if (dv > SHOT_TOL.look) throw Error('Not where you looked'); }
   const pm = punchMax(wpn), fl = 2 * FLINCH.max + 1; if (pu[0] < pm.lo - fl || pu[0] > pm.p + fl + 1 || Math.abs(pu[1]) > pm.y + fl + 1) throw Error('Recoil out of bounds');
