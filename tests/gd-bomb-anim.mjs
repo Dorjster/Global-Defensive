@@ -59,7 +59,7 @@ if (typeof gc === 'function') { const o = { kx: 0, ky: 0, kz: 0, rx: 0, rz: 0 },
   const rate = {}, raw = {}; for (const [name, run] of Object.entries(loops)) { for (let w = 0; w < 3; w++) run(2e5); const sl = []; for (let j = 0; j < 3; j++) { const m1 = made(run, 2e5), m2 = made(run, 2e6); sl.push((m2 - m1) / 1.8e6); (raw[name] ??= []).push((m1 / 1024 | 0) + '/' + (m2 / 1024 | 0)); } rate[name] = +sl.sort((a, b) => a - b)[1].toFixed(2); }
   if (process.env.GD_ALLOC_RAW) console.log(JSON.stringify(raw));
   console.log('  allocation, bytes a call: ' + JSON.stringify(rate));
-  ok('no objects made per frame: under 4 bytes a call for each of the 7 frame calls (the median of 3 slopes between 0.2 M and 2 M calls each, counting what collections freed mid-loop; one 16-byte object a call would be 16)', Object.values(rate).every(v => v < 4), JSON.stringify(rate)); B.resetBombAnim(); }
+  ok('no objects made per frame: under 1 byte a call for each of the 7 frame calls (the median of 3 slopes between 0.2 M and 2 M calls each, counting what collections freed mid-loop; every call reads 0 today, one 16-byte object a call would be 16 and a module-level let double written each call ~1.3)', Object.values(rate).every(v => v < 1), JSON.stringify(rate)); B.resetBombAnim(); }
 else console.log('SKIP allocation check (run with --expose-gc)');
 
 // ── 2. fp-view.js: a synthetic C4 set ──
