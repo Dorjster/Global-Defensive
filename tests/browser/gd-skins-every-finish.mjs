@@ -18,7 +18,7 @@ const opt = Object.fromEntries(rest.map(a => a.split('='))), PRESET = opt.preset
 const APP = path.join(os.homedir(), 'Library/Application Support/Global Defensive'), ASSETS = process.env.GD_ASSETS_DIR || path.join(APP, 'assets'), MAPS = process.env.GD_MAPS_DIR || path.join(APP, 'maps');
 const man = (() => { try { return JSON.parse(readFileSync(path.join(ASSETS, 'skins', 'skins.json'), 'utf8')); } catch { return null; } })();
 if (!man?.weapons) { console.log('SKIP: no CS2 finishes imported in ' + ASSETS); process.exit(0); }
-const MIN_SHARE = .15, MIN_REL = .35, MIN_COVER = .25;   // (a finish changes ≥ 15 % of the weapon's pixels — Nova | Smart Gun's purple is on the stock, out of view: .18; a bare-gun bake ~0; its paint covers ≥ 25 % of the most any finish covers on that model)
+const MIN_SHARE = .15, MIN_REL = .2, MIN_COVER = .25;   // (MIN_REL fix round 3: .35 failed a real paint — the stiletto | Stained, a light patina over the steel, .26 of the knife for a median .73 (its frame painted); the lowest real ones measured .26 – .44, a bare-gun bake ~0; a finish changes ≥ 15 % of the weapon's pixels — Nova | Smart Gun's purple is on the stock, out of view: .18; a bare-gun bake ~0; its paint covers ≥ 25 % of the most any finish covers on that model)
 // [model, finish id (cs2: / cs2k:), name, mrw file]
 const all = [];
 for (const [m, w] of Object.entries(man.weapons)) for (const [k, f] of Object.entries(w.finishes || {})) all.push([m, 'cs2:' + k, f.name, f.mrw]);

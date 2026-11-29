@@ -75,6 +75,34 @@ After: they look like CS2's coloured chrome:
 - Every knife family, in first person, while inspecting and in other players' hands. The anodized gun finishes (Glock |
   Gamma Doppler, AWP | Man-o'-war and the others) get the same.
 
+### Fix round 3 (what changed, and what is still open)
+
+- Knives in the dark. Before: in a dark place (Overpass, under the bridge, on Low) the map's automatic exposure brightens
+  the picture, and an anodized blade, which reflects a fixed bright studio, glowed white: Black Pearl's karambit was 68 %
+  white, the bayonet's Doppler Phase 1 54 %. After: the blade's reflection follows the map's exposure, so it is as dark as
+  the place you stand in. Same spot, Low: Black Pearl 10 % white idle / 30 % inspecting, Bayonet Phase 1 4 % / 22 %. In
+  Mirage's sun nothing changes. The Overpass knife check passes 22/22.
+- SCAR-20 | Emerald and Glock | Gamma Doppler. Before: 25–30° bluer than their CS2 icons. After: the candy colour on an
+  anodized GUN is deepened toward its strongest colour (paint ^ 1.6), as a candy coat seen through twice: Emerald H 126–135
+  for its icon's 130, Glock Gamma Doppler Phase 2 H 159–166 for 150 (measured in the dev app on Mirage's A site). Knives keep
+  their look (deepening them made every Doppler too saturated).
+- The view-model light probes are baked in an even order over the map and calibrated on the same first 24, so the gun is
+  as bright on a slow machine (fewer probes in the time budget) as on a fast one: before, Gungnir's blue read V .50 – .74
+  at the same spot run to run.
+- The checks: the owner's CS2 screenshots are now measured with the same pixel classes as the game (blue: hue 190–245 and
+  S > .35; gold; wood), so the targets are Gungnir H 214 S .77 V .53, Gold Arabesque's receiver H 54 S .39 V .75 and its
+  wood H 27 S .42 V .78. The test measures the gun in its idle pose after drawing it (as you see it), at the app's window
+  size, with the probes the game baked (not a re-bake). The knife parts are split so that each one holds the shared
+  browser under 5 minutes. The every-finish check's floor is .2 of the model's median (the stiletto | Stained, a real
+  light patina, measured .26 against .35). The colour sheet now also runs on the code before this change (mapref).
+- Still open, measured honestly: AWP | Gungnir's blue is H 207–208 S .52–.53 V .72–.81 in the test (CS2 S .77 V .53):
+  hue right, still lighter and less saturated than the owner's CS2 screenshot. Every shader lever tried (stronger
+  saturation on metal, a sky tint on reflections, a light floor) either did not reach S .77 or turned the gold finishes
+  green (Eye of Horus H 102 for its icon's 52), so none was kept. Gold Arabesque's stock in the app's idle pose stays
+  darker than the screenshot (it faces away from the light in GD's idle pose; the screenshot is an inspect pose).
+  Doppler Phase 1 and Black Pearl are still lighter than their icons (V .60–.75 for .46–.53). AWP | Man-o'-war and Dual
+  Berettas | Royal Consorts fail the colour check in some runs.
+
 ### Every finish paints the gun
 
 A new check holds every imported finish (guns and knives) in first person and makes sure it is drawn from its CS2 picture

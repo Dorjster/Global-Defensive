@@ -26,8 +26,8 @@
 //  · 5 plain paints, in daylight: ΔE ≤ PLAIN_DE (CIE76) to the icon's colour × CS2's map-light ratio, and the luminance
 //    ratio Y(game) / Y(icon) within ×/÷ PLAIN_Y of it.
 //  · 17 special finishes (golds, gunsmith, chrome, anodized, Doppler, Fade, patina) and the knives' Dopplers / Gamma
-//    Dopplers (every knife family: part=knives the karambit, knives2 butterfly / M9 / bayonet / flip, knives3 talon /
-//    stiletto / nomad / skeleton), idle AND inspect, on their coloured pixels against the icon's: hue within SPEC.dH where
+//    Dopplers (every knife family: part=knives / knives1b the karambit, knives2 butterfly / M9, knives2b bayonet / flip,
+//    knives3 talon / stiletto, knives3b nomad / skeleton — six or so a part: each holds the shared browser < 5 min), idle AND inspect, on their coloured pixels against the icon's: hue within SPEC.dH where
 //    the icon is coloured in one hue (S ≥ .3, hue spread R ≥ HUE_R; not a chrome); S two-sided — not greyer than CS2 draws it (≥ icon S × CS2_S − SPEC.dS,
 //    CS2_S: the owner's Gold Arabesque receiver, S .30 in CS2 for .55 on its icon: CS2's own daylight greys a bright gold)
 //    and not more than SPEC.dS above the icon; in daylight Y(game) / Y(icon) between CS2's ratio ÷ SPEC.y and × SPEC.y × 2
@@ -67,17 +67,21 @@ const GUNS = [['sniper', 'gs_awp_gungnir', 'gunsmith', 'ref'], ['ak', 'gs_ak47_g
   ['ak', 'cu_fireserpent_ak47_bravo', 'control: custom', 'plain'], ['ak', 'hy_ak47lam', 'control: hydro', 'plain'], ['ak', 'cu_ak47_asiimov', 'control: custom', 'plain'],
   ['pistol', 'so_red', 'control: solid', 'plain'], ['m4s', 'cu_m4a1_hyper_beast', 'control: custom', 'plain']];
 const D = n => `am_doppler_phase${n}`, G = n => `am_gamma_doppler_phase${n}`, GEM = { ruby: 'am_ruby_marbleized', sapphire: 'am_sapphire_marbleized', pearl: 'am_blackpearl_marbleized', emerald: 'am_emerald_marbleized' };
-const KNIFE_SETS = { knives: { karambit: [D(1), D(2), D(3), D(4), GEM.ruby, GEM.sapphire, GEM.pearl, G(1), G(2), G(3), G(4), GEM.emerald] },
-  knives2: { butterfly: [D(1), GEM.sapphire, G(3)], m9: [D(4), GEM.ruby, GEM.emerald], bayonet: [D(3), GEM.pearl, G(1)], flip: [D(2), GEM.sapphire, G(4)] },
-  knives3: { talon: [D(1), GEM.ruby, GEM.pearl], stiletto: [D(3), GEM.sapphire, D(4)], nomad: [D(2), GEM.pearl, GEM.ruby], skeleton: [D(4), GEM.sapphire, D(1)] } };
+// (fix round 3: six knives a part — the 12-finish part held the shared browser 17 min; each part now < 5 min)
+const KNIFE_SETS = { knives: { karambit: [D(1), D(2), D(3), D(4), GEM.ruby, GEM.sapphire] }, knives1b: { karambit: [GEM.pearl, G(1), G(2), G(3), G(4), GEM.emerald] },
+  knives2: { butterfly: [D(1), GEM.sapphire, G(3)], m9: [D(4), GEM.ruby, GEM.emerald] }, knives2b: { bayonet: [D(1), D(3), GEM.pearl, G(1)], flip: [D(2), GEM.sapphire, G(4)] },
+  knives3: { talon: [D(1), GEM.ruby, GEM.pearl], stiletto: [D(3), GEM.sapphire, D(4)] }, knives3b: { nomad: [D(2), GEM.pearl, GEM.ruby], skeleton: [D(4), GEM.sapphire, D(1)] } };
 const KNIVES = new Set(Object.values(man.knives || {}).flatMap(f => Object.keys(f.models || {})));
 const finishOf = (m, k) => KNIVES.has(m) ? (man.knives?.[k]?.models?.[m] ? { ...man.knives[k], ...man.knives[k].models[m], icon: man.knives[k].icon?.[m], knife: true } : null) : man.weapons[m]?.finishes?.[k] || null;
 const PART = opt.part || 'guns', knifeRows = s => Object.entries(KNIFE_SETS[s]).flatMap(([m, ks]) => ks.map(k => [m, k, 'knife ' + (man.knives?.[k]?.name || k), 'knife']));
 const LIST = (opt.finishes ? opt.finishes.split(',').map(s => s.split(':')).map(([m, k]) => GUNS.find(d => d[0] === m && d[1] === k) || [m, k, KNIVES.has(m) ? 'knife' : '', KNIVES.has(m) ? 'knife' : 'special'])
   : PART === 'guns' ? GUNS : KNIFE_SETS[PART] ? knifeRows(PART) : []).filter(([m, k]) => finishOf(m, k));   // (one part per run: each holds the shared browser < 5 min)
 // the owner's CS2 screenshots, measured (owner-refs, painted regions): HSV, H in degrees
-const REF = { gs_awp_gungnir: { body: { H: 207, S: .59, V: .69 } }, gs_ak47_gold_arabesque: { recv: { H: 54, S: .35, V: .79 }, wood: { H: 26, S: .35, V: .76 } } };
-const RECV_BOX = [840, 440, 1060, 620];   // (the receiver's place at 1280 × 720 in the AK's idle pose — only the ID frame's gold metal in it is measured)
+// fix round 3: measured with the SAME pixel class as the game's side (blue: hue 190–245, S > .35; wood: hue 8–38, S > .15;
+// gold: hue 38–70, S > .2 — the game's side also within the ID frame's wood / gold metal). The 1.9.4 rounds 1–2 compared the
+// game's blue class with all the ref's pixels in the hue range (S .59 V .69): CS2's blue class is S .77 V .53.
+const REF = { gs_awp_gungnir: { body: { H: 214, S: .77, V: .53 } }, gs_ak47_gold_arabesque: { recv: { H: 54, S: .39, V: .75 }, wood: { H: 27, S: .42, V: .78 } } };
+const REF_FROM = { gs_awp_gungnir: { body: ['awp-gungnir-cs2.png', [250, 380, 1200, 720], 'blue'] }, gs_ak47_gold_arabesque: { recv: ['ak-gold-arabesque-cs2.png', [480, 300, 980, 520], 'gold'], wood: ['ak-gold-arabesque-cs2.png', [0, 150, 1280, 720], 'wood'] } };
 // CS2's daylight against its icons (see above): [owner-ref file, its box x0 y0 x1 y1 (1280 × 720), icon, its box as fractions, pixel class]
 const CS2_REGIONS = [['ak-gold-arabesque-cs2.png', [1000, 520, 1250, 640], 'ak_gs_ak47_gold_arabesque.webp', [.755, .417, .964, .66], 'wood'],
   ['ak-gold-arabesque-cs2.png', [290, 280, 490, 420], 'ak_gs_ak47_gold_arabesque.webp', [.312, .264, .495, .347], 'wood'],
@@ -91,7 +95,7 @@ process.on('exit', () => { try { server.kill(); } catch {} });
 const base = await new Promise(r => server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) r('http://127.0.0.1:' + m[1]); }));
 const b = await chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--use-angle=metal', '--mute-audio'] });
 let ok = 0, n = 0; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 500) : '')); };
-const W = 1280, H = 720, p = await b.newPage({ viewport: { width: W, height: H } }), errs = [], shaderErr = [];
+const W = +(opt.w || 1470), H = +(opt.h || 872), p = await b.newPage({ viewport: { width: W, height: H } }), errs = [], shaderErr = [];
 p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); p.on('console', m => { const t = m.text(); if (/Shader Error|ERROR: 0:|VALIDATE_STATUS/i.test(t)) shaderErr.push(t.slice(0, 800)); });
 await p.addInitScript(g => { localStorage.setItem('infra-name', 'Viewer'); localStorage.setItem('infra-face-name', 'Viewer'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: g, gdPreset: g })); }, PRESET);   // (gdPreset: the preset itself — without it Auto picks one and steps it down mid-run)
 await p.goto(base + '/', { timeout: 180000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 60000 }); await p.waitForTimeout(800);
@@ -110,9 +114,10 @@ const POS = opt.pos || MAP_SPOT[MAP]; const here = POS ? await conLine(POS) : nu
 // the view-model light probes: the game bakes them behind the loading card within a time budget (Low 1.2 s, else 2.5 s —
 // on a busy machine fewer points, so the probe nearest this spot differs run to run); here every point is baked, no
 // budget, so each run lights the gun the same (gd-vm-probes.js: as on a fast machine)
-const probes = await p.evaluate(async () => { const V = await import('/gd-vm-probes.js'), A = await import('/arena-maps.js'), L = await import('/facility-layout.js'), C = await import('/cs2-render.js'), id = __infra.lab.world?.operations?.game?.arena?.map || __infra.lab.lan?.world?.operations?.game?.arena?.map;
-  const map = A.ARENA_MAPS[id]; if (!map) return { id, n: 0 }; const pts = V.vmProbePoints(map, { cx: L.ARENA.cx, cz: L.ARENA.cz, eye: 9.7 });
-  const rec = await V.bakeVmProbes('colour-sheet-' + id, { renderer: __infra.renderer, scene: __infra.scene, points: pts, hide: [__infra.camera], grade: [C.GRADE_U.uGrade, C.GRADE_U.uExpOn], maxMs: 120000 }); return { id, points: pts.length, n: rec?.probes?.length || 0 }; });
+// the view-model light probes as the game baked them behind the loading card (its own time budget: real play — fix round 3:
+// this test re-baked every point without a budget, a different field than the game's, and measured Gungnir's blue V .74
+// where the desktop app drew .51 at the same spot)
+const probes = await p.evaluate(async () => { const V = await import('/gd-vm-probes.js'), f = V.vmProbeField?.(); return { n: f?.probes?.length || 0, gain: f?.gain }; });
 console.log('probes', JSON.stringify(probes)); await p.waitForTimeout(1200);
 if (opt.tweak) console.log('tweak', await p.evaluate(async code => { try { return String(await (0, eval)('(async () => {' + code + '})()')); } catch (e) { return 'ERR ' + e.message; } }, readFileSync(opt.tweak, 'utf8')));   // (tuning: page code run once here)
 const light = await p.evaluate(async () => { const S = await import('/skin-render.js'); for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 100)); return { sun: S.fpSunReach?.(), sky: S.fpSkyOpen?.() }; }); console.log('sun reach', light.sun, 'sky', light.sky);
@@ -155,6 +160,7 @@ const stats = (url, maskB64, sel = null, box = null) => p.evaluate(async ({ url,
     if (sel === 'blue' && !(h > 190 && h < 245 && s > .35 && mx > .15)) continue;
     if (sel === 'knot' && !(s < .25 && mx > .45 && ((h > 160 && h < 260) || s < .05))) continue;
     if (sel === 'wood' && !(h > 8 && h < 38 && s > .15 && mx > .15)) continue;
+    if (sel === 'gold' && !(h >= 38 && h < 70 && s > .2 && mx > .15)) continue;
     if (mx > .85 && s < .3) sheen++;
     S += s; V += mx; V2 += mx * mx; hx += Math.cos(h * Math.PI / 180); hy += Math.sin(h * Math.PI / 180); R += lin(r); G += lin(gg); B += lin(bb); n++; }
   if (!n) return { n: 0 }; R /= n; G /= n; B /= n;
@@ -169,6 +175,8 @@ const cs2 = { ...CS2_LIGHT, from: 'the numbers measured 2026-11-27' };
 if (REFS && CS2_REGIONS.every(([f]) => existsSync(path.join(REFS, f)))) { const parts = [];
   for (const [f, box, icon, ibox, cls] of CS2_REGIONS) { const g = await stats('data:image/png;base64,' + readFileSync(path.join(REFS, f)).toString('base64'), null, cls, box), i = await stats(base + '/user-assets/skins/icons/' + icon, null, cls, ibox); if (g.n && i.n) parts.push(g.Y / i.Y); }
   if (parts.length === CS2_REGIONS.length) Object.assign(cs2, { ratio: Math.exp(parts.reduce((s, v) => s + Math.log(v), 0) / parts.length), parts: parts.map(r2), from: REFS }); }
+if (REFS) for (const [kit, parts] of Object.entries(REF_FROM)) for (const [part, [f, box, cls]] of Object.entries(parts)) if (existsSync(path.join(REFS, f))) { const g = await stats('data:image/png;base64,' + readFileSync(path.join(REFS, f)).toString('base64'), null, cls, box); if (g.n) REF[kit][part] = { H: Math.round(g.H), S: r2(g.S), V: r2(g.V) }; }
+console.log('owner CS2 targets (same pixel classes as the game):', JSON.stringify(REF));
 console.log(`CS2's map-light ratio (CS2 daylight ÷ icon studio, Y): ${cs2.ratio.toFixed(2)} (${cs2.parts.join(', ')}) from ${cs2.from}`);
 const day = light.sun >= .9 && light.sky >= .9;
 if (!day) console.log('(this spot is not in daylight — sun', light.sun, 'sky', light.sky, '— the light-ratio checks are printed, not checked)');
@@ -180,9 +188,9 @@ const idFrame = async (model, kit, f, all = false) => { const ok1 = await p.eval
       if (all) { o.data[i] = o.data[i + 2] = wood && all === 'm' ? 255 : 0; o.data[i + 1] = wood && all === 'g' ? 255 : 0; o.data[i + 3] = 255; continue; }   // (all: every painted texel magenta or green, the rest black)
       o.data[i] = wood ? 255 : 0; o.data[i + 1] = gold ? 255 : 0; o.data[i + 2] = wood ? 255 : gold ? 0 : 255; o.data[i + 3] = 255; }
     g.putImageData(o, 0, 0); const T = await import('/three.module.js'), t = new T.CanvasTexture(c); for (const k of ['flipY', 'colorSpace', 'wrapS', 'wrapT', 'minFilter', 'magFilter']) t[k] = orig[k]; t.generateMipmaps = orig.generateMipmaps; t.needsUpdate = true;
-    globalThis.__idSwap = [orig, t, mats.map(m => m.userData.skinU.uSkAno.value)]; for (const m of mats) { m.userData.skinU.uSkPaint.value = t; if (all) m.userData.skinU.uSkAno.value = 0; } return 'ok'; }, { paintUrl: base + '/user-assets/skins/' + f.paint, mrwUrl: base + '/user-assets/skins/' + f.mrw, all });
+    globalThis.__idSwap = [orig, t, mats.map(m => m.userData.skinU.uSkAno?.value)]; for (const m of mats) { m.userData.skinU.uSkPaint.value = t; if (all && m.userData.skinU.uSkAno) m.userData.skinU.uSkAno.value = 0; } return 'ok'; }, { paintUrl: base + '/user-assets/skins/' + f.paint, mrwUrl: base + '/user-assets/skins/' + f.mrw, all });
   if (ok1 !== 'ok') return null; await p.waitForTimeout(150); const u = await png();
-  await p.evaluate(() => { const [orig, t, ano] = globalThis.__idSwap, mats = __infra.lab.pistol.viewInfo.skinMats.filter(m => m.userData?.skinU?.uSkPaint.value === t); mats.forEach((m, k) => { m.userData.skinU.uSkPaint.value = orig; m.userData.skinU.uSkAno.value = ano[k]; }); t.dispose(); });
+  await p.evaluate(() => { const [orig, t, ano] = globalThis.__idSwap, mats = __infra.lab.pistol.viewInfo.skinMats.filter(m => m.userData?.skinU?.uSkPaint.value === t); mats.forEach((m, k) => { m.userData.skinU.uSkPaint.value = orig; if (m.userData.skinU.uSkAno) m.userData.skinU.uSkAno.value = ano[k]; }); t.dispose(); });
   return u; };
 const classMask = (idUrl, gunMask, cls) => p.evaluate(async ({ idUrl, gunMask, cls }) => { const { d, W, H } = await __px(idUrl), gm = __unb64(gunMask), o = new Uint8Array(gm.length);
   for (let i = 0, j = 0; i < d.length; i += 4, j++) { if (!(gm[j >> 3] >> (j & 7) & 1)) continue; const [h, s, v] = __hsv(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255); if (s < .3 || v < .06) continue;
@@ -202,7 +210,7 @@ for (const [model, kit, what, role] of LIST) {
     U?.buy?.(false); await new Promise(r => setTimeout(r, 300)); return { held, mode: held ? mode() : null }; }, { id: knife && model !== 'karambit' ? 'knife' : model, set: model });
   check(`${model} · ${f.name}: held, drawn from its CS2 bake (mode 3)`, got.held && got.mode === 3, `mode ${got.mode} · ${said}`);
   if (!got.held) continue;
-  await p.evaluate(async () => { const F = await import('/fp-view.js'), P = __infra.lab.pistol; F.fpFor(P.current.id, P.viewInfo.set)?.hold?.(P.current.id, { draw: false }); }); await p.waitForTimeout(1500);
+  await p.waitForTimeout(2500);   // (fix round 3: its idle as you see it after drawing it — not the set's hold(draw: false) pose, the gun pointed up and away, which only this test showed)
   const lit = await p.evaluate(async () => { const S = await import('/skin-render.js'), V = await import('/gd-vm-probes.js'); return { fpLight: +S.FP_LIGHT.value.toFixed(3), sun: S.fpSunReach?.(), sky: S.fpSkyOpen?.(), day: S.FP_SUN_U?.uFpDay.value, shOn: V.FP_SH_ON.value }; });
   const idle = await gunShot(), id = kit === 'gs_ak47_gold_arabesque' ? await idFrame(model, kit, f) : null;
   // a knife: the painted blade alone (an ID frame with every painted texel magenta, right after the frame) — its grey handle
@@ -237,7 +245,7 @@ for (const [model, kit, what, role] of LIST) {
   rec.bakeH = bakeH;
   rec.col = { icon: await stats(iconUrl, null, knife ? { near: bakeH, within: KNIFE_ICON_DH } : 'col'), idle: await stats(idle.url, idleP, 'col'), inspect: await stats(insp.url, inspP, 'col') };   // (its coloured pixels only: S > .15 — a knife's grey handle, white glints and a gun's black parts left out)
   if (kit === 'gs_awp_gungnir') { rec.body = await stats(idle.url, idle.mask, 'blue'); rec.knot = await stats(idle.url, idle.mask, 'knot'); }
-  if (id) { const wm = await classMask(id, idle.mask, 'wood'), gm = await classMask(id, idle.mask, 'gold'); rec.wood = await stats(idle.url, wm); rec.recv = await stats(idle.url, gm, null, RECV_BOX); }
+  if (id) { const wm = await classMask(id, idle.mask, 'wood'), gm = await classMask(id, idle.mask, 'gold'); rec.wood = await stats(idle.url, wm, 'wood'); rec.recv = await stats(idle.url, gm, 'gold'); }
   table.push(rec);
   console.log(`  ${f.name.padEnd(24)} icon H ${si.H?.toFixed(0)} S ${r2(si.S)} V ${r2(si.V)} | idle H ${sIdle.H?.toFixed(0)} S ${r2(sIdle.S)} V ${r2(sIdle.V)} | inspect H ${sInsp.H?.toFixed(0)} S ${r2(sInsp.S)} V ${r2(sInsp.V)} | Y game/icon ${(sIdle.Y / si.Y).toFixed(2)} | sheen ${r2(sIdle.sheen)}/${r2(sInsp.sheen)} (icon ${r2(si.sheen)}) | map Y ${mY.toFixed(4)} | colour: icon H ${rec.col.icon.H?.toFixed(0)} S ${r2(rec.col.icon.S)} V ${r2(rec.col.icon.V)} · idle H ${rec.col.idle.H?.toFixed(0)} S ${r2(rec.col.idle.S)} V ${r2(rec.col.idle.V)} · insp H ${rec.col.inspect.H?.toFixed(0)} S ${r2(rec.col.inspect.S)} V ${r2(rec.col.inspect.V)} | light ${JSON.stringify(lit)}`);
   rows.push({ rec, label: `${model} · ${f.name} · ${what}`, cells: [{ src: iconUrl, fit: 'contain', cap: `icon H ${si.H?.toFixed(0)} S ${r2(si.S)} V ${r2(si.V)}` }, { src: idle.url, cap: `idle H ${sIdle.H?.toFixed(0)} S ${r2(sIdle.S)} V ${r2(sIdle.V)}` }, { src: insp.url, cap: `inspect H ${sInsp.H?.toFixed(0)} S ${r2(sInsp.S)} V ${r2(sInsp.V)}` }] });
@@ -263,8 +271,8 @@ for (const rec of table.filter(r => r.role === 'special' || r.role === 'knife' |
     if (rec.role === 'knife' && pose === 'inspect') console.log(`(knife inspect: brightness printed, not checked — a coloured mirror turned in the hand is as bright as what it faces: the talon's Ruby blade turned from the sun reads Y × .3 of its icon in the same light its idle reads × 1.0; its hue and saturation are checked) ${okY ? 'in' : 'out of'} range · ${yName} · ${d}`);
     else lightCheck(yName, okY, d); }
   if (rec.role === 'knife') { const sh = Math.max(rec.idle.sheen || 0, rec.inspect.sheen || 0), vsd = Math.max(rec.idle.Vsd || 0, rec.inspect.Vsd || 0);
-    const shHi = Math.max(KNIFE_SHEEN_MAX, KNIFE_SHEEN_X * (rec.icon.sheen || 0)), shMin = Math.min(rec.idle.sheen ?? 1, rec.inspect.sheen ?? 1);
-    check(`${rec.model} · ${rec.name}: candy, not a white blade — white sheen at most ${KNIFE_SHEEN_X} × its icon's share or ${KNIFE_SHEEN_MAX} of the blade, in idle or inspect (1.9.4's first try burned Emerald's karambit half white: .51 / .57 for its icon's .16)`, shMin <= shHi, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} · at most ${r2(shHi)} (icon ${r2(rec.icon.sheen)})`);
+    const shHi = Math.max(KNIFE_SHEEN_MAX, KNIFE_SHEEN_X * (rec.icon.sheen || 0)), shMin = Math.max(rec.idle.sheen ?? 1, rec.inspect.sheen ?? 1);   // (fix round 3: idle AND inspect — Overpass's underpass glowed white in both)
+    check(`${rec.model} · ${rec.name}: candy, not a white blade — white sheen at most ${KNIFE_SHEEN_X} × its icon's share or ${KNIFE_SHEEN_MAX} of the blade, in idle and inspect (1.9.4's first try burned Emerald's karambit half white: .51 / .57 for its icon's .16)`, shMin <= shHi, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} · at most ${r2(shHi)} (icon ${r2(rec.icon.sheen)})`);
     check(`${rec.model} · ${rec.name}: candy over chrome — white sheen on the blade (≥ ${KNIFE_SHEEN} of its pixels where its icon shows ≥ ${KNIFE_SHEEN_ICON} — CS2's icons of the butterfly, M9, bayonet, flip and stiletto show next to none — idle or inspect) and not one flat colour (V spread ≥ ${KNIFE_VSD})`, sh >= ((rec.icon.sheen || 0) >= KNIFE_SHEEN_ICON ? KNIFE_SHEEN : 0) && vsd >= KNIFE_VSD, `sheen idle ${r2(rec.idle.sheen)} inspect ${r2(rec.inspect.sheen)} (icon ${r2(rec.icon.sheen)}) · V spread idle ${r2(rec.idle.Vsd)} inspect ${r2(rec.inspect.Vsd)} (icon ${r2(rec.icon.Vsd)})`); } }
 const mapMean = table.reduce((a, r) => a + r.mapY, 0) / Math.max(1, table.length); console.log('map Y (mean over the frames):', mapMean.toFixed(4));
 for (const r of rows) if (r.rec.dE_cs2 != null) r.cells[1].cap += ` ΔE ${r.rec.dE_cs2.toFixed(1)}`;

@@ -50,9 +50,10 @@ const brute = (fn, nrm) => { let e = [0, 0, 0]; for (const [f, r, u] of AX) for 
 
 // ── 4. points on a map ──
 { const map = { size: [200, 100], nav: { floorAt: (x, z) => x > 0 ? 3 : NaN }, t: [[-50, 0, 1]], ct: [[50, 10]] }, pts = V.vmProbePoints(map, { cx: 1000, cz: -500, eye: 9.7, max: 20, step: 10 });
-  const grid = pts.slice(0, -2);
+  const grid = pts.slice(2);
   ok(grid.length <= 20 && grid.length > 4 && grid.every(([x, y, z]) => x > 1000 && Math.abs(y - 12.7) < 1e-9 && z > -550 && z < -450), 'a grid on the walkable floors only (nav.floorAt), at eye height, in world coordinates, thinned to the cap', grid.length + ' points');
-  ok(pts.at(-2)[1] === 1 + 9.7 && pts.at(-2)[0] === 950 && pts.at(-1)[1] === 3 + 9.7, 'each spawn too, at its own height when it has one');
+  ok(pts[0][1] === 1 + 9.7 && pts[0][0] === 950 && pts[1][1] === 3 + 9.7, 'each spawn too, first, at its own height when it has one');
+  { const xs = grid.slice(0, grid.length >> 1).map(p => p[0]), mid = 1050; ok(xs.some(x => x < mid) && xs.some(x => x > mid) && new Set(grid.map(String)).size === grid.length, 'the grid interleaved: its first half spans the whole map (a bake cut by its time budget is not one corner), every point once'); }
   ok(V.vmProbePoints({ size: [40, 40], t: [], ct: [] }, { step: 20 }).every(p => p[1] === 9.7) && V.vmProbePoints(null).length === 0, 'a map without a nav: the floor at 0; no map: none'); }
 
 // ── 5. the shader patches ──

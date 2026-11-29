@@ -1577,7 +1577,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   Doppler Emerald yellow-green, H 62–85 for its icon's 154, while inspecting). A highlight burns toward white by its
   candy's brightest channel (×.5 from 3 to 8 in linear light, as a display clips a channel: 1.9.4 fix round 2 — by
   its luminance from .5 at ×.8, the karambit's Emerald drew half its blade white in Mirage's sun and Sapphire never
-  burned) [GD measured against CS2's icons]. Anodized multi's smoke
+  burned) [GD measured against CS2's icons]. 1.9.4 fix round 3: a gun's candy colour is its paint ^ 1.6, a knife's ^ 1
+  (SCAR-20 | Emerald and Glock | Gamma Doppler drew 25–30° bluer than their icons at 1) [GD measured against CS2's icons];
+  an anodized reflection × (1.05 ÷ the map's auto exposure)^1.5, at most 1, so a dark place the exposure lifts does not
+  turn the blade white (Overpass's underpass on Low) [GD]. Anodized multi's smoke
   strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
   family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
   fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)
