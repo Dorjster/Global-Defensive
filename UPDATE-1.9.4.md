@@ -112,9 +112,11 @@ After: they look like CS2's coloured chrome:
 - AWP | Gungnir. Before: a pale sky blue (H 208 S .53 V .69 on Dust II's mid, Low), where CS2 shows a deep royal blue
   (the owner's CS2 screenshot: H 214 S .77 V .53). After: under the open sky a COOL painted metal (blue over red) is drawn
   deeper and more saturated; golds and chromes are not touched. Measured with the same pixel class as the screenshot:
-  Dust II Low H 209 S .73 V .54, Mirage A site Low H 209 S .72 V .61, Medium H 208 S .70 V .60 — all within the owner's
-  limits (±12°, ±.12, ±.12). The knotwork stays white (V .80–.81), brighter than the blue. In the desktop app it is royal
-  blue with white knots, like the screenshot.
+  Dust II Low H 208 S .78 V .55, Mirage A site Low H 208 S .78 V .63, Medium H 208 S .75 V .62 — all within the owner's
+  limits (±12°, ±.12, ±.12). The knotwork stays white (V .79–.80), brighter than the blue. In the desktop app (Mirage A
+  site, Medium) it is royal blue with white knots: idle H 212 S .68 V .41, inspect H 210 S .75 V .47 (CS2 H 214 S .77
+  V .52). Note for anyone measuring the app: its screenshots carry the display's colour profile; read raw they show
+  about .15 less saturation (that is how the app earlier read S .46–.47) — convert them to sRGB first.
 - AK-47 | Gold Arabesque's wood. Before: lavender-pink under Dust II's blue sky (S .28, CS2 .42). After: the extra
   daylight on the paint has the sun's warm colour instead of the sky probe's: Dust II H 29 S .41 V .76, Mirage Low
   H 30 S .39 V .86, Medium H 29 S .43 V .71 (CS2 H 27 S .42 V .78). The gold receiver: H 47 S .42–.45 V .66–.78 (CS2 H 54
