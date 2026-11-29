@@ -187,14 +187,17 @@ export const FP_VIVID = { value: 1.2 }, FP_VIVID_M = { value: 1.2 };
 //   drawn ^ metPow and × vividC of chroma: CS2 draws Gungnir deep royal blue (the owner's CS2 screenshot, the colour
 //   sheet's own blue class: H 214 S .77 V .53), here it was pale sky blue (H 208 S .53 V .69, Dust II mid, Low). A gold,
 //   a chrome, a warm paint: untouched (weight 0) — a sky tint or a ^ on every metal (tried) turned the golds green or brass.
-//   Now H 209 S .73 V .55; Gold Arabesque's receiver kept (H 47 S .45 V .69 for CS2's 54 / .39 / .75).
+//   Now H 208 S .75–.78 V .55–.63 (vividC 1.5 — fix round 5: at 1.3 the desktop app drew S .68 idle, the test .72);
+//   Gold Arabesque's receiver kept (H 47 S .42–.45 V .66–.78 for CS2's 54 / .39 / .75). In the desktop app (its
+//   screenshot converted from the display's profile to sRGB — taken raw, a wide-gamut profile reads S ~.15 low): idle
+//   H 212 S .68 V .41, inspect H 210 S .75 V .47.
 // · dayN, dayT — the daylight's extra diffuse light (FP_DAY) of the light's own brightness, warm (dayT, luminance 1: the
 //   sun's colour) instead of the probe's colour: under Dust II's blue sky Gold Arabesque's wood drew lavender-pink (S .28,
 //   CS2's peach S .42); now H 30 S .41 V .80.
 // · reflT / reflG (the map light a metal reflects tinted sky-blue upward, ground-warm downward) and anoDay (an anodized
 //   finish's light in daylight): kept at 1 — the tint greened the golds and darkened them (receiver V .57), anoDay .6
 //   put Doppler Phases 3–4 and Sapphire under their brightness floor (Y ÷ icon .38–.43).
-export const FP_LOOK = { reflT: new THREE.Vector3(1, 1, 1), reflG: new THREE.Vector3(1, 1, 1), metPow: 2.2, dayN: 1, dayT: new THREE.Vector3(1.3, .95, .62), anoDay: 1, vividC: 1.3 };
+export const FP_LOOK = { reflT: new THREE.Vector3(1, 1, 1), reflG: new THREE.Vector3(1, 1, 1), metPow: 2.2, dayN: 1, dayT: new THREE.Vector3(1.3, .95, .62), anoDay: 1, vividC: 1.5 };
 export const FP_SUN_U = { uFpSun: { value: new THREE.Color(0, 0, 0) }, uFpSunDir: BAKED.uSunDir, uFpOpen: { value: 0 }, uFpDay: { value: 1 }, uFpDayA: { value: 1 }, uFpSunA: { value: 1 }, uFpReflN: { value: 1 }, uFpVivid: { value: 1 }, uFpVividM: { value: 1 }, uFpReflT: { value: new THREE.Vector3(1, 1, 1) }, uFpReflG: { value: new THREE.Vector3(1, 1, 1) }, uFpMetPow: { value: 1 }, uFpDayN: { value: 0 }, uFpDayCap: { value: 0 }, uFpDayT: { value: new THREE.Vector3(1, 1, 1) }, uFpAnoDay: { value: 1 }, uFpVividC: { value: 1 } };
 // 1.9.4 FP_EXPO: the map's auto exposure (gd-exposure.js) reads the whole frame, your gun and arms with it — lit by the
 // daylight above, they pulled the exposure down and the map drew ~14 % darker (Mirage's A site). A first-person pixel
