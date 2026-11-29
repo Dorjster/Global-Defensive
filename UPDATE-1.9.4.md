@@ -73,9 +73,13 @@ three cases, on the host and on every player's screen the same way.
 
   | After a respawn | Round 5 | Round 6 |
   |---|---|---|
-  | Respawns with frames of a standing bot holding no gun | Nuke Low 13 of 13, Mirage Medium 19 of 19 | Nuke Low 0 of 13, Mirage Medium 0 of 16 |
-  | First frame back: the last life's reload or shot clip | Deathmatch 14 of 116 | 0 (Nuke, Mirage; Deathmatch below) |
-  | First frame back: head capsule off the drawn head | up to 3.96 HU (Deathmatch: corpse frames 62–134 HU) | 0.00 HU in all 29 |
+  | Respawns with frames of a standing bot holding no gun | Nuke Low 13 of 13, Mirage Medium 19 of 19 | Nuke Low 0 of 13, Mirage Medium 0 of 16, Deathmatch (Yard, Medium) 0 of 115 |
+  | First frame back: the last life's reload or shot clip | Deathmatch 14 of 116 | 0 of 144 (Nuke 13, Mirage 16, Deathmatch 115) |
+  | First frame back drawn as a lying body (a corpse frame) | Deathmatch 16 of 116 | 0 of 144 |
+  | First frame back: head capsule off the drawn head | up to 3.96 HU (Deathmatch: corpse frames 62–134 HU) | at most 0.03 HU in all 144 |
+
+  In Deathmatch, 5 of the 115 bots fired within 0.4 s of coming back (from 0.13 s on). Those are new shots of the new life,
+  started after he stood up, not the last life's clip.
 
 - **A bot standing up after planting (round 6).** CS2 makes a planter duck. When the plant ended, a bot stood up by an easing
   of its own on each screen (about 0.3 s), while its hit boxes stood up at once. So the head capsule ended up as much as 11.5 HU
