@@ -107,6 +107,49 @@ After: they look like CS2's coloured chrome:
   Doppler Phase 1 and Black Pearl are still lighter than their icons (V .60–.75 for .46–.53). AWP | Man-o'-war and Dual
   Berettas | Royal Consorts fail the colour check in some runs.
 
+### Fix round 5 (the last open items)
+
+- AWP | Gungnir. Before: a pale sky blue (H 208 S .53 V .69 on Dust II's mid, Low), where CS2 shows a deep royal blue
+  (the owner's CS2 screenshot: H 214 S .77 V .53). After: under the open sky a COOL painted metal (blue over red) is drawn
+  deeper and more saturated; golds and chromes are not touched. Measured with the same pixel class as the screenshot:
+  Dust II Low H 209 S .73 V .54, Mirage A site Low H 209 S .72 V .61, Medium H 208 S .70 V .60 — all within the owner's
+  limits (±12°, ±.12, ±.12). The knotwork stays white (V .80–.81), brighter than the blue. In the desktop app it is royal
+  blue with white knots, like the screenshot.
+- AK-47 | Gold Arabesque's wood. Before: lavender-pink under Dust II's blue sky (S .28, CS2 .42). After: the extra
+  daylight on the paint has the sun's warm colour instead of the sky probe's: Dust II H 29 S .41 V .76, Mirage Low
+  H 30 S .39 V .86, Medium H 29 S .43 V .71 (CS2 H 27 S .42 V .78). The gold receiver: H 47 S .42–.45 V .66–.78 (CS2 H 54
+  S .39 V .75).
+- Not too bright on Mirage. The daylight on the paint is a little weaker (diffuse ×16 instead of ×18, metal reflection
+  ×3.2 instead of ×3.5), and a very bright painted pixel is rolled off gently (above a luminance of .5 in linear light it
+  rises at half the rate; hue and saturation kept). Before: AWP | Desert Hydra's tan burned toward white on Mirage Low
+  (V .93–.95), the M4A1-S | Hyper Beast was off by ΔE 15.8. After: both pass.
+- Doppler knives. Each anodized finish now has its own small settings: how bright its colour is under the white streaks,
+  how saturated, and where the white streaks begin. Doppler Phase 1 and Black Pearl are darker candy (×.85 and ×.88):
+  before, the karambit's Phase 1 was a pale lavender blade (V .83, its icon .51); darker settings were tried, but at ×.6
+  the skeleton knife's Phase 1 and the nomad's Black Pearl fell under their brightness floor. Ruby is ×1.15 (the nomad's
+  was under its floor), Sapphire ×.85, Phase 4 ×.9 with less saturation, Phase 3 less saturated (×.75). Phase 1 shows
+  white streaks sooner (the skeleton's had none), Gamma Doppler Phase 1 later (the bayonet burned a third of its blade
+  white in inspect).
+- A bug found on the way: the knives were meant to use a plain candy colour (^ 1) but in fact used the guns' ^ 1.6 since
+  fix round 3, because the code checked the built-in stand-in's name instead of the CS2 finish id. Every knife number
+  since was measured with ^ 1.6, so ^ 1.6 is kept and now chosen on purpose.
+- Anodized guns: Golden Koi ×1.35 brighter (on Dust II it was under its floor, Y ×.55 of its icon), SCAR-20 | Emerald
+  and Glock | Gamma Doppler Phase 2 deeper toward their main colour (ΔH 26 and 20 before).
+- The view-model probes are calibrated on all baked probes again, as in 1.9.3.
+- The map's brightness: the same check on 1.9.3's code and on this one (Mirage's A site, settled, every probe baked):
+  Low AK -1.3 %, knife -1.5 %; Medium AK -1.6 %, knife -1.5 % (limit 2 %; fix round 3 had +4.4 % / +2.3 %). Agents are lit
+  by the same map light and drawn through the same auto exposure, so they move by the same amount; they were not
+  measured on their own.
+- Gloves. A fresh bake of all 94 CS2 glove finishes with the fixed baker (eb3cbbd) is byte-for-byte the same as the files
+  in the app's gloves folder (478 files; only the date in gloves.json differs), while the baker from before the fix gives
+  different Brocade Crane and Tortue pictures. So the app's gloves were already made by the fixed baker on Nov 20 (the
+  fix was committed later, on Nov 25). Nothing was re-installed. In the desktop app Driver Gloves | Brocade Crane are red
+  and Specialist | Tortue royal blue.
+- The colour sheet: the owner-screenshot finishes (Gungnir, Gold Arabesque) are checked against the screenshot both ways
+  and have no ceiling from their icon (CS2 draws Gungnir's blue far above its icon); an anodized gun's inspect brightness
+  is printed, not checked, like a knife's (a coloured mirror turned away from the sun is dark). The contact sheet is drawn
+  in a separate blank page (the game's page crashed drawing it on Medium after every check had run).
+
 ### Every finish paints the gun
 
 A new check holds every imported finish (guns and knives) in first person and makes sure it is drawn from its CS2 picture
