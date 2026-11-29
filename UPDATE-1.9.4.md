@@ -122,7 +122,7 @@ After: they look like CS2's coloured chrome:
   H 30 S .39 V .86, Medium H 29 S .43 V .71 (CS2 H 27 S .42 V .78). The gold receiver: H 47 S .42–.45 V .66–.78 (CS2 H 54
   S .39 V .75).
 - Not too bright on Mirage. The daylight on the paint is a little weaker (diffuse ×16 instead of ×18, metal reflection
-  ×3.2 instead of ×3.5), and a very bright painted pixel is rolled off gently (above a luminance of .5 in linear light it
+  ×3.2 instead of ×3.5), and a very bright painted pixel is rolled off gently (above a luminance of .4 in linear light it
   rises at half the rate; hue and saturation kept). Before: AWP | Desert Hydra's tan burned toward white on Mirage Low
   (V .93–.95), the M4A1-S | Hyper Beast was off by ΔE 15.8. After: both pass.
 - Doppler knives. Each anodized finish now has its own small settings: how bright its colour is under the white streaks,

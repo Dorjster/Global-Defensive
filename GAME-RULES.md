@@ -1571,7 +1571,7 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
   as they would be without that daylight, so the map draws as bright as before whatever you hold or where (measured
   1.3–1.7 % darker on Mirage's A site, Low and Medium, against 1.9.3's code — fix round 5: the gun's edge pixels, half gun
-  half map, are read with the daylight) [GD]. A daylit painted pixel brighter than a luminance of .5 (linear) rises at half
+  half map, are read with the daylight) [GD]. A daylit painted pixel brighter than a luminance of .4 (linear) rises at half
   the rate, hue kept (fix round 5: AWP | Desert Hydra burned white on Mirage) [GD].
   (skin-render.js · FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, FP_VIVID, fpExpoMark; fp-view.js · armsShader; gd-exposure.js · DOWN_FS)
 - Anodized CS2 finishes (paint styles 4–6: Doppler phases 1–4, Ruby, Sapphire, Black Pearl, Gamma Doppler phases 1–4,
