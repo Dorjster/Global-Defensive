@@ -296,9 +296,11 @@ if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 // the sheet is drawn in a fresh blank page: the game's page, Medium's 2048 pictures of every finish loaded, crashed drawing
 // it ("Target page closed" after every check had run — fix round 5); its icons are fetched here as data URLs
-await p.close().catch(() => {}); const ps = await b.newPage();
+await p.close().catch(() => {}); const ps = await b.newPage().catch(() => null);
 for (const r of rows) for (const c of r.cells) if (c.src && !String(c.src).startsWith('data:')) { try { const res = await fetch(new URL(c.src, base)); c.src = `data:${res.headers.get('content-type') || 'image/webp'};base64,` + Buffer.from(await res.arrayBuffer()).toString('base64'); } catch { c.src = ''; } }
-const data = await ps.evaluate(async ({ title, rows, cols }) => {
+// (the JSON first, and the picture is a viewing aid: a browser that dies drawing it — seen on Medium — does not lose the checks)
+writeFileSync(path.join(out, `skin-colour-${TAG}-${PRESET}.json`), JSON.stringify({ spot: here, light, day, cs2, mapMean, settled, table }, null, 1));
+const data = !ps ? null : await ps.evaluate(async ({ title, rows, cols }) => {
   const cw = 330, ch = 186, pad = 6, lab = 20, left = 190, head = 74, Wd = left + cols.length * (cw + pad) + pad, Hd = head + rows.length * (ch + lab + pad) + pad, cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd; const g = cv.getContext('2d');
   g.fillStyle = '#14181c'; g.fillRect(0, 0, Wd, Hd); g.fillStyle = '#f0b232'; g.font = 'bold 24px system-ui'; g.fillText(title, pad + 4, 32); g.fillStyle = '#9fb3c3'; g.font = 'bold 16px system-ui'; cols.forEach((c, i) => g.fillText(c, left + pad + i * (cw + pad) + 4, 62));
   const img = src => new Promise(r => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
@@ -306,6 +308,6 @@ const data = await ps.evaluate(async ({ title, rows, cols }) => {
     for (let c = 0; c < rows[r].cells.length; c++) { const x = left + pad + c * (cw + pad), cell = rows[r].cells[c], im = await img(cell.src); g.fillStyle = '#1e252b'; g.fillRect(x, y, cw, ch);
       if (im) { const k = cell.fit === 'contain' ? Math.min(cw / im.width, ch / im.height) : Math.max(cw / im.width, ch / im.height), w = im.width * k, h = im.height * k; g.save(); g.beginPath(); g.rect(x, y, cw, ch); g.clip(); if (cell.fit === 'contain') { g.fillStyle = '#d9dde1'; g.fillRect(x, y, cw, ch); } g.drawImage(im, x + (cw - w) / 2, y + (ch - h) / 2, w, h); g.restore(); }
       g.fillStyle = '#9fb3c3'; g.font = '13px system-ui'; g.fillText(cell.cap || '', x + 2, y + ch + 15); } }
-  return cv.toDataURL('image/jpeg', .88).split(',')[1]; }, { title: `CS2 finish colour: icon vs in game · ${PRESET} · ${MAP} · ${TAG} (HSV of the weapon's pixels; ΔE: vs the icon × CS2's map-light ratio)`, rows, cols: ['CS2 icon (picker)', 'first person, idle', 'first person, inspect'] });
-const sheet = path.join(out, `skin-colour-${TAG}-${PRESET}.jpg`); writeFileSync(sheet, Buffer.from(data, 'base64')); writeFileSync(path.join(out, `skin-colour-${TAG}-${PRESET}.json`), JSON.stringify({ spot: here, light, day, cs2, mapMean, settled, table }, null, 1)); console.log('sheet', sheet);
-console.log(`${ok === n ? 'PASS' : 'FAIL'}: skin colour sheet (${PRESET}, ${MAP}, ${PART}) · ${ok}/${n}`); await b.close(); process.exit(ok === n ? 0 : 1);
+  return cv.toDataURL('image/jpeg', .88).split(',')[1]; }, { title: `CS2 finish colour: icon vs in game · ${PRESET} · ${MAP} · ${TAG} (HSV of the weapon's pixels; ΔE: vs the icon × CS2's map-light ratio)`, rows, cols: ['CS2 icon (picker)', 'first person, idle', 'first person, inspect'] }).catch(e => { console.log('(the contact sheet was not drawn: ' + e.message.split('\n')[0] + ')'); return null; });
+const sheet = path.join(out, `skin-colour-${TAG}-${PRESET}.jpg`); if (data) { writeFileSync(sheet, Buffer.from(data, 'base64')); console.log('sheet', sheet); }
+console.log(`${ok === n ? 'PASS' : 'FAIL'}: skin colour sheet (${PRESET}, ${MAP}, ${PART}) · ${ok}/${n}`); await b.close().catch(() => {}); process.exit(ok === n ? 0 : 1);
