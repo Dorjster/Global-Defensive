@@ -122,7 +122,7 @@ three cases, on the host and on every player's screen the same way.
 - A kneeling planter seen from behind shows a little of his head above his back. CS2's chest and arm capsules are wider than
   the drawn back there, so most of those pixels are a chest hit, as in CS2. From the front and the sides the planter's head is a
   head shot.
-- Still not followed: the jump's take-off, the landing dip and the hit flinch. A fast-moving hand can be up to 7 HU off for a
+- Still not followed: the hit flinch (the jump's take-off and landing are followed from round 8). A fast-moving hand can be up to 7 HU off for a
   moment (the first 0.1 s of a draw, the swing of a throw), because the clips are sampled 20 times a second.
 - The Dual Berettas are still drawn as one pistol on other players. The hit boxes use the pistol hold, which matches the body you see.
 
@@ -178,7 +178,7 @@ compared with his drawn head, frame by frame:
 | Bob is | 1.9.3 | 1.9.4 |
 |---|---|---|
 | Standing | 0 HU | 0 HU |
-| Reloading | median 4.0 HU, worst 6.0 HU | median 0 HU, worst 0.07 HU |
+| Reloading (AK) | median 4.0 HU, worst 6.0 HU | median 0 HU, worst 0.07 HU |
 | Reloading crouched | median 2.3 HU, worst 3.8 HU | median 0 HU, worst 0.04 HU |
 | Ducking and standing up | 95 % within 14.9 HU, worst 18.3 HU | 95 % within 0.7 HU, worst 0.7 HU |
 
@@ -188,6 +188,60 @@ was a neck hit. The test now aims all three at the upper edge and asks for three
 In earlier runs on a heavily loaded machine, a few single frames read right at the start or end of a reload were off by
 1–4 HU. Most likely the test read them between two of the page's frames; this was not proven.
 
+(Correction, round 8: the "Reloading" row above was measured with the AK only. A later check found the MAG-7 and M4
+reloads still going up to 4.1 HU off for 0.4–0.6 s in 4 of 6 runs, whenever the moment drawn stepped back after a short gap in
+the pose stream. Round 8 fixes it; the numbers are in the table below.)
+
+### Round 8: reloads over LAN, jumps, far bots, the host's eye check
+
+- **Reloads over a shaky connection.** After a short gap in another player's poses, the moment his body is drawn could step
+  back about 0.1 s. If that put it before the start of his reload, his hit boxes went back to the normal hold, but his drawn
+  body kept playing the reload at full strength to its end. The head was then up to 4.1 HU from its hit box for about half a
+  second, so the far edge of his head could not be hit. Now the drawn moment never steps back (the body waits a moment instead),
+  and when a clip stops being asked for, the drawn body drops it at once, as the hit boxes do.
+- **Jumping.** The hit boxes now follow CS2's jump clip at the take-off and the knee dip on landing, using the same weights as the
+  drawn body. Before, they took the in-air pose at once when the player left the ground and the standing pose at once when he
+  landed, while the drawn body eased between them. The head was 2.5 HU off at the take-off and 4.2 HU off on landing.
+- **Far bots planting or switching.** A bot far away (or out of view) is animated every other frame to save time. During a plant,
+  a defuse, the start of a draw (the bomb put away for the next gun), a shot's kick, a throw or the start of a reload, he is now
+  animated every frame. Before, his drawn body was one frame behind his hit boxes at those moments, and the head was up to
+  5–6.7 HU off at a plant's start and end.
+- **The host's check on where a shot starts.** Round 2 let a shot start up to 3 units (about 19.5 HU) higher or lower than the
+  shooter's eye, to cover the view easing over a step. That allowance applied to every shot, so a player could claim an eye up to
+  about 45 HU from where he stood, for example to fire over cover while crouched. Now the host allows only what the shooter's own
+  last step left: nothing for a player standing, crouching or walking on flat ground, the size of the step just after one, and
+  gone 0.3 s later.
+
+Measured in round 8:
+
+| | Before round 8 | Round 8 |
+|---|---|---|
+| LAN, Mirage Medium: head hit box vs drawn head while reloading (MAG-7, M4, AK, Sawed-Off, G3SG1, host's and guest's view) | up to 4.1 HU (MAG-7), 3.4 HU (M4) | worst 0.08 HU |
+| LAN: the same while jumping | up to 2.5 HU at the take-off | 0.08 HU (one G3SG1 frame 1.0 HU, one M4 frame 0.7 HU) |
+| Node, the drawn CS2 agent vs its hit boxes through a whole jump (standing and running, both sides, 4 guns) | take-off 2.5 HU, landing 4.2 HU | head 0.08 HU, any hit box 0.96 HU |
+| Node, the drawn moment stepping back before a reload's start (M4, MAG-7, AK) | 3.4 HU | 0.09 HU |
+| Host's allowance on the shot's height | 3 units on every shot | 0 when not stepping; 2.3 units right after an 18 HU step, under 0.04 units 0.26 s later |
+
+In the desktop app (9 bots, CS2 assets, every frame the main camera drew, 150 s per map), the head hit box against the drawn
+head for bots planting, standing up from the plant and switching from the bomb to their gun:
+
+| Live bots | Before round 8 | Round 8 |
+|---|---|---|
+| Nuke, Low: planting (worst frame) | 6.7 HU (a bot 2,800 HU away) | 1.4 HU |
+| Nuke, Low: the plant's end | 6.7 HU | 0.6 HU |
+| Mirage, Medium: planting | 5.3 HU (a bot 3,100 HU away) | 3.1 HU (one frame, 0.05 s into a plant begun on the run) |
+| Mirage, Medium: the plant's end | 4.8 HU | 0.6 HU |
+| Frames with any hit box more than 5 HU off (both maps) | 1–3 per run | 0 |
+
+Still open: a bot more than about 2,000 HU away who is firing can have his head hit box up to 3.3 HU from his drawn head for a
+few frames (before round 8: up to 5.9 HU). At that range 3 HU is about one pixel on a 1080p screen. Bots nearer than that: 0.
+
+Medium fps (Dust 2, 1470×956 at 2×, 30 s, no fps cap, mains power, three pairs run one after the other, round 8 against
+1.9.3's last commit): 101.1 / 51.5 / 56.4 fps against 55.9 / 54.8 / 55.7, with other work loading the machine (load average 3 to
+10). The first round 8 run ran on the quietest machine; in the second the round 8 run was slower (load 5.4, the other 10.2); the
+third was even. This does not show a slowdown from round 8, but the numbers are too noisy to settle it: Medium fps should be
+measured again on a quiet machine before release.
+
 ### For the host
 
 Round 6 changes the wire a little, so the LAN version goes up to gd1-5 (a 1.9.3 page is told to update before it joins). The host
@@ -196,3 +250,5 @@ The host reads the reload from the reload numbers already in every pose, the cro
 height already in every pose, and the plant from the round. The hit box file gets the reload and plant clips added (`acts`).
 1.9.3 reads the new file and ignores the addition, so one file serves both versions. The import re-poses them from the CS2
 hit box set already read: `node tools/import-cs2-sleeves.mjs --hitboxes-only --rebake`.
+Round 8 adds CS2's jump clip and the landing's knee dip to the same file (another addition 1.9.3 reads past; the same command
+makes it). Round 8 does not change the wire.

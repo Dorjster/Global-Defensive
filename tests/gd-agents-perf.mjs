@@ -58,7 +58,7 @@ check('bone matrix work per pass: 2 skeletons × 6 bones (was 4 × 6)', [...sks]
   { const src = (await import('node:fs')).readFileSync(new URL('../dist/multiplayer.js', import.meta.url), 'utf8');
     check('multiplayer.js: the CS2 agent is animated on the frame his dead state or life changes (the state it draws remembered); (1.9.4 round 8) and every frame, far or not, while a clip fades in or moves the whole body (plant, defuse, a draw\'s start, a shot\'s kick, a throw, a reload\'s start)',
       /adt=m\.g\.visible\?\(fast\?dt:agentAnimDt\([^;]*,dd!==m\.csDdDrawn\|\|\(m\.lifeN\|0\)!==\(m\.lifeDrawn\|0\)\)\):0/.test(src) && /if\(adt\)\{m\.csDdDrawn=dd;m\.lifeDrawn=m\.lifeN\|0;m\.cs\.update\(adt,\{[^]*?,dead:dd,/.test(src)
-      && src.includes('fast=!!an8&&(an8.pl>=0||an8.df>=0||an8.dr>=0&&an8.dr<.3||an8.sh>=0&&an8.sh<.15||an8.th>=0&&an8.th<.3||an8.rl>=0&&an8.rl<.12)')); }
+      && src.includes('fast=!!an8&&(an8.pl>=0||an8.df>=0||an8.dr>=0&&an8.dr<.3||an8.sh>=0&&an8.sh<.5||an8.th>=0&&an8.th<.3||an8.rl>=0&&an8.rl<.12)')); }
   const cam = new THREE.PerspectiveCamera(78, 16 / 9, .1, 1700); cam.position.set(0, 9.7, 0); cam.lookAt(0, 9.7, -10); cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
   const v = createViewTest(cam); v.frame();
   check('view test: a body ahead is seen, one behind is not, one far off to the side is not, one half past the screen edge is', v.seen(0, 0, -50) && !v.seen(0, 0, 50) && !v.seen(-200, 0, -20) && v.seen(-60, 0, -50) && !v.seen(-200, 0, 30));

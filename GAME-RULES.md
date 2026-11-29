@@ -1142,7 +1142,7 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
   frame [GD]. (1.9.4 round 4: a body skipped on that frame lay in its ragdoll at his spawn for one frame while his hit boxes
   stood.) (gd-anim-lod.js · agentAnimDt changed; multiplayer.js · csDdDrawn)
 - A far or unseen body is also animated every frame while a clip fades in or moves the whole body (1.9.4 round 8) [GD]: a plant, a defuse,
-  the first 0.3 s of a draw (the bomb put away for the next gun), the first 0.15 s of a shot's kick, the first 0.3 s of a throw, the first
+  the first 0.3 s of a draw (the bomb put away for the next gun), the first 0.5 s of a shot's kick, the first 0.3 s of a throw, the first
   0.12 s of a reload. Drawn every other frame, such a body stood a frame behind its hit capsules there: the head capsule 5–6.7 HU off the
   drawn head at a plant's start and end and the c4-to-gun switch. (multiplayer.js · fast)
 - The moment another body is drawn at never steps back (1.9.4 round 8) [GD]: after a dry buffer the play-out clock could step back about
