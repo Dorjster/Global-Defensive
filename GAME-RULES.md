@@ -1585,7 +1585,7 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   (SCAR-20 | Emerald and Glock | Gamma Doppler drew 25–30° bluer than their icons at 1) [GD measured against CS2's icons];
   fix round 5, per finish: its candy (not its white streaks) × a gain — Doppler Phase 1 ×.85, Black Pearl ×.88 (they drew
   pale lavender: karambit V .83 for its icon's .51), Ruby ×1.15, Sapphire ×.85, Phase 4 ×.9; Phase 3's chroma ×.75, Phase 4's ×.9; Phase 1
-  burns to white from ×.5 of the light, Gamma Doppler Phase 1 from ×2; Golden Koi ×1.35, SCAR-20 Emerald ^ ×1.4, the Glock's
+  burns to white from ×.6 of the light, Gamma Doppler Phase 1 from ×2.6 and ×.9; Golden Koi ×1.35, SCAR-20 Emerald ^ ×1.4, the Glock's
   Gamma Doppler Phase 2 ^ ×1.25 [GD measured against CS2's icons, every knife family];
   an anodized reflection × (1.05 ÷ the map's auto exposure)^1.5, at most 1, so a dark place the exposure lifts does not
   turn the blade white (Overpass's underpass on Low) [GD]. Anodized multi's smoke

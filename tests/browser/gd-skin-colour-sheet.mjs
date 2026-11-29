@@ -294,9 +294,10 @@ console.log('map Y settled:', JSON.stringify(settled));
 if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; } catch { return {}; } })(); if (!Object.keys(ref).length) check('the map\'s brightness before (mapref) read', false, opt.mapref); for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within ${MAP_TOL * 100} %)`, Math.abs(v / ref[k] - 1) <= MAP_TOL, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
 { const pr = await p.evaluate(async () => (await import('/gd-preset.js')).gdPresetNow()?.name); check(`the run drew in ${PRESET} throughout (not Auto's pick)`, pr === PRESET, pr); }
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
-// the sheet is drawn in a fresh page of the same origin: the game's page, Medium's 2048 pictures of every finish loaded,
-// crashed drawing it ("Target page closed" after every check had run — fix round 5)
-await p.close().catch(() => {}); const ps = await b.newPage(); await ps.goto(base + '/colour-sheet-blank', { timeout: 60000 }).catch(() => {});
+// the sheet is drawn in a fresh blank page: the game's page, Medium's 2048 pictures of every finish loaded, crashed drawing
+// it ("Target page closed" after every check had run — fix round 5); its icons are fetched here as data URLs
+await p.close().catch(() => {}); const ps = await b.newPage();
+for (const r of rows) for (const c of r.cells) if (c.src && !String(c.src).startsWith('data:')) { try { const res = await fetch(new URL(c.src, base)); c.src = `data:${res.headers.get('content-type') || 'image/webp'};base64,` + Buffer.from(await res.arrayBuffer()).toString('base64'); } catch { c.src = ''; } }
 const data = await ps.evaluate(async ({ title, rows, cols }) => {
   const cw = 330, ch = 186, pad = 6, lab = 20, left = 190, head = 74, Wd = left + cols.length * (cw + pad) + pad, Hd = head + rows.length * (ch + lab + pad) + pad, cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd; const g = cv.getContext('2d');
   g.fillStyle = '#14181c'; g.fillRect(0, 0, Wd, Hd); g.fillStyle = '#f0b232'; g.font = 'bold 24px system-ui'; g.fillText(title, pad + 4, 32); g.fillStyle = '#9fb3c3'; g.font = 'bold 16px system-ui'; cols.forEach((c, i) => g.fillText(c, left + pad + i * (cw + pad) + 4, 62));
