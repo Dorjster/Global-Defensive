@@ -95,6 +95,10 @@ After: they look like CS2's coloured chrome:
   size, with the probes the game baked (not a re-bake). The knife parts are split so that each one holds the shared
   browser under 5 minutes. The every-finish check's floor is .2 of the model's median (the stiletto | Stained, a real
   light patina, measured .26 against .35). The colour sheet now also runs on the code before this change (mapref).
+- The map's brightness (still open). The same check run on 1.9.3's code and on this one (Mirage's A site, Low, settled,
+  one run each, the app's window size): the map now draws brighter than 1.9.3 with a gun in hand — AK +4.4 %, knife
+  +2.3 % (the check allows 2 %); before this round it drew 1.4–2.5 % darker. A try that measured the exposure on the
+  pixel as shown made it +6.2 % / +3.9 % and was not kept. Not solved in this round.
 - Still open, measured honestly: AWP | Gungnir's blue is H 207–208 S .52–.53 V .72–.81 in the test (CS2 S .77 V .53):
   hue right, still lighter and less saturated than the owner's CS2 screenshot. Every shader lever tried (stronger
   saturation on metal, a sky tint on reflections, a light floor) either did not reach S .77 or turned the gold finishes
