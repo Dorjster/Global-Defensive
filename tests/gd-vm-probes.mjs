@@ -50,16 +50,15 @@ const brute = (fn, nrm) => { let e = [0, 0, 0]; for (const [f, r, u] of AX) for 
 
 // ── 4. points on a map ──
 { const map = { size: [200, 100], nav: { floorAt: (x, z) => x > 0 ? 3 : NaN }, t: [[-50, 0, 1]], ct: [[50, 10]] }, pts = V.vmProbePoints(map, { cx: 1000, cz: -500, eye: 9.7, max: 20, step: 10 });
-  const grid = pts.slice(2);
+  const grid = pts.slice(0, -2);
   ok(grid.length <= 20 && grid.length > 4 && grid.every(([x, y, z]) => x > 1000 && Math.abs(y - 12.7) < 1e-9 && z > -550 && z < -450), 'a grid on the walkable floors only (nav.floorAt), at eye height, in world coordinates, thinned to the cap', grid.length + ' points');
-  ok(pts[0][1] === 1 + 9.7 && pts[0][0] === 950 && pts[1][1] === 3 + 9.7, 'each spawn too, first, at its own height when it has one');
-  { const xs = grid.slice(0, grid.length >> 1).map(p => p[0]), mid = 1050; ok(xs.some(x => x < mid) && xs.some(x => x > mid) && new Set(grid.map(String)).size === grid.length, 'the grid interleaved: its first half spans the whole map (a bake cut by its time budget is not one corner), every point once'); }
+  ok(pts.at(-2)[1] === 1 + 9.7 && pts.at(-2)[0] === 950 && pts.at(-1)[1] === 3 + 9.7, 'each spawn too, at its own height when it has one');
   ok(V.vmProbePoints({ size: [40, 40], t: [], ct: [] }, { step: 20 }).every(p => p[1] === 9.7) && V.vmProbePoints(null).length === 0, 'a map without a nav: the floor at 0; no map: none'); }
 
 // ── 5. the shader patches ──
 { const sr = src('skin-render.js'), fv = src('fp-view.js'), C = THREE.ShaderChunk;
   ok(/const LIGHT = shStep\('uSkLight', ' && uSkGr > 0\.5'\) \+ '#include <aomap_fragment>/.test(sr) && /Object\.assign\(sh\.uniforms, U, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS, FP_SUN_U\);/.test(sr) && /GRADE_PARS \+ SH_PARS \+ FP_SUN_PARS \+ GLSL/.test(sr), 'skin-render.js: the probe step before AO in the LIGHT patch, first person only (uSkGr), its uniforms shared');
-  ok(/const ARM_LIGHT = shStep\('uArmLight'\) \+ '#include <aomap_fragment>/.test(fv) && /Object\.assign\(sh\.uniforms, \{ uArmLight: FP_LIGHT \}, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS, FP_SUN_U\);/.test(fv) && /GRADE_PARS \+ SH_PARS \+ FP_SUN_PARS \+ 'uniform float uArmLight;/.test(fv) && /vmProbeTick\(dt, root\)/.test(fv), 'fp-view.js: the CS2 arms the same; each set\'s update ticks the probes');
+  ok(/const ARM_LIGHT = shStep\('uArmLight'\) \+ '#include <aomap_fragment>/.test(fv) && /Object\.assign\(sh\.uniforms, \{ uArmLight: FP_LIGHT \}, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS\);/.test(fv) && /GRADE_PARS \+ SH_PARS \+ 'uniform float uArmLight;/.test(fv) && /vmProbeTick\(dt, root\)/.test(fv), 'fp-view.js: the CS2 arms the same; each set\'s update ticks the probes');
   const step = V.shStep('uSkLight', ' && uSkGr > 0.5');
   ok(/vec3 fpShIrr\(vec3 n\)/.test(V.SH_PARS) && /uniform vec3 uFpSH\[9\]/.test(V.SH_PARS) && step.includes('inverseTransformDirection(normal, viewMatrix)') && step.includes('BRDF_Lambert(material.diffuseColor)') && step.includes('/ max(uSkLight, 0.05)'), 'the step: world normal, Lambert on the material\'s diffuse, FP_LIGHT divided out (the probe holds the light)');
   ok(/vec3 inverseTransformDirection\(/.test(C.common) && /vec3 BRDF_Lambert\(/.test(C.common) && /material\.diffuseColor/.test(C.lights_physical_fragment) && C.meshphysical_frag.indexOf('#include <lights_fragment_end>') < C.meshphysical_frag.indexOf('#include <aomap_fragment>'), 'what it reads exists in three.js\'s standard shader before <aomap_fragment> (r' + THREE.REVISION + ')');

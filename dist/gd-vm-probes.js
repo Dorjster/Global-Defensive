@@ -69,15 +69,9 @@ export function vmProbePoints(map, { cx = 0, cz = 0, eye = 9.7, max = 96, step =
     for (let x = -W / 2 + st / 2; x < W / 2; x += st) for (let z = -D / 2 + st / 2; z < D / 2; z += st) { const f = floor(x, z); if (Number.isFinite(f)) out.push([x + cx, f + eye, z + cz]); }
     return out; };
   let st = Math.max(4, step), pts = make(st); while (pts.length > max && st < Math.max(W, D)) { st *= 1.25; pts = make(st); }
-  // 1.9.4: the spawns first, then the grid in an interleaved order (bit-reversed index) — the bake stops at its time budget,
-  // and the grid in row order baked only the map's west half (Mirage: 56 of 112 points on Medium, fewer on Low or a busy
-  // machine), so the median the field is calibrated on (calibrate) — and how bright your gun drew — changed from run to
-  // run and preset to preset (AWP | Gungnir's blue V .50 – .74 at the same spot). Now any prefix covers the whole map.
-  const sp = []; for (const s of [...(map.t || []), ...(map.ct || [])].slice(0, 16)) { const [x, z, y] = s, f = Number.isFinite(y) ? y : floor(x, z); if (Number.isFinite(f)) sp.push([x + cx, f + eye, z + cz]); }
-  return sp.concat(interleave(pts));
+  for (const sp of [...(map.t || []), ...(map.ct || [])].slice(0, 16)) { const [x, z, y] = sp, f = Number.isFinite(y) ? y : floor(x, z); if (Number.isFinite(f)) pts.push([x + cx, f + eye, z + cz]); }
+  return pts;
 }
-const interleave = a => { let b = 0; while ((1 << b) < a.length) b++; const rev = i => { let r = 0; for (let k = 0; k < b; k++) r |= (i >> k & 1) << (b - 1 - k); return r; };
-  return a.map((p, i) => [rev(i), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]); };
 
 // ── calibration ──
 // The map draws at its own scale (the CS2 look's light map before its exposure and grade), the view model's look was
@@ -87,9 +81,6 @@ const interleave = a => { let b = 0; while ((1 << b) < a.length) b++; const rev 
 // one the gun, gloves and skins were tuned at. gain: a by-eye trim (1).
 export const VM_PROBE = { target: .94, gain: 1 };
 const lumOf = (sh, c = 0) => .2126 * sh[c * 3] + .7152 * sh[c * 3 + 1] + .0722 * sh[c * 3 + 2];
-// (1.9.4 fix round 4: the median of every baked probe again, as before 1.9.4 — fix round 3 took the first 24 only, a
-// different level from 1.9.3's on a machine that bakes them all: your gun, and the map's exposure that reads it, drew
-// differently from 1.9.3 at the same spot. The interleaved order above already makes any prefix span the whole map.)
 export function calibrate(probes, target = VM_PROBE.target * VM_PROBE.gain) {
   const L = probes.map(q => lumOf(q.sh) * .282095).filter(v => v > 0).sort((a, b) => a - b); if (!L.length) return 1;
   const k = target / L[L.length >> 1]; for (const q of probes) for (let i = 0; i < 27; i++) q.sh[i] *= k; return k;

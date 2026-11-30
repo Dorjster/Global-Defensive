@@ -3,8 +3,9 @@
 // black steel drew silver-white. Here the same guns, held at the same spot on Mirage's A site in the open sun, are drawn by
 // this repo and by an older one (before=, e.g. a worktree of release/1.9.2): the GUN'S OWN PIXELS (this frame against
 // the same frame with the gun's meshes hidden) must keep their brightness and colour (|ΔV| ≤ .015, |ΔS| ≤ .015), and their
-// brightest pixels may not turn into a silver sheet. Your arms are not the gun: they take the daylight gently (FP_ARMS) —
-// the gun's corner of the screen without the gun (arms, gloves, the map behind) is printed, not checked.
+// brightest pixels may not turn into a silver sheet. Your arms and gloves are not a skin and keep 1.9.3's light (final fix
+// round 2: the daylight on them, FP_ARMS, drew the gloves lighter grey): the gun's corner of the screen without the gun
+// (arms, gloves, the map behind) is checked too (|ΔV| ≤ .015, |ΔS| ≤ .015).
 //   GD_ASSETS_DIR=… GD_MAPS_DIR=… node tests/browser/gd-fp-bare-guns.mjs <repo-root> <out-dir> before=<older repo> [guns=pistol,ak,m4s] [preset=Medium]
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-fp-bare-guns'), ...rest] = process.argv.slice(2); mkdirSync(out, { recursive: true });
@@ -21,7 +22,7 @@ function png(b) { let o = 8, W, H, ct; const idat = [];
 // mean V and S and the share of near-white pixels: of the gun's own pixels (buf against hid, the same frame with the gun's
 // meshes hidden; one pixel in from its edge), or with no hid of the gun's corner (lower right, 700–1280 × 420–720)
 // (also: only where = a mask the pixel must be on too — the guns are compared on the pixels that are the gun in BOTH runs:
-// the arms take the daylight now (FP_ARMS), so where the gun shades them the frame with the gun hidden differs more, and
+// the arms took the daylight in fix rounds 1–5 (FP_ARMS), so where the gun shades them the frame with the gun hidden differs more, and
 // the shaded arm counted as the gun's in one run only — the AK's 'own' pixels were 49 673 now, 38 777 before, same pose)
 function gunMask(buf, hid) { const I = png(buf), Z = png(hid), on = new Uint8Array(I.W * I.H), o = new Uint8Array(I.W * I.H);
   for (let j = 0; j < on.length; j++) { const i = j * I.bpp, k = j * Z.bpp; if (Math.abs(I.px[i] - Z.px[k]) + Math.abs(I.px[i + 1] - Z.px[k + 1]) + Math.abs(I.px[i + 2] - Z.px[k + 2]) > 24) on[j] = 1; }
@@ -56,5 +57,5 @@ const now = await shoot(root, 'now'), before = await shoot(opt.before, 'before')
 for (const g of GUNS) { const both = (() => { const x = gunMask(now[g].a, now[g].z), y = gunMask(before[g].a, before[g].z); for (let j = 0; j < x.length; j++) x[j] &= y[j]; return x; })();
   const a = region(now[g].a, now[g].z, both), z = region(before[g].a, before[g].z, both), ac = now[g].corner, zc = before[g].corner;
   check(`${g} without a finish looks as before in the sun — its own pixels in both runs (|ΔV| ≤ .015, |ΔS| ≤ .015, near-white share + ≤ .01)`, a.n > 2000 && z.n > 2000 && Math.abs(a.V - z.V) <= .015 && Math.abs(a.S - z.S) <= .015 && a.white - z.white <= .01, `V ${f(a.V)} (before ${f(z.V)}) · S ${f(a.S)} (${f(z.S)}) · near-white ${f(a.white)} (${f(z.white)}) · ${a.n} / ${z.n} px`);
-  console.log(`  (info) ${g}'s corner without the gun — your arms in the daylight (FP_ARMS) and the map behind: V ${f(ac.V)} (before ${f(zc.V)}) · S ${f(ac.S)} (${f(zc.S)})`); }
+  check(`${g}'s corner without the gun — your arms, gloves and the map behind — as before (|ΔV| ≤ .015, |ΔS| ≤ .015)`, Math.abs(ac.V - zc.V) <= .015 && Math.abs(ac.S - zc.S) <= .015, `V ${f(ac.V)} (before ${f(zc.V)}) · S ${f(ac.S)} (${f(zc.S)})`); }
 console.log(`${ok === n ? 'PASS' : 'FAIL'}: guns without a finish in first person (${PRESET}) · ${ok}/${n}`); process.exit(ok === n ? 0 : 1);

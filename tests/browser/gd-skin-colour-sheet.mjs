@@ -14,8 +14,8 @@
 // Gold Arabesque's wooden stock and handguard and the AWP | Gungnir's blue paint, mean linear luminance Y in game ÷ the
 // same parts on their icons; geometric mean). Measured from the files when they are on this computer, else the numbers
 // measured from them on 2026-11-27 (CS2_LIGHT below). A spot counts as daylight when the sun reaches it and the sky above
-// is open (≥ .9 each, skin-render.js fpSunReach / fpSkyOpen); in shade the ratio is not CS2's and the light checks are
-// printed only.
+// is open (≥ .9 each, skin-render.js fpSunReach / fpSkyOpen); a spot not in daylight FAILS unless named shade=1 (then the
+// ratio is not CS2's and the light checks are printed only).
 // CHECKS (idle pose, 1280 × 720):
 //  · AWP | Gungnir: its blue body (hue 190–245, S > .35) within |ΔH| ≤ 12°, |ΔS| ≤ .12, |ΔV| ≤ .12 of the owner's CS2
 //    screenshot (owner-refs/awp-gungnir-cs2.png: H 207, S .59, V .69), its knotwork white and brighter.
@@ -29,7 +29,7 @@
 //    Dopplers (every knife family: part=knives / knives1b the karambit, knives2 butterfly / M9, knives2b bayonet / flip,
 //    knives3 talon / stiletto, knives3b nomad / skeleton — six or so a part: each holds the shared browser < 5 min), idle AND inspect, on their coloured pixels against the icon's: hue within SPEC.dH where
 //    the icon is coloured in one hue (S ≥ .3, hue spread R ≥ HUE_R; not a chrome); S two-sided — not greyer than CS2 draws it (≥ icon S × CS2_S − SPEC.dS,
-//    CS2_S: the owner's Gold Arabesque receiver, S .30 in CS2 for .55 on its icon: CS2's own daylight greys a bright gold)
+//    CS2_S: the owner's Gold Arabesque receiver, S .39 in CS2 for .535 on its icon (.73): CS2's own daylight greys a bright gold)
 //    and not more than SPEC.dS above the icon (not for the two with the owner's CS2 screenshot: CS2 draws Gungnir's blue far above its icon, the screenshot is checked); in daylight Y(game) / Y(icon) between CS2's ratio ÷ SPEC.y and × SPEC.y × 2
 //    (metal takes the sky's reflection on top — the Gold Arabesque receiver ×6 in CS2), V ≤ SPEC.vMax (not burnt white).
 //    A knife is measured on its painted blade alone (an ID frame of the same pose with every painted texel magenta: its
@@ -86,7 +86,7 @@ const REF_FROM = { gs_awp_gungnir: { body: ['awp-gungnir-cs2.png', [250, 380, 12
 const CS2_REGIONS = [['ak-gold-arabesque-cs2.png', [1000, 520, 1250, 640], 'ak_gs_ak47_gold_arabesque.webp', [.755, .417, .964, .66], 'wood'],
   ['ak-gold-arabesque-cs2.png', [290, 280, 490, 420], 'ak_gs_ak47_gold_arabesque.webp', [.312, .264, .495, .347], 'wood'],
   ['awp-gungnir-cs2.png', [250, 380, 1200, 720], 'sniper_gs_awp_gungnir.webp', [0, 0, 1, 1], 'blue']];
-const CS2_LIGHT = { ratio: 2.18, parts: [2.38, 1.61, 2.69] }, CS2_S = .55;   // (measured 2026-11-28 from the files above with this test's own pixel classes: stock ×2.38, handguard ×1.61, Gungnir blue ×2.69; Gold Arabesque receiver S .30 / .55)
+const CS2_LIGHT = { ratio: 2.18, parts: [2.38, 1.61, 2.69] }, CS2_S = .73;   // (measured 2026-11-28 from the files above with this test's own pixel classes: stock ×2.38, handguard ×1.61, Gungnir blue ×2.69; CS2_S: the Gold Arabesque receiver in the owner's CS2 screenshot S .39 for its icon's .535 in the game's own pixel classes — final fix round 2: it was .55, from the older measure S .30 / .55, a floor so low that gunsmith golds drawn cream passed)
 const HUE_R = .7;   // (a finish's mean hue is checked only where its icon's coloured pixels share one hue: their mean resultant length ≥ .7, a circular spread under ~48° — Gungnir's blue with its cream stock, Man-o'-war's blue and gold have no one hue to keep)
 const PLAIN_DE = 15, PLAIN_Y = 1.6, SPEC = { dH: 25, dS: .12, y: 1.6, vMax: .92 }, KNIFE_SHEEN = .02, KNIFE_SHEEN_ICON = .05, KNIFE_VSD = .08, KNIFE_ICON_DH = 40, KNIFE_SHEEN_X = 3, KNIFE_SHEEN_MAX = .3, MAP_TOL = .02;   // (the stated tolerances: see CHECKS above; hue ±25°: a lit gun's warm light and a knife's first-person view showing other parts of its pattern than its icon)
 const MAP_SPOT = { mirage: 'setpos -840 -1560 -103.9;setang 0 90 0', dust2: 'setpos -299.97 -1163.76 136.98;setang 0 90 0' };   // (Mirage's A site; Dust II's mid — in the sun and under the open sky)
@@ -184,7 +184,13 @@ if (REFS) for (const [kit, parts] of Object.entries(REF_FROM)) for (const [part,
 console.log('owner CS2 targets (same pixel classes as the game):', JSON.stringify(REF));
 console.log(`CS2's map-light ratio (CS2 daylight ÷ icon studio, Y): ${cs2.ratio.toFixed(2)} (${cs2.parts.join(', ')}) from ${cs2.from}`);
 const day = light.sun >= .9 && light.sky >= .9;
-if (!day) console.log('(this spot is not in daylight — sun', light.sun, 'sky', light.sky, '— the light-ratio checks are printed, not checked)');
+// (final fix round 2: a spot meant to be in daylight — the default Mirage A site / Dust II mid, or any pos= not named shade=1
+// — that does not read as daylight FAILS: before, the owner-target and light-ratio checks were then only printed, and the
+// test stayed green on the code before 1.9.4, whose fpSunReach / fpSkyOpen do not exist — 'sun reach undefined')
+const shadeSpot = opt.shade === '1';
+if (!shadeSpot) check(`the spot is in daylight (sun reach and open sky ≥ .9 — skin-render.js fpSunReach / fpSkyOpen; name a shaded spot shade=1)`, day, `sun ${light.sun} · sky ${light.sky}`);
+else if (!day) console.log('(shade=1: this spot is not in daylight — sun', light.sun, 'sky', light.sky, '— the light-ratio checks are printed, not checked)');
+else check('shade=1 names a shaded spot, but it reads as daylight', false, `sun ${light.sun} · sky ${light.sky}`);
 // the material-ID frame of the AK | Gold Arabesque: its paint swapped for a picture of the bake's classes (wood magenta,
 // gold metal green, the rest blue), the same pose and light — which pixels are wood, which gold
 const idFrame = async (model, kit, f, all = false) => { const ok1 = await p.evaluate(async ({ paintUrl, mrwUrl, all }) => { const P = __infra.lab.pistol, mats = P.viewInfo.skinMats.filter(m => m.userData?.skinU?.uSkMode.value === 3); if (!mats.length) return 'no bake';
@@ -284,14 +290,14 @@ for (const r of rows) if (r.rec.dE_cs2 != null) r.cells[1].cap += ` ΔE ${r.rec.
 // The map's brightness, settled (8 s: the auto exposure at rest), with a plain-paint AK and a knife in hand — your own gun's
 // light must not change it (skin-render.js FP_EXPO). mapref=<a JSON of this test's from the code before>: within MAP_TOL.
 const settled = {};
-for (const [model, kit] of (PART !== 'guns' || opt.finishes) && !opt.settled ? [] : [['ak', 'cu_ak47_asiimov'], ['karambit', 'am_doppler_phase2']]) { const f = finishOf(model, kit); if (!f) continue;
+for (const [model, kit] of (PART !== 'guns' || opt.finishes) && !opt.settled && !opt.mapref ? [] : [['ak', 'cu_ak47_asiimov'], ['karambit', 'am_doppler_phase2']]) { const f = finishOf(model, kit); if (!f) continue;
   await act(f.knife ? { type: 'knife', knife: model } : { type: 'loadout', primary: model }); await act({ type: 'skin', weapon: f.knife ? 'knife' : model, skin: { finish: (f.knife ? 'cs2k:' : 'cs2:') + kit, wear: .02, seed: 1 } });
   await p.evaluate(async id => { const P = __infra.lab.pistol, U = __infra.lab.arenaUI; P.equip(null); await new Promise(r => setTimeout(r, 100)); U?.buy?.(true); for (let i = 0; i < 50 && !(P.current?.id === id && P.viewInfo.authored); i++) { P.equip(id); await new Promise(r => setTimeout(r, 200)); }
     for (let i = 0; i < 60 && P.viewInfo.skinMats.map(m => m.userData?.skinU?.uSkMode.value).find(v => v != null) !== 3; i++) await new Promise(r => setTimeout(r, 150)); U?.buy?.(false);
     const F = await import('/fp-view.js'); F.fpFor(P.current.id, P.viewInfo.set)?.hold?.(P.current.id, { draw: false }); }, model);
   await p.waitForTimeout(8000); const sh = await gunShot(); settled[model] = await mapY(sh.url, sh.mask); writeFileSync(path.join(out, `${TAG}-${PRESET}-map-${model}.png`), Buffer.from(sh.url.split(',')[1], 'base64')); }
 console.log('map Y settled:', JSON.stringify(settled));
-if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; } catch { return {}; } })(); if (!Object.keys(ref).length) check('the map\'s brightness before (mapref) read', false, opt.mapref); for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within ${MAP_TOL * 100} %)`, Math.abs(v / ref[k] - 1) <= MAP_TOL, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
+if (opt.mapref) { const ref = (() => { try { return JSON.parse(readFileSync(opt.mapref, 'utf8')).settled || {}; } catch { return {}; } })(); if (!Object.keys(ref).length) check('the map\'s brightness before (mapref) read — its JSON needs "settled" (run the code before with settled=1, or without finishes=)', false, opt.mapref); for (const [k, v] of Object.entries(settled)) if (ref[k]) check(`the map as bright as before with ${k} in hand (settled, within ${MAP_TOL * 100} %)`, Math.abs(v / ref[k] - 1) <= MAP_TOL, `map Y ${v.toFixed(4)} · before ${ref[k].toFixed(4)} (${((v / ref[k] - 1) * 100).toFixed(1)} %)`); }
 { const pr = await p.evaluate(async () => (await import('/gd-preset.js')).gdPresetNow()?.name); check(`the run drew in ${PRESET} throughout (not Auto's pick)`, pr === PRESET, pr); }
 check('no shader errors, no page errors', !shaderErr.length && !errs.length, [...shaderErr, ...errs].slice(0, 3).join(' | '));
 // the sheet is drawn in a fresh blank page: the game's page, Medium's 2048 pictures of every finish loaded, crashed drawing

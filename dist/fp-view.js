@@ -16,7 +16,7 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { anisotropy, fpAnisotropy, decodeImage } from './texture-quality.js';
 import { SH_PARS, SH_UNIFORMS, shStep, vmProbeTick } from './gd-vm-probes.js';   // (3b C: the view model lit by the map's probes)
 import { gdFpTexSize, gdArmsTexSize, onGdPreset } from './gd-preset.js'; import { skinGateOpen, skinFetchOpen } from './skin-textures.js';   // (3b B: first-person texture residency)
-import { FP_LIGHT, FP_SUN_U, FP_SUN_PARS, fpSunStep, SKIN_ANO } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
+import { FP_LIGHT, SKIN_ANO } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
 
 const U = 1 / .165;   // metres → game units
 // Per pack: model scale (the rifle pack is in metres, the others bigger), eye (rig units: height, forward, pitch),
@@ -693,10 +693,10 @@ function loadGlove() {
 // CS2 shades it with a diffuse warp and subsurface scattering and tone-maps with a roll-off — a sunlit forearm stays
 // tan; here Lambert under linear tone mapping, bare_arm_133's light albedo clipped pale in Dust II's sun).
 export const ARM_LOOK = { glove: { env: .5, albedo: 1 }, sleeve: { env: .4, albedo: 1 }, skin: { env: .45, albedo: .78 } };
-const ARM_LIGHT = shStep('uArmLight') + '#include <aomap_fragment>\n\tvec3 fpO0 = (reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + reflectedLight.indirectSpecular) * uArmLight;\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight * uFpDayA; reflectedLight.indirectSpecular *= uArmLight;' + fpSunStep('', 'uFpSunA');   // (1.9.3: and the map's sun where it reaches you — skin-render.js FP_SUN_U)
-const ARM_GRADE = '\tif (uGrade > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>\n#ifdef OPAQUE\n\tgl_FragColor.a = fpExpoMark(fpO0, reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + reflectedLight.indirectSpecular);\n#endif';   // (1.9.4 FP_EXPO: the map's auto exposure reads your arms as before the daylight — skin-render.js)
-export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS, FP_SUN_U);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + FP_SUN_PARS + 'uniform float uArmLight;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
+const ARM_LIGHT = shStep('uArmLight') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight; reflectedLight.indirectSpecular *= uArmLight;';
+const ARM_GRADE = '\tif (uGrade > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>';
+export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + 'uniform float uArmLight;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
 const armsKey = () => 'cs2arms1';
 function armsEnv(arms) { if (!arms || arms.env) return; const e = fpEnv(); if (!e) return; arms.env = e; for (const m of arms.materials) { m.envMap = e; m.needsUpdate = true; } }   // (before the first set's compile: a set's warm-up builds it with its reflections)
 // Pictures at Settings → Texture quality (low 512, medium 1024, high 2048 — CS2's 2048² gloves were 148 MB with mips at
