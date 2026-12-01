@@ -1,13 +1,14 @@
 // Skins as data (skins.js, the host's 'skin' / 'skins' actions in arena-logic.js, the room's save in lan/room.mjs):
 //  · every gun of weapons-data takes a skin of its own (key = its id), the knife one; grenades and the bomb none;
-//    sticker limits by the gun's kind through the host;
+//    stickers (removed in 1.9.4) sent through the host are dropped on every gun, never refused;
 //  · CS2 finishes (cs2:<kit>, cs2k:<family>) only from the host's catalogue (the import's skins.json, injected): without
 //    it a pick is kept as its built-in look (fb) with a note, never dropped; with it wear is clamped into the kit's range;
 //  · old knife skin ids (v51's built-in knife finishes) become the CS2 knife finish of that name when the host has it,
 //    the old id staying the fallback look; without a catalogue they stay as they were;
 //  · many at once (a page restoring its own after a join): 40 slots / 16 KB at most, unknown slots refused, fill;
-//  · a pick made in a live round waits for the next freeze; StatTrak kills earned meanwhile stay;
-//  · Darja gives a skin on a gun (StatTrak count stays the player's);
+//  · a pick made in a live round waits for the next freeze; no kill counts on the gun (StatTrak™ removed in 1.9.4);
+//  · Darja gives a skin on a gun (a StatTrak™ ask or sent kills: ignored);
+//  · an old save with stickers, StatTrak™ and kills reads back without them;
 //  · kept across fresh() (a match started from the mode menu: v51 lost them), a rematch, and a host restart (gd-skins.json);
 //  · an asset pack's skins-pack/ installed under the back-up rule (never written over skins/ file by file).
 // Synthetic catalogue and files only (the real finishes are imported from the user's own CS2 install and stay local).
@@ -31,9 +32,9 @@ ok('grenades and the bomb have none', GRENADES.every(x => skinKeyOf(x.id) === nu
   ok('the host keeps a skin on each of the 34 guns, under its id', WEAPONS.every(w => g.arena.skins.ann[w.id]?.finish === 'hex') && Object.keys(g.arena.skins.ann).length === 34);
   for (const id of [...GRENADES.map(x => x.id), 'c4']) throws(() => arenaApply(g, { type: 'skin', weapon: id, skin: { finish: 'fade' } }, 'Ann', P, 1e9), /no skins/, id + ' refused');
   const st = (id, k) => ({ type: 'skin', weapon: id, skin: { finish: 'fade', stickers: Array.from({ length: k }, (_, i) => ({ id: 'gg', slot: i })) } });
-  for (const [id, max] of [['ak', 5], ['sniper', 5], ['shotgun', 5], ['negev', 5], ['mp9', 5], ['deagle', 4], ['usps', 4], ['knife', 0]]) {
-    if (max) ok(`${id}: ${max} stickers through the host`, arenaApply(g, st(id, max), 'Ann', P, 1e9) && g.arena.skins.ann[skinKeyOf(id)].stickers.length === max);
-    throws(() => arenaApply(g, st(id, max + 1), 'Ann', P, 1e9), new RegExp(max + ' sticker'), `${id}: ${max + 1} stickers refused`); } }
+  for (const [id, k] of [['ak', 5], ['sniper', 6], ['shotgun', 5], ['negev', 5], ['mp9', 5], ['deagle', 4], ['usps', 5], ['knife', 1]]) {
+    const r = arenaApply(g, st(id, k), 'Ann', P, 1e9), sk = g.arena.skins.ann[skinKeyOf(id)];
+    ok(`${id}: ${k} stickers sent through the host: equipped with none (1.9.4)`, /Fade/.test(r) && sk.finish === 'fade' && Array.isArray(sk.stickers) && !sk.stickers.length && sk.st === false, JSON.stringify(sk)); } }
 ok('built-in Fade, Doppler, Marble and Tiger Tooth only go to 0.08 wear (CS2), others to 1', cleanSkin({ finish: 'fade', wear: .9 }, 'knife').wear === .08 && cleanSkin({ finish: 'tiger', wear: .5 }, 'rifle').wear === .08 && cleanSkin({ finish: 'redline', wear: .9 }, 'rifle').wear === .9);
 ok('a built-in skin\'s fallback is itself (fb)', cleanSkin({ finish: 'asiimov' }, 'rifle').fb === 'asiimov');
 
@@ -83,24 +84,26 @@ setSkinCatalog(null);
   r.phase = 'live'; r.freezeUntil = 0; r.endsAt = 4e15;
   ok('live: the reply says next round, the skin waits', /applies next round/.test(arenaApply(g, { type: 'skin', weapon: 'ak', skin: { finish: 'redline', st: true } }, 'Ann', P, 1e9)) && g.arena.skins.ann.ak.finish === 'hex' && g.arena.skinsNext.ann.ak.finish === 'redline' && g.arena.srev === s0);
   g.arena.loadout.ann = { primary: 'ak', secondary: 'pistol', nades: [] }; hurt(g, 'Ann', 'Bo', weaponById('ak'), 300, 'head', 1e9 + 5);
-  ok('a kill meanwhile counts on the gun in hand', g.arena.skins.ann.ak.kills === 1 && g.arena.srev > s0);
+  ok('a kill meanwhile counts on no gun (StatTrak™ removed): no kills, no skins change sent', g.arena.skins.ann.ak.kills === 0 && !g.arena.skins.ann.ak.st && g.arena.srev === s0);
   arenaTick(g, P, .05, 1e9 + 10); ok('still live: still waiting', g.arena.skins.ann.ak.finish === 'hex');
   r.phase = 'freeze'; arenaTick(g, P, .05, 1e9 + 20);
-  ok('at the freeze: on, the kills kept', g.arena.skins.ann.ak.finish === 'redline' && g.arena.skins.ann.ak.kills === 1 && !g.arena.skinsNext, JSON.stringify(g.arena.skins.ann.ak)); }
+  ok('at the freeze: on, still no StatTrak™ or kills', g.arena.skins.ann.ak.finish === 'redline' && g.arena.skins.ann.ak.kills === 0 && !g.arena.skins.ann.ak.st && !g.arena.skinsNext, JSON.stringify(g.arena.skins.ann.ak)); }
 
-// ── Darja gives a skin on a gun; the StatTrak count stays the player's ──
+// ── Darja gives a skin on a gun; no StatTrak™ (removed), sent kills ignored ──
 { const g = fresh(); g.combat.d.teams = { ann: 't', bo: 'ct' }; g.arena.loadout.bo = { primary: 'm4', secondary: 'usps', nades: [] };
   ok('Darja gives Bo an M4 skin', /M4A4 \| Asiimov.*given to Bo/.test(arenaApply(g, { type: 'skin', weapon: 'm4', for: 'Bo', skin: { finish: 'asiimov', st: true } }, 'Darja', P, 1e9)), arenaApply(g, { type: 'skin', weapon: 'm4', for: 'Bo', skin: { finish: 'asiimov', st: true } }, 'Darja', P, 1e9));
   hurt(g, 'Bo', 'Ann', weaponById('m4'), 300, 'head', 1e9 + 5);
   arenaApply(g, { type: 'skin', weapon: 'm4', for: 'Bo', skin: { finish: 'hex', st: true, kills: 999 } }, 'Darja', P, 1e9 + 10);
-  ok('another finish from Darja: his kill count stays his (never given)', g.arena.skins.bo.m4.finish === 'hex' && g.arena.skins.bo.m4.kills === 1, JSON.stringify(g.arena.skins.bo.m4));
+  ok('another finish from Darja: no StatTrak™, no kills (the kill and the 999 sent count nothing)', g.arena.skins.bo.m4.finish === 'hex' && g.arena.skins.bo.m4.kills === 0 && g.arena.skins.bo.m4.st === false, JSON.stringify(g.arena.skins.bo.m4));
   throws(() => arenaApply(g, { type: 'skins', for: 'Bo', set: { ak: { finish: 'hex' } } }, 'Ann', P, 1e9), /Only Darja/, 'only Darja gives skins to others (batch too)');
   ok('kept across a rematch', (rematch(g, P, 1e9 + 100), g.arena.skins.bo.m4.finish === 'hex')); }
 
 // ── The save: round trip through the host's checks ──
 { const g = fresh(); arenaApply(g, { type: 'skin', weapon: 'ak', skin: { finish: 'hex', st: true } }, 'Ann', P, 1e9); g.arena.skins.ann.ak.kills = 7; arenaApply(g, { type: 'knife', knife: 'm9' }, 'Ann', P, 1e9);
   const back = cleanSkinSave(JSON.parse(JSON.stringify(skinSave(g.arena))));
-  ok('save → read: skins, kills and knives back', back.skins.ann.ak.finish === 'hex' && back.skins.ann.ak.kills === 7 && back.knives.ann === 'm9' && back.dropped === 0, JSON.stringify(back));
+  ok('save → read: skins and knives back (a count put on by hand is not: no StatTrak™)', back.skins.ann.ak.finish === 'hex' && back.skins.ann.ak.kills === 0 && !back.skins.ann.ak.st && back.knives.ann === 'm9' && back.dropped === 0, JSON.stringify(back));
+  const old = cleanSkinSave({ v: 1, skins: { ann: { ak: { finish: 'redline', wear: .2, seed: 7, name: 'Old', st: true, kills: 321, stickers: [{ id: 'gg', slot: 0, x: .5, y: .5, scale: 1, rot: 0 }, { id: 'nope', slot: 9 }] }, usps: { finish: 'hex', st: true, stickers: 'x' } } }, knives: {} });
+  ok('an old save (1.9.3) with stickers, StatTrak™ and kills: every gun read, without them', old.dropped === 0 && old.skins.ann.ak.finish === 'redline' && old.skins.ann.ak.name === 'Old' && old.skins.ann.ak.seed === 7 && !old.skins.ann.ak.stickers.length && old.skins.ann.ak.st === false && old.skins.ann.ak.kills === 0 && old.skins.ann.usps.finish === 'hex' && !old.skins.ann.usps.stickers.length && !old.skins.ann.usps.st, JSON.stringify(old));
   const bad = cleanSkinSave({ v: 1, skins: { ann: { ak: { finish: 'nope' }, he: { finish: 'fade' }, m4: { finish: 'web' } }, __proto__: {} }, knives: { bo: 'spoon', ann: 'karambit' } });
   ok('anything invalid in a save is dropped, the rest kept', bad.skins.ann.m4.finish === 'web' && !bad.skins.ann.ak && !bad.skins.ann.he && bad.knives.ann === 'karambit' && !bad.knives.bo && bad.dropped === 3, JSON.stringify(bad));
   ok('another version of the file: nothing read', Object.keys(cleanSkinSave({ v: 2, skins: { a: { ak: { finish: 'web' } } } }).skins).length === 0); }
@@ -139,4 +142,4 @@ const client = room => { const base = 'http://127.0.0.1:' + room.port, post = (r
   ok('the same pack again: unchanged (no backup used up)', again.skinsNote === 'unchanged' && readdirSync(assets).filter(f => /^skins\.bak-/.test(f)).length === 1, JSON.stringify(again));
   await room.close(); setSkinCatalog(null); }
 ok('FINISHES: the 15 built-in ids kept (old ids stay valid everywhere)', ['none', 'fade', 'marble', 'doppler', 'sapphire', 'emerald', 'casehardened', 'web', 'tiger', 'asiimov', 'hex', 'camo', 'forest', 'redline', 'gold'].every(f => FINISHES[f]));
-console.log(`PASS: skins as data · ${n} checks (a skin on every gun, none on grenades or the bomb; sticker limits by kind; CS2 finishes only from the host's catalogue, else their built-in look; wear clamped; old knife ids → CS2 knife finishes; batches capped; a live round's pick at the freeze; Darja on guns; kept across fresh, rematch and a host restart; a pack's CS2 finishes installed under the back-up rule)`);
+console.log(`PASS: skins as data · ${n} checks (a skin on every gun, none on grenades or the bomb; stickers and StatTrak™ dropped (removed); CS2 finishes only from the host's catalogue, else their built-in look; wear clamped; old knife ids → CS2 knife finishes; batches capped; a live round's pick at the freeze; Darja on guns; kept across fresh, rematch and a host restart; a pack's CS2 finishes installed under the back-up rule)`);

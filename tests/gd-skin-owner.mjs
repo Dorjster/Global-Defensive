@@ -1,7 +1,7 @@
 // Whose skin a gun shows (CS2): its owner's — the player who bought it — whoever holds it now (skins.js skinFor; the host
 // keeps the owner on loadouts (l.own) and ground items (it.own), arena-logic.js). Bought, dropped, picked up by an enemy
 // (E, or walking over it), dropped at death, carried by a bot and dropped again, refunded back: the owner's skin goes
-// with it every time. A bot's own guns have no skin. StatTrak counts only in the owner's hands. A ground item's owner is
+// with it every time. A bot's own guns have no skin. No gun counts kills (StatTrak™ removed in 1.9.4). A ground item's owner is
 // in the combat frame as every page gets it.
 //   node tests/gd-skin-owner.mjs
 import assert from 'node:assert/strict';
@@ -33,9 +33,9 @@ const fin = (g, holder, id, hint) => skinFor(g.arena, holder, id, hint)?.finish 
   ok('the owner is in the combat frame as pages get it', JSON.parse(JSON.stringify(g.combat)).ground.find(x => x.item === 'm4').own === 'ann');
   take(g, 'Bo', it, T0 + 2000);
   ok('an enemy picks it up: Ann\'s skin in Bo\'s hands (CS2)', g.arena.loadout.bo.primary === 'm4' && fin(g, 'Bo', 'm4') === 'asiimov' && skinOwner(g.arena, 'Bo', 'm4') === 'ann', JSON.stringify(g.arena.loadout.bo));
-  // StatTrak: only in the owner's hands
+  // (1.9.4) No StatTrak™: asked for above, dropped — a kill counts on no gun, in anyone's hands
   const k0 = g.arena.skins.ann.m4.kills; hurt(g, 'Bo', 'Ann', weaponById('m4'), 300, 'head', T0 + 2100);
-  ok('Bo kills with Ann\'s StatTrak M4: neither count moves (it does not belong to him)', g.arena.skins.ann.m4.kills === k0 && (g.arena.skins.bo.m4.kills | 0) === 0);
+  ok('Bo kills with Ann\'s M4 (StatTrak™ asked for: dropped): no count moves', k0 === 0 && !g.arena.skins.ann.m4.st && g.arena.skins.ann.m4.kills === 0 && (g.arena.skins.bo.m4.kills | 0) === 0);
   g.combat.down = {}; g.combat.hp = {};
   // Bo swaps it for Cy's? Bo drops it, Cy walks over it (slot empty): still Ann's
   arenaApply(g, { type: 'drop', slot: 'primary' }, 'Bo', P, T0 + 3000); const it2 = g.combat.ground.find(x => x.item === 'm4');
@@ -47,7 +47,7 @@ const fin = (g, holder, id, hint) => skinFor(g.arena, holder, id, hint)?.finish 
   arenaApply(g, { type: 'drop', slot: 'primary' }, 'Cy', P, T0 + 9000); const it3 = g.combat.ground.find(x => x.item === 'm4'); g.arena.loadout.ann.primary = null;
   take(g, 'Ann', it3, T0 + 12000);
   ok('back in the owner\'s hands: no owner mark, her skin', fin(g, 'Ann', 'm4') === 'asiimov' && !g.arena.loadout.ann.own);
-  hurt(g, 'Ann', 'Bo', weaponById('m4'), 300, 'head', T0 + 12100); ok('…and her StatTrak counts', g.arena.skins.ann.m4.kills === k0 + 1); }
+  hurt(g, 'Ann', 'Bo', weaponById('m4'), 300, 'head', T0 + 12100); ok('…nor when she kills with it herself (no StatTrak™)', g.arena.skins.ann.m4.kills === 0 && !g.arena.skins.ann.m4.st); }
 
 // ── E swap: the old gun drops with its owner, the new one comes with its own ──
 { const { g, P } = match(); g.arena.loadout.bo = { primary: 'ak', secondary: 'pistol', nades: [] }; g.arena.loadout.ann = { primary: 'm4', secondary: 'usps', nades: [] };
@@ -99,4 +99,4 @@ const fin = (g, holder, id, hint) => skinFor(g.arena, holder, id, hint)?.finish 
 { const { g } = match(); g.arena.loadout.ann = { primary: 'famas', secondary: 'usps', nades: [], own: { primary: { w: 'ak', k: 'bo' } } };
   ok('an owner mark for another gun is ignored (the slot holds her own FAMAS)', fin(g, 'Ann', 'famas') === 'asiimov'); }
 ok('knives are always their carrier\'s', (() => { const { g } = match(); return skinOwner(g.arena, 'Bo', 'knife') === 'bo' && skinOwner(g.arena, 'Bo', 'karambit') === 'bo'; })());
-console.log(`PASS: skin owners · ${n} checks (bought, dropped, picked up by an enemy with E or walking over it, swapped, dropped at death, carried and dropped by a bot, refunded: the owner's skin goes with the gun; bots' own guns none; StatTrak only in the owner's hands; the owner in the combat frame)`);
+console.log(`PASS: skin owners · ${n} checks (bought, dropped, picked up by an enemy with E or walking over it, swapped, dropped at death, carried and dropped by a bot, refunded: the owner's skin goes with the gun; bots' own guns none; no StatTrak™ count; the owner in the combat frame)`);

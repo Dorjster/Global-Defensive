@@ -10,7 +10,7 @@
 // from the reserve into the magazine. Clients show their own count and take the host's whenever they are in sync.
 // v53 RESERVE: the reserve follows the host's model (weapons-data reserveModeOf(game): Bullets, a pool of rounds; or
 // Magazines, a reload takes one whole magazine and drops the old one's rounds) — full ammo and every reload here.
-import { skinKeyOf, skinOwner, touchSkin } from './skins.js';
+import { skinOwner } from './skins.js';
 import { REVOLVER, punchBound } from './weapons-data.js';   // (v53 GUNS8: the R8's hammer, r8Cycle)
 import { seatAmmo, reserveModeOf, cleanReserveMode, magInMinMs, weaponById, MAX_HP, RESPAWN_MS, hitDamage, damageFor, HIT_GROUPS, isFirearm, fullAmmo, defaultPistol, KNIFE, EYE, HEAD_KILL_HP, CROUCH_H, NADE_ORDER, BODY_R, accOf, shotBase, shotOffsets, offsetDir, rayBody, pelletDamage, HU, JUMP_IMPULSE, FLINCH } from './weapons-data.js';
 import { defuseDamage, defuseKill, defuseHurt, defuseAssist, pairDamage, ctlBy } from './arena-defuse.js';
@@ -245,7 +245,7 @@ export function hurt(game, shooter, targetName, wpn, dmg, zone = 'chest', now = 
   const sb = c.d?.ctl?.[me]?.n, vb = c.d?.ctl?.[tk]?.n;   // (bot takeover: the bots a killer / victim controls — the feed's '<player> (BOT <name>)'; read before the death ends it)
   deathReport(game, c, me, tk, wpn);   // (v53 DEATH: dg / dt on the down record; o: the gun's owner)
   const teamKill = c.d && c.d.teams[me] && c.d.teams[me] === c.d.teams[tk];
-  if (me !== tk && !teamKill && !world) { c.kills[me] = (c.kills[me] || 0) + 1; const sk = game.arena && skinOwner(game.arena, me, wpn.id) === me && game.arena.skins?.[me]?.[skinKeyOf(wpn.id)]; if (sk?.st) { sk.kills = (sk.kills | 0) + 1; touchSkin(game.arena, me, skinKeyOf(wpn.id)); } }   /* (StatTrak™: the weapon counts its own kills — only in its owner's hands, CS2's "does not belong to you"; the room sends the new count) */ { const dk = c.d?.ctl?.[tk]?.b || tk; c.deaths[dk] = (c.deaths[dk] || 0) + 1; }   /* (a controlled body's death is the bot's: arena-defuse.js takeover) */ if (c.d) defuseKill(game, shooter, targetName, wpn, zone === 'head', how);   /* (head / how: the round's kill kinds, r.kc — CS2's kill cards and the team counter's skulls) */
+  if (me !== tk && !teamKill && !world) { c.kills[me] = (c.kills[me] || 0) + 1; }   /* ([GD 1.9.4] no StatTrak™: a weapon counts no kills of its own) */ { const dk = c.d?.ctl?.[tk]?.b || tk; c.deaths[dk] = (c.deaths[dk] || 0) + 1; }   /* (a controlled body's death is the bot's: arena-defuse.js takeover) */ if (c.d) defuseKill(game, shooter, targetName, wpn, zone === 'head', how);   /* (head / how: the round's kill kinds, r.kc — CS2's kill cards and the team counter's skulls) */
   let assist = null; if (!world) for (const [a, n] of Object.entries(c.dmg?.[tk] || {})) if (a !== me && a !== tk && n >= 41 && !(c.d && c.d.teams[a] === c.d.teams[tk])) { (c.assists ??= {})[a] = (c.assists[a] || 0) + 1; if (c.d) defuseAssist(game, a); assist = c.names?.[a] || a; }
   if (c.dmg) delete c.dmg[tk];
   c.feed.unshift({ at: now, by: shooter, ...(world ? { world: 1 } : {}), target: targetName, weapon: wpn.name, wid: wpn.id, ...(how?.wm === 0 ? { wm: 0 } : {}), head: zone === 'head', assist, ...(how ? { how } : {}), ...(sb ? { bb: sb } : {}), ...(vb ? { tb: vb } : {}) }); c.feed.length = Math.min(c.feed.length, 6);

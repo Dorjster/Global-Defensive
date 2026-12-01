@@ -401,11 +401,11 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // Your knife (the M menu): a CS2 knife on the knife slot — Butterfly, Stiletto, M9 Bayonet (the same blade for the
   // rules), Darja's karambit (hers alone), or the default. Any time; it's yours from match to match.
   // Darja may equip any knife on anyone in the room (a.for: their name), the karambit too.
-  // A weapon's skin (skins.js: finish, wear, pattern seed, stickers, name tag, StatTrak™): checked here (never trusted),
+  // A weapon's skin (skins.js: finish, wear, pattern seed, name tag; stickers and StatTrak™ removed in 1.9.4 — ignored if
+  // sent): checked here (never trusted),
   // then everyone's view draws it. { weapon, skin } sets one, { weapon, clear: true } goes back to the default. Every gun
   // takes one (CS2), kept per gun; the one knife skin on whichever knife you carry. Grenades and the bomb take none.
-  // Darja may give a skin to anyone in the room (a.for: their name), as she equips knives; a StatTrak™ count stays
-  // theirs (earned, never given). In a live Defuse round it waits for the next freeze (skinsLive); the room sends skins
+  // Darja may give a skin to anyone in the room (a.for: their name), as she equips knives. In a live Defuse round it waits for the next freeze (skinsLive); the room sends skins
   // in their own message (lan/room.mjs 'skins'), never in the arena frame.
   // { type: 'skins', set: { slot: skin | null, … } }: many at once (a page restoring its own after a join: fill only
   // fills slots the host has none for); { type: 'skins', clearAll: true }: every one back to the default.
