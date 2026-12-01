@@ -91,7 +91,7 @@ for (const id of have) { AM.useMapFile(id, file(id)); const M = AM.ARENA_MAPS[id
       res = walk(pts, o, st); if (!res) break; }
     ok(id + ': ' + name + ' — walked through as CS2\'s hull goes', !res, res || '');
     const shut = walk(pts, o, { doors: {}, broken: {} }); ok(id + ': ' + name + ' — shut / whole, no way through', !!shut, 'got through'); }
-  if (id === 'cache') { for (const m of boxes.movers) m.off = m.mat === 'door' ? true : m.role !== 'shut';
+  if (id === 'cache') { for (const m of boxes.movers) m.off = m.mat === 'door' ? true : m.role !== 'shut'; for (const q of boxes.bodyMovers || []) q.off = true;
     const span = []; for (let y = 2100; y <= 2232; y += 4) { const [x, z] = G(514, y), g = MV.groundAt(boxes, x, z, gy(1704)); span.push(MV.blocked(boxes, null, x, z, g) ? '#' : '.'); }
     const free = span.map((c, i) => c === '.' ? 2100 + 4 * i : null).filter(v => v !== null), lo = Math.min(...free), hi = Math.max(...free);
     ok('cache: Long A west doorway as wide as CS2\'s (a standing body\'s middle free over y ≈ 2134…2198, ±8)', Math.abs(lo - 2134) <= 8 && Math.abs(hi - 2198) <= 8, lo + '…' + hi + ' ' + span.join(''));

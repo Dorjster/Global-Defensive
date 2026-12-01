@@ -165,4 +165,10 @@ const before = voiceStats.stolen; const close = playAt('step.concrete', ...atHu(
 const farther = playAt('step.concrete', ...atHu(1050, -1, 0), 'farther'); ok(farther.r === true && !farther.v, '…and a farther one is dropped');
 resetVoices();
 
+// Every shipped sound is in dist/sounds in the format sound-bank.js asks for first (OGG: .ogg, else .wav) — a wrong
+// first try is a 404 in the console at each page load (1.9.4: the casing takes and other older .ogg ones).
+{ const { readdirSync } = await import('node:fs'), { SHIPPED, OGG } = await import('../dist/sound-bank.js'), have = new Set(readdirSync(new URL('../dist/sounds/', import.meta.url)));
+  const miss = [...SHIPPED].filter(x => /^(fx|step)-/.test(x) && !have.has(x + (OGG.has(x) ? '.ogg' : '.wav'))); ok(!miss.length, 'every shipped effect and step sound is found at its first try (no 404): ' + miss.slice(0, 5).join(', '));
+  ok([...OGG].every(x => SHIPPED.has(x) && have.has(x + '.ogg')), 'the .ogg list names shipped .ogg files'); }
+
 console.log(`gd-spatial-audio: ${n} checks passed (the mix itself needs a person with headphones)`);

@@ -12,6 +12,7 @@ import cache from './cs-maps/cache-nav.js'; import anubis from './cs-maps/anubis
 import { textureSize } from './texture-quality.js';
 import { waterOf } from './gd-water.js';   // (b13 water: CS2's func_water volumes on the boxes — boxes.water)
 import { penLoss, PEN } from './gd-surface-props.js';   // (v53: CS2's wallbang — bulletPath)
+import { doorBreakOf, doorShapes, doorPieces, doorStage } from './gd-doors.js';   // (1.9.4: CS2's breakable doors — their holes)
 const NAV = { dust2, mirage, inferno, nuke, cache, anubis, ancient };
 const B = (x, z, w, d, h, m, y0 = 0) => [x, z, w, d, h, m, y0];
 // Windows painted on the face of a solid block (decoration: shutters and frames on a wall you can't enter).
@@ -133,12 +134,21 @@ export function mapBoxes(map, cx, cz) {
   const key = (map.id || '') + '@' + cx + ',' + cz, hit = BOX_CACHE.get(key); if (hit && hit.map === map) return hit.boxes;
   const list = map.solids.map(s => { const [x, z, w, d, h, mat, y0 = 0] = s; return { minX: cx + x - w / 2, maxX: cx + x + w / 2, minZ: cz + z - d / 2, maxZ: cz + z + d / 2, y0, y1: y0 + h, mat, prop: s.prop || null, walk: !!s.walk, mover: null, role: null, off: false }; });
   // Doors and breakables (map files: bsp-map.js movers): a shut / intact box, and the open ones, off until opened.
+  const shot = [];   // (1.9.4: breakable doors' parts that only shots, sight and grenades meet — below)
   for (const [id, m] of (map.movers || []).entries()) { const sw = m.swing || DOOR_SWING[m.kind], flipMs = sw ? 500 / sw : 0,   /* (m.swing: the door's own pace — CS2's entity speed, gd-doors.js; arena-scene.js draws it the same) */ add = (bx, role) => list.push({ minX: cx + bx[0], maxX: cx + bx[1], minZ: cz + bx[2], maxZ: cz + bx[3], y0: bx[4], y1: bx[5], mat: m.glass ? 'glass' : m.kind === 'break' ? 'crate' : 'door', surf: m.surf || null, prop: null, walk: false, mover: id, role, off: role !== 'shut', flipMs, win: !!m.window });   // (win: v53 LINEUPS — one of CS2's window props, cs2-map.js: a grenade breaks it and flies on unslowed, arena-nades.js)
+    // 1.9.4: a breakable door (CS2 maps, gd-doors.js) — its whole boxes stop players only (no hole a body fits through:
+    // body), and what bullets, sight, knives and grenades meet is its leaf's solid parts at the stage it shows (stg: the
+    // stages with that shape; base: the box it is part of). A shape a stage shares with another is built once.
+    const def = m.kind === 'rotdoor' && m.breaks && map.bulletSolids ? doorBreakOf(m) : null;
+    if (def) { const n0 = list.length; for (const bx of [m.box]) add(bx, 'shut'); for (const [role, bx] of Object.entries(m.open || {})) add(bx, role); for (let i = n0; i < list.length; i++) list[i].body = true;
+      const shapes = doorShapes(def), U = 2.54 / 16.5; for (let si = 0; si <= Math.max(...shapes); si++) { const stg = shapes.map((v, k) => v === si ? k : -1).filter(k => k >= 0);
+        for (const role of ['shut', ...Object.keys(m.open || {})]) doorPieces(m, def, stg[0], role, U).forEach((bx, k) => shot.push({ minX: cx + bx[0], maxX: cx + bx[1], minZ: cz + bx[2], maxZ: cz + bx[3], y0: bx[4], y1: bx[5], mat: 'door', surf: m.surf || null, prop: null, walk: false, mover: id, role: role + '#' + si + '.' + k, base: role, stg, off: !(role === 'shut' && stg.includes(0)), flipMs, win: false }));   /* (off as a new round stands it: the whole door's shut parts — what reads these boxes before any applyMapState, grenades' lineups and the practice tools, meets the shut door as CS2's) */ }
+      continue; }
     for (const bx of m.rects || [m.box]) add(bx, 'shut'); for (const [role, bx] of Object.entries(m.open || {})) add(bx, role);   // (rects: a pane's glass as boxes — Cache's Long A doorway)
     // (clip: a window CS2 keeps players out of with its glass gone — cs-maps/cs2-pane-clips.js: a box there for players
     // only, never off; not a mover, so not in the bullets' boxes: shots and sight pass the broken pane)
     if (m.clip) for (const bx of m.rects || [m.box]) list.push({ minX: cx + bx[0], maxX: cx + bx[1], minZ: cz + bx[2], maxZ: cz + bx[3], y0: bx[4], y1: bx[5], mat: 'clip', prop: null, walk: false, mover: null, role: null, off: false }); }
-  const boxes = indexBoxes(list); boxes.movers = list.filter(b => b.mover !== null);
+  const boxes = indexBoxes(list); boxes.movers = list.filter(b => b.mover !== null && !b.body).concat(shot); boxes.bodyMovers = list.filter(b => b.body);   // (bodyMovers: a breakable door's whole boxes, players only — applyMapState switches them too)
   // CS2 maps: what bullets (and sight, knives, smoke) meet — its own boxes, without player clips and the fences bullets
   // pass, each made of what CS2 says (wallbangs: gd-surface-props.js); the doors and breakables the same objects as above.
   if (map.bulletSolids) { const bl = map.bulletSolids.map(s => { const [x, z, w, d, h, mat, y0 = 0] = s; return { minX: cx + x - w / 2, maxX: cx + x + w / 2, minZ: cz + z - d / 2, maxZ: cz + z + d / 2, y0, y1: y0 + h, mat, prop: null, walk: false, mover: null, role: null, off: false, tri: 0 }; });   // (tri: has it sight triangles round it — 0 not looked yet, 1 yes, 2 none: bulletPath's fine phase, hasTri)
@@ -184,12 +194,14 @@ export const DOOR_SWING = { rotdoor: 1.8, door: 1.2 };   // a door's whole swing
 const DOOR_RETRY = 100;
 export const bodyInBox = (b, x, z, feet, h, r) => x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r && feet < b.y1 && feet + h > b.y0;
 export function applyMapState(boxes, state, now = Infinity, since = null, inWay = null) { let next = Infinity;
-  for (const b of boxes?.movers || []) { const d = state?.doors?.[b.mover]; let open = !!d?.open;
+  for (let L = 0; L < 2; L++) for (const b of (L ? boxes?.bodyMovers : boxes?.movers) || NO_BOXES) { const d = state?.doors?.[b.mover]; let open = !!d?.open; const role = b.base || b.role;
     if (d && b.flipMs) { const at = since ? since[b.mover] : d.at; if (Number.isFinite(at) && now < at + b.flipMs) { open = !open; if (at + b.flipMs < next) next = at + b.flipMs; } }   // (still on its old side of halfway)
-    const off = !!state?.broken?.[b.mover] || (open ? !(b.role === 'open' || b.role === ((d?.side ?? 1) < 0 ? '-' : '+')) : b.role !== 'shut');
-    if (!off && b.off && b.flipMs && inWay && Number.isFinite(now) && inWay(b)) { if (now + DOOR_RETRY < next) next = now + DOOR_RETRY; continue; }   // (someone in its way: not yet)
+    let off = !!state?.broken?.[b.mover] || (open ? !(role === 'open' || role === ((d?.side ?? 1) < 0 ? '-' : '+')) : role !== 'shut');
+    if (!off && b.stg && !b.stg.includes(doorStage(state?.hp?.[b.mover]))) off = true;   // (1.9.4: a breakable door's parts of another stage)
+    if (!off && b.off && b.flipMs && !b.stg && inWay && Number.isFinite(now) && inWay(b)) { if (now + DOOR_RETRY < next) next = now + DOOR_RETRY; continue; }   // (someone in its way: not yet — a body's box; what only shots meet never waits)
     b.off = off; }
   return next; }
+const NO_BOXES = [];
 // The highest walk-on floor (raised floor, stair) under (x, z) whose top is at most `below` (0 if none).
 const FT = [];
 export function floorTop(boxes, x, z, below = Infinity) { let y = 0; for (const b of boxesNear(boxes, x, z, x, z, FT)) if (b.walk && b.y1 <= below && b.y1 > y && x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) y = b.y1; return y; }

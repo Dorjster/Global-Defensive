@@ -15,6 +15,9 @@ const STEPS = ['concrete', 'wood', 'grass', 'carpet', 'metal'];
 export const FX = { he: 3, low: 1, bomb: 1, bomblow: 1, flash: 1, fire: 1, glass: 3, bounce: 3, wall: 3, flesh: 3, casing: 4, smoke: 2, poof: 2, stab: 3, slash: 3, knifedraw: 1, kill: 2, death: 1, land: 2, draw: 2, pickup: 1, dry: 1, scope: 1, pin: 1 };
 // Every shipped name (dist/sounds): what the other modes decode at start (the room's CS2 versions of these replace them).
 export const SHIPPED = new Set([...NAMES, ...Object.entries(FX).flatMap(([n, k]) => Array.from({ length: k }, (_, i) => `fx-${n}-${i}`)), ...STEPS.flatMap(s => [0, 1, 2, 3, 4].map(i => `step-${s}-${i}`))]);
+// The older CC0 takes shipped as .ogg (the rest .wav): asked for in their own format first — a .wav try first was a 404
+// in the console for each of them at every page load (the casings, bounces, walls, fire, flash, bomb).
+export const OGG = new Set(['fx-bomb-0', 'fx-bomblow-0', 'fx-bounce-0', 'fx-bounce-1', 'fx-bounce-2', 'fx-casing-0', 'fx-casing-1', 'fx-casing-2', 'fx-casing-3', 'fx-fire-0', 'fx-flash-0', 'fx-low-0', 'fx-wall-0', 'fx-wall-1', 'fx-wall-2']);
 const buffers = new Map(), pending = new Map(), bySource = new Map(); let loading = null, room = null;
 // The room's own sounds (CS2's, imported on the host's computer: user-assets/sounds, models.sounds — never shipped).
 const roomSounds = () => room ??= (typeof fetch === 'function' ? userAssets().catch(() => null) : Promise.resolve(null)).then(ua => ({ ua, mine: ua?.models?.sounds || {} }));
@@ -29,7 +32,7 @@ function decode(n) {
   let p = pending.get(n); if (p) return p;
   p = roomSounds().then(async ({ ua, mine }) => { let b = null; const m = mine[n];
     if (m?.file) { const key = m.from || m.file; let s = bySource.get(key); if (!s) { s = fetchDecode(userAssetURL(ua, m.file)); bySource.set(key, s); } b = await s; }
-    if (!b && SHIPPED.has(n)) for (const ext of ['.wav', '.ogg']) if ((b = await fetchDecode(DIR + n + ext))) break;
+    if (!b && SHIPPED.has(n)) for (const ext of OGG.has(n) ? ['.ogg', '.wav'] : ['.wav', '.ogg']) if ((b = await fetchDecode(DIR + n + ext))) break;
     if (b) buffers.set(n, b); return b; });
   pending.set(n, p); return p;
 }

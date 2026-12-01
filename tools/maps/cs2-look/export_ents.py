@@ -38,7 +38,9 @@ for e in ents():
                   'scale': vec(e.get('scales')) or [1, 1, 1], 'name': e.get('targetname', ''), 'distance': float(e.get('distance') or 90), 'health': float(e.get('health') or 0),
                   'material': e.get('material', ''), 'glass': (c == 'func_breakable' and e.get('material', '0') in ('', '0')) or (kind == 'break' and bool(re.search(r'glass|window', model, re.I))), 'mass': float(e.get('massscale') or 1),
                   # doors (gd-doors.js): degrees a second (CS2: 200; Inferno's wooden door 160) and the leaf this one moves with (Nuke's double doors)
-                  'speed': float(e.get('speed') or 0), 'slave': e.get('slavename', '') })
+                  'speed': float(e.get('speed') or 0), 'slave': e.get('slavename', ''),
+                  # 1.9.4: its tint (Source's rendercolor, 0–255: the model's colour × it — Cache's blue door, Nuke's orange ones)
+                  'rendercolor': vec(e.get('rendercolor')) or [255, 255, 255] })
 # Each model once: its look (with materials) and its collision.
 done = {}
 for k in keep:

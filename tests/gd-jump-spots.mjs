@@ -30,7 +30,7 @@ const cx = ARENA.cx, cz = ARENA.cz, PLAIN = 55, CJ_LO = 58, CJ_HI = 64, NEVER = 
 let maps = 0; const ALL = {};   // (JUMP_SPOTS_OUT=<file>: every ledge tested, as JSON — for pictures)
 for (const f of files) { const id = f.replace(/\.bsp$/i, ''), buf = readFileSync(dir + '/' + f); if (buf.subarray(0, 4).toString() !== 'CS2M') continue;
   useMapFile(id, buf); const M = ARENA_MAPS[id], C = M.columns, G = C?.G; if (!G) continue; maps++;
-  const boxes = mapBoxes(M, cx, cz); for (const b of boxes.movers || []) b.off = true;   // (doors open, panes broken: the map's own shapes)
+  const boxes = mapBoxes(M, cx, cz); for (const b of boxes.movers || []) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true;   // (doors open, panes broken: the map's own shapes)
   const [W, D] = M.size, world = { boxes, bounds: { minX: cx - W / 2, maxX: cx + W / 2, minZ: cz - D / 2, maxZ: cz + D / 2 }, ladders: [] };
   const X = c => cx - C.W / 2 + (c + .5) * C.cell, Z = r => cz - C.D / 2 + (r + .5) * C.cell, Y = h => (h - C.zLow) * C.U, toH = y => y / C.U + C.zLow;
   const floorNear = (i, h, tol) => { let b = NONE, d = tol; for (let k = 0; k < G.n[i]; k++) { const e = Math.abs(G.z[i * MAXF + k] - h); if (e <= d) { d = e; b = G.z[i * MAXF + k]; } } return b; };

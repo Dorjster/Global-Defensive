@@ -73,7 +73,7 @@ const tick = (game, from, steps = 40) => { for (let i = 0; i < steps; i++) nades
   let seen = null; for (let i = 0; i < 6; i++) { nadesTick(game, [], .05, T0 + 50 * i, { boxes: wet }); const g = game.combat.nades.find(q => q.id === 'ma'); if (g && g.phase !== 'air') { seen ??= { phase: g.phase, air: !!g.airburst, wf: g.wf }; } }
   check('timed out high over the water: still CS2\'s air burst (fireball, no fire), not a fizzle', seen && seen.phase === 'out' && seen.air && !seen.wf, JSON.stringify(seen)); }
 check('the view: a wet fizzle splashes instead of throwing embers (arena-nades-view g.wf → nadeWater)', /if \(g\.wf\) nadeWater\(g\.x, g\.y, g\.z, 250\); else/.test(src('dist/arena-nades-view.js')));
-check('NET_PROTOCOL gd1-4: every computer works out a fire\'s flames itself (an older page would draw fire on water)', NET_PROTOCOL === 'gd1-4');
+check('NET_PROTOCOL gd1-5 (1.9.4: breakable doors\' health in the map state): every computer works out a fire\'s flames itself (an older page would draw fire on water)', NET_PROTOCOL === 'gd1-5');
 
 // 4. Sounds.
 check('Player.Swim registered (water.swim) with CS2\'s event name; the ref has it', EVENTS['water.swim']?.cs === 'Player.Swim' && REF['Player.Swim']?.[0] === .55, JSON.stringify(REF['Player.Swim'] || null));

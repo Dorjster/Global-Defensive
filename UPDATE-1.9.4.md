@@ -131,3 +131,88 @@ through.
 The pictures are in the b16 doors scratch folder (`gd-plans/b16/doors/r2/e3/`), one folder per map: `head` is 1.9.4,
 `parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer. The desktop app's pictures
 are in `gd-plans/b16/doors/r3/play-released/` (1.9.3) and `gd-plans/b16/doors/r3/play-dev2/` (with the fix).
+
+## Door colours
+
+**Before:** Cache's door drew white. In CS2 it is blue painted metal. Inferno's wooden door, Overpass's bathroom door and
+Nuke's doors were also drawn without their own colour.
+
+**Why:** CS2 colours a door by tinting its model with the entity's colour (Cache's door 101 161 191, Nuke's 223 149 32
+and 255 153 0, Inferno's 161 74 74, Overpass's 117 134 93). The pictures themselves are almost white. The map's fixed
+props carry their tint into GD's look, but the doors are exported apart and lost it. Nuke's doors only looked orange
+because they borrowed the colour of a fixed copy of the same door nearby, which was not always their own. Cache's door
+also lost its picture: the export wrote the door's pictures beside it, and the look's build never found them, so it
+drew a flat 0.5 grey. Lit, that looked white.
+
+Cache's door had one more problem: its light. The export gave the door no baked light at all (every corner of it
+stored as full light, 1.0), so GD drew it as brightly as a sunlit wall even though it stands in the dim Squeaky hall.
+That alone made it glow almost white, and with only the tint fixed it glowed bright sky blue instead. A first try at
+the fix copied the light of the wall and frame round it from their corners, but those are lit by the map's light map,
+and their corner values are all 0 (they are not light at all). The door then drew black.
+
+**After:** every door gets CS2's own tint. New map imports take it from the map (the importer now passes the
+entity's colour). Older map files take it from a small table of the seven doors' values. Cache's door gets the
+picture of the same CS2 material from the rest of the look, and the light of the frame and wall around it: each
+corner takes the baked light of the nearest fixed surface facing the same way, read from the map's light map where that
+surface is light-mapped. So it is as dim as the hall it stands in, but not black.
+Doors that already had their own baked light (Nuke's, Inferno's, Overpass's) keep it. Every other door, gate and shutter material on all
+eight maps was checked and already has its picture and tint (they are fixed props).
+
+## Breakable doors
+
+**Before:** no door ever broke, from bullets or from an HE.
+
+**Why:** Nuke's four doors, Overpass's bathroom door and Inferno's wooden door are CS2 breakable doors. Each model
+names four damage models (damage1 … damage4), each one with more of the leaf shot away. The door's health is its
+model's: Door.Standard, 1000. Cache's door has no damage models, and the map makes it unbreakable when it starts.
+
+**After:**
+- Every shot that hits one of these doors hurts it, and so does every pellet and every bot's bullet. A bullet does
+  what it has left where it meets the door: the gun's damage, less range loss and less what it lost going through
+  walls first. An HE does × 1.5 and the knife does × 1.
+- The door changes to CS2's damage models at 800, 600, 400 and 200 health. From damage2 on there is a hole. At damage4
+  (Nuke) it is about 36 × 63 units. You can shoot, see and throw grenades through it, but you can't walk through it,
+  because no body fits. The hole turns with the door when you open it.
+- At damage4, bullets stop hurting the door: CS2's damage4 model says bullets do 0. An HE or the knife finishes it.
+  Then the door is gone and the doorway is open.
+- The knife works even when you swing at the hole. Before this fix a swing through damage4's hole hit nothing (40 swings
+  in a test, the door untouched), so a door shot to damage4 could only be finished with an HE. CS's knife sweeps a box
+  about 32 units wide when its line hits nothing, and the hole is only about 36 units wide, so the blade catches the
+  rim. GD now does the same.
+- Grenades bounce off a shut door again from the moment the map loads. While the doors were being made breakable, a
+  door's parts only stood once the round's first door state arrived, so anything that looked before that (the lineup
+  tools, the practice previews) saw no door. Nuke's "Squeaky smoke from Heaven" landed 96 units from CS2's spot; now 1.
+- Shards fly at each new stage and when it breaks. This is GD's own effect: CS2 throws the old model's pieces.
+- The host keeps each door's health. LAN guests and late joiners draw the same stage. Every new round the doors are
+  whole again. The network version is now gd1-5, so a 1.9.3 page is told to reload instead of drawing whole doors.
+- CS2's damage models are imported from your CS2 files: `node tools/import-cs2-doors.mjs` (it is already done on this
+  computer). Without that import the whole door stays drawn at every stage, but its holes still let shots through.
+
+- A shotgun blast counts pellet by pellet, as in CS2. **Before:** a whole blast came to the host as one number (MAG-7
+  240, Sawed-Off 256), so a door at damage3 with up to about 256 health left was blown away by guns alone. **After:**
+  the pellet that takes the door to damage4 is the last one that counts; the rest of the blast does nothing. Bots'
+  shotguns the same.
+- The host checks every door hit a player sends. **Before:** it took whatever damage the page said (up to 500 a hit),
+  even from a dead player; a made-up hit of 99999 took 500 off and two made-up bullets broke a door. **After:** a hit
+  from a dead player is refused; a bullet hit is at most what the gun in your hands does (its damage per pellet, its
+  number of pellets); a knife hit at most 65; and hits can't come faster than the gun fires.
+- Damaged doors keep their light. **Before:** Overpass's bathroom door is sunny on the outside and dark on the inside;
+  as soon as it took its first hits, its sunny side turned near-black dark green (on screen 80 down to about 40). Each
+  corner of a damage model took the light of the nearest corner of the whole door, and the door is so thin that this
+  was often a corner on the dark side; and even on the right side, one corner's light is not the soft spread of
+  sunlight across the door, so a dark wedge was left. **After:** each corner takes the whole door's light at the
+  nearest spot of the side facing the same way, blended across it as the whole door is drawn, so the damaged door is
+  lit like the whole one on both sides.
+- Joining mid-round no longer says "killed by" with no name. **Before:** a player who joined (or came back) during a
+  round waits for the next one, and the bar at the bottom read "killed by · back next round" with an empty name. It
+  showed in the late-joiner test above. **After:** it reads only "back next round". This was there before 1.9.4.
+- No more "not found" errors for sounds when a page loads. **Before:** a few of GD's own sounds (the shell casings,
+  bounces, wall hits, fire, flash and bomb) are .ogg files, but the game asked for a .wav first, so the browser
+  console showed a "404 not found" for each one before the .ogg loaded. They still played. **After:** they are
+  asked for as .ogg straight away. This was there before 1.9.4.
+
+**How many shots:** with an AK (36 a bullet, 35.9 from 44 units away), a door reaches damage1 after 6 shots, damage2
+after 12, damage3 after 17 and damage4 after 23 (measured over LAN on Nuke's Hut door, one tap at a time).
+
+**Not CS2-exact:** CS2's files don't say at what health a door changes model. GD changes it at every fifth of its
+health. That bullets stop at damage4 is GD's reading of that model's own settings.

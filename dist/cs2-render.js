@@ -6,6 +6,7 @@
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
 import { userAssets, userAssetURL } from './user-assets.js';
+import { borrowDoorMaps, tintDoor, doorStages, lightUnbaked } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
 import { mapFileOf, ARENA_MAPS } from './arena-maps.js'; import { modeOffHit } from './bsp-map.js'; import { islandsOf, sizeOf, dupCut, modeCut, doorTurn, seeThroughName } from './look-cuts.js';
 import { anisotropy } from './texture-quality.js'; import { EXPOSURE_U, BAKED_LIGHTS_U, BAKED_LIGHT_N, setLook, GD_LOOK, EXPOSURE_KEY, EXPOSURE_KEY_FIT } from './gd-exposure.js'; /* (v53 LOOK: CS2's auto exposure and bloom per map — gd-exposure.js) */ import { gdPresetNow } from './gd-preset.js'; /* (v53 stage 6: Very Low's 512 px texture cap on the map's own pictures too) */ import { loadPreferences } from './player-preferences.js'; import { walkFixed } from './render-optimizer.js'; import { noteProgress } from './load-progress.js';
 
@@ -574,7 +575,9 @@ function prepare(id, gltf, light, key = '') {
     return [k * bb.min.z - Hm.x0 * Hm.U - Hm.W / 2, k * bb.max.z - Hm.x0 * Hm.U - Hm.W / 2, k * bb.min.y - Hm.zLow * Hm.U, k * bb.max.y - Hm.zLow * Hm.U, -k * bb.max.x + Hm.y1 * Hm.U - Hm.D / 2, -k * bb.min.x + Hm.y1 * Hm.U - Hm.D / 2]; };
   const within = (q, b, pad) => q[0] >= b[0] - pad && q[1] <= b[1] + pad && q[4] >= b[2] - pad && q[5] <= b[3] + pad && q[2] >= b[4] - pad && q[3] <= b[5] + pad;   // (q: x0 x1 y0 y1 z0 z1; b: a mover's box)
   const claimOf = (o, g) => { if (!claims.length || !g.attributes.position) return -1; const q = gameBox(g, o.matrixWorld); for (const { e, b, pad } of claims) if (within(q, b, pad)) return e; return -1; };
-  gltf.scene.traverse(o => { if (!o.isMesh) return; const s = o.material, map = s.map || null, g = o.geometry; let mv = moverOf(o); if (mv < 0) mv = claimOf(o, g);
+  // (1.9.4: a door whose picture the export lost — Cache's — takes the look's own picture of its material: gd-door-look.js)
+  const doorEnts = new Set((Mp?.movers || []).filter(m => m.kind === 'rotdoor').map(m => m.e)), lent = doorEnts.size ? borrowDoorMaps(gltf.scene, moverOf) : null;
+  gltf.scene.traverse(o => { if (!o.isMesh) return; const s = o.material, g = o.geometry; let mv = moverOf(o); if (mv < 0) mv = claimOf(o, g); const map = s.map || (mv >= 0 && doorEnts.has(mv) && lent?.get(s.name.replace(/__nolm$/, '').replace(/\.\d+$/, ''))) || null;
     if (map) { map.anisotropy = an; textures.add(map); }
     for (const k of SPARE_MAPS) if (s[k]?.isTexture) spare.add(s[k]);   // (GD 1.1: kept in the file for the normal-map pass to come — freed below)
     const kind = !light ? null : /__nolm$/.test(s.name) ? (g.attributes.color?.itemSize === 4 ? 'vertex' : null) : g.attributes.uv1 ? 'map' : null;
@@ -594,7 +597,7 @@ function prepare(id, gltf, light, key = '') {
     else if (kind === 'map') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, lightMap: light.tex }); m.onBeforeCompile = bakedLM; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-lm-n-l2u' : () => 'cs2-baked-lm-n-l2') : () => 'cs2-baked-lm-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-lm-l2u' : () => 'cs2-baked-lm-l2') : () => 'cs2-baked-lm'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }
     else if (kind === 'vertex') { m = new THREE.MeshBasicMaterial({ ...common, color: s.color, vertexColors: true }); m.onBeforeCompile = bakedVL; m.customProgramCacheKey = nm ? (l2 ? (l2.uv3 ? () => 'cs2-baked-vl-n-l2u' : () => 'cs2-baked-vl-n-l2') : () => 'cs2-baked-vl-n') : l2 ? (l2.uv3 ? () => 'cs2-baked-vl-l2u' : () => 'cs2-baked-vl-l2') : () => 'cs2-baked-vl'; if (nm) m.cs2Nm = nm; if (l2) m.cs2L2 = l2; }
     // Without baked light: Lambert (lit by the sun and sky, as the other maps), cheaper than the loader's standard material.
-    else m = new THREE.MeshLambertMaterial({ ...common, color: s.color.clone().multiplyScalar(LIT) });
+    else { m = new THREE.MeshLambertMaterial({ ...common, color: s.color.clone().multiplyScalar(LIT) }); m.userData.litK = LIT; }
     if (ov && ov[0] === 2) { if (!(m.alphaTest > 0)) m.alphaTest = .5; } else if (ov && ov[0] !== 3) { m.transparent = true; m.depthWrite = false; m.opacity = ov[1]; }   // (2: cut out by its alpha; 1: blended, times its opacity)
     if (s.transparent || ov) { m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -4; }
     if (glassy) { m.opacity = GLASS_OPACITY; m.color.multiply(GLASS_TINT); }
@@ -645,6 +648,9 @@ function prepare(id, gltf, light, key = '') {
       const ng = new THREE.BufferGeometry(); for (const a in g.attributes) ng.setAttribute(a, g.attributes[a]); ng.setIndex(new THREE.BufferAttribute(new ia.constructor(keep), 1)); ng.userData.shared = true; mesh.geometry = ng; }
     for (const mesh of gone) { mesh.removeFromParent(); still.splice(still.indexOf(mesh), 1); meshes.splice(meshes.indexOf(mesh), 1); mesh.material.dispose(); }
     root.userData.duplicates = cut; }
+  // 1.9.4: each door in CS2's own tint (its entity's rendercolor — gd-doors.js doorTint), after the copies above lent
+  // theirs; a breakable door's damage models (gd-door-look.js).
+  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); lightUnbaked(G, still, { lm: light?.tex?.image, mask: light?.mask?.image }).catch(() => 0); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
   // v53 PROPS final: a physics prop's own model a second time as fixed scenery. The export's world holds a copy of each
   // prop_physics model where the map put it (Mirage: a node per model — its seven cinder blocks, pots, cans, bottles —
   // Overpass and Inferno inside the merged world), so a prop the host knocked left its copy standing where it stood, lit

@@ -53,7 +53,7 @@ const PS = await import(REPO + '/tools/maps/phys-surfaces.mjs'), GD = await impo
   ok('doorSwing: Inferno\'s wooden door, no speed in the file — its model\'s 160°/s', Math.abs(GD.doorSwing({ cs2: 'models/breakable_props/break_wooden_door_01/break_wooden_door_01.vmdl' }, 89) - 1.7978) < 1e-3);
   ok('doorSwing: a CS2 door without either — CS2\'s 200', Math.abs(GD.doorSwing({ cs2: 'models/x/door.vmdl' }, 90) - 2.2222) < 1e-3);
   ok('doorSwing: a classic map\'s door without a speed — none (the kind\'s default stands)', GD.doorSwing({}, 90) === 0);
-  ok('CS2 doors never break', GD.DOOR_BREAKS === false);
+  ok('1.9.4: CS2\'s doors break (Nuke\'s, Overpass\'s, Inferno\'s: their models\' damage models); Cache\'s never', GD.DOOR_BREAKS === true && !!GD.doorBreakOf('metal_door_001_br') && !GD.doorBreakOf('ch2_door_001'));
   // Nuke's lower double doors (game units): two leaves in the plane x = 130.35, hinges at the outer ends, meeting at z = −5.5.
   const rot = (box, h, s, a) => { const c = Math.cos(s * a), sn = Math.sin(s * a), xs = [], zs = []; for (const x of [box[0], box[1]]) for (const z of [box[2], box[3]]) { const dx = x - h[0], dz = z - h[2]; xs.push(h[0] + dx * c + dz * sn); zs.push(h[2] - dx * sn + dz * c); } return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs), box[4], box[5]]; };
   const leaf = (box, h) => ({ kind: 'rotdoor', box, hinge: h, open: { '+': rot(box, h, 1, 1.55), '-': rot(box, h, -1, 1.55) } });

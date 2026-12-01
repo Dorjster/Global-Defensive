@@ -66,7 +66,7 @@ function climb(world, L, up) { const cx = (L.minX + L.maxX) / 2, cz = (L.minZ + 
 function loadMap(id) {
   const f = ROOT + '/user-maps/' + id + '.bsp'; if (!existsSync(f)) return null; const buf = readFileSync(f); if (buf.subarray(0, 4).toString() !== 'CS2M') return null;
   const sha = createHash('sha1').update(buf).digest('hex').slice(0, 16); AM.useMapFile(id, buf); const M = AM.ARENA_MAPS[id];
-  const boxes = AM.mapBoxes(M, 0, 0); for (const b of boxes.movers || []) b.off = true;
+  const boxes = AM.mapBoxes(M, 0, 0); for (const b of boxes.movers || []) b.off = true; for (const q of boxes.bodyMovers || []) q.off = true;
   const [W, D] = M.size, bounds = { minX: -W / 2, maxX: W / 2, minZ: -D / 2, maxZ: D / 2 };
   const ladders = (M.ladders || []).map(([a, b, c, d, y0, y1]) => ({ minX: a, maxX: b, minZ: c, maxZ: d, y0, y1 }));
   const Hm = M.hammer, toH = (x, z, y) => [(x + Hm.W / 2) / Hm.U + Hm.x0, Hm.y1 - (z + Hm.D / 2) / Hm.U, y / Hm.U + Hm.zLow], fromH = (hx, hy, hz) => [(hx - Hm.x0) * Hm.U - Hm.W / 2, (Hm.y1 - hy) * Hm.U - Hm.D / 2, (hz - Hm.zLow) * Hm.U];

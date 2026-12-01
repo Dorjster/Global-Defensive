@@ -97,6 +97,8 @@ mate.g.visible = false; mate.smokeHid = true; sp.update(1 / 60); check('he walks
 // all team mates dead: frozen death view, bodies back, view model released
 G.combat.down.mate = { until: hostNow() + 60000, by: 'Foe' }; G.combat.down.mate2 = { until: hostNow() + 60000, by: 'Foe' }; const before = camera.position.clone(); calls.length = 0; T += 300; sp.update(1 / 60);
 check('nobody left alive on your side: the frozen death view (camera stays), no free camera', sp.on && sp.watched === null && camera.position.equals(before) && /killed by/.test(els['sp-bar'].innerHTML));
+{ const by = G.combat.down.me.by; G.combat.down.me.by = ''; T += 300; sp.update(1 / 60); const h = els['sp-bar'].innerHTML;   // (down with no killer — joined mid-round, reconnected: arena-defuse.js 'joined mid-round')
+  check('down with no killer (joined mid-round): no empty \'killed by\' in the bar, only when you are back', !/killed by/.test(h) && /back next round|respawn in/.test(h), h); G.combat.down.me.by = by; T += 300; sp.update(1 / 60); }
 check('…bodies drawn again, view model released, the HUD gone', mate.cs.g.visible && calls.includes('hide') && els['sp-hud'].hidden === true);
 delete G.combat.down.mate; delete G.combat.down.mate2; sp.update(1 / 60); check('a team mate alive again (respawn modes): watched again', sp.watched?.name === 'Mate' && !mate.cs.g.visible);
 // respawn: everything back

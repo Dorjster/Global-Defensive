@@ -12,7 +12,7 @@ import { ARENA } from './facility-layout.js';
 import { gaitOf, cycleRate, wrapPhase, gaWire } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: bots' animation state)
 import { ARENA_MAPS, mapBoxes, walkable, lineOfSight, segmentClear, spawnSlots, floorAt, applyMapState, mapMeta, bulletPath, BulletPath } from './arena-maps.js';
 import { magInMs, WEAPONS, weaponById, MAX_HP, EYE, isFirearm, fullAmmo as fullAmmoFor, reserveModeOf, cleanReserveMode, RESERVE_MODES, reserveFor, seatAmmo, defaultPistol, ARMOR, NADE_SLOT, nadeRefusal, nadeSideRefusal } from './weapons-data.js';
-import { cleanSlots, slotRefusal, LOADOUT_DEFAULT } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
+import { cleanSlots, slotRefusal, LOADOUT_DEFAULT, KNIFE } from './weapons-data.js';   // (v53 GUNS8: the loadout slots)
 import { cleanSkinNote, skinTitle, skinKeyOf, skinKindOf, putSkin, stageSkin, flushSkins, ownerIn, setOwner, catalogHash, gloveTitle, gloveCatalogHash, knifeLacks, finishName } from './skins.js';
 import { modeOf, modeDefault } from './gd-weapon-modes.js';
 import { applyHit, bleedFrom, isDown, hpOf, ammoOf, setAmmo, refillAll, teamPistol, SPAWN_SAFE_MS, applyReserveNext, setWeaponMode, settledMode, spawnArmor, freeArmorMode } from './combat-logic.js';   // (setWeaponMode / settledMode: 1.9.2 ITEM 10 — a gun's burst / silencer mode goes with it)
@@ -29,9 +29,9 @@ const itemKind = item => weaponById(item)?.kind;
 const bodyFloor = (g, B) => { const f = floorUnder(g.boxes, B.x, B.z, B.oy + .05), y = Number.isFinite(f) && f >= B.y - .05 && f <= B.oy + 1e-6 ? f : B.y; return Math.max(0, Math.min(250, +(+y).toFixed(3))); };   // (b12 DROP: the landing as a rigid body — landPose)
 import { USE_R, USE_OWN_MS, itemAt, useAim, useDir } from './gd-use.js';   // (b6 ITEMS: CS2's E pickup — the item aimed at, judged here)
 import { inBuyZone as inBuyZoneAt } from './arena-maps.js';   // (b11 buy: the Dropped Weapons strip's pickup — an item lying in your spawn)
-import { setDoor, DOOR_BREAKS } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; doors never break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
+import { setDoor, doorBreakOf, doorDamage, doorStage, DOOR_HEALTH } from './gd-doors.js';   // (b5 WORLD: CS2's double doors swing together; 1.9.4: CS2's doors break)   // (b5 DROP: CS2's G toss, tumble and rest pose)
 import { isDefuse, startDefuse, defuseTick, defuseApply, buyError, pay, charge, teamOf, siteAt, assignTeam, balanceBots, DEFUSE, PRICE, newRound, freeSpot, rulesOf, cleanRules, MATCH_PRESETS, stillLoading, manualBots, seatBot, takeover, releaseCtl, ctlBy, matchOverUntil } from './arena-defuse.js';
-import { hurt, poseFeet } from './combat-logic.js';
+import { hurt, poseFeet, ownedWeapons } from './combat-logic.js';
 import { c4BlastTick } from './gd-c4-blast-host.js'; import { blastDoneAt } from './gd-c4-blast.js'; import { setRetoss } from './gd-drop-knock.js';   // (b9: the C4's blast; dropped items pushed by bullets and blasts)
 import { bombTouch, bombReady, bombReachable, inBombReset, noteHeld, lastHeld } from './gd-bomb-pickup.js';   // (b13 BOMB: CS2's touch box for the dropped C4; a bomb nobody can reach goes back to where a T last held it)
 import { propsKnife } from './gd-props.js';   // (v53 PROPS: the host's physics props — a knife hit, the arena action 'prop')
@@ -115,7 +115,10 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
 // bursting in water fizzles (arena-nades.js infernoFlames / nadesTick, g.wf): every computer works a fire's flames out itself,
 // so a gd1-3 page would draw flames on water the host never burns. ITEM 14: the pose's `ga` (the body's animation state: cycle
 // phase, velocity, legs' yaw — gd-agent-anim.js): everyone draws it and the host poses the hit capsules by it; a gd1-3 page sends none.
-export const NET_PROTOCOL = 'gd1-4';
+// gd1-5: Global Defensive 1.9.4 — CS2's breakable doors (gd-doors.js): the map state's hp now holds a door's health too,
+// and every page draws its damage model and stands its holes for shots from it (arena-maps.js applyMapState); a gd1-4 page
+// would keep the whole door, its own shots stopping where the host's go through the hole.
+export const NET_PROTOCOL = 'gd1-5';
 // A new match's id (combat.d.match too): requests and frames carry it, so nothing from an earlier match counts in this one.
 const matchId = now => now.toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 // Built before play, not inside the host's 50 ms tick: the map's boxes for the host's checks, and on Defuse maps the bots'
@@ -219,12 +222,14 @@ const breakPane = (game, id) => { const m = ARENA_MAPS[game.arena.map]?.movers?.
 // it (CS2: a bot's bullets break glass as anyone's). World coordinates (game units); returns how many broke. One reused
 // path (no garbage per shot).
 const GLASS_PATH = new BulletPath();
-export function shotGlass(game, ex, ey, ez, tx, ty, tz, pen = 0, dmg = 0) { const movers = ARENA_MAPS[game.arena?.map]?.movers; if (!movers?.length) return 0; const B = G(game).boxes; if (!B?.movers?.length) return 0;
+export function shotGlass(game, ex, ey, ez, tx, ty, tz, pen = 0, dmg = 0, rangeMod = 1, pellets = 1) { const movers = ARENA_MAPS[game.arena?.map]?.movers; if (!movers?.length) return 0; const B = G(game).boxes; if (!B?.movers?.length) return 0;
   let dx = tx - ex, dy = ty - ey, dz = tz - ez; const L = Math.hypot(dx, dy, dz); if (!(L > .01)) return 0; dx /= L; dy /= L; dz /= L;
-  const P = bulletPath(B, ex, ey, ez, dx, dy, dz, L, pen, GLASS_PATH, false, dmg), end = Math.min(P.stop, L); let n = 0;
+  const P = bulletPath(B, ex, ey, ez, dx, dy, dz, L, pen, GLASS_PATH, false, dmg), end = Math.min(P.stop, L); let n = 0, lastDoor = -1;   // (lastDoor: two of a leaf's parts on the line are one hit)
   for (let i = 0; i <= P.crossed.length; i++) { const b = i < P.crossed.length ? (P.crossed[i].t0 <= end ? P.crossed[i].b : null) : P.stop <= L ? P.stopBox : null;
-    const m = b?.mover != null && b.role === 'shut' ? movers[b.mover] : null; if (m?.kind === 'break' && m.glass && breakPane(game, b.mover)) n++; }
-  return n; }
+    const m = b?.mover != null && b.role === 'shut' ? movers[b.mover] : null; if (m?.kind === 'break' && m.glass && breakPane(game, b.mover)) n++;
+    // (1.9.4: a breakable door the bot's bullet hits: its damage there — the gun's, its range and what it went through before)
+    if (b?.mover != null && dmg > 0 && b.stg && b.mover !== lastDoor && movers[b.mover]?.breaks) { lastDoor = b.mover; const t = i < P.crossed.length ? P.crossed[i].t0 : P.stop; const d = dmg * Math.pow(rangeMod > 0 ? rangeMod : 1, t / (2.54 / 16.5) / 500) * P.factor(t - 1e-6); let hit = false; for (let q = 0; q < pellets; q++) hit = hurtDoor(game, b.mover, d, 'bullet', false) || hit; if (hit) n++; } }   // (a shotgun's pellets one by one, as a player's: weapons.js)
+  if (n) syncMapState(game); return n; }
 // Put an item on the ground at (x, z), resting at height y.
 // A gun keeps its rounds on the ground ([magazine, reserve]); `by` and their team are shown to whoever finds it.
 // fly (optional): tossed from { x, y, z } with { vx, vy, vz } — where it comes to rest is where it lies (tossFlight);
@@ -604,7 +609,10 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
       else { side = p ? awaySide(m, p.x - ARENA.cx, p.z - ARENA.cz) : 1; const bx = sg => m.open?.[m.kind === 'rotdoor' ? (sg < 0 ? '-' : '+') : 'open'];
         if (bx(side) && bodyIn(game, bx(side), players, now)) { if (m.kind === 'rotdoor' && !bodyIn(game, bx(-side), players, now)) side = -side; else throw Error('Something is in the way'); } }
       setDoor(st, m, id, d?.open ? { open: 0, side: d.side, at: now } : { open: 1, side, at: now }); st.v++; syncMapState(game, now, players); return st.doors[id].open ? 'Door open' : 'Door shut'; }
-    if (m.kind !== 'break') throw Error('Not breakable'); if (st.broken[id]) return 'Already broken';
+    if (m.kind !== 'break') { if (!doorBreakOf(m)) throw Error('Not breakable'); if (st.broken[id]) return 'Already broken';   // (1.9.4: a CS2 door: a shot, a knife — its damage as CS2 counts it, gd-doors.js)
+      const kind = a.kind === 'slash' || a.kind === 'club' ? a.kind : 'bullet'; if (isDown(game, name, now)) throw Error('You are dead'); if (kind !== 'bullet' && p && boxDist(m.box, p.x - ARENA.cx, p.z - ARENA.cz) > 7) throw Error('Too far from the door');
+      const hits = doorHits(game, name, p, id, a, kind, now); if (!hits) throw Error('Not with that'); hurtDoorHits(game, id, hits, kind); return st.broken[id] ? 'Broken' : 'Hit'; }
+    if (st.broken[id]) return 'Already broken';
     st.hp[id] = (st.hp[id] ?? m.health) - Math.max(1, Math.min(500, +a.dmg || 1)); if (st.hp[id] > 0 && !m.glass) return 'Hit';
     st.broken[id] = 1; st.v++; syncMapState(game); return 'Broken'; }
   if (a.type === 'prop') { if (isDown(game, name, now)) throw Error('You are dead'); return propsKnife(game, name, a, players); }   // (v53 PROPS: a knife hit on a physics prop — the host's simulation knocks it, gd-props.js)
@@ -814,13 +822,41 @@ function bodyIn(game, b, players, now) { const r = 1.3, H = 72 * 2.54 / 16.5, in
   return false; }
 const boxDist = (b, x, z) => Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[2] - z, 0, z - b[3]));
 // An HE blast at (x, y, z) (map-relative): each door and breakable within its radius takes its damage (falling off as a
-// player's does); a door breaks off its hinges at DOOR_HP, glass and grates at their own health.
-export const DOOR_HP = 60;
+// player's does); glass and grates break at their own health. 1.9.4: a breakable door (CS2's, gd-doors.js) takes it × 1.5
+// (Door.Standard's dmg.explosive) off its 1000 and breaks at 0; Cache's door and a classic map's never.
 function blastMovers(game, x, y, z, r, dmg) { const movers = ARENA_MAPS[game.arena.map]?.movers; if (!movers?.length) return false; let hit = false;
-  movers.forEach((m, id) => { const st = mapStateOf(game); if (st.broken[id]) return; if (m.kind !== 'break' && !DOOR_BREAKS) return;   /* (b5 WORLD: a CS2 door has no health — an HE leaves it on its hinges, gd-doors.js) */ const b = m.box, d = Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[4] - y, 0, y - b[5]), Math.max(b[2] - z, 0, z - b[3]));
-    if (d >= r) return; const take = dmg * Math.pow(1 - d / r, 1.3); st.hp[id] = (st.hp[id] ?? (m.kind === 'break' ? m.health : DOOR_HP)) - take;
-    if (st.hp[id] <= 0 || (m.kind === 'break' && m.glass)) { st.broken[id] = 1; if (st.doors[id]) delete st.doors[id]; } st.v++; hit = true; });
+  movers.forEach((m, id) => { const st = mapStateOf(game); if (st.broken[id]) return; if (m.kind !== 'break' && !doorBreakOf(m)) return; const b = m.box, d = Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[4] - y, 0, y - b[5]), Math.max(b[2] - z, 0, z - b[3]));
+    if (d >= r) return; const take = dmg * Math.pow(1 - d / r, 1.3); if (m.kind !== 'break') { hit = hurtDoor(game, id, take, 'blast', false) || hit; return; } st.hp[id] = (st.hp[id] ?? m.health) - take;
+    if (st.hp[id] <= 0 || m.glass) { st.broken[id] = 1; if (st.doors[id]) delete st.doors[id]; } st.v++; hit = true; });
   if (hit) syncMapState(game); return hit; }
+// 1.9.4: damage to a breakable door (id: its mover) — `dmg` of a kind ('bullet', 'blast', 'club', 'slash') as CS2 counts
+// it (gd-doors.js doorDamage: its current model's multiplier — bullets do nothing to its last stage), off the health it
+// has left (mapState.hp[id], from 1000); broken at 0 (its pieces fall, the doorway open; its double-door leaf stays).
+// Returns whether anything changed; sync: apply the state to the host's collision now.
+export function hurtDoor(game, id, dmg, kind = 'bullet', sync = true) { const m = ARENA_MAPS[game.arena?.map]?.movers?.[id], def = doorBreakOf(m); if (!def) return false; const st = mapStateOf(game); if (st.broken[id]) return false;
+  const hp = st.hp[id] ?? DOOR_HEALTH, take = doorDamage(def, hp, Math.min(500, dmg), kind); if (!(take > 0)) return false;
+  const left = Math.max(0, +(hp - take).toFixed(2)), s0 = doorStage(hp); st.hp[id] = left; if (left <= 0) { st.broken[id] = 1; if (st.doors[id]) delete st.doors[id]; }
+  if (left <= 0 || doorStage(left) !== s0) st.v++;   // (the shape changed: collision and look follow — every page draws the stage from hp)
+  if (sync) syncMapState(game); return true; }
+// 1.9.4 review: what the host takes of a player's 'break' action on a door — never more than the gun in their hands can
+// do. The gun: the one their pose holds (or the one its newest shot names: a switch right after the shot), owned; with no
+// pose yet, the strongest they own. A bullet action: each pellet's damage (a.hits, else a.dmg as one), at most the gun's
+// pellets, each at most its damage (CS2's per bullet before range and what it went through); a knife's (slash / club):
+// one hit, at most the heavy stab's 65. And no faster than the gun fires: per player and door a bucket of DOOR_BURST
+// actions, one back each cycle (the gun's rateMs) — a stalled link's queued shots still count, a flood does not.
+// Returns the list of hits (game units of damage) or null (refused).
+const DOOR_BURST = 12, DOOR_RATE = new WeakMap();
+function doorHits(game, name, p, id, a, kind, now) { const own = ownedWeapons(game, name), ids = p ? [p.weapon, p.shot?.w].filter(w => w && own.includes(w)) : own;
+  const ws = [...new Set(ids)].map(weaponById).filter(w => w && (kind === 'bullet' ? isFirearm(w) && w.kind !== 'knife' : w.kind === 'knife')); if (!ws.length) return null;
+  let cap, n, rate; if (kind === 'bullet') { const w = ws.reduce((b, w) => (w.dmg * (w.pellets || 1) > b.dmg * (b.pellets || 1) ? w : b)); cap = w.dmg; n = Math.max(1, w.pellets || 1); rate = Math.min(...ws.map(w => w.rateMs || 100)); }
+  else { cap = Math.max(KNIFE.light.front, KNIFE.heavy.front); n = 1; rate = KNIFE.light.rateMs; }
+  let R = DOOR_RATE.get(game); if (!R) DOOR_RATE.set(game, R = new Map()); const k = key(name) + '#' + id, b = R.get(k) || { t: DOOR_BURST, at: now };
+  b.t = Math.min(DOOR_BURST, b.t + Math.max(0, now - b.at) / Math.max(30, rate)); b.at = now; if (b.t < 1) { R.set(k, b); return null; } b.t -= 1; R.set(k, b);
+  const raw = Array.isArray(a.hits) && a.hits.length ? a.hits : [a.dmg], out = []; for (let i = 0; i < raw.length && out.length < n; i++) { const d = Math.min(cap, +raw[i] || 0); if (d > 0) out.push(d); }
+  return out.length ? out : null; }
+// The hits one action brings, counted one by one (a shotgun's pellets: each its own damage event, as CS2 — the stage a
+// pellet takes the door to sets what the next one does: none from bullets at damage4). Then the state goes out once.
+export function hurtDoorHits(game, id, hits, kind = 'bullet', sync = true) { let any = false; for (const d of hits) any = hurtDoor(game, id, d, kind, false) || any; if (any && sync) syncMapState(game); return any; }
 // The way a rotating door swings open from (x, z) (map-relative): away from you (CS) — the side whose swung middle is farther.
 function awaySide(m, x, z) { if (m.kind !== 'rotdoor') return 1; const cx = (m.box[0] + m.box[1]) / 2 - m.hinge[0], cz = (m.box[2] + m.box[3]) / 2 - m.hinge[2], far = sg => { const t = sg * m.angle; return Math.hypot(m.hinge[0] + cx * Math.cos(t) + cz * Math.sin(t) - x, m.hinge[2] - cx * Math.sin(t) + cz * Math.cos(t) - z); };
   return far(1) >= far(-1) ? 1 : -1; }
@@ -919,7 +955,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
       if (bot.ammo <= 0) { const rl = botReload(game, bot, now); if (rl) { bot.reloadUntil = now + rl; bot.reloadN = (bot.reloadN || 0) + 1; } changed = true; continue; }
       if (Math.abs(diff) < .12 && now - bot.seenAt > react && now - bot.lastShot > wpn.rateMs * (wpn.auto ? 1.6 : 1.1)) {
         bot.lastShot = now; bot.ammo--; bot.shotN++; changed = true; if (C.safe) delete C.safe[key(bot.name)];   // firing ends spawn protection
-        { const fy = feetOf(g, bot), ty = Number.isFinite(tgt.fy) ? tgt.fy + (tgt.cr ? 5.6 : 7.9) : (tgt.y ?? EYE) - 2; bot.pitch = Math.atan2(ty - (fy + EYE), Math.max(td, 1));   /* (its shot's pitch: at the target's chest — everyone's tracer for it climbs or dips there, gd-tracers.js) */ if (shotGlass(game, bot.x, fy + EYE, bot.z, tgt.x, ty, tgt.z, wpn.pen || 0, wpn.dmg)) changed = true; }   // (glass on its line breaks, hit or miss)
+        { const fy = feetOf(g, bot), ty = Number.isFinite(tgt.fy) ? tgt.fy + (tgt.cr ? 5.6 : 7.9) : (tgt.y ?? EYE) - 2; bot.pitch = Math.atan2(ty - (fy + EYE), Math.max(td, 1));   /* (its shot's pitch: at the target's chest — everyone's tracer for it climbs or dips there, gd-tracers.js) */ if (shotGlass(game, bot.x, fy + EYE, bot.z, tgt.x, ty, tgt.z, wpn.pen || 0, wpn.dmg, wpn.rangeMod, wpn.pellets || 1)) changed = true; }   // (glass on its line breaks, hit or miss)
         // Difficulty: accuracy, head-shot share and reaction time (easy · normal · hard, host setting).
         const pHit = Math.max(.05, Math.min(.9, bot.skill * DF.aim * (1 - td / (wpn.range * 1.3)) * (wpn.kind === 'shotgun' && td > 40 ? .3 : 1)));
         if (Math.random() < pHit) { const r = Math.random(), zone = r < DF.head ? 'head' : r < .55 ? 'chest' : r < .8 ? 'stomach' : 'legs'; bleedFrom(game, tgt.name, applyHit(game, bot.name, tgt.name, wpn, zone, td, wpn.pellets ? 1 + Math.floor(Math.random() * wpn.pellets * .6) : 1, now), bot.x, feetOf(g, bot) + EYE, bot.z, tgt, now); }   /* (blood: combat-logic.js bleedFrom — gd-blood.js draws it) */
