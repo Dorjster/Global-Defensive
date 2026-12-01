@@ -4,6 +4,17 @@ Created by **Darja**.
 
 1.9.4 continues the CS2 parity work after 1.9.3.
 
+What is in it:
+
+- **Doors and passages:** you walk through Dust II's long doors and mid doors between their leaves, as in CS2.
+- **Door colours:** every door has its CS2 colour (Cache's blue door drew white).
+- **Breakable doors:** Nuke's, Overpass's and Inferno's doors take damage and break, as in CS2.
+- **Inspect:** both hands stay on the gun through every blend.
+- **Guns in other players' hands:** the Zeus x27 is held as a pistol; six guns hang where CS2 hangs them.
+- **Checks in real play:** skins on other players in the middle of a fight, and Inferno's fountain from a player's view.
+
+What is not in it is listed under Known limits at the end.
+
 ## Doors and passages
 
 ### Dust II's long doors and mid doors
@@ -221,13 +232,13 @@ health. That bullets stop at damage4 is GD's reading of that model's own setting
 
 ### The hands stay on the gun
 
-Before: on many weapons the hands came off the gun for a moment during an inspect. It happened whenever the view blended
+**Before:** on many weapons the hands came off the gun for a moment during an inspect. It happened whenever the view blended
 from one animation into another: pressing F again mid-inspect, the inspect's start and end, E or G ending it, a reload
 cutting in, or F pressed while the weapon was still being drawn. For those 0.2–0.65 s the arms moved on their own while
 the gun moved on its own, so the left hand floated beside the handguard, or the gun slid out of the right hand. It was
 worst on the Sawed-Off, MP5-SD, MP7, P90, MAC-10 and AUG, and looked like the hands and the gun were out of time.
 
-After: both hands stay on the gun through every blend, as in CS2. CS2 does this with hand IK: after the animation, it
+**After:** both hands stay on the gun through every blend, as in CS2. CS2 does this with hand IK: after the animation, it
 moves each hand onto a point that rides on the gun. Global Defensive now does the same with CS2's own points, made from
 each of CS2's clips when the weapon loads. A clip played on its own looks exactly as before: it already matched CS2 (all
 80 inspect clips of the 53 weapons were checked against CS2's files, hands and gun parts within 0.001 cm), and the hand IK
@@ -389,3 +400,22 @@ only ever saw what a quiet moment (freeze time, a menu) loads, never a fight.
   trace. On Nuke the two runs drew at different render scales, so the pixels can't be compared one to one; the same 41% of
   the view is water and the pictures match by eye.
 
+## Known limits
+
+- **Smoke is unchanged from 1.9.3.** No smoke change is part of this release.
+- **Agent hit boxes are not changed in this release.** Other players' models and their hit boxes are the ones 1.9.3 has.
+  The only difference is the Zeus x27: it now uses the pistol pose, and its hit boxes are the pistol pose's (see Guns in
+  other players' hands).
+- **Other players' gun poses:** the P2000, MAG-7, Sawed-Off, SCAR-20, G3SG1 and Zeus x27 hang in the hand where CS2 hangs
+  them, but the body still stands in the AK's (or the Glock's) pose, not each gun's own CS2 pose. That needs the hit boxes
+  rebuilt with it, so it waits for a later update.
+- **Breakable doors:** CS2's files don't say at what health a door changes to its next damage model; GD changes it at
+  every fifth of its health. The shards are GD's own effect, not the old model's pieces as in CS2. Without the door import
+  (`node tools/import-cs2-doors.mjs`) the whole door stays drawn at every stage, though shots pass its holes.
+- **Skins picked in the middle of a fight** reach the other players after about 1.5 s each (the newest first). A gun bought
+  before that still shows plain until its small picture arrives. Skins picked before the round show from the first frame.
+- **Inspect:** the arm is one straight piece in CS2's models, so in a blend the far end of the arm can sit differently
+  from CS2's, while the hands are where CS2 puts them.
+- **Old map files:** a map file imported before 1.9.4 that is not one of the exact files the load-time table was made
+  from loads as in 1.9.3 (long doors and mid doors shut to the body), and the console says to import it again.
+- **Overpass** has no navigation file, so the automatic passage walks were not run there; its door was walked in play.
