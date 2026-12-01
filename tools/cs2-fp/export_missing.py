@@ -297,6 +297,8 @@ def windows(ev):
     if ud: o['useDraw'] = [min(a for a, b in ud), max(b for a, b in ud)]
     fx = ev.get('WPN_INSPECT_USE_FIXUP_VERSION')   # (b6: the draw's Transition Fix window — the AK's 0.167–0.667 s)
     if fx: o['useFix'] = [min(a for a, b in fx), max(b for a, b in fx)]
+    nl = ev.get('WPN_DISABLE_LEFT_HAND_IK')   # (1.9.4: viewmodel.vnmgraph's LeftHandIK is off inside it — the Deagle's flips; fp-view.js handIK)
+    if nl: o['noLeftIK'] = sorted(nl)
     return o
 def merge_spans(sp):   # sorted, overlapping spans joined
     out = []
