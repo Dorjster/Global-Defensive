@@ -6,7 +6,7 @@ import {createAvatar} from './avatar.js';
 import {playClipAt} from './fp-sounds.js';
 import {gdOn,gdPlay,gdWantGun,gdStep,stepDue,bufSpeed,STEP_UP} from './gd-sounds.js';import {stepDueBits,ladderAudible,quietMove,MV,landedSince} from './gd-step-state.js';const STEP_AT={x:0,y:0,z:0},LAND_O={at:null,src:null};/* (someone's step / landing: one reused spot — gd-sounds copies it into the voice) */
 import {refreshUserMaps,ensureMapFile} from './user-maps.js';import {waterStep,waterLand,waterEnter,feetWet,waterSwim} from './gd-water-fx.js';/* (b13 water: splashes in CS2's water) */
-import {weaponById} from './weapons-data.js';import {flinchTop} from './gd-flinch-pose.js';import {skinKeyOf} from './skins.js';import {agentAnimDt,createViewTest,agentLodOf} from './gd-anim-lod.js';
+import {weaponById} from './weapons-data.js';import {flinchTop} from './gd-flinch-pose.js';import {skinKeyOf,plainSkin} from './skins.js';import {agentAnimDt,createViewTest,agentLodOf} from './gd-anim-lod.js';
 import {shotFx,shotDirs,sounds} from './weapons.js'; import {footstep} from './spatial-audio.js';
 import {hostNow,hostClockSample,resetHostClock} from './host-clock.js'; import {NET_PROTOCOL} from './arena-logic.js'; import {poseModeOf,isSilencerGun,SILENCER} from './gd-weapon-modes.js'; import {cancelT,DRAWN_MS,gaWire,gaCheck,animOf,animBetween,reloadStep,sinceStamp,duckOf,plantT,oneStep,defuseT,throwT,airStep,airAt} from './gd-agent-anim.js'; import {mapFileOf,mapMeta} from './arena-maps.js';
 // Network health for the Global Defensive perf overlay (one object, updated in place — read it every frame, no garbage):
@@ -67,8 +67,10 @@ export function mergeGdFrame(G,c,R){if(c.arena){if(G.mode==='arena'&&(c.arev||0)
 // frame): by srev, the whole table (full: a join, a reconnect, a new match; taken whatever its srev — a restarted host
 // counts from 0) or just the changed (player, slot)s. Kept on R (an arena frame replaces G.arena) and put on G.arena with
 // its srev: a page re-applies skins only when that changes (no per-frame polling). A new table object each time. True when applied.
+// [GD 1.9.4] Each skin through plainSkin: a host on a build from before the removal with the same NET_PROTOCOL (an
+// earlier 1.9.4 build) may still send stickers or StatTrak™ — dropped here, never drawn.
 export function mergeSkins(G,m,R){if(!m||!Number.isFinite(m.srev)||!m.set||typeof m.set!=='object')return false;if(!m.full&&m.srev<=(R.skins||0))return false;
- const T=m.full?{}:{...(R.skinsTable||G.arena?.skins||{})};for(const k of Object.keys(m.set)){const v=m.set[k];if(!v||typeof v!=='object'){delete T[k];continue;}const row=m.full?{}:{...(T[k]||{})};for(const s of Object.keys(v)){if(v[s]===null)delete row[s];else row[s]=v[s];}if(Object.keys(row).length)T[k]=row;else delete T[k];}
+ const T=m.full?{}:{...(R.skinsTable||G.arena?.skins||{})};for(const k of Object.keys(m.set)){const v=m.set[k];if(!v||typeof v!=='object'){delete T[k];continue;}const row=m.full?{}:{...(T[k]||{})};for(const s of Object.keys(v)){if(v[s]===null)delete row[s];else row[s]=plainSkin(v[s]);}if(Object.keys(row).length)T[k]=row;else delete T[k];}
  R.skins=m.srev;R.skinsTable=T;if(G.arena){G.arena.skins=T;G.arena.srev=m.srev;}return true;}
 export function createMultiplayer({scene,camera,world,network,onWorld,closePanels,onName=null,skinsOf=null,glovesOf=null}){let pistolFx=null,dressFor=null,labelRule=null,clockOffset=0,occludeFn=null,groundFn=null,surfFn=null,voiceFn=null,commsFn=null,gdPingFn=null,animView=null;const seenNades=new Set();
  /* Imported CS characters (arena): dressFor(p) → {key, make(), dead} or null. The engineer avatar is hidden meanwhile. */

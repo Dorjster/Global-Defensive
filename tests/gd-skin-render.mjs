@@ -4,11 +4,12 @@
 // threw), clones of prepared materials with their own uniforms (Bug B), one painted copy per (material, skin) shared
 // by every holder and freed with the last one, the program count constant across ten players, every finish and three
 // rematches, applySkin allocation-free, the built-in finishes' looks (object-space fit, metal / rough per finish), and
-// the no-assets path (a CS2 finish without its pictures draws its built-in stand-in). Node, built-in models only.
+// the no-assets path (a CS2 finish without its pictures draws its built-in stand-in); no sticker atlas made or bound
+// (stickers removed in 1.9.4: skins come with none). Node, built-in models only.
 //   node tests/gd-skin-render.mjs
 import v8 from 'node:v8'; import vm from 'node:vm';
 import * as THREE from '../dist/three.module.js';
-import { applySkin, skinObject, unskinObject, prepareModel, prepareLike, prepareSkins, skinInfo, skinRenderStats, fitSkinned, finishLook, sameSkin, skinHash, FP_LIGHT } from '../dist/skin-render.js';
+import { applySkin, skinObject, unskinObject, prepareModel, prepareLike, prepareSkins, skinInfo, skinRenderStats, fitSkinned, finishLook, sameSkin, skinHash, FP_LIGHT, skinSharedTextures } from '../dist/skin-render.js';
 import { FINISHES } from '../dist/skins.js';
 let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 const fade = { finish: 'fade', wear: .02, seed: 7, stickers: [] };
@@ -35,13 +36,15 @@ const texGun = () => { const g = new THREE.Group(), m = new THREE.MeshStandardMa
 // ── one program per material type ──
 { const plain = new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), flat = new THREE.MeshStandardMaterial({ color: 0x333333 }), vc = new THREE.MeshStandardMaterial({ map: new THREE.Texture(), vertexColors: true }); vc.userData.skinMask = true;
   for (const m of [plain, flat, vc]) prepareSkins([m], { model: 'ak', uv: 'cs2', tier: 'tp', M: new THREE.Matrix4() });
-  const skins = [null, fade, { finish: 'tiger', wear: .4, seed: 9 }, { finish: 'cs2:cu_ak47_cobra', fb: 'redline', wear: .3, seed: 1 }, { finish: 'cs2k:aa_fade', fb: 'fade', wear: .01, seed: 3 }, { finish: 'none', stickers: [{ id: 'gg', slot: 0, x: .5, y: .5, scale: 1, rot: 0, wear: 0 }] }];
+  const skins = [null, fade, { finish: 'tiger', wear: .4, seed: 9 }, { finish: 'cs2:cu_ak47_cobra', fb: 'redline', wear: .3, seed: 1 }, { finish: 'cs2k:aa_fade', fb: 'fade', wear: .01, seed: 3 }, { finish: 'none', stickers: [], name: 'tag', st: false, kills: 0 }];   // (1.9.4: every skin as cleanSkinNote makes it — no stickers, no StatTrak™)
   for (const m of [plain, flat, vc]) { const key0 = progKey(m), src0 = compiled(m); let same = true, keys = true, modes = new Set();
     for (const s of [...skins, ...Object.keys(FINISHES).map(f => ({ finish: f, wear: .5, seed: 500 }))]) { applySkin([m], s, false); modes.add(m.userData.skinU.uSkMode.value); const sh = compiled(m); if (sh.fragmentShader !== src0.fragmentShader || sh.vertexShader !== src0.vertexShader) same = false; if (progKey(m) !== key0) keys = false; }
     check(`${m === plain ? 'textured' : m === flat ? 'flat' : 'vertex-coloured'} material: one shader for every skin and mode (modes ${[...modes].sort().join(',')}), its program key unchanged`, same && keys, key0.slice(-40)); }
   const fs = compiled(plain).fragmentShader;
   check('the patch is in: paint, metal / rough from the paint, the knife mask, wear clamped to 0.97 (CS2 bake rank 1 never wears), the grade', ['skinPattern', 'roughnessFactor = mix(mix(roughnessFactor, skRgh, skK), 0.7, skHnd)', 'metalnessFactor = mix(', 'min(uSkWear, 0.97)', 'cs2Grade(', 'uSkLight'].every(k => fs.includes(k)));
-  check('the custom program key is the same for every prepared material (one program per three.js material type)', plain.customProgramCacheKey() === flat.customProgramCacheKey() && plain.customProgramCacheKey().endsWith('|skin2')); }
+  check('the custom program key is the same for every prepared material (one program per three.js material type)', plain.customProgramCacheKey() === flat.customProgramCacheKey() && plain.customProgramCacheKey().endsWith('|skin2'));
+  const U = plain.userData.skinU, at = U.uStkAtlas.value;
+  check('no sticker atlas (1.9.4: stickers removed): the sticker sampler holds the shared 1-texel stand-in, no sticker slot in use, nothing of it among the textures sent to the GPU at load', at?.isDataTexture && at.image.width === 1 && U.uStk.value.every(v => v.z === 0) && skinSharedTextures().every(t => !t.isCanvasTexture && (t === at || t.image.width > 1)), `${at?.type} ${at?.image?.width}`); }
 
 // ── Bug B and copies ──
 { const m = new THREE.MeshStandardMaterial({ map: new THREE.Texture() }); applySkin([m], fade); const c = prepareLike(m.clone(), m); let err = null; try { applySkin([c], { finish: 'tiger', wear: .1, seed: 3 }); } catch (e) { err = e.message; }
@@ -68,7 +71,7 @@ const texGun = () => { const g = new THREE.Group(), m = new THREE.MeshStandardMa
 
 // ── applySkin allocates nothing ──
 { v8.setFlagsFromString('--expose_gc'); const gc = vm.runInNewContext('gc'), m = [new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), new THREE.MeshStandardMaterial()]; prepareSkins(m, { model: 'ak', tier: 'fp', M: new THREE.Matrix4() });
-  const sk = [fade, { finish: 'casehardened', wear: .3, seed: 661, stickers: [{ id: 'gg', slot: 0, x: .2, y: .3, scale: 1, rot: 10, wear: .1 }] }, null, { finish: 'web', wear: .9, seed: 2 }];
+  const sk = [fade, { finish: 'casehardened', wear: .3, seed: 661, stickers: [], name: 'tag', st: false, kills: 0 }, null, { finish: 'web', wear: .9, seed: 2 }];
   for (let r = 0; r < 3; r++) { for (let i = 0; i < 20000; i++) applySkin(m, sk[i & 3], false); await new Promise(res => setTimeout(res, 30)); }   // (warm: looks parsed once, optimised code — the interpreter boxes every double it computes; the yields let V8's background optimiser finish and install the code: without them ~1 run in 8 measured the unoptimised ~177 B a call, on HEAD too)
   const run = f => { gc(); const h0 = process.memoryUsage().heapUsed; f(); return process.memoryUsage().heapUsed - h0; }, least = f => Math.min(...Array.from({ length: 6 }, () => run(f)));
   const used = least(() => { for (let i = 0; i < 1000; i++) applySkin(m, sk[i & 3], false); }), junk = run(() => { const k = []; for (let i = 0; i < 1000; i++) k.push(new THREE.Color(), new THREE.Vector4()); globalThis.__k = k; });
@@ -76,7 +79,7 @@ const texGun = () => { const g = new THREE.Group(), m = new THREE.MeshStandardMa
   let made = 0; const hook = (C, f) => Object.defineProperty(C.prototype, f, { configurable: true, set(v) { made++; Object.defineProperty(this, f, { value: v, writable: true, enumerable: true, configurable: true }); } });
   hook(THREE.Color, 'isColor'); hook(THREE.Vector2, 'x'); hook(THREE.Vector3, 'x'); hook(THREE.Vector4, 'x'); hook(THREE.Matrix4, 'elements'); const probe = (new THREE.Color(), new THREE.Vector4(), made); made = 0;
   for (let i = 0; i < 1000; i++) applySkin(m, sk[i & 3], false); const madeBy = made; for (const [C, f] of [[THREE.Color, 'isColor'], [THREE.Vector2, 'x'], [THREE.Vector3, 'x'], [THREE.Vector4, 'x'], [THREE.Matrix4, 'elements']]) delete C.prototype[f];
-  check('applySkin makes no Color, Vector or Matrix: 1,000 calls (4 skins incl. stickers, 2 materials)', probe === 2 && madeBy === 0, `${madeBy} made`);
+  check('applySkin makes no Color, Vector or Matrix: 1,000 calls (4 skins, 2 materials)', probe === 2 && madeBy === 0, `${madeBy} made`);
   check('…and grows the heap by under 128 B a call (numbers V8 boxes aside: one Color + Vector4 is ~270 B)', used < 128000 && junk > 2 * used, `${used} B per 1,000 (1,000 Colors + Vectors: ${junk} B)`); delete globalThis.__k; }
 
 // ── built-in finishes: looks, fits, the no-assets path ──

@@ -1,13 +1,13 @@
-// ITEM 9 (1.9.2): inspect as CS2 — the rules round it, and the skin / StatTrak™ counter / name tag on the weapon.
+// ITEM 9 (1.9.2): inspect as CS2 — the rules round it, and the skin / name tag on the weapon (StatTrak™ removed in 1.9.4).
 //  1. weapons.js on a fake clock with a synthetic CS2-like set (no Valve data): what ends an inspect (fire, scope, reload,
 //     switch, drop and use — G and E in lab.js), what does not (moving, crouching, jumping, landing), F in freeze time
 //     (no firing allowed, inspect allowed), R with a full magazine (an inspect press), no inspect while planting or
 //     defusing (and one playing is cut when the plant or the defuse starts), a re-press during an inspect (1.9.3: CS2's
 //     ForceRestart — from the start with a new roll; the b6 loop latch is gone);
-//  2. gd-vm-modules.js: CS2's attachments for every skinnable set, the module and plate under their bones, the counter's
-//     text (six digits, ERROR! in another player's hands), the name, painted only on change, the Low/Medium/High paint
-//     sizes; through weapons.js: shown on a StatTrak™ / name-tagged weapon in hand and still there mid-inspect with the skin,
-//     repainted after a kill;
+//  2. gd-vm-modules.js: CS2's attachments for every skinnable set, the name plate under its bone, the name, painted only
+//     on change, the Low/Medium/High paint sizes; no StatTrak™ module ever built or shown (1.9.4: removed) — not for a
+//     record that still says st: true, not ERROR! in another player's hands; through weapons.js: the plate on a
+//     name-tagged weapon in hand, still there mid-inspect with the skin, and never a counter;
 //  3. lab.js wiring; and, when GD_ASSETS_DIR holds the CS2 first-person sets, each module sits on its real weapon.
 //   node tests/gd-inspect-rules.mjs
 import assert from 'node:assert/strict'; import { readFileSync, existsSync } from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
@@ -81,35 +81,35 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
   ok('the defuse starting ends an inspect', !P.inspecting); ok('F while defusing: refused', fKey(P) === false && !P.inspecting);
   B.resetBombAnim(); frames(P, 1); F.setAuthoredForTest('deagle', null); }
 
-// ── 2. the StatTrak™ module and the name plate ──
+// ── 2. the name plate; no StatTrak™ module (removed in 1.9.4) ──
 { const SKIN = ['ak', 'aug', 'bizon', 'cz75', 'deagle', 'elite', 'famas', 'fiveseven', 'g3sg1', 'galil', 'lmg', 'm4', 'm4s', 'mac10', 'mag7', 'mp7', 'mp9', 'negev', 'p2000', 'p250', 'p90', 'pistol', 'revolver', 'sawedoff', 'scar20', 'sg553', 'shotgun', 'smg', 'sniper', 'ssg08', 'tec9', 'ump45', 'usps', 'xm1014', 'zeus',
     'knife', 'knife-t', 'bayonet', 'butterfly', 'flip', 'karambit', 'm9', 'nomad', 'skeleton', 'stiletto', 'talon'];
-  ok('CS2\'s stattrak attachment for every gun and knife set (46), a name tag one for every one too (the AUG\'s read through kv3_compat.py); no grenade or C4 entry', SKIN.every(id => M.ATTACH[id]?.st?.length === 8) && SKIN.every(id => M.ATTACH[id].nt?.length === 8) && !M.ATTACH.he && !M.ATTACH.c4);
+  ok('CS2\'s name tag attachment for every gun and knife set (46; the AUG\'s read through kv3_compat.py); no grenade or C4 entry', SKIN.every(id => M.ATTACH[id]?.nt?.length === 8) && !M.ATTACH.he && !M.ATTACH.c4);
   ok('every attachment rotation is a unit quaternion and every offset within 12 in of its bone', Object.values(M.ATTACH).every(a => [a.st, a.nt].filter(Boolean).every(q => Math.abs(Math.hypot(q[4], q[5], q[6], q[7]) - 1) < 1e-3 && Math.hypot(q[1], q[2], q[3]) < 12)));
-  ok('the display: six digits with leading zeros, capped at 999999; ERROR! in another player\'s hands', M.stattrakText(42) === '000042' && M.stattrakText(0) === '000000' && M.stattrakText(1234567) === '999999' && M.stattrakText(42, false) === 'ERROR!');
-  ok('Graphics preset → paint size: Low 96 × 24 (unlit), Medium 192 × 48 (Lambert), High 384 × 96 (standard)', M.tierOf('Low') === 'low' && M.tierOf('Medium') === 'medium' && M.tierOf('High') === 'high' && M.tierOf('Ultra') === 'high' && M.TIERS.low.st[0] === 96 && M.TIERS.low.lit === 'basic' && M.TIERS.medium.lit === 'lambert');
-  const root = mk('ak').root, mods = M.buildModules(root, 'ak', 'low'), bone = root.getObjectByName('weapon_offset');
-  ok('built under the weapon_offset bone at CS2\'s offset (inches → metres), hidden until a skin asks', mods.st.parent === bone && mods.nt.parent === bone && Math.abs(mods.st.position.x - 5.410972 * .0254) < 1e-6 && !mods.st.visible && !mods.nt.visible);
-  const before = paints.length; M.refreshModules(mods, { finish: 'x', st: true, kills: 17, name: 'Lucky' }, true);
-  ok('a StatTrak™ skin with a name tag: both shown; the display reads 000017, the plate "Lucky"', mods.st.visible && mods.nt.visible && mods.stFace.userData.text === '000017' && mods.ntFace.userData.text === 'Lucky' && mods.ntFace.userData.canvas.log.some(e => e[0] === 'text' && e[1] === 'Lucky'));
-  ok('the display is lit cells in orange on dim cells (a 5 × 7 dot cell per character)', mods.stFace.userData.canvas.log.filter(e => e[1] === '#ff8a24').length > 30 && mods.stFace.userData.canvas.log.filter(e => e[1] === '#3a1208').length > 100);
-  const logN = mods.stFace.userData.canvas.log.length; ok('the same skin again: nothing repainted', M.refreshModules(mods, { finish: 'x', st: true, kills: 17, name: 'Lucky' }, true) === false && mods.stFace.userData.canvas.log.length === logN);
-  M.refreshModules(mods, { finish: 'x', st: true, kills: 18, name: 'Lucky' }, true); ok('a kill: the display repainted (000018), the plate not', mods.stFace.userData.text === '000018' && mods.ntFace.userData.canvas.log.filter(e => e[0] === 'text').length === 1);
-  M.refreshModules(mods, { finish: 'x', st: true, kills: 18, name: 'Lucky' }, false); ok('picked up by another player: ERROR!', mods.stFace.userData.text === 'ERROR!');
-  M.refreshModules(mods, { finish: 'x' }, true); ok('a plain skin: neither shown', !mods.st.visible && !mods.nt.visible);
+  ok('StatTrak™ is switched off in the module (STATTRAK false)', M.STATTRAK === false);
+  ok('Graphics preset → name plate paint size: Low 256 × 32 (unlit), Medium 384 × 48 (Lambert), High 512 × 64', M.tierOf('Low') === 'low' && M.tierOf('Medium') === 'medium' && M.tierOf('High') === 'high' && M.tierOf('Ultra') === 'high' && M.TIERS.low.nt[0] === 256 && M.TIERS.high.nt[0] === 512 && M.TIERS.low.lit === 'basic' && M.TIERS.medium.lit === 'lambert');
+  const root = mk('ak').root, before = paints.length, mods = M.buildModules(root, 'ak', 'low'), bone = root.getObjectByName('weapon_offset');
+  let stNodes = 0; root.traverse(o => { if (o.name === 'gd-stattrak') stNodes++; });
+  ok('built: the name plate under the weapon_offset bone, hidden until a skin asks; no StatTrak™ module (no mesh, no canvas)', mods.nt.parent === bone && !mods.nt.visible && mods.st === null && mods.stFace === null && stNodes === 0 && paints.length === before + 1, paints.length - before);
+  M.refreshModules(mods, { finish: 'x', st: true, kills: 17, name: 'Lucky' }, true);
+  stNodes = 0; root.traverse(o => { if (o.name === 'gd-stattrak') stNodes++; });
+  ok('a record that still says StatTrak™ (st: true, 17 kills) with a name tag: the plate "Lucky" only, no counter anywhere', mods.nt.visible && mods.ntFace.userData.text === 'Lucky' && mods.ntFace.userData.canvas.log.some(e => e[0] === 'text' && e[1] === 'Lucky') && mods.st === null && stNodes === 0 && !mods.ntFace.userData.canvas.log.some(e => e[1] === '#ff8a24'));
+  const logN = mods.ntFace.userData.canvas.log.length; ok('the same skin again, or another count on it: nothing repainted', M.refreshModules(mods, { finish: 'x', st: true, kills: 17, name: 'Lucky' }, true) === false && M.refreshModules(mods, { finish: 'x', st: true, kills: 18, name: 'Lucky' }, true) === false && mods.ntFace.userData.canvas.log.length === logN);
+  ok('in another player\'s hands: no ERROR! painted (nothing changes)', M.refreshModules(mods, { finish: 'x', st: true, kills: 18, name: 'Lucky' }, false) === false && paints.length === before + 1 && !paints.slice(before).some(c => c.log.some(e => /ERROR/.test(String(e[1])))), paints.length - before);
+  M.refreshModules(mods, { finish: 'x' }, true); ok('a plain skin: no plate shown', !mods.nt.visible);
+  M.refreshModules(mods, { finish: 'x', st: true, kills: 3 }, true); ok('StatTrak™ asked for without a name tag: nothing shown at all', !mods.nt.visible && mods.st === null);
   const k = M.buildModules(mk('karambit', ['idle', 'draw', 'inspect'], { variants: { inspect: [1] } }).root, 'karambit', 'high');
-  ok('a knife: the display alone (no module box), lit by the preset\'s material', k.st.children.length === 1 && k.st.children[0] === k.stFace);
+  ok('a knife: its name plate only, no StatTrak™ display on the blade', k && k.nt && k.st === null && k.stFace === null);
   ok('no attachment bone (an old set): nothing built', M.buildModules(new THREE.Group(), 'ak') === null && M.buildModules(root, 'he') === null);
   ok('no new allocation per frame: the modules have no update of their own (weapons.js refreshes at most once a second or on a skin change)', !/requestAnimationFrame|onBeforeRender/.test(readFileSync(ROOT + 'dist/gd-vm-modules.js', 'utf8'))); }
-// through weapons.js: the skin, the counter and the name stay on the weapon all through an inspect
+// through weapons.js: the skin and the name stay on the weapon all through an inspect; never a StatTrak™ counter
 { reset(); env.skin = { finish: 'x', wear: .1, seed: 1, st: true, kills: 3, name: 'Pocket Rocket' }; const s = mk('deagle'), P = rig('deagle', s);
-  const m = P.vmModules; pin(.9); fKey(P); let gone = 0; frames(P, 8, () => { if (!m.st.visible || !m.nt.visible || !P.viewShown || !m.st.parent) gone++; });
-  ok('your StatTrak™, name-tagged Deagle: the module (000003) and the plate on its bone through the whole spin inspect (8 s), the skin\'s materials applied', m && gone === 0 && m.stFace.userData.text === '000003' && m.ntFace.userData.text === 'Pocket Rocket' && P.viewInfo.skinMats.length > 0, gone);
-  env.skin = { ...env.skin, kills: 4 }; frames(P, 1.1); ok('a kill mid-round: repainted within a second (000004)', m.stFace.userData.text === '000004');
-  env.mine = false; frames(P, 1.1); ok('a team mate\'s gun in your hands: ERROR!', m.stFace.userData.text === 'ERROR!');
-  env.mine = true; env.skin.kills = 5; frames(P, 1.1); ok('a kill counted on the same record (the host mutates it in place): repainted within a second (000005)', m.stFace.userData.text === '000005');
+  const m = P.vmModules, stIn = () => { let c = 0; s.root.traverse(o => { if (o.name === 'gd-stattrak') c++; }); return c; }; pin(.9); fKey(P); let gone = 0, st = 0; frames(P, 8, () => { if (!m.nt.visible || !P.viewShown) gone++; st += stIn(); });
+  ok('your name-tagged Deagle (an old record still saying StatTrak™): the plate on its bone through the whole spin inspect (8 s), the skin\'s materials applied, no counter in any frame', m && gone === 0 && st === 0 && m.st === null && m.ntFace.userData.text === 'Pocket Rocket' && P.viewInfo.skinMats.length > 0, gone + ' ' + st);
+  env.skin = { ...env.skin, kills: 4 }; env.mine = false; frames(P, 1.1); ok('another count or a team mate\'s gun in your hands: still no counter, no ERROR!', stIn() === 0 && m.st === null && m.ntFace.userData.text === 'Pocket Rocket');
+  env.mine = true;
   { const L = (await import('../dist/live-settings.js')).live, was = L.vmTier; L.vmTier = 'high'; frames(P, 1.1); const m2 = P.vmModules;
-    ok('the Graphics preset changed mid-hold: the modules rebuilt at the new tier within a second, the old ones gone, the new drawn with the arms (onTop), still showing the count', m2 && m2 !== m && m2.tier === 'high' && !m.st.parent && m2.st.parent && m2.st.visible && m2.stFace.userData.text === '000005' && typeof m2.stFace.onBeforeRender === 'function' && m2.stFace.frustumCulled === false);
+    ok('the Graphics preset changed mid-hold: the plate rebuilt at the new tier within a second, the old one gone, the new drawn with the arms (onTop); still no counter', m2 && m2 !== m && m2.tier === 'high' && !m.nt.parent && m2.nt.parent && m2.nt.visible && m2.st === null && stIn() === 0 && typeof m2.ntFace.onBeforeRender === 'function' && m2.ntFace.frustumCulled === false);
     L.vmTier = was; frames(P, 1.1); }
   F.setAuthoredForTest('deagle', null); reset(); }
 
@@ -128,9 +128,9 @@ const reset = () => { Object.assign(env, { fire: true, planting: false, tied: fa
   ok('lab.js: F inspects with no freeze-time, movement or crouch check (only the key\'s own repeat)', lab.includes("if(k==='inspect'&&!e.repeat){e.preventDefault();pistol.inspectHeld?.(true);pistol.inspect?.('F');return;}"));
   ok('lab.js passes skinMine; weapons.js builds the modules before onTop (drawn with the arms)', lab.includes('skinMine:id=>skinMine(') && wpn.indexOf('vmMods = modulesFor(f, live.vmTier)') < wpn.indexOf('onTop(view); sideView(view); if (!camera.parent) scene.add(camera); return; }'));
   const sv = readFileSync(ROOT + 'dist/spectate-view.js', 'utf8');
-  ok('spectate-view.js: a borrowed set shows the watched player\'s StatTrak / name tag (refreshed with their skin), drawn on top', sv.includes('refreshModules(vmSeen = modulesFor(f, live.vmTier), skinSeen, t.mine !== false); f.root.traverse(onTopMesh);') && sv.includes('vm.st?.traverse(onTopMesh); vm.nt?.traverse(onTopMesh); } refreshModules(vm, skinSeen, t.mine !== false);'));
+  ok('spectate-view.js: a borrowed set shows the watched player\'s name tag (refreshed with their skin), drawn on top', sv.includes('refreshModules(vmSeen = modulesFor(f, live.vmTier), skinSeen, t.mine !== false); f.root.traverse(onTopMesh);') && sv.includes('vm.st?.traverse(onTopMesh); vm.nt?.traverse(onTopMesh); } refreshModules(vm, skinSeen, t.mine !== false);'));
   const arena = { loadout: { ann: { own: { primary: { w: 'ak', k: 'bo' } } } }, skins: {} };
-  { const as = readFileSync(ROOT + 'dist/arena-spectate.js', 'utf8'); ok('arena-spectate.js: the watched player\'s gun is theirs or not (skins.js skinMine, a bot\'s hint too) — a picked-up StatTrak™ shows ERROR! to spectators as well', as.includes("VR.mine = !t.weapon || skinMine(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined);")); }
+  { const as = readFileSync(ROOT + 'dist/arena-spectate.js', 'utf8'); ok('arena-spectate.js: the watched player\'s gun is theirs or not (skins.js skinMine, a bot\'s hint too) (no StatTrak™ or ERROR! since 1.9.4: the flag is passed and unused)', as.includes("VR.mine = !t.weapon || skinMine(G.arena, t.name, t.weapon, t.p?.bot ? pose?.own : undefined);")); }
   ok('skins.js skinMine: your own gun and any knife are yours; a team mate\'s AK in your hands is not', sk.skinMine(arena, 'Ann', 'm4') && sk.skinMine(arena, 'Ann', 'knife') && !sk.skinMine(arena, 'Ann', 'ak')); }
 
 // ── 4. on the real CS2 sets (GD_ASSETS_DIR): each module sits on its weapon ──
@@ -141,8 +141,8 @@ else { M.setCanvasForTest(() => null); const { gltfLoader } = await import('../d
   const v = new THREE.Vector3(), c = new THREE.Vector3(), rows = []; let worst = 0;
   for (const id of Object.keys(M.ATTACH)) { if (!existsSync(FP + 'cs2_' + id + '.glb')) continue;
     const set = F.buildAuthored(await parse(FP + 'cs2_' + id + '.glb'), null, id); set.hold(id, { draw: false }); set.update(0); const mods = M.buildModules(set.root, id, 'low'); set.root.updateMatrixWorld(true);
-    const bone = set.root.getObjectByName(M.ATTACH[id].st[0]), inv = bone.matrixWorld.clone().invert(), sc = new THREE.Vector3(); bone.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
+    const bone = set.root.getObjectByName(M.ATTACH[id].nt[0]), inv = bone.matrixWorld.clone().invert(), sc = new THREE.Vector3(); bone.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), sc);
     const pts = []; set.root.traverse(o => { if (o.isSkinnedMesh && [].concat(o.material)[0]?.name === 'cs2_weapon') { const p = o.geometry.attributes.position, step = Math.max(1, p.count / 20000 | 0); for (let i = 0; i < p.count; i += step) { o.getVertexPosition(i, v); o.localToWorld(v); pts.push(v.clone()); } } });
     for (const k of ['st', 'nt']) { const g = mods?.[k]; if (!g) continue; g.getWorldPosition(c); let d = 1e9; for (const p of pts) d = Math.min(d, p.distanceTo(c)); d = d / sc.x / .0254; worst = Math.max(worst, d); rows.push(`${id}.${k} ${d.toFixed(2)}in`); } }
-  ok('real sets: every module within 1.5 in of its weapon\'s surface (bone scale removed)', rows.length >= 80 && worst < 1.5, `worst ${worst.toFixed(2)} in · ` + rows.join(' ')); }
+  ok('real sets: every name plate within 1.5 in of its weapon\'s surface (bone scale removed); no StatTrak™ module built', rows.length >= 40 && !rows.some(r => /\.st /.test(r)) && worst < 1.5, `worst ${worst.toFixed(2)} in · ` + rows.join(' ')); }
 console.log(`gd-inspect-rules: ${n} checks passed`);

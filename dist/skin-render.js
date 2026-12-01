@@ -18,6 +18,7 @@ import { GRADE_U, GRADE_PARS } from './cs2-render.js';
 
 let atlas = null;   // stickers: one row of 128-px cells, each a glyph on its badge (drawn once, on first use)
 function stickerAtlas() {
+  return dummyTexture();   // [GD 1.9.4] stickers removed: the atlas is never drawn (no skin has a sticker; the shader's sticker loop finds none)
   if (atlas || typeof document === 'undefined') return atlas; const n = 16, c = document.createElement('canvas'); c.width = 128 * n; c.height = 128; const x = c.getContext('2d');
   STICKER_IDS.forEach((id, i) => { const s = STICKERS[id], cx = i * 128 + 64; x.save(); x.beginPath(); x.arc(cx, 64, 56, 0, Math.PI * 2); x.fillStyle = s.bg; x.fill(); x.lineWidth = 6; x.strokeStyle = s.foil ? '#f8e9a0' : 'rgba(255,255,255,.85)'; x.stroke();
     x.fillStyle = s.fg; x.font = `900 ${s.glyph.length > 1 && !/\p{Extended_Pictographic}/u.test(s.glyph) ? 50 : 66}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s.glyph, cx, 68); x.restore(); });

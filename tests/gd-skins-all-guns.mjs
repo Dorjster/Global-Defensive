@@ -1,14 +1,14 @@
 // 1.9.2 ITEM 16 — skins for every gun (CS2): every gun and the Zeus x27 take a finish, grenades / the bomb / the kit
-// none; the wear float's exterior names and short forms (FN, MW, FT, WW, BS) at CS2's bounds; a pattern seed, StatTrak
-// and a name tag on any of them (the Zeus too); at least five finishes for every gun and every knife (the built-in set
+// none; the wear float's exterior names and short forms (FN, MW, FT, WW, BS) at CS2's bounds; a pattern seed and a name
+// tag on any of them (stickers and StatTrak™ removed in 1.9.4: asked for, dropped) (the Zeus too); at least five finishes for every gun and every knife (the built-in set
 // everywhere; CS2's own when this computer imported them); and the Zeus's owner kept as a gun's (bought, dropped with G,
-// picked up, dropped at death, bought again) so others see the OWNER's finish on it and its StatTrak counts only in the
-// owner's hands — a scripted host replay through arena-logic (the LAN host's code).
+// picked up, dropped at death, bought again) so others see the OWNER's finish on it and no kill counts on it
+// in anyone's hands — a scripted host replay through arena-logic (the LAN host's code).
 //   node tests/gd-skins-all-guns.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path';
-import { skinKeyOf, skinKindOf, SKIN_SLOTS, cleanSkin, stickerSlots, wearName, wearShort, WEAR_SHORT, skinTitle, skinFor, skinOwner, skinMine, groundSkin, setSkinCatalog, FINISHES } from '../dist/skins.js';
+import { skinKeyOf, skinKindOf, SKIN_SLOTS, cleanSkin, wearName, wearShort, WEAR_SHORT, skinTitle, skinFor, skinOwner, skinMine, groundSkin, setSkinCatalog, FINISHES } from '../dist/skins.js';
 import { startArena, arenaApply, arenaTick } from '../dist/arena-logic.js';
 import { hurt } from '../dist/combat-logic.js';
 import { WEAPONS, GRENADES, weaponById, EYE } from '../dist/weapons-data.js';
@@ -33,13 +33,13 @@ ok('wear float → exterior name and short form at every CS2 bound', W.every(([w
 ok('five exteriors, each with its short form', Object.keys(WEAR_SHORT).length === 5 && WEAR_CONDITIONS.every(([nm, , , sh]) => WEAR_SHORT[nm] === sh));
 ok('the loadout\'s wear buttons carry the short forms', wearChoices([0, 1]).map(c => c.short).join() === 'FN,MW,FT,WW,BS' && wearChoices([0, .08]).map(c => c.short).join() === 'FN,MW');
 
-// ── Seed, StatTrak, name tag, stickers on every gun (the host's check) ──
+// ── Seed and name tag on every gun; stickers and StatTrak™ asked for are dropped (the host's check, 1.9.4) ──
 for (const id of GUNS) { const kind = skinKindOf(id), s = cleanSkin({ finish: 'web', wear: .2, seed: 661, st: true, name: 'My ' + id, stickers: [{ id: 'gg', slot: 0 }] }, kind, null, id);
-  ok(`${id}: finish, wear, seed, StatTrak, name tag and a sticker kept`, s.finish === 'web' && s.wear === .2 && s.seed === 661 && s.st === true && s.kills === 0 && s.name === 'My ' + id && s.stickers.length === 1); }
-ok('the Zeus takes four stickers, as a pistol [GD]', stickerSlots('taser') === 4 && (() => { try { cleanSkin({ finish: 'web', stickers: [0, 1, 2, 3, 4].map(i => ({ id: 'gg', slot: i })) }, 'taser', null, 'zeus'); return false; } catch { return true; } })());
-ok('a StatTrak count cannot be sent, only earned', cleanSkin({ finish: 'web', st: true, kills: 999 }, 'taser', null, 'zeus').kills === 0);
+  ok(`${id}: finish, wear, seed and name tag kept; the sticker and StatTrak™ dropped`, s.finish === 'web' && s.wear === .2 && s.seed === 661 && s.st === false && s.kills === 0 && s.name === 'My ' + id && Array.isArray(s.stickers) && s.stickers.length === 0); }
+ok('the Zeus: five stickers sent are dropped, not refused', (() => { const z = cleanSkin({ finish: 'web', stickers: [0, 1, 2, 3, 4].map(i => ({ id: 'gg', slot: i })) }, 'taser', null, 'zeus'); return z.finish === 'web' && !z.stickers.length; })());
+ok('a StatTrak™ ask and a count sent: neither kept', (() => { const z = cleanSkin({ finish: 'web', st: true, kills: 999 }, 'taser', null, 'zeus'); return z.kills === 0 && z.st === false; })());
 ok('a seed outside 1…1000 is refused', ['0', 1001, 1.5].every(v => { try { cleanSkin({ finish: 'web', seed: v }, 'rifle', null, 'ak'); return false; } catch { return true; } }));
-ok('CS2\'s full title: StatTrak™ Zeus x27 | Crimson Web (Field-Tested)', skinTitle('Zeus x27', { finish: 'web', wear: .2, st: true }) === 'StatTrak™ Zeus x27 | Crimson Web (Field-Tested)');
+ok('CS2\'s full title: Zeus x27 | Crimson Web (Field-Tested) (no StatTrak™, even on a record that asks)', skinTitle('Zeus x27', { finish: 'web', wear: .2, st: true }) === 'Zeus x27 | Crimson Web (Field-Tested)');
 
 // ── At least five finishes for every gun and every knife ──
 const built = Object.keys(FINISHES).filter(f => f !== 'none');
@@ -66,7 +66,7 @@ function match() { const g = { levels: {} }; startArena(g, { map: 'dust2', kind:
 const take = (g, who, it, t) => arenaApply(g, { type: 'pickup', id: it.id }, who, [{ name: who, pose: { x: it.x, y: (it.y || 0) + EYE, z: it.z, yaw: 0 } }], t);
 const fin = (g, holder) => skinFor(g.arena, holder, 'zeus')?.finish ?? null;
 { const { g, P } = match();
-  ok('the room keeps a Zeus skin per player (the host checked it)', g.arena.skins.ann.zeus?.finish === 'asiimov' && g.arena.skins.ann.zeus.name === 'Ann tag' && g.arena.skins.ann.zeus.st);
+  ok('the room keeps a Zeus skin per player (the host checked it)', g.arena.skins.ann.zeus?.finish === 'asiimov' && g.arena.skins.ann.zeus.name === 'Ann tag' && g.arena.skins.ann.zeus.st === false);
   arenaApply(g, { type: 'buy-zeus' }, 'Ann', P, T0 + 1);
   ok('bought: the buyer\'s Zeus wears her skin, no owner mark', g.arena.loadout.ann.zeus && fin(g, 'Ann') === 'asiimov' && !g.arena.loadout.ann.own);
   arenaApply(g, { type: 'drop', slot: 'zeus' }, 'Ann', P, T0 + 2); const it = g.combat.ground.find(x => x.item === 'zeus');
@@ -74,16 +74,16 @@ const fin = (g, holder) => skinFor(g.arena, holder, 'zeus')?.finish ?? null;
   ok('the owner rides the combat frame to every page', JSON.parse(JSON.stringify(g.combat)).ground.find(x => x.item === 'zeus').own === 'ann');
   take(g, 'Bo', it, T0 + 2000);
   ok('Bo picks it up: Ann\'s finish in Bo\'s hands (CS2: the owner\'s), not his own', g.arena.loadout.bo.zeus && fin(g, 'Bo') === 'asiimov' && skinOwner(g.arena, 'Bo', 'zeus') === 'ann' && g.arena.loadout.bo.own?.zeus?.k === 'ann', JSON.stringify(g.arena.loadout.bo));
-  ok('…not his: the StatTrak display reads ERROR! (skinMine false)', skinMine(g.arena, 'Bo', 'zeus') === false && skinMine(g.arena, 'Ann', 'zeus') === true);
+  ok('…not his (skinMine false; no StatTrak™ display to read ERROR!)', skinMine(g.arena, 'Bo', 'zeus') === false && skinMine(g.arena, 'Ann', 'zeus') === true);
   const k0 = g.arena.skins.ann.zeus.kills | 0; hurt(g, 'Bo', 'Ann', weaponById('zeus'), 500, 'chest', T0 + 2100);
-  ok('Bo kills with Ann\'s StatTrak Zeus: no count moves', (g.arena.skins.ann.zeus.kills | 0) === k0 && (g.arena.skins.bo.zeus.kills | 0) === 0);
+  ok('Bo kills with Ann\'s Zeus: no count moves', k0 === 0 && (g.arena.skins.ann.zeus.kills | 0) === 0 && (g.arena.skins.bo.zeus.kills | 0) === 0);
   g.combat.down = {}; g.combat.hp = {};
   arenaApply(g, { type: 'drop', slot: 'zeus' }, 'Bo', P, T0 + 3000); const it2 = g.combat.ground.find(x => x.item === 'zeus');
   ok('dropped again by Bo: still Ann\'s, Bo\'s owner mark gone', it2?.own === 'ann' && !g.arena.loadout.bo.own?.zeus && !g.arena.loadout.bo.zeus);
   g.arena.loadout.ann.zeus = false; take(g, 'Ann', it2, T0 + 6000);
   ok('back in the owner\'s hands: hers, no mark', fin(g, 'Ann') === 'asiimov' && !g.arena.loadout.ann.own);
   hurt(g, 'Ann', 'Bo', weaponById('zeus'), 500, 'chest', T0 + 6100);
-  ok('…and her StatTrak counts the kill', g.arena.skins.ann.zeus.kills === k0 + 1); }
+  ok('…nor her own kill with it (no StatTrak™)', g.arena.skins.ann.zeus.kills === 0 && !g.arena.skins.ann.zeus.st); }
 { const { g, P } = match(); g.arena.loadout.cy = { primary: null, secondary: 'pistol', nades: [], zeus: true, own: { zeus: { w: 'zeus', k: 'ann' } } };
   ok('Cy carries Ann\'s Zeus (picked up earlier): Ann\'s finish', fin(g, 'Cy') === 'asiimov');
   g.arena.loadout.cy.zeus = false; delete g.arena.loadout.cy.own; arenaApply(g, { type: 'buy-zeus' }, 'Cy', P, T0 + 1);
@@ -100,7 +100,7 @@ const fin = (g, holder) => skinFor(g.arena, holder, 'zeus')?.finish ?? null;
 // ── Every view draws it through the same lookups (no per-weapon lists left out) ──
 const src = f => readFileSync(new URL('../dist/' + f, import.meta.url), 'utf8');
 ok('world models: the Zeus is skinnable (only grenades, the bomb and the kit are left plain)', /NO_SKIN = new Set\(\['he', 'flash', 'smoke', 'molotov', 'decoy', 'incendiary', 'c4', 'kit'\]\)/.test(src('weapon-models.js')));
-ok('the inspect\'s StatTrak module and name tag hang on the Zeus (CS2 attachments)', /\bzeus: \{ st: \[/.test(src('gd-vm-modules.js')));
+ok('the inspect\'s name tag hangs on the Zeus (CS2 attachments); the StatTrak™ module is never built (STATTRAK = false)', /\bzeus: \{ st: \[[^\]]*\], nt: \[/.test(src('gd-vm-modules.js')) && /export const STATTRAK = false;/.test(src('gd-vm-modules.js')) && /if \(STATTRAK && A\.st\)/.test(src('gd-vm-modules.js')));
 ok('the loadout\'s Zeus row opens its finishes and shows the one worn', /D\.loRow === 'zeus'\) \{ openSkins/.test(src('gd-loadout-view.js')) && /wornIcon\('zeus', m\.skins\?\.zeus\)/.test(src('gd-loadout-view.js')));
 ok('every page prefetches a carried Zeus\'s CS2 finish (skin-sync wanted) and re-plans when a Zeus changes hands', /if \(l\?\.zeus\) add\('zeus', skinFor\(A, who, 'zeus'\)/.test(src('skin-sync.js')) && /A\.loadout\[n\]\?\.zeus \? 1 : 0/.test(src('skin-sync.js')) && Array.isArray(wanted({ loadout: { bo: { zeus: true } }, skins: {} }, [], 'bo')));
 ok('the in-match skins menu files the Zeus under Gear', /\['gear', 'Gear'\]/.test(src('arena-ui.js')) && /taser: 'gear'/.test(src('arena-ui.js')));

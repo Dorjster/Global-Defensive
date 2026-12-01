@@ -13,10 +13,12 @@
 // page in the fight (deathmatch) within ~1.6 s a finish, before the buys.
 // Until 1.9.4 this check opened both pages' skin gate itself (skin-textures.js, a gate always open) — what it saw was a quiet moment, never
 // the fight; now nothing is forced: what loads, loads as in real play.
-//  own:    Bob puts a CS2 finish (StatTrak™, a name tag, a seed) on the AUG and on the Zeus x27, buys both: his first-person
-//          AUG and Zeus are drawn from the CS2 bakes (mode 3), the Zeus with its StatTrak module and name plate. On Darja's
+//  own:    Bob puts a CS2 finish (a name tag, a seed; StatTrak™ asked for as an old client would — dropped, removed in
+//          1.9.4) on the AUG and on the Zeus x27, buys both: his first-person AUG and Zeus are drawn from the CS2 bakes
+//          (mode 3), each with its name plate and no StatTrak™ module. On Darja's
 //          screen Bob's Zeus in his hands wears his finish (mode 3) from its first frame, never plain or the stand-in; Bob
-//          drops it: the Zeus on the ground wears it too; Darja picks it up: his finish in her hands, its counter ERROR!.
+//          drops it: the Zeus on the ground wears it too; Darja picks it up: his finish in her hands, no counter (no
+//          ERROR!).
 //  guns:   for every gun with a CS2 finish imported (all 35 when the import made them: the AUG, Zeus and Tec-9 among them),
 //          Darja equips one, buys the gun and holds it: on Bob's screen her gun wears it (mode 3) from its first frame, never
 //          plain or the stand-in; she drops it: the gun on the ground wears it within 9 s, never the stand-in. guns=ak,aug,… for a part of them
@@ -131,7 +133,7 @@ try {
     const onB = await B.waitForFunction(K => Object.entries(K).every(([g, k]) => __infra.lab.world.operations.game.arena?.skins?.darja?.[g]?.finish === 'cs2:' + k), KITS, { timeout: 20000 }).then(() => true, () => false);
     const list = GUNS.map(g => [g, 'cs2:' + KITS[g]]), fB = await fight(B), wp = await waitPreviews(B, list, 15000 + GUNS.length * 1700); times.push({ step: 'Bob has the previews of Darja\'s picks', ms: wp.ms, n: GUNS.length, fight: fB });
     check(`Bob's page has Darja's ${GUNS.length} picks and their previews (128) ${fB ? 'in the fight' : 'in the warmup'} within ${(15 + GUNS.length * 1.7).toFixed(0)} s`, onB && !wp.left.length, say({ onB, ...wp, fB })); }
-  const hands = p => p.evaluate(() => { const P = __infra.lab.pistol, v = P.viewInfo, U = v.skinMats[0]?.userData?.skinU, m = P.vmModules; return { id: P.current?.id, set: v.set, mode: U?.uSkMode.value, on: U?.uSkinOn.value, st: !!m?.st?.visible, txt: m?.stFace?.userData.text, name: m?.ntFace?.userData.text }; });
+  const hands = p => p.evaluate(() => { const P = __infra.lab.pistol, v = P.viewInfo, U = v.skinMats[0]?.userData?.skinU, m = P.vmModules; return { id: P.current?.id, set: v.set, mode: U?.uSkMode.value, on: U?.uSkinOn.value, st: !!m?.st, txt: m?.stFace?.userData.text, name: m?.ntFace?.userData.text }; });
   const hold = async (p, id, mode3 = true) => { for (let i = 0; i < 40; i++) { if (await p.evaluate(id => { const P = __infra.lab.pistol; if (P.current?.id !== id) P.equip(id); return P.current?.id === id && P.viewInfo.authored; }, id)) break; await p.waitForTimeout(300); }
     for (let i = 0; i < 40 && mode3; i++) { if ((await hands(p)).mode === 3) break; await p.waitForTimeout(150); } };
   check('a grenade takes no skin (host refuses)', /error|no skin|cannot|unknown/i.test(say(await act(B, { type: 'skin', weapon: 'he', skin: { finish: 'fade' } }))));
@@ -140,8 +142,8 @@ try {
     check('Bob\'s AUG and Zeus finishes reach the host\'s table', await B.waitForFunction(([a, z]) => { const S = __infra.lab.world.operations.game.arena?.skins?.bob; return S?.aug?.finish === a && S?.zeus?.finish === z; }, ['cs2:' + AUG, 'cs2:' + ZEUS], { timeout: 30000 }).then(() => true, () => false));
     await waitPreviews(D, [['aug', 'cs2:' + AUG], ['zeus', 'cs2:' + ZEUS]], 12000); await liveRound(); await lookAt(D, B); await sampleGun(D, 'bob', 'zeus');
     const buys = [await act(B, { type: 'loadout', primary: 'aug' }), await act(B, { type: 'buy', primary: 'aug' }), await act(B, { type: 'buy-zeus' })]; await closeMenus(B); await B.waitForTimeout(800);
-    await hold(B, 'aug'); const hA = await hands(B), fA = await fight(B); check('Bob\'s first-person AUG is drawn from its CS2 bake (mode 3) with its StatTrak module, in the fight (the gate shut, menus closed)', hA.id === 'aug' && hA.mode === 3 && hA.st && hA.name === 'Bobs AUG' && fA, say([hA, fA, buys])); await B.screenshot({ path: path.join(out_dir, `bob-aug-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
-    await hold(B, 'zeus'); const hZ = await hands(B); check('Bob\'s first-person Zeus is drawn from its CS2 bake (mode 3), counter 000000, name plate', hZ.id === 'zeus' && hZ.mode === 3 && hZ.txt === '000000' && hZ.name === 'Bobs Zeus', say(hZ));
+    await hold(B, 'aug'); const hA = await hands(B), fA = await fight(B); check('Bob\'s first-person AUG is drawn from its CS2 bake (mode 3) with its name plate and no StatTrak™ module, in the fight (the gate shut, menus closed)', hA.id === 'aug' && hA.mode === 3 && !hA.st && hA.txt === undefined && hA.name === 'Bobs AUG' && fA, say([hA, fA, buys])); await B.screenshot({ path: path.join(out_dir, `bob-aug-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
+    await hold(B, 'zeus'); const hZ = await hands(B); check('Bob\'s first-person Zeus is drawn from its CS2 bake (mode 3), name plate, no StatTrak™ counter', hZ.id === 'zeus' && hZ.mode === 3 && !hZ.st && hZ.txt === undefined && hZ.name === 'Bobs Zeus', say(hZ));
     await lookAt(D, B); const S = await sampled(D), fD = await fight(D); times.push({ step: 'Darja sees Bob\'s Zeus', appear: S.appear, finish: S.finish, plainFrames: S.plain });
     check(`Darja, in the fight, sees Bob's Zeus in his hands wearing his finish (mode 3) from its first frame, never plain or the stand-in`, okSample(S) && fD, say({ ...S, fD })); await D.screenshot({ path: path.join(out_dir, `darja-sees-bob-zeus-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
     const rd = await act(B, { type: 'drop', slot: 'zeus' }); await D.waitForTimeout(800); const gz = await groundOf(D, 'zeus', 'bob');
@@ -149,7 +151,7 @@ try {
     if (gz) { await lookGround(D, gz); const wg = await watch(D, () => groundModes(D, gz.id)); times.push({ step: 'Darja sees the dropped Zeus', ms: wg.ms });
       check('the Zeus on the ground on Darja\'s screen wears Bob\'s finish (mode 3) within 9 s, never the stand-in', !!wg.last?.includes(3) && !wg.all.includes(2), say(wg)); await D.screenshot({ path: path.join(out_dir, `darja-sees-ground-zeus-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
       const rp = await act(D, { type: 'pickup', id: gz.id }); await D.waitForTimeout(1200); await hold(D, 'zeus'); const hD = await hands(D);
-      check('Darja picks it up: Bob\'s finish in her hands (mode 3) and its StatTrak display reads ERROR!', hD.id === 'zeus' && hD.mode === 3 && hD.txt === 'ERROR!', say([rp, hD])); await D.screenshot({ path: path.join(out_dir, `darja-holds-bobs-zeus-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
+      check('Darja picks it up: Bob\'s finish in her hands (mode 3), no StatTrak™ display (no ERROR!)', hD.id === 'zeus' && hD.mode === 3 && !hD.st && hD.txt === undefined, say([rp, hD])); await D.screenshot({ path: path.join(out_dir, `darja-holds-bobs-zeus-${PRESET}.jpg`), type: 'jpeg', quality: 82 });
       await act(D, { type: 'drop', slot: 'zeus' }); } }
   if (PARTS.has('guns')) {
     const slots = await D.evaluate(async G => { const W = await import('/weapons-data.js'); return Object.fromEntries(G.map(g => [g, g === 'zeus' ? 'zeus' : W.weaponById(g)?.kind === 'pistol' ? 'secondary' : 'primary'])); }, GUNS);

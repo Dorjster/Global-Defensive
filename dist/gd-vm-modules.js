@@ -13,7 +13,11 @@
 // Cost: nothing per frame. The faces are painted only when the count, the name or the owner changes (refresh), at the
 // Graphics preset's size (Low / Medium / High: TIERS); Low and Medium use unlit / Lambert materials. Two to four extra
 // draws, only on a StatTrak or name-tagged weapon.
+// [GD 1.9.4] StatTrak™ is removed (the owner's decision): STATTRAK = false — the module is never built (no mesh, no
+// canvas, no paint) and refreshModules never shows a count or ERROR!; the name tag plate stays. The StatTrak™ code below
+// (ATTACH st, TIERS st, stattrakText, paintStatTrak) is unused and left for a later clean-up.
 import * as THREE from './three.module.js';
+export const STATTRAK = false;
 const HU = .0254;   // (the first-person sets are in metres; CS2's attachment offsets in inches)
 // [bone, x, y, z (in), qx, qy, qz, qw] in the bone's own frame (x forward, y left, z up — the sets keep CS2's bone frames).
 const W = 'weapon_offset';
@@ -103,7 +107,7 @@ const place = (o, a) => { o.position.set(a[1] * HU, a[2] * HU, a[3] * HU); o.qua
 // Build a set's two modules (hidden until refresh shows them) under its bones. tier: 'low' | 'medium' | 'high'.
 export function buildModules(root, setId, tier = 'medium') {
   const A = ATTACH[setId], T = TIERS[tier] || TIERS.medium; if (!A || !root) return null; const out = { setId, tier, st: null, stFace: null, nt: null, ntFace: null, shown: '' };
-  if (A.st) { const bone = root.getObjectByName(A.st[0]); if (bone) { const g = place(new THREE.Group(), A.st); g.name = 'gd-stattrak';
+  if (STATTRAK && A.st) { const bone = root.getObjectByName(A.st[0]); if (bone) { const g = place(new THREE.Group(), A.st); g.name = 'gd-stattrak';
     if (!A.knife) g.add(box(-.829, .829, -.232, .17, -.246, .423, bodyMat(T.lit, 0x3a3c3f)), box(-.829, .829, .17, .251, -.246, -.06, bodyMat(T.lit, 0x2e3033)), box(-.829, .829, .17, .251, .37, .423, bodyMat(T.lit, 0x2e3033)));
     out.stFace = face(1.548, .397, A.knife ? .02 : .202, .1585, T.st); g.add(out.stFace); g.visible = false; bone.add(g); out.st = g; } }
   if (A.nt) { const bone = root.getObjectByName(A.nt[0]); if (bone) { const g = place(new THREE.Group(), A.nt); g.name = 'gd-nametag';
@@ -114,7 +118,7 @@ const repaint = (m, text, paint) => { if (m.userData.text === text) return false
 // Show what the skin record asks for: the module on a StatTrak™ weapon (its count, or ERROR! not in its owner's hands),
 // the plate with a name tag. Paints only what changed. Returns true when anything changed.
 export function refreshModules(mods, skin, mine = true) {
-  if (!mods) return false; const st = !!skin?.st, name = String(skin?.name || '').trim(), key = (st ? stattrakText(skin.kills, mine) : '-') + '|' + name;
+  if (!mods) return false; const st = STATTRAK && !!skin?.st, name = String(skin?.name || '').trim(), key = (st ? stattrakText(skin.kills, mine) : '-') + '|' + name;
   if (key === mods.shown) return false; mods.shown = key;
   if (mods.st) { mods.st.visible = st; if (st) repaint(mods.stFace, stattrakText(skin.kills, mine), paintStatTrak); }
   if (mods.nt) { mods.nt.visible = !!name; if (name) repaint(mods.ntFace, name, paintName); }

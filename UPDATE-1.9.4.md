@@ -14,6 +14,8 @@ What is in it:
 - **Agents' hit boxes:** other players' hit boxes follow the body you see through reloads, ducks, plants, defuses,
   draws, shots, jumps and flinches; agents no longer come back from the dead in pieces.
 - **Checks in real play:** skins on other players in the middle of a fight, and Inferno's fountain from a player's view.
+- **Stickers and StatTrak removed:** no weapon takes stickers or a StatTrak counter any more. Finishes, name tags,
+  knives and gloves stay as they were.
 
 What is not in it is listed under Known limits at the end.
 
@@ -200,6 +202,10 @@ model's: Door.Standard, 1000. Cache's door has no damage models, and the map mak
   whole again. The network version is now gd1-5, so a 1.9.3 page is told to reload instead of drawing whole doors.
 - CS2's damage models are imported from your CS2 files: `node tools/import-cs2-doors.mjs` (it is already done on this
   computer). Without that import the whole door stays drawn at every stage, but its holes still let shots through.
+- Bullet holes no longer float in the air after a door opens or breaks. **Before:** the holes shot into a door stayed
+  where the door had been when it swung open or shut, lost a piece or broke (and when a glass pane broke). **After:**
+  when a door (or a pane) changes, the holes in it go away with it. The wall beside the door and the floor under it keep
+  their holes.
 
 - A shotgun blast counts pellet by pellet, as in CS2. **Before:** a whole blast came to the host as one number (MAG-7
   240, Sawed-Off 256), so a door at damage3 with up to about 256 health left was blown away by guns alone. **After:**
@@ -302,8 +308,8 @@ middle, E at the end, and F held: all 53 weapons, every knife, every grenade, th
 - F again starts the inspect over with a smooth blend, and holding F keeps it looping (Deagle, R8, AK-47, Butterfly,
   Karambit, Smoke, C4).
 - The variants all play: the Deagle's spin, the AK-47's second inspect, the Butterfly's three, the C4's three.
-- A skin, its StatTrak counter and its name tag stay visible through the whole inspect, on every gun and on all nine
-  star knives (Fade with StatTrak and a name tag, which the 1.9.3 check had not covered).
+- A skin and its name tag stay visible through the whole inspect, on every gun and on all nine star knives (Fade with a
+  name tag, which the 1.9.3 check had not covered).
 - The C4 was filmed in a Defuse round, where Terrorists carry it (in Practice there is no bomb to hold).
 
 ### For a new import
@@ -359,8 +365,7 @@ only ever saw what a quiet moment (freeze time, a menu) loads, never a fight.
 - The check now also runs in competitive (defuse on Dust II). As in a real match, the skins are picked first, in the warmup
   (a pick in a live round only counts from the next round), and each gun is then bought in a live round's buy time, from
   the side that can buy it.
-- A player's own AUG and Zeus are drawn from their CS2 bakes with StatTrak and name tag; a Zeus picked up from someone
-  else reads ERROR!, as in CS2. Dropped guns wear the finish at once. The host's CS2 gloves show on her agent.
+- A player's own AUG and Zeus are drawn from their CS2 bakes with their name tags. Dropped guns wear the finish at once. The host's CS2 gloves show on her agent.
 - With nothing new to load, the skin and glove loaders don't wake at all (0 timers, 0 frame callbacks over 5 s).
 - Measured with a LAN guest alive and out of every menu, his page looking at the host's gun on every frame:
   - Deathmatch on Freight Yard, all 35 guns, on Low and on Medium: every gun wore its CS2 finish from the first frame the
@@ -635,6 +640,21 @@ and the fades are computed from what it already holds. To rebuild it: `node tool
 gd-agent-anim.mjs, gd-agent-life.mjs, gd-ragdoll-respawn.mjs (each compares the capsules with the agent the game itself
 draws when CS2's files are on the computer, and runs its file-free part on CI). Over LAN: tests/browser/
 gd-agent-hitboxes-lan-e2e.mjs, gd-agents3d-lan-e2e.mjs, gd-plant-defuse-lan-e2e.mjs.
+
+## Stickers and StatTrak removed
+
+The owner decided to take stickers and StatTrak out of the game.
+
+- **Before:** in the skins menu you could put up to five stickers on a gun and turn StatTrak on. A StatTrak gun counted
+  your kills on a small orange display in first person and in the inspect, and showed ERROR! in someone else's hands.
+- **After:** the sticker controls and the StatTrak box are gone from the skins menu. No gun shows a sticker or a
+  StatTrak display: not your own, not other players', not a dropped gun, not in the inspect and not when you watch
+  someone. The host counts no StatTrak kills and never sends stickers or StatTrak to anyone.
+- Finishes, wear, the pattern seed, name tags, knives and gloves are exactly as before.
+- Your saved skins still load. If an old save (yours, or the host's gd-skins.json) has stickers or StatTrak on a gun, the
+  gun keeps its finish, wear, seed and name tag, and the stickers and StatTrak are simply left off. The same goes for a
+  pick sent by an older page: it is accepted without them, never refused.
+- Nothing changes in what the network sends, so pages and hosts of this version play together as before.
 
 ## Known limits
 

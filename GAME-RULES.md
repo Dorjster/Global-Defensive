@@ -275,7 +275,7 @@ as mirrored by SteamDatabase/GameTracking-CS2 (November 2026). (arena-defuse.js 
   gd-hud.js · iconOf; gd-loadout-view.js · loPic; gd-death-panel.js; tools/import-cs2-killfeed.mjs · WEAPON_ICONS knife_t)
 - The post-match report's MVP is GD's own formula:
   kills × 2 + assists + ADR / 25 + plants + defuses × 2 + flashed × 0.3. [GD] (gd-report.js · buildReport)
-- StatTrak counts kills only in its owner's hands. (combat-logic.js · hurt)
+- No weapon counts its kills: StatTrak™ is removed in 1.9.4 at the owner's decision. [GD] (combat-logic.js · hurt)
 
 ---
 
@@ -439,7 +439,7 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
 ### 2.6a Skins (finishes)
 
 - Every gun and the Zeus x27 take a finish, kept per player per weapon; one knife finish is worn by whichever knife you carry.
-  Grenades, the C4 and the defuse kit take none. [CS2: items_game.txt weapon_taser_prefab is paintable, nameable, StatTrak and sticker-capable;
+  Grenades, the C4 and the defuse kit take none. [CS2: items_game.txt weapon_taser_prefab is paintable and nameable (and StatTrak and sticker-capable: GD has neither, below);
   grenades are not paintable] (skins.js · skinKeyOf, SKIN_SLOTS, skinKindOf)
 - The finishes are CS2's own paint kits, imported from this computer's CS2 install (items_game.txt, the paint materials, the econ icons):
   per gun the 12 best known (rarest first; the Zeus has 6: Olympus, Dragon Snore, Charged Up, Tosai, Electric Blue, Swamp DDPAT) and every
@@ -448,11 +448,12 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
 - Wear float 0–1, kept inside the kit's own wear range: Factory New (FN) below 0.07, Minimal Wear (MW) below 0.15, Field-Tested (FT) below 0.38,
   Well-Worn (WW) below 0.45, Battle-Scarred (BS) up to 1. The paint wears off where the kit's wear rank is under the float. [CS2]
   (skins.js · wearName, wearShort, cleanSkinNote; gd-skin-prefs.js · WEAR_CONDITIONS)
-- Pattern seed 1–1000 (it moves and turns the built-in finishes' pattern), StatTrak™ (counts kills only in the owner's hands; a count can only be
-  earned, never sent), a name tag (20 characters) and stickers: 5 on rifles, SMGs, shotguns, machine guns and snipers, 4 on pistols and the Zeus [GD for the Zeus],
-  none on knives. [CS2] (skins.js · cleanSkinNote, stickerSlots)
-- A gun or Zeus shows its OWNER's finish (the player who bought it), whoever holds it: in first person, in the inspect (with its StatTrak™
-  counter and name tag), in other players' hands, on the ground after a drop or a death, and in the loadout preview. A bot's own guns show none.
+- Pattern seed 1–1000 (it moves and turns the built-in finishes' pattern) and a name tag (20 characters). [CS2] (skins.js · cleanSkinNote)
+- Stickers and StatTrak™ are removed in 1.9.4 at the owner's decision: no weapon takes a sticker or a StatTrak™ counter, none is drawn
+  (your gun, other players', dropped guns, the inspect, spectating), counted or sent. A pick, a saved loadout or an older page's message that
+  still carries stickers or StatTrak™ is taken without them, never refused; a page also drops any a host on an earlier build sends. [GD]
+  (skins.js · cleanSkinNote, plainSkin; gd-skin-prefs.js · loadMySkins; multiplayer.js · mergeSkins)
+- A gun or Zeus shows its OWNER's finish (the player who bought it), whoever holds it: in first person, in the inspect (with its name tag), in other players' hands, on the ground after a drop or a death, and in the loadout preview. A bot's own guns show none.
   [CS2] (skins.js · skinFor, setOwner, gunSlot; arena-logic.js · takeZeus, drop 'zeus', death drops)
 - The host checks every pick (unknown finish, out-of-range numbers, a CS2 finish it has not imported → its built-in look) and sends everyone's
   finishes in the room's own 'skins' message; a pick made in a live round applies from the next freeze. Each page loads a CS2 finish's pictures
@@ -1690,10 +1691,10 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
   a mode switch (right click: Glock-18 / FAMAS burst, USP-S / M4A1-S silencer — the item's Inspect → Idle blend; a secondary attack, as fire and scope [GD]),
   dropping the item (G), use (E: pick up, door, defuse) [GD: the owner's CS2 list], the plant or the defuse starting. Moving, walking, crouching, jumping and landing never end it. (weapons.js · endInspect, cancelInspect, equip, toggleMode; lab.js · adrop, ause)
 - Inspect works in freeze time (only firing is blocked there). No inspect while planting, while defusing, while E is held at the bomb, or while a silencer goes on or off. Dead or spectating, E and G end nothing (no hands). (weapons.js · inspectPress, busy; lab.js · adrop, ause)
-- Your skin, its StatTrak™ counter and its name tag stay on the weapon through every inspect. The counter module and the name plate hang at each weapon model's own
-  "stattrak" / "nametag" attachment [CS2: weapon .vmdl m_attachments]; knives show the display alone. The display shows the kill count in six digits
-  (leading zeros, 999999 at most) in orange dot cells; a StatTrak™ weapon in someone else's hands shows ERROR! [GD]. The module and plate are GD's own
-  models of CS2's sizes; their faces are painted only when the count, the name or the owner changes (Low / Medium / High: paint size and material). (gd-vm-modules.js · ATTACH, refreshModules)
+- Your skin and its name tag stay on the weapon through every inspect. The name plate hangs at each weapon model's own "nametag" attachment
+  [CS2: weapon .vmdl m_attachments]; it is GD's own model of CS2's size, its face painted only when the name changes (Low / Medium / High:
+  paint size and material). No StatTrak™ counter module and no ERROR! display: StatTrak™ is removed in 1.9.4 at the owner's decision [GD].
+  (gd-vm-modules.js · ATTACH, STATTRAK, refreshModules)
 
 ### 5.10 Knife
 
@@ -2746,8 +2747,8 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).
 - Skins: the pattern seed moves only GD's built-in finishes; a CS2 finish is drawn from one bake per kit (CS2's own pattern placement for one seed), so two
-  CS2 finishes of one kit look the same whatever their seeds (a Case Hardened's blue share does not change) [GD]. The Zeus takes 4 stickers as a pistol: CS2 lets
-  it take stickers (weapon_supports_stickers) but keeps the count per model, not in items_game [GD].
+  CS2 finishes of one kit look the same whatever their seeds (a Case Hardened's blue share does not change) [GD]. Stickers and StatTrak™: removed in 1.9.4 at the
+  owner's decision (CS2 has both) [GD].
 - Bullets-model reserve counts are unverified; the Magazines model's "rest of the old magazine is lost" comes from press reports.
 - The legacy range field (used by bots and record-less hits) can differ from CS2's range.
 - The jump-apex inaccuracy term is GD's reading of the field name.
@@ -2769,10 +2770,10 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   sim.mjs, eval.mjs). CS2's own IK in the same raw crossfades shows the Sawed-Off's sleeve end too (7 frames). Carrying
   armUpperShoulder in the sets (a new import) would let GD bend the arm as CS2 does. That an unwired Enabled pin (RightHandIK) means "always on", and the 0.2 s for a gun's left
   hand after a knife, are GD's reading of the graph. [GD]
-- StatTrak™ / name tag: GD draws its own module and plate at CS2's attachment points (Valve's models never ship). A non-owner's display shows ERROR! (CS2's digit atlas
-  holds ERROR!, USER and UNKNWN; which CS2 shows there is unconfirmed). The name plate's font is not CS2's uid character set. Only first-person weapons show them (yours, and the watched
-  player's when spectating, ERROR! on a gun they picked up), not other players' third-person guns or guns on the ground. In left-hand mode the
-  mirrored view mirrors their text too. [GD]
+- Name tag: GD draws its own plate at CS2's attachment point (Valve's models never ship). The name plate's font is not CS2's uid character set. Only first-person
+  weapons show it (yours, and the watched player's when spectating), not other players' third-person guns or guns on the ground. In left-hand mode the
+  mirrored view mirrors its text too. StatTrak™ (its counter module and the ERROR! display on a gun not in its owner's hands) is removed in 1.9.4 at the
+  owner's decision. [GD]
 - While defusing, the weapon stays raised and scoping works, as in CS2 before its October 2025 update. Live CS2 lowers the weapon and blocks scoping; GD keeps them on purpose. The 150 ms fire delay after a defuse is live CS2's.
 - The CT default starting pistol is USP-S (CS2's file default is P2000).
 - Weapon modes (1.9.2): "one burst per click" and the 300 ms toggle cooldown are CS:GO code as remembered [WEB] (CS2's game code is not in the extract;

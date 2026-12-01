@@ -35,7 +35,8 @@ r = S.groundLanes([it('n1', 'ak', 20, 0), it('n2', 'sniper', 4, 0), it('n3', 'm4
 r = S.groundLanes([it('d1', 'pistol', 5, 0, { by: 'ann' }), it('d2', 'pistol', 6, 0, { by: 'bo', team: 'ct' })], ctx()); ok(r.lanes[1][0].droppers.map(x => x.by + x.team).join() === 'annt,boct', 'droppers kept with their side');
 const G = [it('x1', 'ak', 5, 0), it('x2', 'pistol', 5, 3)], s1 = S.stripSignature(S.groundLanes(G, ctx())), s2 = S.stripSignature(S.groundLanes(G, ctx()));
 ok(s1 === s2, 'signature stable for the same data'); ok(S.stripSignature(S.groundLanes([G[0]], ctx())) !== s1, '…changes when an item goes');
-ok(S.shortTitle('StatTrak™ AK-47 | Redline (Field-Tested)') === 'StatTrak™ AK-47 | Redline', 'pill name: the wear dropped, StatTrak™ and finish kept');
+ok(S.shortTitle('AK-47 | Redline (Field-Tested)') === 'AK-47 | Redline' && S.shortTitle('“Mine” (Field-Tested)') === '“Mine”', 'pill name: the wear dropped, the finish or name tag kept');
+{ const { skinTitle } = await import('../dist/skins.js'); const t = S.shortTitle(skinTitle('AK-47', { finish: 'redline', wear: .2, st: true, stickers: [{ id: 'gg' }] })); ok(t === 'AK-47 | Redline', 'a dropped gun\'s pill never says StatTrak™ (removed in 1.9.4), even for an old record asking for it', t); }
 // ghosts
 { const prev = new Map(), gone = new Map(); S.trackGone(S.groundLanes(G, ctx()), prev, gone, 0); const ch = S.trackGone(S.groundLanes([G[1]], ctx()), prev, gone, 100);
   ok(ch && gone.size === 1 && [...gone.values()][0].lane === 3, 'a group that went stays as a ghost in its lane');

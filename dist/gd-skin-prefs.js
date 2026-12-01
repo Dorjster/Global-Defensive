@@ -6,6 +6,7 @@
 // Keys: gd.skins.v1 (the table { slot: skin } — the key multiplayer.js has always mirrored the host's copy into),
 // gd.knife.v1 (the knife you carry: 'default' or a gd-knives.js id) and gd.skins.pending ({ set: { slot: skin|null },
 // knife }: the changes no room has yet). Pure apart from localStorage / window events (both optional: node tests).
+import { plainSkin } from './skins.js';
 export const SKINS_LS = 'gd.skins.v1', KNIFE_LS = 'gd.knife.v1', PENDING_LS = 'gd.skins.pending', SKINS_EVENT = 'gd-my-skins';
 const ls = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const read = (k, d) => { try { const v = JSON.parse(ls()?.getItem(k) ?? 'null'); return v ?? d; } catch { return d; } };
@@ -13,16 +14,17 @@ const write = (k, v) => { try { ls()?.setItem(k, JSON.stringify(v)); } catch {} 
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 const SLOT = /^[a-z0-9]{1,24}$/;
 // The table as saved (anything malformed dropped).
-export function loadMySkins() { const t = read(SKINS_LS, {}); if (!isObj(t)) return {}; const out = {}; for (const [k, v] of Object.entries(t)) if (SLOT.test(k) && isObj(v) && typeof v.finish === 'string') out[k] = v; return out; }
+// [GD 1.9.4] An old save's stickers and StatTrak™ are dropped on the way out (plainSkin): never shown, never sent.
+export function loadMySkins() { const t = read(SKINS_LS, {}); if (!isObj(t)) return {}; const out = {}; for (const [k, v] of Object.entries(t)) if (SLOT.test(k) && isObj(v) && typeof v.finish === 'string') out[k] = plainSkin(v); return out; }
 export const mySkin = slot => loadMySkins()[slot] || null;
 export function myKnife() { const k = read(KNIFE_LS, null); return typeof k === 'string' && SLOT.test(k) ? k : null; }
 export function loadPending() { const p = read(PENDING_LS, null); return isObj(p) ? { set: isObj(p.set) ? p.set : {}, knife: typeof p.knife === 'string' ? p.knife : null } : { set: {}, knife: null }; }
 const tell = () => { try { globalThis.dispatchEvent?.(new CustomEvent(SKINS_EVENT, { detail: loadMySkins() })); } catch {} };
-// A skin record for a slot from the one it had (its stickers, name tag and StatTrak™ kept: CS2 keeps them on the item)
-// with a new finish and wear. fb: the built-in look drawn where the CS2 pictures are missing.
+// A skin record for a slot from the one it had (its name tag and seed kept: CS2 keeps them on the item) with a new
+// finish and wear. [GD 1.9.4] Never stickers or StatTrak™ (removed). fb: the built-in look drawn where the CS2 pictures are missing.
 export function skinRecord(cur, finish, fb = 'none', wear = .01) {
   const w = Math.max(0, Math.min(1, +wear || 0));
-  return { finish, fb: fb || 'none', wear: w, seed: cur?.seed ?? 1, stickers: Array.isArray(cur?.stickers) ? cur.stickers : [], name: typeof cur?.name === 'string' ? cur.name : '', st: !!cur?.st, ...(cur?.kills ? { kills: cur.kills } : {}) };
+  return { finish, fb: fb || 'none', wear: w, seed: cur?.seed ?? 1, stickers: [], name: typeof cur?.name === 'string' ? cur.name : '', st: false };
 }
 export const gloveRecord = (finish, wear) => ({ finish, wear: Math.max(0, Math.min(1, +wear || 0)) });
 // Put (or, with null, take off) a slot's skin: saved, marked for the next room, told to the page. → the new table.

@@ -53,5 +53,5 @@ export function trackGone(res, prev, gone, now) {
   prev.clear(); for (const L of res.lanes) for (const g of L) prev.set(g.key, g);
   return changed;
 }
-// The pill's short name: the full CS2 title without the wear "(Factory New)" — StatTrak™, "Gun | Finish" and a name tag kept.
+// The pill's short name: the full CS2 title without the wear "(Factory New)" — "Gun | Finish" and a name tag kept (no StatTrak™ since 1.9.4).
 export const shortTitle = t => String(t || '').replace(/\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)\s*$/, '');

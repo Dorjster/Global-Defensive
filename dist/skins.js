@@ -2,9 +2,9 @@ import { WEAPONS, weaponById } from './weapons-data.js';
 import { KNIFE_IDS as KNIFE_CHOICES } from './gd-knives.js';   // (v53 KNIVES: every knife a player may pick — gd-knives.js)
 // Weapon skins (Global Defensive), as CS2 keeps them: each gun (or knife) of a player's carries a finish (a paint
 // kit), a wear float (0 = Factory New … 1 = Battle-Scarred: scratches show the metal under the paint), a pattern
-// seed (1 … 1000: where on the pattern the gun is cut from — a Case Hardened gun's blue and gold move with it), up
-// to four or five stickers placed anywhere on it (offset, scale, rotation, their own wear), a name tag and, with
-// StatTrak™, a count of its kills (kept by the host only). Pure: the room host validates every skin a player sends
+// seed (1 … 1000: where on the pattern the gun is cut from — a Case Hardened gun's blue and gold move with it) and a
+// name tag. [GD 1.9.4] Stickers and StatTrak™ are removed (the owner's decision): a skin always carries stickers: [],
+// st: false, kills: 0 (fields kept so old saves and old clients' messages still read), whatever is sent. Pure: the room host validates every skin a player sends
 // (cleanSkin) and keeps it in game.arena.skins; every client draws it (skin-render.js). The built-in finishes are this
 // game's own procedural paints (no Valve artwork is shipped); CS2's own finishes come only from the player's CS2 install,
 // imported on this computer into user-assets/skins (tools/import-cs2-skins.mjs): `cs2:<kit>` (guns), `cs2k:<family>`
@@ -13,12 +13,12 @@ import { KNIFE_IDS as KNIFE_CHOICES } from './gd-knives.js';   // (v53 KNIVES: e
 // Every gun takes a skin (CS2), kept per player per gun (game.arena.skins[player][gun id]); the one knife skin is worn by
 // whichever knife you carry (default, one Darja gave you, her karambit). A gun shows its OWNER's skin (CS2: the buyer,
 // whoever picks it up — skinFor). The key a weapon's skin is kept under, or null (grenades, the bomb).
-// (1.9.2 ITEM 16) The Zeus x27 takes a skin too, as in CS2 (items_game weapon_taser_prefab: paintable, nameable,
-// StatTrak, stickers — its finishes Thunder God, Tosai, Standard Issue…); grenades, the bomb and the kit take none.
+// (1.9.2 ITEM 16) The Zeus x27 takes a skin too, as in CS2 (items_game weapon_taser_prefab: paintable, nameable —
+// its finishes Thunder God, Tosai, Standard Issue…); grenades, the bomb and the kit take none.
 const GUN_IDS = new Set(WEAPONS.map(w => w.id)), SKIN_GUNS = new Set([...GUN_IDS, 'zeus']);
 export const skinKeyOf = id => id === 'knife' || id === 'karambit' ? 'knife' : SKIN_GUNS.has(id) ? id : null;
 export const SKIN_SLOTS = ['knife', ...SKIN_GUNS];
-// The kind cleanSkin checks a slot by (sticker slots): the knife, or the gun's own kind.
+// The kind cleanSkin checks a slot by: the knife, or the gun's own kind.
 export const skinKindOf = sk => sk === 'knife' ? 'knife' : sk === 'gloves' ? 'gloves' : SKIN_GUNS.has(sk) ? weaponById(sk).kind : null;   // ('gloves': the one glove slot — cleanGloveNote)
 export const FINISHES = {
   none: { name: 'Default', pattern: 'none', colors: [] },
@@ -39,6 +39,7 @@ export const FINISHES = {
 };
 export const PATTERNS = ['none', 'fade', 'marble', 'doppler', 'casehardened', 'web', 'tiger', 'asiimov', 'hex', 'camo', 'redline'];
 // Stickers: this game's own art (drawn at run time: a glyph on a badge) — Valve's sticker capsules aren't shipped.
+// [GD 1.9.4] Stickers are removed: no skin carries one (cleanSkinNote); these tables are no longer read in play.
 export const STICKERS = {
   infra: { name: 'Global Defensive', glyph: 'GD', fg: '#ffffff', bg: '#1f6feb' }, darja: { name: 'Darja', glyph: '♛', fg: '#ffd84a', bg: '#7a0710' },
   crown: { name: 'Crown (Foil)', glyph: '♚', fg: '#ffe680', bg: '#3a2a08', foil: true }, skull: { name: 'Skull', glyph: '☠', fg: '#f2f2f2', bg: '#151515' },
@@ -89,9 +90,9 @@ export function knifeLacks(knife, finish) { const f = String(finish || ''); if (
 // host has it imported; the old id stays the fallback look. Asiimov, Hex, Redline and Gold are no CS2 knife finishes:
 // they stay built-in. (Kit ids are identifiers only.)
 export const KNIFE_ALIAS = { fade: 'aa_fade', marble: 'am_marble_fade', doppler: 'am_ruby_marbleized', sapphire: 'am_sapphire_marbleized', emerald: 'am_emerald_marbleized', casehardened: 'aq_oiled', web: 'hy_webs', tiger: 'an_tiger_orange', camo: 'sp_mesh_tan', forest: 'hy_forest_boreal' };
-// Check a skin a player sends (never trusted: every number finite and in range, the finish and stickers known, each
-// sticker in its own slot, no more than the gun takes) → the stored form. Kills are the host's: `prev` keeps them
-// (a StatTrak™ count can't be set, only earned; turning StatTrak off clears it). `id`: the weapon (or 'knife') it is for —
+// Check a skin a player sends (never trusted: every number finite and in range, the finish known) → the stored form.
+// Stickers and StatTrak™ (removed in 1.9.4) are ignored, never refused: an old save or an old client's pick loads
+// without them. `prev`: the slot's skin before (no longer read: kept for the callers). `id`: the weapon (or 'knife') it is for —
 // a CS2 finish must be in the host's catalogue for that gun or knife; one that isn't (a host without the import) is
 // kept as its built-in look (fb) with a note, never silently dropped. Wear is clamped into the finish's range (a Fade
 // goes to 0.08 at most, as CS2's).
@@ -107,15 +108,15 @@ export function cleanSkinNote(raw, kind, prev = null, id = kind === 'knife' ? 'k
   else { if (!builtin(finish)) throw Error('Unknown finish'); fb = finish; range = FINISHES[finish].wear; }
   let wear = num(raw.wear ?? 0, 0, 1, 'Wear'); const seed = num(raw.seed ?? 1, 1, 1000, 'Pattern seed'); if (!Number.isInteger(seed)) throw Error('Pattern seed must be a whole number');
   if (Array.isArray(range) && Number.isFinite(+range[0]) && Number.isFinite(+range[1])) wear = Math.max(Math.max(0, +range[0]), Math.min(Math.min(1, +range[1]), wear));
-  const list = raw.stickers ?? []; if (!Array.isArray(list)) throw Error('Stickers must be a list'); const max = stickerSlots(kind); if (list.length > max) throw Error(`This weapon takes ${max} sticker${max === 1 ? '' : 's'} at most`);
-  const used = new Set(), stickers = list.map((s, i) => { if (!s || typeof s !== 'object') throw Error(`Sticker ${i + 1}: not a sticker`); const id = String(s.id); if (!Object.hasOwn(STICKERS, id)) throw Error(`Sticker ${i + 1}: unknown sticker`);
-    const slot = num(s.slot ?? i, 0, max - 1, `Sticker ${i + 1} slot`); if (!Number.isInteger(slot)) throw Error(`Sticker ${i + 1} slot must be a whole number`); if (used.has(slot)) throw Error(`Sticker slot ${slot + 1} is used twice`); used.add(slot);
-    return { id, slot, x: +num(s.x ?? .5, 0, 1, 'Sticker position').toFixed(4), y: +num(s.y ?? .5, 0, 1, 'Sticker position').toFixed(4), scale: +num(s.scale ?? 1, .4, 2.5, 'Sticker size').toFixed(3), rot: +num(s.rot ?? 0, -180, 180, 'Sticker rotation').toFixed(1), wear: +num(s.wear ?? 0, 0, 1, 'Sticker wear').toFixed(3) }; });
+  // [GD 1.9.4] Stickers and StatTrak™ are removed (the owner's decision): whatever a save or an old client sends for them
+  // is ignored (never refused: old loadouts still load), and every skin comes out with none.
   const name = String(raw.name ?? '').replace(/[\u0000-\u001f<>"'`\\]/g, '').trim().slice(0, 20);
-  const st = !!raw.st && kind !== 'nade', kills = st && prev?.st ? Math.max(0, prev.kills | 0) : 0;
-  return { skin: { finish, fb, wear: +wear.toFixed(6), seed, stickers, name, st, kills }, note };
+  return { skin: { finish, fb, wear: +wear.toFixed(6), seed, stickers: [], name, st: false, kills: 0 }, note };
 }
 export const cleanSkin = (raw, kind, prev = null, id) => cleanSkinNote(raw, kind, prev, id).skin;
+// [GD 1.9.4] A skin record from somewhere cleanSkinNote did not make it (an older host's 'skins' message, this
+// computer's own saved Loadout): the same skin without stickers or StatTrak™. Anything else is passed through.
+export const plainSkin = s => s && typeof s === 'object' && (s.st || s.kills || s.stickers != null && !(Array.isArray(s.stickers) && !s.stickers.length)) ? { ...s, stickers: [], st: false, kills: 0 } : s;
 // ── Gloves (CS2's glove finishes, imported on the host: tools/import-cs2-gloves.mjs → user-assets/gloves/gloves.json) ──
 // One more slot in a player's skins record, beside the knife and the guns: 'gloves' = { finish: 'cs2g:<kit>', wear }
 // (the glove type is the kit's: gloves.json finishes[kit].type). About 30 bytes a player, in the room's 'skins' message
@@ -141,8 +142,8 @@ export function cleanGloveNote(raw) {
 export const gloveTitle = g => { const e = gloveEntry(g); return e ? `★ ${gloveTypeName(e.type)} | ${e.name} (${wearName(g.wear ?? 0)})` : 'Default gloves'; };
 // A finish's name: the catalogue's for a CS2 finish (else its built-in look's), the built-in's own.
 export const finishName = s => (gloveEntry(s)?.name) || KIT_NAMES.get(s?.finish) || FINISHES[s?.finish]?.name || FINISHES[s?.fb]?.name || 'Finish';
-// A skin's full name as CS2 shows it: "StatTrak™ AK-47 | Fade (Factory New)" (or its name tag in quotes).
-export const skinTitle = (gunName, s) => !s || s.finish === 'none' && !s.name && !s.st ? gunName : (s.name ? `“${s.name}”` : `${s.st ? 'StatTrak™ ' : ''}${gunName}${s.finish !== 'none' ? ' | ' + finishName(s) : ''}${s.finish !== 'none' ? ' (' + wearName(s.wear) + ')' : ''}`);
+// A skin's full name as CS2 shows it: "AK-47 | Fade (Factory New)" (or its name tag in quotes; no StatTrak™ since 1.9.4).
+export const skinTitle = (gunName, s) => !s || s.finish === 'none' && !s.name ? gunName : (s.name ? `“${s.name}”` : `${gunName}${s.finish !== 'none' ? ' | ' + finishName(s) : ''}${s.finish !== 'none' ? ' (' + wearName(s.wear) + ')' : ''}`);
 // What a renderer re-paints for (no kills: a StatTrak count changes mid-round, the look does not). Called on srev change only.
 export const lookKey = s => !s ? '' : s.finish + '|' + (s.fb || s.finish) + '|' + s.wear + '|' + s.seed + '|' + (s.name || '') + '|' + (s.st ? 1 : 0) + '|' + (s.stickers || []).map(t => t.id + ',' + t.slot + ',' + t.x + ',' + t.y + ',' + t.scale + ',' + t.rot + ',' + t.wear).join(';');
 
@@ -170,7 +171,7 @@ export function touchSkin(arena, k, sk) { arena.srev = (arena.srev || 0) + 1; ((
 export function putSkin(arena, k, sk, skin) { const mine = (arena.skins ??= {})[k] ??= {}; if (skin) mine[sk] = skin; else delete mine[sk]; if (arena.skinsNext?.[k]) delete arena.skinsNext[k][sk]; touchSkin(arena, k, sk); }
 export function stageSkin(arena, k, sk, skin) { ((arena.skinsNext ??= {})[k] ??= {})[sk] = skin || null; }
 export function flushSkins(arena) { const nx = arena?.skinsNext; if (!nx) return false; delete arena.skinsNext; let n = 0;
-  for (const k of Object.keys(nx)) for (const sk of Object.keys(nx[k])) { const s = nx[k][sk], cur = arena.skins?.[k]?.[sk]; if (s?.st) s.kills = cur?.st ? cur.kills | 0 : 0; putSkin(arena, k, sk, s); n++; }   // (kills earned meanwhile stay the gun's)
+  for (const k of Object.keys(nx)) for (const sk of Object.keys(nx[k])) { putSkin(arena, k, sk, nx[k][sk]); n++; }
   return n > 0; }
 export function takeSkinDelta(arena) { const d = arena?.skinsDirty; if (!d) return null; delete arena.skinsDirty; const set = {};
   for (const k of Object.keys(d)) { const mine = arena.skins?.[k], row = set[k] = {}; for (const sk of Object.keys(d[k])) row[sk] = mine?.[sk] ?? null; } return { srev: arena.srev || 0, set }; }

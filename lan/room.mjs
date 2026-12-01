@@ -37,7 +37,7 @@ const {arenaTick,botRoster,epochError,arenaEpochKey,arenaView,shiftClock,skinsLi
 // b12 radar: who is spotted is the host's (gd-radar-spot.js — CS2's radarvisdistance / radarvismaxdot, the host's sight lines), 'sp' on each roster entry.
 const {radarSees}=await import(pathToFileURL(path.join(root,'arena-logic.js')));const {createSpotter}=await import(pathToFileURL(path.join(root,'gd-radar-spot.js')));const spotter=createSpotter((ax,ay,az,bx,by,bz,fy,cr)=>radarSees(world.operations.game,ax,ay,az,bx,by,bz,fy,cr));
 // Weapon skins (skins.js): not in the arena frame — their own message ('skins': { srev, full?, set }), the whole table on a
-// join / reconnect / new match, then only what changed (a player's pick, a StatTrak kill, the picks of a round landing at
+// join / reconnect / new match, then only what changed (a player's pick, the picks of a round landing at
 // the freeze), never skipped. The CS2 finishes this computer imported (user-assets/skins/skins.json) are the catalogue a
 // pick is checked against. Everyone's picks are saved in the room's data folder (gd-skins.json) — at most every 5 s, never
 // in a live round — and read back (checked again) at start.

@@ -1,8 +1,8 @@
 
 // ITEM 9 (1.9.2) — UNRUN in stage 2 (the owner runs every browser / LAN check once after stage 5).
-// Inspect's rules and the StatTrak™ / name tag in the real client over the LAN room, with the app's imported CS2 sets and
-// maps (GD_ASSETS_DIR mirror, GD_MAPS_DIR): the host keeps the skin (StatTrak™, a name tag) and counts the kill; the
-// client's first-person Deagle shows the module (its count) and the plate through a whole inspect; E, G, a shot, a reload,
+// Inspect's rules and the name tag in the real client over the LAN room, with the app's imported CS2 sets and maps
+// (GD_ASSETS_DIR mirror, GD_MAPS_DIR): the host keeps the skin (a name tag; the StatTrak™ asked for is dropped — removed
+// in 1.9.4); the client's first-person Deagle shows the plate and no StatTrak™ module through a whole inspect; E, G, a shot, a reload,
 // a switch end an inspect; W/A/S/D, Ctrl and Space do not; F works in freeze time; no F while planting.
 //   node tests/browser/gd-inspect-rules-lan-e2e.mjs <repo-root> <out-dir>
 
@@ -36,12 +36,12 @@ await p.evaluate(async () => { const F = await import('/fp-view.js'); await F.fp
 const key = (code, type) => p.evaluate(({ code, type }) => { const key = code === 'Space' ? ' ' : code === 'ControlLeft' ? 'Control' : code.replace(/^Key/, '').toLowerCase(); window.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true })); }, { code, type });
 const tap = async (code, ms = 80) => { await key(code, 'keydown'); await p.waitForTimeout(ms); await key(code, 'keyup'); };
 const act = a => p.evaluate(a => __infra.lab.lan.act({ type: 'arena', action: a }).then(r => JSON.stringify(r), e => 'ERR ' + e.message), a);
-const st = () => p.evaluate(() => { const P = __infra.lab.pistol, m = P.vmModules; return { id: P.current?.id, insp: P.inspecting, st: !!m?.st?.visible, nt: !!m?.nt?.visible, txt: m?.stFace?.userData.text, name: m?.ntFace?.userData.text, skin: P.viewInfo.skinMats.length }; });
-const r1 = await act({ type: 'skin', weapon: 'deagle', skin: { finish: 'none', st: true, name: 'Hand Cannon' } }); check('host accepts a StatTrak, name-tagged Deagle skin', !/error/i.test(r1), r1);
+const st = () => p.evaluate(() => { const P = __infra.lab.pistol, m = P.vmModules; let stNodes = 0; __infra.scene?.traverse?.(o => { if (o.name === 'gd-stattrak') stNodes++; }); __infra.camera?.traverse?.(o => { if (o.name === 'gd-stattrak') stNodes++; }); return { id: P.current?.id, insp: P.inspecting, st: !!m?.st, stNodes, nt: !!m?.nt?.visible, name: m?.ntFace?.userData.text, skin: P.viewInfo.skinMats.length }; });
+const r1 = await act({ type: 'skin', weapon: 'deagle', skin: { finish: 'none', st: true, name: 'Hand Cannon' } }); check('host accepts a name-tagged Deagle skin sent with StatTrak™ (an old client): equipped, without StatTrak™', !/error/i.test(r1) && !/StatTrak/.test(r1), r1);
 await act({ type: 'buy', secondary: 'deagle' }); await p.evaluate(() => __infra.lab.pistol.equip('deagle')); await p.waitForTimeout(2500);
-let s = await st(); check('the Deagle in hand shows the StatTrak module (000000) and the name plate', s.id === 'deagle' && s.st && s.nt && s.txt === '000000' && s.name === 'Hand Cannon', JSON.stringify(s));
-await tap('KeyF'); let seen = 0, gone = 0; for (let i = 0; i < 25; i++) { await p.waitForTimeout(200); const q = await st(); if (q.insp) seen++; if (q.insp && !(q.st && q.nt)) gone++; }
-check('through the inspect the module and the plate stay shown', seen > 10 && gone === 0, `${seen} ${gone}`); await p.screenshot({ path: path.join(out, 'inspect-stattrak.png') });
+let s = await st(); check('the Deagle in hand shows the name plate and no StatTrak™ module (none built)', s.id === 'deagle' && !s.st && s.stNodes === 0 && s.nt && s.name === 'Hand Cannon', JSON.stringify(s));
+await tap('KeyF'); let seen = 0, gone = 0; for (let i = 0; i < 25; i++) { await p.waitForTimeout(200); const q = await st(); if (q.insp) seen++; if (q.insp && (!q.nt || q.st || q.stNodes)) gone++; }
+check('through the inspect the plate stays shown, never a StatTrak™ module', seen > 10 && gone === 0, `${seen} ${gone}`); await p.screenshot({ path: path.join(out, 'inspect-nametag.png') });
 for (const [code, name] of [['KeyW', 'W'], ['ControlLeft', 'Ctrl'], ['Space', 'jump']]) { await p.waitForFunction(() => !__infra.lab.pistol.inspecting, null, { timeout: 15000 }).catch(() => {}); await tap('KeyF'); await p.waitForTimeout(300); await key(code, 'keydown'); await p.waitForTimeout(700); await key(code, 'keyup'); check(`${name} does not end an inspect`, (await st()).insp); }
 for (const [code, name] of [['KeyE', 'E (use)'], ['KeyG', 'G (drop)']]) { await p.waitForFunction(() => !__infra.lab.pistol.inspecting, null, { timeout: 15000 }).catch(() => {}); if (code === 'KeyG') await p.evaluate(() => __infra.lab.pistol.equip('deagle')); await p.waitForTimeout(800); await tap('KeyF'); await p.waitForTimeout(400); await tap(code, 40); await p.waitForTimeout(50); check(`${name} ends an inspect at once`, !(await st()).insp); }
 check('no page errors', !errs.length, errs.join(' | '));

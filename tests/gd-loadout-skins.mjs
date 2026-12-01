@@ -22,7 +22,11 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? '
 ok('nothing saved: an empty table, no knife, nothing pending', JSON.stringify(P.loadMySkins()) === '{}' && P.myKnife() === null && P.takePending() === null);
 let seen = null; const off = P.onMySkins(t => { seen = t; });
 const rec = P.skinRecord({ seed: 7, stickers: [{ id: 'gg' }], name: 'mine', st: true, kills: 12 }, 'cs2:ak_porcelain', 'asiimov', .02);
-ok('a new finish keeps the item\'s seed, stickers, name tag and StatTrak™ count (CS2 keeps them on the item)', rec.finish === 'cs2:ak_porcelain' && rec.fb === 'asiimov' && rec.wear === .02 && rec.seed === 7 && rec.stickers.length === 1 && rec.name === 'mine' && rec.st && rec.kills === 12);
+ok('a new finish keeps the item\'s seed and name tag (CS2 keeps them on the item); its old stickers and StatTrak™ count are not carried (removed in 1.9.4)', rec.finish === 'cs2:ak_porcelain' && rec.fb === 'asiimov' && rec.wear === .02 && rec.seed === 7 && Array.isArray(rec.stickers) && rec.stickers.length === 0 && rec.name === 'mine' && rec.st === false && !rec.kills, JSON.stringify(rec));
+// (1.9.4) A Loadout saved by 1.9.3 with stickers and StatTrak™: read back with neither (the finish, wear, seed and name tag kept)
+store.set('gd.skins.v1', JSON.stringify({ ak: { finish: 'cs2:ak_x', fb: 'web', wear: .1, seed: 9, name: 'old', st: true, kills: 77, stickers: [{ id: 'gg', slot: 0, x: .5, y: .5, scale: 1, rot: 0, wear: 0 }] }, usps: { finish: 'hex', wear: .2, seed: 1, stickers: [], name: '', st: false } }));
+{ const t = P.loadMySkins(); ok('an old saved Loadout with stickers and st: true loads without them', t.ak.finish === 'cs2:ak_x' && t.ak.seed === 9 && t.ak.name === 'old' && t.ak.wear === .1 && !t.ak.stickers.length && t.ak.st === false && !t.ak.kills && t.usps.finish === 'hex' && !t.usps.st, JSON.stringify(t)); }
+store.delete('gd.skins.v1');
 P.setMySkin('ak', rec); P.setMySkin('gloves', P.gloveRecord('cs2g:sporty_hunter', .2));
 ok('saved under gd.skins.v1 (the key multiplayer.js mirrors the host\'s copy into), the page told', JSON.parse(store.get('gd.skins.v1')).ak.finish === 'cs2:ak_porcelain' && seen?.gloves?.finish === 'cs2g:sporty_hunter');
 P.setMyKnife('karambit'); P.setMySkin('m4', null);

@@ -39,11 +39,11 @@ try {
   check('the look drawn in fewer pieces (fixed surfaces merged per material), its props in a few batches', M.fixed[1] < M.fixed[0] && M.props[0] > 50 && M.props[1] < M.props[0] / 2, JSON.stringify(M) + ' · ' + mg.meshes + ' drawn');
   check('a pushed or shot prop is drawn on its own, the next round back in its batch', mg.out.length >= 2 && mg.out.every(b => !b) && mg.back.every(b => b), JSON.stringify(mg));
   check('CS2\'s overlays drawn over their walls (blended, cut out or mod2x)', mg.overlays >= 2, mg.overlays);
-  // A skin on the knife: painted Fade, StatTrak; the HUD names it (guns take theirs too: below).
+  // A skin on the knife: painted Fade (StatTrak™ asked for: dropped, removed in 1.9.4); the HUD names it (guns take theirs too: below).
   const sk = await p.evaluate(() => __infra.lab.lan.act({ type: 'arena', action: { type: 'skin', weapon: 'knife', skin: { finish: 'fade', wear: .03, seed: 661, st: true } } }));
   check('the room equips the knife skin', /Fade/.test(JSON.stringify(sk)), JSON.stringify(sk));
   await p.evaluate(() => { __infra.lab.enter(); __infra.lab.pistol.equip('knife'); }); await p.waitForTimeout(3000);
-  check('the HUD names it as CS2 does', await p.evaluate(() => /STATTRAK™ KNIFE \| FADE \(FACTORY NEW\)/.test(document.querySelector('#gd-wp .name').textContent)), await p.evaluate(() => document.querySelector('#gd-wp .name').textContent));
+  check('the HUD names it as CS2 does, without StatTrak™', await p.evaluate(() => { const t = document.querySelector('#gd-wp .name').textContent; return /KNIFE \| FADE \(FACTORY NEW\)/.test(t) && !/STATTRAK/i.test(t); }), await p.evaluate(() => document.querySelector('#gd-wp .name').textContent));
   await p.waitForFunction(() => __infra.lab.pistol.viewInfo.authored, null, { timeout: 60000 }).catch(() => {});   // (CS2's own set for it, once loaded)
   const painted = await p.evaluate(() => { const v = __infra.lab.pistol.viewInfo; return { authored: v.authored, mats: v.skinMats.length, on: v.skinMats.filter(m => m.userData?.skinU?.uSkinOn.value).length }; });
   check('the knife in your hands is painted (its own shader, on)', painted.on > 0, JSON.stringify(painted));
