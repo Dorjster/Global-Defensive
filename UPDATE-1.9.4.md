@@ -1,0 +1,133 @@
+# Global Defensive 1.9.4
+
+Created by **Darja**.
+
+1.9.4 continues the CS2 parity work after 1.9.3.
+
+## Doors and passages
+
+### Dust II's long doors and mid doors
+
+**Before:** on Dust II you could not walk through long doors, and mid doors stopped you too. In CS2 both are double doors
+that stand open at an angle, and you walk between the two leaves. In GD the body stopped at the leaves, and bots on the
+Terrorists' A route got stuck there.
+
+**Why:** in CS2 each leaf is a wooden slab inside an invisible player clip about 9 units thick, standing at roughly 30–40°.
+When CS2 maps are imported, any slanted wall thinner than 10 units was filled out to whole 16-unit columns. That rule is
+meant for one-sided walls, such as the building shells around Mirage's Side Alley, which would otherwise be walk-through.
+The door leaves were caught by it too: each leaf stood 8–28 units wider than it really is. At long doors, CS2's player has
+a gap about 43 units wide between the leaves; GD left 4 to 12.
+
+**After:** the importer now fills out a slanted wall only when there is nothing solid 6 units behind it (before: 10). So
+slanted slabs between 6 and 10 units thick keep only their real collision. One-sided walls and anything thinner than
+6 units are still filled out, so nothing new becomes walk-through. You walk between the leaves of long doors
+and mid doors both ways, as in CS2, and the bots' A route through long doors works. The leaves still stop you if you walk
+into them. B doors were already passable and still are.
+
+Map files imported from 1.9.4 on (`tools/maps/import-cs2-map.mjs`) are built with the new rule and are marked that way.
+This also covers maps imported again after a CS2 update, and the maps in a rebuilt assets zip.
+
+Map files you imported before 1.9.4 don't need to be imported again. When one of them loads, GD fixes it with a small
+table made from CS2's own collision (`tools/maps/slant-fix.mjs`). The table only fits the exact files it was made from. An
+older file that doesn't match it loads as before, and the console says to import it again.
+
+How the two were checked against each other: all eight CS2 maps were imported again with the new importer, and every
+player line and bullet line of the new file was compared with the old file plus the table. All eight maps match line for
+line: 0 differences. (The first version of the importer did not match everywhere. It worked out the change from its own
+copy of CS2's collision, with the window glass already taken out, so on Anubis it opened 14 lines and on Overpass 226
+lines that the table keeps solid. One of these was at floor height inside an Anubis player clip. Now the importer and
+the table work it out from the same collision, in one place: `tools/maps/slant-rule.mjs`.)
+
+### Windows next to the fix
+
+**Before (the first version of this fix):** on Anubis, once a palace window's glass was broken, you could walk 7 units
+further into its frame than in 1.9.3. In CS2 an invisible player clip in front of the window keeps you out of the frame
+completely.
+
+**Why:** when a map is imported, the solid collision inside a breakable's box (a window pane, a vent grille) is cleared, so
+that the opening becomes passable once the breakable is broken. On Anubis this also clears CS2's player clip in front of
+the window. In 1.9.3 the filled-out column one line further out still held the body back. The fix took that column out
+too.
+
+**After:** next to a breakable, the fix leaves the lines as they were in 1.9.3. This applies within 32 units of the
+breakable's box, and both the importer and the load-time table do it the same way. Anubis' broken palace windows hold you
+back as before. This affects 25 lines on Nuke, 25 on Anubis, 18 on Inferno and 2 on Overpass, plus 1 stretch on Mirage and 2
+on Dust II (not at its long doors or mid doors). The passage walks are the same as with the first version on all eight maps.
+
+### Every other map
+
+The same fix applies to every slanted slab of that thickness on all eight CS2 maps: Dust II, Mirage, Inferno, Nuke,
+Overpass, Ancient, Anubis and Cache. Places that were narrower than in CS2 now have the right width. Examples: a spot on
+Overpass's walkway, small corners on Nuke's outside roofs and in Ramp, Cache's Sun Room, and Anubis' palace interior.
+How this was checked against CS2's own collision:
+
+- Every spot where a body can newly stand was checked against CS2's own triangles on all eight maps: 13,881 spots, with a
+  body 20 units wide, from step height (18) up to 71. 27 of them touch a triangle: Ancient 19, Inferno 5, Dust II 2 and
+  Nuke 1 (Mirage, Overpass, Anubis and Cache: none). At those 27, the body's centre is still at least 4 units from CS2's
+  nearest triangle (at 25 of them, 5.8 units or more). GD's body against the map is 17 units wide, so at the closest two
+  (a slanted face on Ancient) it overlaps that face by up to 4.5 units. None of these spots is inside a wall, and none
+  leads through one.
+- Walking straight across each slab that got thinner never gets through where CS2's own triangles block it. On all eight
+  maps, 0 of the walks got through.
+- No new area became reachable: at most 3 new floor cells per map, all next to floors you could already reach.
+
+Doors that open and shut with E (Nuke's, Cache's, Overpass's, Inferno's), Cache's vent and its Long A doorway, Mirage's
+vents, Nuke's vent and windows, ladders and glass floors are unchanged, and their tests still pass. Bullets, wallbangs,
+grenades, smoke and sound already used their own collision layers, which never had this problem, so they are unchanged.
+GD's own built-in maps don't come from CS2 imports, so they are not affected.
+
+Every passage was checked two ways. **Play:** a real game in Chrome (practice, the CS2 map file and its imported look,
+W held, the mouse turning, E for doors that open with E), with pictures before, on the way and after. **Walks:** GD's
+own movement code walked between every pair of linked CS:GO navigation areas in a door, gate, vent, window, arch,
+tunnel, hall, connector or ramp, or from one named place to the next, plus every door and vent on the map, both ways.
+"Before" is 1.9.3 (the release/1.9.2 branch at eb3cbbd). Walks are written as passed / walked.
+
+| Map | Passage | CS2 | GD before | GD after |
+| --- | --- | --- | --- | --- |
+| Dust II | Long doors, between the leaves, both ways | walk through | blocked: play stopped at 624, 288 both ways | walk through both ways (play: 650, 432 and 617, 157) |
+| Dust II | Mid doors, between the leaves, both ways | walk through | blocked: play stopped at −411, 1552 and −412, 1601 | walk through both ways (play: −443, 1714 and −397, 1523) |
+| Dust II | B doors, both ways | walk through | walk through | walk through |
+| Dust II | All passage walks | – | 737 / 741 | 764 / 767 (long doors 86 → 95, mid doors 87/88 → 95/95, long doors ↔ outside long 0 → 2) |
+| Dust II | Bots' T route to A via long doors | walk through | stuck at the leaves | walk through |
+| Mirage | Connector → mid, apartments → balcony | walk through | walk through | walk through (play) |
+| Mirage | All passage walks | – | 108 / 110 | 108 / 110 (the same 2 misses: corners at Sniper's Nest and Catwalk) |
+| Mirage | Vent covers | crawl through once broken | as tested (CS2 passages test) | unchanged |
+| Inferno | Wooden door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Inferno | All passage walks | – | 60 / 61 | 60 / 61 (the same miss: Second Mid ↔ Underpass corner) |
+| Nuke | Hut door, B double doors to Secret (open with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play) |
+| Nuke | All four doors, two vents (walks, both ways) | walk / crawl through | pass | pass |
+| Nuke | All passage walks | – | 178 / 178 | 178 / 178 |
+| Overpass | Bathrooms door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Overpass | Passage walks | – | no navigation file for Overpass | – |
+| Ancient | Back hall | walk through | walk through | walk through (play) |
+| Ancient | All passage walks | – | 191 / 191 | 191 / 191 |
+| Anubis | Mid doors, both ways | walk through | walk through | walk through (play, both ways) |
+| Anubis | All passage walks | – | 327 / 332 | 328 / 333 (one more mid-door link could be walked; the same 5 misses) |
+| Cache | Door (opens with E) | open with E, walk through | open with E, walk through (play) | open with E, walk through (play), both ways in walks |
+| Cache | Vent | crawl through once broken | pass | pass |
+| Cache | All passage walks | – | 113 / 114 | 113 / 114 (the same miss: a Long Hall corner) |
+
+The misses that stay are corners the walk cuts too tightly, the same before and after.
+
+**In the desktop app.** The same walks were played in the desktop app itself: practice on Dust II, no bots, the app's own
+imported map and assets, W held and the mouse turning. Two apps were used: the released 1.9.3 app, and a copy of it
+running this fix (its map files are the ones imported before 1.9.4, so the load-time table is what fixes them).
+
+| Walk | Released 1.9.3 app | App with the fix |
+| --- | --- | --- |
+| Long doors, outside long to long | stopped at 624, 288 | through, ended at 680, 444 |
+| Long doors, long to outside long | stopped at 624, 288 | through, ended at 600, 162 |
+| Mid doors, CT mid to mid | stopped at −410, 1552 | through, ended at −431, 1722 (and −413, 1681 on a straighter line) |
+| Mid doors, mid to CT mid | stopped at −413, 1602 | through, ended at −464, 1516 |
+
+One more walk, straight ahead from outside long (628, 150) toward long, ran into the right-hand leaf's edge at about
+641, 240 in both apps. That is also where CS2 stops you. A CS2-sized body (32 × 32) moved along the same straight lines
+through CS2's own collision first touches that leaf at y 238–245 for every line from x 625 to 660. GD's body stops at
+y 240 on the same lines. Lines further left (x 600–620) miss that leaf and touch the other, slanted leaf further in (in
+CS2 at about y 300); in GD the body slides along it and gets through. So that walk only shows the leaf is still solid,
+as in CS2. In one of the two runs with the fix, the mouse turned the body a little to the left and it got
+through.
+
+The pictures are in the b16 doors scratch folder (`gd-plans/b16/doors/r2/e3/`), one folder per map: `head` is 1.9.4,
+`parent` is 1.9.3, and `headnew` is 1.9.4 on map files imported again with the new importer. The desktop app's pictures
+are in `gd-plans/b16/doors/r3/play-released/` (1.9.3) and `gd-plans/b16/doors/r3/play-dev2/` (with the fix).
