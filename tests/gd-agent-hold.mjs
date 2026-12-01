@@ -15,6 +15,15 @@ let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : f
 const v = new THREE.Vector3();
 check('WPN_CARRY: the muzzle (−z) → wpn +x', v.set(0, 0, -1).applyQuaternion(WPN_CARRY).distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-6, v.toArray().map(x => x.toFixed(3)).join(','));
 check('WPN_CARRY: the gun\'s up (+y) → wpn +z', v.set(0, 1, 0).applyQuaternion(WPN_CARRY).distanceTo(new THREE.Vector3(0, 0, 1)) < 1e-6, v.toArray().map(x => x.toFixed(3)).join(','));
+// (1.9.4) The holds exporter measures every gun the game sells and the Zeus (1.9.2's P2000, Dual Berettas, R8, MAG-7,
+// Sawed-Off, SCAR-20, G3SG1 and the Zeus were missing: other players held them by a palm grip guessed from the file's
+// origin). It adds no idle clip for them: a new idle moves the body, and the host's hit boxes are posed from the clips
+// when they are imported (assets/hitboxes) — a new idle without that import would put the drawn arms 15–23 cm off them.
+{ const ex = readFileSync(new URL('../tools/export-cs2-holds.mjs', import.meta.url), 'utf8'), { WEAPON_IDS } = await import('../dist/weapons-data.js');
+  const keys = new Set([...ex.matchAll(/\b([a-z0-9]+): '((?:[a-z0-9_]+\/)+weapon_[a-z0-9_]+)'/g)].map(m => m[1])), clips = new Set([...ex.matchAll(/\b([a-z0-9-]+): '[a-z_]+\/[a-z0-9_]+\/idle%_[a-z0-9_]+'/g)].map(m => m[1]));
+  const want = [...WEAPON_IDS.filter(k => k !== 'elite' && k !== 'revolver'), 'zeus'], added = ['p2000', 'mag7', 'sawedoff', 'scar20', 'g3sg1', 'zeus'];   // (the Dual Berettas' and the R8's exports have no weapon bone: left out, their palm grip kept)
+  check('export-cs2-holds measures every gun the game sells but the Dual Berettas and the R8, and the Zeus (CS2\'s own world model each)', want.every(k => keys.has(k)), want.filter(k => !keys.has(k)).join(','));
+  check('…and gives those guns no idle of their own (the hit boxes would not follow it): knives and the molotov only', clips.size >= 10 && added.every(k => !clips.has(k)) && [...clips].every(k => /knife|karambit|butterfly|stiletto|^m9$|bayonet|skeleton|talon|flip|nomad|molotov/.test(k)), [...clips].join(',')); }
 // The built-in soldiers (gd-soldiers → avatar.js: no CS2 agents imported, as on CI): barrel forward, upright, standing
 // and crouched, T and CT. (Their name / face labels draw on a canvas: a no-op stand-in, removed after.)
 { const ctx = new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 10 }) : /^(get|create)ImageData$/.test(k) ? () => ({ data: new Uint8ClampedArray(4) }) : /Gradient$/.test(k) ? () => ({ addColorStop() {} }) : typeof k === 'string' ? (t[k] ?? (() => {})) : undefined, set: (t, k, x) => { t[k] = x; return true; } });
@@ -176,7 +185,10 @@ else {
       for (const s of T.twoHands ? ['R', 'L'] : ['R']) { const p = palm(s), dg = near(D, p), dc = near(cs2[id], p), r = gap[id + ' ' + s] ??= { dg: 0, dc: 0 }; r.dg = Math.max(r.dg, dg); r.dc = Math.max(r.dc, dc); note4('palm' + s, dg - Math.max(dc, .015), `${id} ${team} ${st}: ${(dg * 100).toFixed(1)} vs CS2 ${(dc * 100).toFixed(1)} cm`); }
       a.dispose(); }
     const missing = Object.keys(TRUTH).filter(i => GUNS.has(i) && !cs2[i]);
-    check('CS2 world models: every gun\'s CS2 export has its weapon bone (a bone-less export puts the gun in the model root\'s frame — the AUG, 14.5 cm off)', !missing.length, missing.length ? 'missing / no bone: ' + missing.join(', ') : `${Object.keys(cs2).length} guns`);
+    // (1.9.4) say which: a file holds.json names but src/ lacks is a holds folder out of step (src/ filled by an older export
+    // script — re-run tools/export-cs2-holds.mjs --out <that folder>), not a bone-less export
+    const gone = missing.filter(i => !noBone.includes(i)), why = [gone.length && 'file not in ' + HD + 'src (an older export filled it: node tools/export-cs2-holds.mjs --out ' + HD.replace(/\/$/, '') + '): ' + gone.map(i => i + ' ' + (HOLDS.items[i]?.file || '?')).join(', '), noBone.length && 'no weapon bone: ' + noBone.join(', ')].filter(Boolean).join('; ');
+    check('CS2 world models: every gun\'s CS2 export has its weapon bone (a bone-less export puts the gun in the model root\'s frame — the AUG, 14.5 cm off)', !missing.length, missing.length ? why : `${Object.keys(cs2).length} guns`);
     check('CS2 world models: every drawn gun\'s muzzle on CS2\'s own model\'s, hung by its weapon bone (< 2 cm)', w4.muzzle < .02, cm(w4.muzzle) + (who4.muzzle ? ' (' + who4.muzzle + ')' : ''));
     check('CS2 world models: the right palm on the drawn gun as on CS2\'s model (palm ↔ surface ≤ CS2\'s + 1.5 cm; CS2\'s taken as ≥ 1.5 cm)', w4.palmR <= .015, `+${cm(w4.palmR)}` + (who4.palmR ? ' (' + who4.palmR + ')' : ''));
     check('CS2 world models: the left palm on the drawn gun as on CS2\'s model, where CS2 holds it two-handed (≤ CS2\'s + 1.5 cm; CS2\'s taken as ≥ 1.5 cm: a palm centre sits ~1.5–3 cm inside the hand)', w4.palmL <= .015, `+${cm(w4.palmL)}` + (who4.palmL ? ' (' + who4.palmL + ')' : ''));

@@ -43,6 +43,12 @@ const K = 100 / 16.5, E = new THREE.Vector3(), G = new THREE.Vector3(), H = new 
 const probe = a => { a.g.updateMatrixWorld(true); const turn = a.g.getObjectByName('wpn-turn'), gun = turn?.children[0]; a.g.getObjectByName('head_0').getWorldPosition(E); gun.getWorldPosition(G); a.g.getObjectByName('hand_R').getWorldPosition(H);
   let vis = true; for (let o = gun; o; o = o.parent) if (!o.visible) vis = false; return { up: (G.y - E.y) / K * 100, vis, hand: G.distanceTo(H) / K * 100 }; };
 const run = (a, n, s = {}, each = null) => { for (let i = 0; i < n; i++) { a.update(1 / 60, { speed: 0, aim: 'rifle', ...s }); each?.(probe(a), i); } };
+// (1.9.4) The Zeus x27 in another player's hands: the Glock's hold (CS2 holds it as a pistol, pistol_taser), not the AK's
+// two-handed rifle stance it stood in — both hands where they are on the Glock (within 3 cm), the left 8 cm+ from the AK's.
+for (const team of ['t', 'ct']) { const hands = id => { const a = CA.makeAgent({ name: 'D' }, team); a.setWeapon(id); run(a, Math.round(CA.deploySOf(id) * 60) + 40); a.g.updateMatrixWorld(true);
+    const inv = a.g.matrixWorld.clone().invert(), at = n => a.g.getObjectByName(n).getWorldPosition(new THREE.Vector3()).applyMatrix4(inv).divideScalar(K).multiplyScalar(100), r = { R: at('hand_R'), L: at('hand_L') }; a.dispose(); return r; };
+  const z = hands('zeus'), g = hands('pistol'), k = hands('ak'), d = (a, b) => +a.distanceTo(b).toFixed(1);
+  check(`${team}: the Zeus x27 held as the Glock is (hands ${d(z.R, g.R)} / ${d(z.L, g.L)} cm from the Glock's), not in the AK's stance (left hand ${d(z.L, k.L)} cm from the AK's)`, d(z.R, g.R) < 3 && d(z.L, g.L) < 3 && d(z.L, k.L) > 8); }
 for (const team of ['t', 'ct']) {
   // a knife drawn in the middle of the AK's reload (the act still 'reload' — multiplayer.js keeps it for the clip's length)
   { const a = CA.makeAgent({ name: 'D' }, team); a.setWeapon('ak'); run(a, 30); const hold = probe(a).up; run(a, 40, { act: 'reload' }); a.setWeapon('knife'); let worst = -99;

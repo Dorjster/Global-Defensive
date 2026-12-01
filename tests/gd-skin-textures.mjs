@@ -12,7 +12,7 @@ import { applySkin, prepareSkins, skinObject, unskinObject, prepareModel } from 
 let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const MAN = { version: 1, made: 'test-1', res: 1024, shared: {}, base: {},
-  weapons: { ak: { model: 'cs2_ak', uv: 0, len: 37, finishes: { cu_ak47_cobra: { name: 'Line', style: 7, wear: [.1, .7], paint: 'ak/a_paint.jpg', mrw: 'ak/a_mrw.png', fbId: 'redline' }, 'cu_p90-x': { paint: 'ak/b_paint.jpg', mrw: 'ak/b_mrw.png', fbId: 'hex' } } } },
+  weapons: { ak: { model: 'cs2_ak', uv: 0, len: 37, finishes: { cu_ak47_cobra: { name: 'Line', style: 7, wear: [.1, .7], paint: 'ak/a_paint.jpg', mrw: 'ak/a_mrw.png', fbId: 'redline' }, 'cu_p90-x': { paint: 'ak/b_paint.jpg', mrw: 'ak/b_mrw.png', fbId: 'hex' }, cu_z: { paint: 'ak/c_paint.jpg', mrw: 'ak/c_mrw.png', fbId: 'hex' }, cu_w: { paint: 'ak/d_paint.jpg', mrw: 'ak/d_mrw.png', fbId: 'hex' } } } },
   knives: { aa_fade: { name: 'F', style: 6, wear: [0, .08], fbId: 'fade', models: { karambit: { kit: 'aa_fade', paint: 'karambit/f_paint.jpg', mrw: 'karambit/f_mrw.png' } } } } };
 const fetched = [], uploads = []; let size = 512;
 T.resetSkinTextures(); T.setSkinLoader((url, o) => { fetched.push({ url, ...o }); return Promise.resolve({ width: o.size, height: o.size, close() {} }); }, '/s/');
@@ -50,7 +50,13 @@ live = false; T.setSkinGate(() => !live); { const ep = T.texEntry('ak', 'cs2:cu_
 { const bad0 = T.texEntry('ak', 'cs2:cu_ak47_cobra', 'fp'); T.setSkinLoader(() => Promise.reject(Error('404'))); const w = console.warn; console.warn = () => {};
   const mm = new THREE.MeshStandardMaterial({ map: new THREE.Texture() }); prepareSkins([mm], { model: 'ak', uv: 'cs2', tier: 'fp', M: new THREE.Matrix4() }); applySkin([mm], { finish: 'cs2:cu_ak47_cobra', fb: 'redline', wear: .1, seed: 1 });
   for (let i = 0; i < 20 && bad0.state !== 'failed'; i++) await tick(10); console.warn = w;
-  check('pictures failed: the finish falls back to its built-in stand-in (mode 2)', bad0.state === 'failed' && mm.userData.skinU.uSkMode.value === 2, `state ${bad0.state} mode ${mm.userData.skinU.uSkMode.value}`); applySkin([mm], null);
+  const ep5 = T.texEntry('ak', 'cs2:cu_ak47_cobra', 'tp'), Um = mm.userData.skinU;   // (1.9.4: its 512 is in — drawn instead of the stand-in)
+  check('pictures failed, the same finish\'s 512 in: that pair drawn (mode 3), not the stand-in', bad0.state === 'failed' && ep5.state === 'ready' && Um.uSkMode.value === 3 && Um.uSkPaint.value === ep5.paint, `state ${bad0.state} mode ${Um.uSkMode.value}`); applySkin([mm], null);
+  check('…put away: the 512 it borrowed released', ep5.refs === 0, `refs ${ep5.refs}`); }
+{ const bad1 = T.texEntry('ak', 'cs2:cu_z', 'fp'), w = console.warn; console.warn = () => {};
+  const mm = new THREE.MeshStandardMaterial({ map: new THREE.Texture() }); prepareSkins([mm], { model: 'ak', uv: 'cs2', tier: 'fp', M: new THREE.Matrix4() }); applySkin([mm], { finish: 'cs2:cu_z', fb: 'redline', wear: .1, seed: 1 });
+  for (let i = 0; i < 20 && bad1.state !== 'failed'; i++) await tick(10); console.warn = w;
+  check('pictures failed, no other size of it in: its built-in stand-in (mode 2), not the plain gun for good', bad1.state === 'failed' && mm.userData.skinU.uSkMode.value === 2, `state ${bad1.state} mode ${mm.userData.skinU.uSkMode.value}`); applySkin([mm], null);
   T.setSkinLoader((url, o) => { fetched.push({ url, ...o }); return Promise.resolve({ width: o.size, height: o.size, close() {} }); }); }
 // shared by every holder at a tier; refcounts
 const g = prepareModel((() => { const r = new THREE.Group(); r.add(new THREE.Mesh(new THREE.BoxGeometry(.2, .3, 3), Object.assign(new THREE.MeshStandardMaterial({ map: new THREE.Texture() }), { userData: { shared: true } }))); return r; })(), { model: 'ak', uv: 'cs2flip', tier: 'tp' });
@@ -82,4 +88,24 @@ T.resetSkinTextures(); await T.loadSkinManifest(false, null); check('no manifest
   const st = globalThis.setTimeout; let wakes = 0; globalThis.setTimeout = (f, ms, ...a) => { wakes++; return st(f, ms, ...a); }; await new Promise(r => st(r, 1000)); globalThis.setTimeout = st;
   check('the gate shut, only a prefetched pair decoded: the upload pump idles (≤ 10 timers a second, not ~60), nothing uploaded', ep.state === 'decoded' && wakes <= 10, `state ${ep.state} · ${wakes} timers in 1 s`);
   T.setSkinGate(() => true); for (let i = 0; i < 40 && ep.state !== 'ready'; i++) await tick(20); check('…the gate open: it goes up', ep.state === 'ready', ep.state); T.resetSkinTextures(); }
+// (1.9.4) previews ('pv', 128): every picked finish of a gun nobody holds, in the fight too (the trickle, the latest picked
+// first) — a gun bought mid-round wears its finish from its first frame (the 128 meanwhile), then its own 512
+{ T.resetSkinTextures(); fetched.length = 0; const ok0 = (url, o) => { fetched.push({ url, ...o }); return Promise.resolve({ width: o.size, height: o.size, close() {} }); }; T.setSkinLoader(ok0, '/s/');
+  T.setSkinGate(() => false); await T.loadSkinManifest(false, MAN);
+  T.prefetchSkins([{ model: 'ak', finish: 'cs2:cu_ak47_cobra', tier: 'pv' }, { model: 'ak', finish: 'cs2:cu_z', tier: 'pv' }]);
+  const pz = T.texEntry('ak', 'cs2:cu_z', 'pv'), pa = T.texEntry('ak', 'cs2:cu_ak47_cobra', 'pv'); for (let i = 0; i < 100 && pz.state !== 'ready'; i++) await tick(20);
+  check('in the fight (the gate shut): a picked finish\'s preview trickles in at 128, the latest picked first', pz.state === 'ready' && fetched.length >= 2 && fetched.slice(0, 2).every(f => /ak\/c_/.test(f.url) && f.size === 128), `${pz.state} ${fetched.slice(0, 2).map(f => f.url + '@' + f.size)}`);
+  const gun = prepareModel((() => { const r = new THREE.Group(); r.add(new THREE.Mesh(new THREE.BoxGeometry(.2, .3, 3), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }))); return r; })(), { model: 'ak', uv: 'cs2flip', tier: 'tp' });
+  skinObject(gun, { finish: 'cs2:cu_z', wear: .1, seed: 1 }); const Ug = gun.children[0].material.userData.skinU, m0 = Ug.uSkMode.value, p0 = Ug.uSkPaint.value, t512 = T.texEntry('ak', 'cs2:cu_z', 'tp');
+  check('…the gun bought: from its first frame its finish from the preview (mode 3), not its plain look; its 512 asked for', m0 === 3 && p0 === pz.paint && pz.refs === 1 && t512.state !== 'idle', `mode ${m0} refs ${pz.refs} 512 ${t512.state}`);
+  for (let i = 0; i < 100 && t512.state !== 'ready'; i++) await tick(20);
+  check('…then its own 512 (still mode 3), the preview released', t512.state === 'ready' && Ug.uSkMode.value === 3 && Ug.uSkPaint.value === t512.paint && pz.refs === 0, `512 ${t512.state} mode ${Ug.uSkMode.value} pv refs ${pz.refs}`); unskinObject(gun);
+  // a gun already drawn plain (its 512 slow): the preview, in first, is drawn from then on
+  T.setSkinGate(() => true); T.setSkinLoader((url, o) => /d_/.test(url) && o.size === 512 ? new Promise(r => setTimeout(() => r(ok0(url, o)), 400)) : ok0(url, o));
+  const g2 = prepareModel((() => { const r = new THREE.Group(); r.add(new THREE.Mesh(new THREE.BoxGeometry(.2, .3, 3), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }))); return r; })(), { model: 'ak', uv: 'cs2flip', tier: 'tp' });
+  skinObject(g2, { finish: 'cs2:cu_w', wear: .1, seed: 1 }); const U2 = g2.children[0].material.userData.skinU, m20 = U2.uSkMode.value; T.prefetchSkins([{ model: 'ak', finish: 'cs2:cu_w', tier: 'pv' }]);
+  const pw = T.texEntry('ak', 'cs2:cu_w', 'pv'), w512 = T.texEntry('ak', 'cs2:cu_w', 'tp'); for (let i = 0; i < 50 && pw.state !== 'ready'; i++) await tick(10); const m21 = U2.uSkMode.value, early = w512.state !== 'ready';
+  for (let i = 0; i < 60 && w512.state !== 'ready'; i++) await tick(20);
+  check('…a gun drawn plain while nothing was in: its preview drawn the moment it is in, then its 512', m20 === 0 && early && m21 === 3 && U2.uSkMode.value === 3 && U2.uSkPaint.value === w512.paint, `before ${m20} preview ${m21} (512 ${early ? 'not yet' : 'already'}) after ${U2.uSkMode.value}`); unskinObject(g2);
+  T.setSkinLoader(ok0); T.resetSkinTextures(); }
 console.log(`${bad ? 'FAIL' : 'PASS'}: skin textures · ${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

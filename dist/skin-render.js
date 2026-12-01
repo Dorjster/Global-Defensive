@@ -13,7 +13,7 @@
 import { SH_PARS, SH_UNIFORMS, shStep } from './gd-vm-probes.js';   // (3b C: your own gun lit by the map's view-model probes — tier 'fp' only, off until baked)
 import * as THREE from './three.module.js';
 import { FINISHES, PATTERNS, STICKERS, STICKER_IDS } from './skins.js';
-import { texEntry, acquire, release, want, unwant, onSkinReady, onSkinManifest, loadSkinManifest, skinManifest, fbOf } from './skin-textures.js';
+import { texEntry, acquire, release, want, unwant, onSkinReady, onSkinManifest, loadSkinManifest, skinManifest, fbOf, readyAlt } from './skin-textures.js';
 import { GRADE_U, GRADE_PARS } from './cs2-render.js';
 
 let atlas = null;   // stickers: one row of 128-px cells, each a glyph on its badge (drawn once, on first use)
@@ -174,7 +174,7 @@ function prepare(m, opt = null, from = null) {
       uSkWear: { value: 0 }, uSkSeed: { value: new THREE.Vector4(0, 0, 0, 1) }, uSkMR: { value: new THREE.Vector2(.1, .5) }, uSkPearl: { value: 0 }, uSkM: { value: new THREE.Matrix4() }, uSkFlip: { value: 0 }, uSkUv: { value: 1 }, uSkAvg: { value: .5 },
       uSkLight: fp ? FP_LIGHT : ONE, uSkGr: fp ? FP_GRADE : NO_GRADE, uSkAll: { value: 0 }, uSkMapRefl: SKIN_MAP_REFL, uSkPaint: { value: D }, uSkMRW: { value: D }, uSkGrunge: { value: D }, uSkTex: { value: patternTexture() },
       uStk: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uStkRW: { value: Array.from({ length: 5 }, () => new THREE.Vector2()) }, uStkAtlas: { value: stickerAtlas() } };
-    I = { m, U, model: null, uv: null, tier: fp ? 'fp' : 'tp', fit: false, tex: null, skin: null, tint: true, avg: null, compiled: false };
+    I = { m, U, model: null, uv: null, tier: fp ? 'fp' : 'tp', fit: false, tex: null, alt: null, skin: null, tint: true, avg: null, compiled: false };
     const before = m.onBeforeCompile, ii = I; m.onBeforeCompile = (sh, r) => { before?.call(m, sh, r); ii.compiled = true; Object.assign(sh.uniforms, U, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', VERT_PARS).replace('#include <begin_vertex>', VERT_BODY);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + GLSL + '\nvoid main() {').replace('#include <map_fragment>', BODY).replace('#include <color_fragment>', VCOL).replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <metalnessmap_fragment>', METAL)
@@ -228,9 +228,14 @@ function resolve(skin) {
   R.on = R.id !== 'none' || !!R.cs2 || !!skin.stickers?.length; return R;
 }
 const clampSeed = s => Math.max(1, Math.min(1000, s | 0));
-function bindTex(I, e) {
+// (1.9.4) e: the pair this material shows; alt: while e loads, a ready pair of the same finish at another tier (another
+// player's gun from the 128 preview or your own 1024, your hand from the 512) — drawn meanwhile, so the gun wears its finish
+// from its first frame instead of its plain look (a guest saw the host's freshly bought AK, Galil, Tec-9 plain for 0.3–1.9 s).
+function bindTex(I, e, alt = null) {
   if (I.tex !== e) { if (I.tex) { unwant(I.tex, I); release(I.tex); } I.tex = e; if (e) acquire(e); }
-  const U = I.U; if (e && e.state === 'ready') { U.uSkPaint.value = e.paint; U.uSkMRW.value = e.mrw; } else { U.uSkPaint.value = U.uSkMRW.value = dummyTexture(); if (e) want(e, I); }
+  if (e && e.state === 'ready') alt = null; if (I.alt !== alt) { if (I.alt) release(I.alt); I.alt = alt; if (alt) acquire(alt); }
+  const U = I.U, d = e && e.state === 'ready' ? e : alt; if (d) { U.uSkPaint.value = d.paint; U.uSkMRW.value = d.mrw; } else U.uSkPaint.value = U.uSkMRW.value = dummyTexture();
+  if (e && e.state !== 'ready') want(e, I);
 }
 function setSkin(I, skin, tint) {
   const U = I.U, r = resolve(skin), mask = !!I.m.userData.skinMask; I.skin = skin; I.tint = tint;
@@ -242,10 +247,11 @@ function setSkin(I, skin, tint) {
   let e = null; if (r.cs2 && I.uv && I.model) { e = texEntry(I.model, r.cs2, I.tier); if (!e && !skinManifest()) { pending.add(I); loadSkinManifest(); } }
   // (its pictures on their way — e, neither in nor failed: the gun's own look meanwhile, stickers on it, never the stand-in: a
   // guest saw the host's AK Redline as a red-and-black gun with a wooden stock, the FAMAS Bad Trip solid gold, 1.9.2)
-  bindTex(I, e); const three = !!e && e.state === 'ready', wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three || wait ? 0 : L.pearl; U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
+  const alt = e && e.state !== 'ready' ? readyAlt(I.model, r.cs2, I.tier) : null;
+  bindTex(I, e, alt); const three = !!e && e.state === 'ready' || !!alt, wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three || wait ? 0 : L.pearl; U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
   U.uSkWear.value = three ? w : Math.min(w, L.wear);   // (a CS2 bake: the skin's own wear, clamped by the host into the kit's range; a built-in look: its own cap)
 }
-onSkinReady(e => { for (const I of e.waiters) if (I.tex === e) setSkin(I, I.skin, I.tint); e.waiters.clear(); });   // (pictures in, between rounds: shown from now)
+onSkinReady(e => { if (!e.waiters.size) return; const list = [...e.waiters]; e.waiters.clear(); for (const I of list) if (I.tex === e) setSkin(I, I.skin, I.tint); });   // (pictures in — or a sibling tier's, drawn meanwhile: setSkin waits on e again while it is not)   // (pictures in, between rounds: shown from now)
 onSkinManifest(() => { const list = [...pending]; pending.clear(); for (const I of list) setSkin(I, I.skin, I.tint); });
 // Paint these materials with a skin (null or Default: the gun's own look). Allocation-free (numbers, Colors, Vectors).
 // tint: with no skin on, the model's own vertex colours show as they are (a karambit's Ruby); false: as a mask — the

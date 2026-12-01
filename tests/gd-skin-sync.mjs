@@ -4,7 +4,7 @@
 // that model never. Node, a fake manifest (no user-assets needed).
 //   node tests/gd-skin-sync.mjs
 import * as T from '../dist/skin-textures.js';
-import { wanted, skinFight } from '../dist/skin-sync.js';
+import { wanted, wantedAhead, skinFight } from '../dist/skin-sync.js';
 import { setSkinCatalog, finishName, skinTitle } from '../dist/skins.js';
 let ok = 0, bad = 0; const check = (name, c, d = '') => { if (c) ok++; else bad++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + d : '')); };
 const MAN = { version: 1, made: 'sync-1', res: 1024, shared: {}, base: {},
@@ -22,7 +22,9 @@ check('a gun someone else carries shows its owner\'s skin at tp (Bob holds Ann\'
 check('dropped guns: the owner\'s at tp, no owner nothing', W.filter(w => w.tier === 'tp' && w.model === 'ak').length === 1 && !W.some(w => w.model === 'usps' && w.tier === 'tp'));
 check('never queued: built-in finishes, default knives, a family with no bake on that knife (M9), bots\' own guns', !W.some(w => !w.finish.startsWith('cs2')) && !W.some(w => w.model === 'default' || w.model === 'm9'));
 check('each (model, finish, tier) once', new Set(W.map(w => w.model + w.finish + w.tier)).size === W.length);
-check('no manifest: nothing', (T.resetSkinTextures(), wanted(A, [], 'ann').length === 0));
+{ const P = wantedAhead({ skins: { ...A.skins, dan: { ak, usps: kc, gloves: { finish: 'cs2g:x' } } } });   // (1.9.4: every picked gun finish's 128 preview, held or not)
+  check('previews: every picked CS2 gun finish once at pv (Ann\'s and Dan\'s AK and USP), never knives, gloves, built-in finishes', P.length === 2 && P.every(w => w.tier === 'pv') && P.some(w => w.model === 'ak' && w.finish === ak.finish) && P.some(w => w.model === 'usps' && w.finish === kc.finish), JSON.stringify(P)); }
+check('no manifest: nothing', (T.resetSkinTextures(), wanted(A, [], 'ann').length === 0 && wantedAhead(A).length === 0));
 // The skin gate's rule (lab.js setSkinGate → skinFight): 1.9.2 — on a deathmatch map, alive, with no menu counted, the gate
 // never opened, so a CS2 finish equipped there was never fetched ("no skins added"). A menu open is quiet; dead is quiet.
 { const F = (o, up) => skinFight({ loading: false, round: null, dm: false, down: false, menu: false, ...o }, up);

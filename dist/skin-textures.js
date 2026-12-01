@@ -15,7 +15,11 @@ import * as THREE from './three.module.js';
 import { textureSize, anisotropy } from './texture-quality.js';
 
 export const SKIN_BUDGET = 128 * 1024 * 1024;   // bytes of skin textures (RGBA8 + mips) kept on the GPU at most (PLAN §5.4)
-const TIERS = { fp: 1024, tp: 512 };   // your own first-person gun at 1024, everyone else's (and drops) at 512
+const TIERS = { fp: 1024, tp: 512, pv: 128 };   // your own first-person gun at 1024, everyone else's (and drops) at 512, 'pv' a preview (below)
+// (1.9.4) 'pv': every CS2 finish any player has picked, for guns nobody holds yet, at 128 (≈ 0.17 MB a pair on the GPU) — so
+// a gun bought mid-round shows its finish from its first frame (skin-render.js draws a ready pair of another tier until its
+// own is in), not the plain gun for 0.3–1.9 s as a guest saw the host's AK, Galil, Tec-9 in a live Dust II round. The room
+// serves the files immutable: the 512 later is read from the browser's cache, not fetched again.
 const tierSize = t => Math.min(TIERS[t] || 512, gdTexSize(textureSize()));   /* (v53 stage 6: the GD preset's texture cap) */
 // (3b) Your own view's finish at 2048 where the import made one (tools/import-cs2-skins.mjs --fp2k: paint2k / mrw2k, the
 // star knives) and the preset's first-person cap reaches it (gdFpTexSize: Medium and up, Settings' texture quality
@@ -77,15 +81,22 @@ export function texEntry(model, finish, tier = 'tp') {
 export function acquire(e) { if (e) { e.refs++; e.used = performance.now(); } }
 export function release(e) { if (e && e.refs > 0) { e.refs--; e.used = performance.now(); } }
 // Someone shows it: queue its load (nothing is fetched or uploaded here — the pumps do, when allowed).
-export function want(e, who) { if (!e) return; if (who) e.waiters.add(who); if (e.state === 'idle' || e.state === 'failed' && e.retry < performance.now()) { e.state = 'queued'; fetchQ.push(e); kick(); } }
+// A pair of another tier of the same finish on the same model that is ready now (skin-render.js: drawn while `tier`'s own
+// loads — your own view's 1024 or another player's 512 meanwhile from the 512 / 1024 / 128 already in), or null. Not per
+// frame (a material's skin set or its pictures in).
+const ALT = { fp: ['tp', 'pv'], tp: ['fp', 'pv'], pv: [] };
+export function readyAlt(model, finish, tier) { for (const t of ALT[tier] || ALT.tp) { const e = entries.get(model + '|' + finish + '|' + t); if (e?.state === 'ready') return e; } return null; }
+// Its siblings (other tiers) whose materials wait: told this one is in (they draw it until their own is).
+function tellSiblings(e) { if (!readyFn) return; for (const t in TIERS) { if (t === e.tier) continue; const s = entries.get(e.model + '|' + e.finish + '|' + t); if (s && s.state !== 'ready' && s.waiters.size) readyFn(s); } }
+export function want(e, who, later = false) { if (!e) return; if (who) e.waiters.add(who); if (e.state === 'idle' || e.state === 'failed' && e.retry < performance.now()) { e.state = 'queued'; fetchQ.push(e); if (!later) kick(); } }
 export const unwant = (e, who) => e?.waiters.delete(who);
 // Load these ahead (freeze start: every player's guns at 'tp', your own at 'fp'): [{ model, finish, tier }].
-export function prefetchSkins(list) { for (const w of list || []) want(texEntry(w.model, w.finish, w.tier)); }
+export function prefetchSkins(list) { for (const w of list || []) want(texEntry(w.model, w.finish, w.tier), null, true); kick(); }   // (all queued, then one look: the picker sees the whole list — the latest picked preview first)
 const raf = cb => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : f => setTimeout(f, 16))(cb);
 function kick() { fetchLoop(); if (uploadQ.length && !pumping) { pumping = true; raf(pump); } }
 function fetchLoop() {
   while (inflight < 2 && fetchQ.length) {
-    const open = (fetchGate || gate)(), i = open ? 0 : nextOwn(fetchQ, !trickling && performance.now() >= nextFetchT); if (i < 0) break;
+    const open = (fetchGate || gate)(), i = nextOwn(fetchQ, !trickling && performance.now() >= nextFetchT, open); if (i < 0) break;
     const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; const tr = !open && e.tier !== 'fp'; if (tr) { trickling++; nextFetchT = performance.now() + TRICKLE_FETCH; }
     e.state = 'fetch'; inflight++; stats.fetches++; const big = fp2k(e), size = big ? 2048 : tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
     Promise.all([fetchImage(base + (big ? e.files.paint2k : e.files.paint) + v, { size, data: false }), fetchImage(base + (big ? e.files.mrw2k : e.files.mrw) + v, { size, data: true })])
@@ -102,7 +113,10 @@ let retryT = 0;
 // now (a material waits for it). Before 1.9.2's fix both waited for a quiet moment — on a deathmatch map, alive, that
 // was forever: the finish you equipped, and the host's finish on a guest's screen, showed a built-in stand-in.
 // Prefetched pairs nobody shows yet still wait. A scan of the queue (≤ ~40), no allocation.
-const nextOwn = (q, more) => { let k = -1; for (let i = 0; i < q.length; i++) { if (q[i].tier === 'fp') return i; if (k < 0 && more && q[i].waiters.size) k = i; } return k; };
+// (1.9.4) Then, on the trickle's turn, a preview ('pv': a finish picked for a gun nobody holds yet) — the latest picked first,
+// it is the likeliest bought next. At a quiet moment (open) the same order, then anything: previews after the rest.
+const nextOwn = (q, more, open = false) => { let k = -1, v = -1, r = -1; for (let i = 0; i < q.length; i++) { const t = q[i].tier; if (t === 'fp') return i; if (k < 0 && (more || open) && q[i].waiters.size) k = i; else if (t === 'pv') v = i; else if (r < 0) r = i; }
+  return k >= 0 ? k : open ? (r >= 0 ? r : v) : more ? v : -1; };
 const texOf = (img, data, tier) => { const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = data ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;   // (a few MAC-10 / SSG 08 UVs lie outside 0..1)
   t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = tier === 'fp' ? anisotropy() : Math.min(4, anisotropy()); t.userData.shared = true; t.needsUpdate = true; return t; };
 const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 3);
@@ -113,13 +127,13 @@ const sizeOf = img => Math.round((img.width || 0) * (img.height || 0) * 4 * 4 / 
 // pumpLater made once — nothing allocated per wait. kick() from want() is no second chain (still 'pumping').
 const pumpLater = () => raf(pump);
 function pump() {
-  pumping = false; if (!uploadQ.length) return; const open = gate(), now = performance.now(), at = open ? 0 : nextOwn(uploadQ, now >= nextUpT); if (at < 0) { pumping = true; setTimeout(pumpLater, now < nextUpT ? Math.max(16, Math.min(250, nextUpT - now)) : 250); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
+  pumping = false; if (!uploadQ.length) return; const open = gate(), now = performance.now(), at = nextOwn(uploadQ, now >= nextUpT, open); if (at < 0) { pumping = true; setTimeout(pumpLater, now < nextUpT ? Math.max(16, Math.min(250, nextUpT - now)) : 250); return; }   // (still 'pumping' while it waits: kick() starts no second chain)
   if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]);   // (that pair first, past the others still waiting for a quiet moment)
   if (!open && uploadQ[0].tier !== 'fp') nextUpT = now + TRICKLE_UP;
   const e = uploadQ[0], r = renderer || globalThis.__infra?.renderer;
   if (e.state === 'decoded') { const which = e.paint ? 1 : 0, t = texOf(e.img[which], which === 1, e.tier); if (which) e.mrw = t; else e.paint = t;
     try { r?.initTexture(t); } catch (err) { console.warn('skin upload', e.key, err?.message); } stats.uploads++; const b = sizeOf(e.img[which]); e.bytes += b; bytes += b;
-    if (e.paint && e.mrw) { uploadQ.shift(); e.state = 'ready'; e.img = null; e.size = e.paint.image.width; if (readyFn) readyFn(e); else e.waiters.clear(); evict(); } }   // (the images stay on the textures: three.js keeps them for a context loss)
+    if (e.paint && e.mrw) { uploadQ.shift(); e.state = 'ready'; e.img = null; e.size = e.paint.image.width; if (readyFn) readyFn(e); else e.waiters.clear(); tellSiblings(e); evict(); } }   // (the images stay on the textures: three.js keeps them for a context loss)
   else uploadQ.shift();
   if (uploadQ.length) { pumping = true; raf(pump); }
 }

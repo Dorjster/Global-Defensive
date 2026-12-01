@@ -461,6 +461,17 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
   graphics card every 0.25 s), drawn meanwhile in the gun's own look or the agent's own gloves; what nobody shows waits for a quiet moment
   (Low / Medium / High: the same pictures; no per-frame cost). (arena-logic.js · 'skin'; lan/room.mjs · skins; skin-sync.js · wanted, skinFight;
   skin-textures.js · TRICKLE_FETCH, TRICKLE_UP; glove-assets.js · gloveLook)
+  1.9.4: every CS2 gun finish any player has picked is also loaded ahead on every page as a 128-pixel preview, in the fight too (the same
+  slow trickle, the latest picked first; ≈ 0.17 MB of graphics memory a finish). A gun someone buys then wears its finish from the first
+  frame it is drawn (the preview until its own 512 pictures are in, read from the browser's cache), not the plain gun first — before, a
+  guest saw the host's newly bought AK, Galil, Tec-9 plain for 0.3–1.9 s. [GD] (skin-sync.js · wantedAhead; skin-textures.js · 'pv',
+  readyAlt; skin-render.js · bindTex)
+  Checked in 1.9.4 in the fight (a LAN guest alive, no menu, nothing forced; his page looks at the gun every frame): all 35 guns in
+  Deathmatch on Low and on Medium, and 8 guns in a live Dust II round on Medium (AK, Galil, Tec-9, Sawed-Off, G3SG1, MAG-7, AUG, Zeus)
+  and on Low (the SCAR-20 for the Galil): the host's gun wears its CS2 finish from its first frame, 0 plain or stand-in frames; dropped, at once (≤ 4 ms); the
+  host's CS2 gloves on her agent; with nothing to load, the loaders don't wake (0 timers, 0 frame callbacks in 5 s). A finish picked in
+  the fight reaches the others' pages as a preview within ~1.6 s (18 picks at once: 25–29 s, the latest first): a gun bought before its
+  preview is in still shows plain until it is. [GD] (tests/browser/gd-skins-all-guns-lan-e2e.mjs)
 
 ### 2.7 Refunds ("sell back")
 
@@ -737,6 +748,10 @@ Bots use a much simpler mover on the host (3.16).
   ones, and the fountain's are lit and shadowed across the sun, so a look straight down into the basin from its rim moves on Low too
   (there the reflection alone barely changes). No falling or spouting water: CS2's Inferno has none (no fountain prop, particle or
   second water material in the map). [CS2 vmat; opacity and ripple shading GD] (cs2-render.js · isCs2Water, WATER_LOOK)
+  Checked in 1.9.4 as a player sees it, Low / Medium / High, from the rim (4 m), across B site (15 m) and 18 m off: it moves
+  (17–54 % of its pixels change in 0.5 s), no shimmer (one frame changes ≤ 5 % of what 0.5 s does), no tiling (self-match
+  ≤ 0.62), gd-water-fx.js's extra floor unseen (≤ 2 px), its cost inside the frame-time noise; Ancient's, Nuke's and Anubis'
+  water as before. [GD] (tests/browser/gd-water-fountain-check.mjs)
 
 ### 3.11 Fall damage
 
@@ -845,6 +860,11 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
 - In the air: CS2's jump clip of the class from the take-off (0.4 s), then its in-air pose; crouched in the air, the crouch's legs. A landing bends the knees for 0.25 s. (cs2-agents.js)
 - On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
   The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)
+- The gun in an agent's hands hangs where CS2 hangs it: the world model's `weapon` bone on the agent's `wpn` bone, for every gun the game sells but the Dual Berettas and the R8, and the Zeus x27 [CS2] (tools/export-cs2-holds.mjs → assets/holds/holds.json; cs2-agents.js · holdFit).
+  1.9.4: the P2000, MAG-7, Sawed-Off, SCAR-20, G3SG1 and Zeus x27 were missing from that export and hung by a grip point guessed from their file (weapon-models.js CS2_FIT; eb3cbbd's hand point for the MAG-7, G3SG1, Sawed-Off). They now hang by CS2's weapon bone like the AK and M4. [CS2]
+  They keep the AK's / the Glock's idle, not their own CS2 idles (rifle_mag7, rifle_scar, pistol_taser …): the host's hit boxes are posed from the idles when they are imported, and a new idle without that import puts the drawn arms 15–23 cm off the hit boxes. [GD]
+  The Dual Berettas and the R8 keep their palm grip: their exports have no `weapon` bone on the bore, so the export leaves them out. [GD]
+- The Zeus x27 is held as a pistol, in the Glock's hold (CS2: pistol_taser, a pistol's idle). Before 1.9.4 it stood in the AK's two-handed rifle stance with the left hand 15 cm from where a pistol's is. Its hit boxes are the pistol's too, even with a hit box file imported before 1.9.4, which names the Zeus the AK's. [CS2] (cs2-agents.js · setWeapon; gd-hitboxes.js · holdOf)
 - Plant, defuse, reload, shot, throw, knife swing and draw clips are played over the walk as before (b12–b14).
 - Others' shots, muzzle flashes and tracers leave the drawn gun's own muzzle on the agent (the gun as it hangs on CS2's weapon bone that frame; a silencer off: CS2's m_vecMuzzlePos0), not a fixed spot off the eye. (cs2-agents.js · muzzleAt; multiplayer.js)
 - Levels of detail: CS2 ships its agents with one level (model_lod_count 0) [CS2]. GD makes two more [GD] (tools/make-cs2-agent-lods.mjs):
