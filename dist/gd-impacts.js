@@ -577,6 +577,15 @@ export function createImpacts(scene, { detail = () => 2, game = () => null, on =
   // The helmet dink's extra CS2 children at the head (gd-blood.js calls it with the record: the hit point, the bullet).
   function dink(rec, t = now()) { if (!rec?.p || !rec?.r) return 0; const dx = +rec.r[0], dy = +rec.r[1], dz = +rec.r[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     return emit(DINK_EXTRA, +rec.p[0], +rec.p[1], +rec.p[2], -dx / l, -dy / l, -dz / l, dx / l, dy / l, dz / l, (Math.floor(+rec.i || 0) * 2654435761) >>> 0, t, shadeAt(+rec.p[0], +rec.p[1], +rec.p[2], 0, 0, 0), floorUnder(+rec.p[0], +rec.p[1], +rec.p[2], 0)); }
+  // 1.9.4 (the owner: "bullet holes are floating in the air with no door"): the holes inside a box go — a door that
+  // opened, shut, lost a piece or broke takes the holes shot into it along (arena-scene.js mapState); so do the ones
+  // still waiting for their bullet there (their sparks play, no hole is left). Nothing allocated; one upload of the span.
+  function clearHolesIn(x0, y0, z0, x1, y1, z1) { const C = dq.a.aC.array, W = dq.a.aW.array; let n = 0, lo = -1, hi = -1;
+    for (let i = 0; i < DECAL_N; i++) { const q = i * 4; if (!W[q + 3]) continue; const x = C[q], y = C[q + 1], z = C[q + 2];
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1) { W[q] = W[q + 1] = W[q + 2] = W[q + 3] = 0; n++; if (lo < 0) lo = q; hi = q; } }
+    if (n) { dirty(dq.a.aW, lo, hi - lo + 4); dCount = Math.max(0, dCount - n); }
+    for (let k = 0; k < pN; k++) { const o = ((pHead + k) % PEND_N) * PVN; if (PV[o + 10] && PV[o] >= x0 && PV[o] <= x1 && PV[o + 1] >= y0 && PV[o + 1] <= y1 && PV[o + 2] >= z0 && PV[o + 2] <= z1) PV[o + 10] = 0; }
+    return n; }
   function clearHoles() { const at = dq.a.aW; at.array.fill(0); dirty(at, 0, at.array.length); dHead = 0; dCount = 0; holes.visible = false; }   // (a full upload, kept full by the holes after it in that frame)
   function update() {
     frameN++; const t = now(); ADD.mat.uniforms.uTime.value = t; AL.mat.uniforms.uTime.value = t;
@@ -589,7 +598,7 @@ export function createImpacts(scene, { detail = () => 2, game = () => null, on =
       pHead = (pHead + 1) % PEND_N; pN--; }
     if (ADD.m.visible && t > ADD.end) ADD.m.visible = false; if (AL.m.visible && t > AL.end) AL.m.visible = false;
   }
-  return { sparks: ADD.m, dust: AL.m, holes, update, hit, schedule, dink, clearHoles,
+  return { sparks: ADD.m, dust: AL.m, holes, update, hit, schedule, dink, clearHoles, clearHolesIn,
     get stats() { return { impacts, pending: pN, dropped, holes: dCount, addHead: ADD.head, alphaHead: AL.head, sparksAlive: ADD.m.visible, dustAlive: AL.m.visible, cheap }; },
     get pools() { return { add: ADD.q.a, alpha: AL.q.a, holes: dq.a }; }, get lastAt() { return lastAt; }, get lastCp6() { return lastCp6; },   // (tests and pictures: when the last impact was drawn)
     setViewHeight(h) { if (h > 0) { ADD.mat.uniforms.uPx.value = AL.mat.uniforms.uPx.value = 2 / h; ADD.mat.uniforms.uHaloPx.value = AL.mat.uniforms.uHaloPx.value = HALO_PX * Math.max(1, h / 1080); } },

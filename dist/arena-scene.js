@@ -6,6 +6,14 @@ import { ARENA } from './facility-layout.js';
 import { walkWhenMoved } from './render-optimizer.js';
 import { ARENA_MAPS, MAP_LIST, mapBoxes, walkable, applyMapState, DOOR_SWING, bodyInBox } from './arena-maps.js';
 import { doorStage } from './gd-doors.js';   // (1.9.4: a breakable door's damage model)
+// 1.9.4 (the owner: "bullet holes are floating in the air with no door"): a door that opens, shuts, loses a piece or
+// breaks — and a pane that breaks — takes the bullet holes shot into it along: the holes inside each of the door's boxes (shut
+// and open, every damage stage's pieces), a little wider (DOOR_HOLE_PAD: a hole sits just off the face), are cleared
+// (gd-impacts.js clearHolesIn). Seen by every player on their own screen; nothing on the wire.
+export const DOOR_HOLE_PAD = .3, DOOR_HOLE_FLOOR = .05;   // (about 2 HU round the door; a third of a HU above its foot)
+export function doorHolesGo(boxes, id, impacts = globalThis.__gdImpacts) { if (!impacts?.clearHolesIn || !boxes?.movers) return 0; let n = 0; const p = DOOR_HOLE_PAD;
+  for (const b of boxes.movers) if (b.mover === id) n += impacts.clearHolesIn(b.minX - p, b.y0 + DOOR_HOLE_FLOOR, b.minZ - p, b.maxX + p, b.y1 + p, b.maxZ + p);   // (box by box — the shut leaf, the open one, each stage's pieces — not their span: the wall beside the door keeps its holes; from just above the floor: the floor under it keeps its own)
+  return n; }
 import { createCollisionView, COLLISION_VIEW } from './gd-collision-view.js';
 import { fx } from './sound-bank.js';
 import { THEMES } from './cs-maps/themes.js';
@@ -217,14 +225,14 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     mapState(state, dt) { { const g = scene.userData.baked ? globalThis.__infra?.lab?.world?.operations?.game : null; FREEZE_U.uFreeze.value = g ? freezeTint(g.combat?.d?.round, hostNow()) : 0; }
       if (COLLISION_VIEW.on) (dbg ??= createCollisionView(group, () => boxes)).update(globalThis.__infra?.camera, state?.v ?? 0); else if (dbg?.shown) dbg.hide();   // (the collision view, when asked for: nothing at all otherwise)
       if (!movers.length) return; const first = lastV < 0, v = state?.v ?? 0, t = performance.now();
-      for (const M of movers) { const open = !!state?.doors?.[M.id]?.open; if (open !== M.seen) { M.seen = open; since[M.id] = first ? -Infinity : t; } }   // (a door seen to start moving: its collision switches halfway)
+      for (const M of movers) { const open = !!state?.doors?.[M.id]?.open; if (open !== M.seen) { M.seen = open; since[M.id] = first ? -Infinity : t; if (!first) doorHolesGo(boxes, M.id); } }   // (a door seen to start moving: its collision switches halfway)
       if (state !== lastState || v !== lastV || t >= swingNext) { swingNext = applyMapState(boxes, state, t, since, inWay); lastState = state; lastV = v; }
       for (const M of movers) { const d = state?.doors?.[M.id], br = !!state?.broken?.[M.id];
-        if (M.m.kind === 'break') { if (br !== M.broken) { M.broken = br; M.g.visible = !br; M.hook?.(br); if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && x.role === 'shut'); if (b) shatter(b, M.m.glass); } } continue; }
-        if (br !== M.broken) { M.broken = br; M.g.visible = !br; if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } }   // a door broken (1.9.4: CS2's breakable doors — shot to its last stage, then an HE or a knife): gone (back next round)
+        if (M.m.kind === 'break') { if (br !== M.broken) { M.broken = br; M.g.visible = !br; M.hook?.(br); if (br && !first) doorHolesGo(boxes, M.id); if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && x.role === 'shut'); if (b) shatter(b, M.m.glass); } } continue; }
+        if (br !== M.broken) { M.broken = br; M.g.visible = !br; if (br && !first) doorHolesGo(boxes, M.id); if (br && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } }   // a door broken (1.9.4: CS2's breakable doors — shot to its last stage, then an HE or a knife): gone (back next round)
         // (1.9.4: a breakable door's damage model — gd-doors.js doorStage from the health the host keeps; a new stage
         // throws its pieces as shards, round the shot-away part)
-        if (M.m.breaks) { const sg = br ? 0 : doorStage(state?.hp?.[M.id]); if (sg !== M.stage) { const up = sg > M.stage; M.stage = sg; M.look?.userData.setStage?.(sg); if (up && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } } }
+        if (M.m.breaks) { const sg = br ? 0 : doorStage(state?.hp?.[M.id]); if (sg !== M.stage) { const up = sg > M.stage; M.stage = sg; M.look?.userData.setStage?.(sg); if (up && !first) doorHolesGo(boxes, M.id); if (up && !first) { const b = boxes.movers.find(x => x.mover === M.id && (x.base || x.role) === 'shut'); if (b) shatter(doorSpan(M.id, b), false); } } }
         if (br) continue;
         const goal = d?.open ? 1 : 0, sign = d?.open ? (d.side < 0 ? -1 : 1) : M.sign || 1; if (d?.open) M.sign = sign;
         const step = first ? 1 : dt * (M.m.swing || DOOR_SWING[M.m.kind] || DOOR_SWING.door); M.at = goal > M.at ? Math.min(goal, M.at + step) : Math.max(goal, M.at - step);

@@ -116,6 +116,29 @@ G.combat.d = { match: 1, n: 2 }; imp.update(); ok(!imp.holes.visible && imp.stat
   const nn = planImpact(FX.metal, 0, 5, 0, 0, 1, 0, .3, -1, 0, 99, 2, PBb, MAX_HIT, 1, NaN); let none = 0; for (let q = 0; q < nn; q++) if (PBb[q * PK + 36] > 0) none++; ok(none === 0, 'no floor known: nothing lands');
   im.dispose(); }
 
+// ── 1.9.4 (the owner: "bullet holes are floating in the air with no door"): a door that opens, shuts, loses a piece or
+// breaks takes the holes shot into it along — clearHolesIn (the holes inside a box; the ones still waiting for their
+// bullet there leave none) and arena-scene.js doorHolesGo (each of the door's boxes, the wall and the floor beside it kept) ──
+{ const { doorHolesGo, DOOR_HOLE_PAD } = await import('../dist/arena-scene.js');
+  const im = createImpacts(new THREE.Scene(), { game: () => G, detail: () => 2 }), P = im.pools, W = P.holes.aW.array, alive = () => { let n = 0; for (let q = 3; q < W.length; q += 4) if (W[q]) n++; return n; };
+  im.update(); im.hit(0, 5, 0, 0, 0, 1, 0, 0, -1, 'wood'); im.hit(.5, 5.5, 0, 0, 0, 1, 0, 0, -1, 'wood'); im.hit(9, 5, 0, 0, 0, 1, 0, 0, -1, 'concrete');
+  ok(alive() === 3 && im.stats.holes === 3, 'three holes: two on the door, one on the wall beside it');
+  for (const a of Object.values(P.holes)) a.clearUpdateRanges();
+  const n = im.clearHolesIn(-1, 4, -1, 1, 6, 1), r = P.holes.aW.updateRanges;
+  ok(n === 2 && alive() === 1 && im.stats.holes === 1 && im.holes.visible, `clearHolesIn: the two holes in the box are gone, the one outside stays (${n} cleared, ${alive()} left)`);
+  ok(r.length >= 1 && r.every(u => u.count > 0) && P.holes.aC.updateRanges.length === 0, 'only the cleared holes are uploaded again (their flags), nothing else');
+  ok(im.clearHolesIn(-1, 4, -1, 1, 6, 1) === 0 && im.clearHolesIn(50, 50, 50, 51, 51, 51) === 0, 'nothing in the box: nothing done');
+  im.schedule(1, 0, 5, 0, 0, 0, 1, 0, 0, -1, 'wood'); im.schedule(1, 9.2, 5, 0, 0, 0, 1, 0, 0, -1, 'wood'); const before = im.stats.impacts; im.clearHolesIn(-1, 4, -1, 1, 6, 1); T += 1100; im.update();
+  ok(im.stats.impacts === before + 2 && alive() === 2, `a bullet still on its way to the door when it goes: its sparks play, it leaves no hole in the air; the one beside the door leaves its hole (${alive()} holes)`);
+  // the door's own boxes: shut leaf at x −1…1, the open leaf at z 2…4; a wall hole just outside the pad and a floor hole under the door stay
+  const boxes = { movers: [{ mover: 3, role: 'shut', minX: -1, maxX: 1, minZ: -.1, maxZ: .1, y0: 4, y1: 6 }, { mover: 3, role: 'open', minX: -1.1, maxX: -.9, minZ: 2, maxZ: 4, y0: 4, y1: 6 }, { mover: 4, role: 'shut', minX: 8, maxX: 10, minZ: -.1, maxZ: .1, y0: 4, y1: 6 }] };
+  im.clearHoles(); im.hit(0, 5, .1, 0, 0, 1, 0, 0, -1, 'wood'); im.hit(-.9, 5, 3, 1, 0, 0, -1, 0, 0, 'wood'); im.hit(1 + DOOR_HOLE_PAD + .2, 5, 0, 0, 0, 1, 0, 0, -1, 'concrete'); im.hit(0, 4, 0, 0, 1, 0, 0, -1, 0, 'concrete'); im.hit(9, 5, .1, 0, 0, 1, 0, 0, -1, 'wood');
+  const gone = doorHolesGo(boxes, 3, im);
+  ok(gone === 2 && alive() === 3, `doorHolesGo: door 3's holes go (shut leaf and open leaf: ${gone}); the wall beside it, the floor under it and door 4 keep theirs (${alive()} left)`);
+  ok(doorHolesGo(boxes, 7, im) === 0 && doorHolesGo(null, 3, im) === 0 && doorHolesGo(boxes, 3, null) === 0, 'no such door, no boxes, no impacts: nothing, no error');
+  const src = (await import('node:fs')).readFileSync(new URL('../dist/arena-scene.js', import.meta.url), 'utf8');
+  ok((src.match(/doorHolesGo\(boxes, M\.id\)/g) || []).length === 4 && /if \(open !== M\.seen\) \{ M\.seen = open; since\[M\.id\] = first \? -Infinity : t; if \(!first\) doorHolesGo\(boxes, M\.id\); \}/.test(src) && /setStage\?\.\(sg\); if \(up && !first\) doorHolesGo\(boxes, M\.id\);/.test(src), 'mapState calls it when a door starts to open or shut, a pane breaks, a door breaks and a door loses a piece (not on the first frame of a map)'); }
+
 // ── no allocation per impact, none per frame (V8's sampling heap profiler: what gd-impacts.js's own functions and three's
 // attribute calls they make allocate — v53 MAP fix: three's addUpdateRange made an object per call and was not counted) ──
 { const inspector = await import('node:inspector'); const S = new inspector.Session(); S.connect(); const post = (m, p) => new Promise((res, rej) => S.post(m, p, (e, r) => e ? rej(e) : res(r)));
