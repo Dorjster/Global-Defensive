@@ -114,11 +114,17 @@ players[2].pose = pose(-80, 0); tick(); tick(); check('an enemy in plain sight (
 // ---- with the user's CS2 map files: Nuke's rotating doors -----------------------------------------------------
 { const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), f = path.join(root, 'user-maps', 'nuke.bsp');
   if (!existsSync(f)) console.log('SKIP: no user-maps/nuke.bsp (the CS2 map file check)');
-  else { const { useMapFile } = await import('../dist/arena-maps.js'); useMapFile('nuke', readFileSync(f)); const M = ARENA_MAPS.nuke, B = mapBoxes(M, cx, cz), g = { combat: { nades: [] } }; let shut = 0, blocked = 0, opened = 0, total = 0;
-    for (const b of B.movers || []) { if (b.role !== 'shut' || b.mat !== 'door') continue; total++; const x0 = b.minX, x1 = b.maxX, z0 = b.minZ, z1 = b.maxZ, thinX = x1 - x0 < z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, y = Math.min(b.y1 - 1, b.y0 + 9.7), L = 6;
-      const [ax, az, bx, bz] = thinX ? [mx - L, mz, mx + L, mz] : [mx, mz - L, mx, mz + L]; b.off = false; shut++; if (!radarSight(M, B, g, ax, y, az, bx, y, bz, y - 9.7, false, Date.now())) blocked++;
-      b.off = true; if (radarSight(M, B, g, ax, y, az, bx, y, bz, y - 9.7, false, Date.now())) opened++; b.off = false; }
-    check('Nuke (CS2 file): every shut door blocks the radar\'s sight', total > 0 && blocked === shut, blocked + '/' + shut);
+  // (1.9.4: Nuke's doors are CS2's breakable doors — what sight meets is a door's parts at the stage it shows (role
+  // 'shut#<shape>.<part>', base 'shut'), its whole box is for bodies only (bodyMovers). Each door is shut and opened
+  // through applyMapState, as a round's door state does it, never by flipping a box by hand.)
+  else { const { useMapFile, applyMapState } = await import('../dist/arena-maps.js'); useMapFile('nuke', readFileSync(f)); const M = ARENA_MAPS.nuke, B = mapBoxes(M, cx, cz), g = { combat: { nades: [] } }; let blocked = 0, opened = 0, total = 0, breakable = 0;
+    const whole = new Map(); for (const b of [...(B.movers || []), ...(B.bodyMovers || [])]) if (b.mat === 'door' && b.role === 'shut' && !whole.has(b.mover)) whole.set(b.mover, b);
+    for (const [id, b] of whole) { total++; if (b.body) breakable++; const x0 = b.minX, x1 = b.maxX, z0 = b.minZ, z1 = b.maxZ, thinX = x1 - x0 < z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, y = Math.min(b.y1 - 1, b.y0 + 9.7), L = 6;
+      const [ax, az, bx, bz] = thinX ? [mx - L, mz, mx + L, mz] : [mx, mz - L, mx, mz + L];
+      applyMapState(B, { doors: {} }); if (!radarSight(M, B, g, ax, y, az, bx, y, bz, y - 9.7, false, Date.now())) blocked++;
+      applyMapState(B, { doors: { [id]: { open: true, side: 1 } } }); if (radarSight(M, B, g, ax, y, az, bx, y, bz, y - 9.7, false, Date.now())) opened++; }
+    applyMapState(B, { doors: {} });
+    check('Nuke (CS2 file): every shut door blocks the radar\'s sight (CS2\'s breakable doors among them: their parts at the whole stage)', total > 0 && breakable > 0 && blocked === total, blocked + '/' + total + ' · breakable ' + breakable);
     check('Nuke (CS2 file): opened, most doorways are clear', opened >= Math.ceil(total * .5), opened + '/' + total); } }
 // ==== v52 (package Q): CS2's radar look ==============================================================================
 const ART = await import('../dist/gd-radar-art.js'), PREFS = await import('../dist/gd-radar-prefs.js'), { TEAM_COLORS, ZOOM_K } = await import('../dist/gd-radar.js'), EXP = await import('../tools/export-cs2-radar.mjs');

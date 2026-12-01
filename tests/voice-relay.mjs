@@ -38,10 +38,17 @@ await new Promise(r => setTimeout(r, 750)); r = await post('comms', { kind: 'say
 ok('all chat: everyone reads it', names('Bo').includes('gl hf') && names('Cy').includes('gl hf'));
 g.combat.down = { cy: { until: Date.now() + 6e5 } }; r = await post('comms', { kind: 'say', team: false, text: 'he is at long' }, cy.token); await wait();
 ok('dead player’s all chat in a live round: only the dead read it (no ghosting)', r.status === 200 && !names('Ann').includes('he is at long') && !names('Bo').includes('he is at long') && names('Cy').includes('he is at long'));
-r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); await wait();
+let sentGo = Date.now(); r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); await wait();
 const radio = (chat.Ann || []).find(m => m.kind === 'radio'); ok('radio: the room builds CS2\'s line (one set for both sides); team mates get it, with the sender’s callout, concept and voice take', r.status === 200 && radio?.text === 'Go go go!' && radio.cn === 'Radio.GoGoGo' && radio.vo === 0 && 'callout' in radio && !radio.prefix && !names('Cy').includes('Go go go!'), JSON.stringify(radio));
 r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); ok('radio is rate-limited (1.5 s)', r.status === 429);
-await new Promise(r => setTimeout(r, 1100)); r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); ok('…still inside 1.5 s', r.status === 429);
+// (…still inside 1.5 s: a call answered before 1.5 s after the accepted one was SENT is surely inside the room's gap. On a
+// busy machine the answer can come later than that; the check then proves nothing either way, so the gap is let run
+// out, a call accepted again and the late one tried again, at most 4 times; a room that lets a call through early fails)
+{ let inside = null, tries = 0; for (; tries < 4 && inside === null; tries++) {
+    if (tries) { await new Promise(r => setTimeout(r, 1600)); sentGo = Date.now(); const a = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token); if (a.status !== 200) { inside = false; break; } }
+    await new Promise(r => setTimeout(r, Math.max(0, sentGo + 1100 - Date.now()))); r = await post('comms', { kind: 'radio', cmd: 'go' }, bo.token);
+    const late = Date.now() >= sentGo + 1500; if (r.status === 429) { if (!late) inside = true; } else if (r.status !== 200 || !late) inside = false; }
+  ok('…still inside 1.5 s', inside === true, 'tries ' + tries + ' · last ' + r.status); }
 await new Promise(r => setTimeout(r, 500)); r = await post('comms', { kind: 'radio', cmd: 'go-a' }, bo.token); ok('an invented call is refused', r.status === 400);
 r = await post('comms', { kind: 'radio', cmd: 'needbackup' }, cy.token); ok('the dead can’t use the radio', r.status === 400);
 g.combat.down = {}; g.combat.d.teams.cy = 'spec'; r = await post('comms', { kind: 'radio', wheel: 'enemyspotted' }, ann.token); await wait();

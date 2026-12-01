@@ -15,6 +15,10 @@ lan/room-code.txt
 *.tmp
 *.part
 
+# benchmark reports (tools/gd-benchmark.mjs writes gd-benchmark-<date>.json in the folder it is run from: they hold
+# this machine's paths, so never in the repo)
+gd-benchmark-*.json
+
 # Valve file lists from local extraction runs
 exceptions*.txt
 
