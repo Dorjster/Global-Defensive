@@ -193,7 +193,7 @@ const MAP_REFL = `\n\tif (uSkGr > 0.5 && uSkMapRefl > 0.0 && uSkMode > 2.5 && sk
 // dragon faint on it. A painted pixel over 1 in its brightest channel is scaled back to 1 as a whole (× hue): it keeps
 // its hue and saturation at full brightness — tan stays tan, Asiimov's and Gungnir's whites stay white (a touch warm,
 // as the sun is).
-export const GUN_LOOK = { sniper: { day: .4, knee: .25, rate: .3, form: .7, refl: .45, dark: .35, hue: .85 } };   // (refl: × what its painted metal reflects — the studio sweep, the map's light, an anodized finish's candy and white streaks: the sky's reflection lifted the AWP's dark paint to pale grey and burnt Fade's stock white)
+export const GUN_LOOK = { sniper: { day: .4, knee: .25, rate: .3, form: .7, refl: .33, dark: .35, hue: .85 } };   // (refl: × what its painted metal reflects — the studio sweep, the map's light, an anodized finish's candy and white streaks: the sky's reflection lifted the AWP's dark paint to pale grey and burnt Fade's stock white)
 export const FP_SUN_K = { value: 2 }, FP_DAY = { value: 16 }, FP_DAY_REFL = { value: 3.4 };
 // (your arms and gloves: not in this daylight — 1.9.4 final fix round 2: FP_ARMS (day × 2, sun × .5) drew the gloves visibly
 // lighter grey than 1.9.3; arms are not a skin — they keep 1.9.3's light)

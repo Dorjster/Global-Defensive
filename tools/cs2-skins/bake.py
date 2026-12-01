@@ -24,6 +24,7 @@ OUT = job['out']; os.makedirs(OUT, exist_ok=True)
 _cache = {}
 KNIFE_WEAR_K = 0.85   # knives lose paint faster than guns: measured on the light → heavy econ icons (Crimson Web, Lore, Autotronic: 18–32% of the knife changes; 0.4 gave 5–15%, 0.85 gives ~24%)
 BAKE_V = job.get('bake_version', '')
+LENS_GLASS = (0.012, 0.6)   # a scope lens in every finish: linear colour, roughness (dark dull glass; paint-mask guns only)
 
 
 def tex(path, res=None, keep=False):
@@ -260,9 +261,14 @@ def finalize(layers, island, path_paint, path_mrw, under=None):
         # scope drew default green (owner: "some scopes are default green"). The substrate is written into the bake there
         # (coverage 1, never worn); `under` = (linear rgb, metal, rough, keep) — keep 0 where the game's own base must
         # show (the scope's lenses: glass).
-        sub, sm, sr, keep = under; w = np.clip(cover, 0, 1)[..., None]; k1 = w[..., 0]
+        sub, sm, sr, keep, lens = under; w = np.clip(cover, 0, 1)[..., None]; k1 = w[..., 0]
         alb = alb * w + sub * aof[..., None] * (1 - w); metal = metal * k1 + sm * (1 - k1); rough = rough * k1 + sr * (1 - k1)
         rank = rank * k1 + (1 - k1); cov = keep * island
+        if lens is not None:
+            # the scope's lenses (owner: "rear glass of the scope has some color in all of the skins"): the game's base
+            # there is mirror-smooth glass (roughness .09), which drew the sky and the studio sweep as a coloured
+            # patch — and the HD finishes painted it. Every finish gets the same dark, dull glass: no paint, no metal.
+            g = lens > 0.5; alb[g] = LENS_GLASS[0]; metal[g] = 0.0; rough[g] = LENS_GLASS[1]; rank[g] = 1.0; cov = np.where(g, island.astype(np.float32), cov)
     mrw = np.stack([metal, rough, rank, cov], -1)
     a1, _ = dilate(np.concatenate([lin2srgb(alb), mrw[..., :3]], 2), island, 8)
     srgb, mrw3 = a1[..., :3], a1[..., 3:6]
@@ -366,7 +372,7 @@ for f in job['finishes']:
             if 'sub' not in _cache:
                 mt = tex(job['composite']['metal'], RES)   # (R roughness, G metalness, as the knives' base maps)
                 _cache['sub'] = (srgb2lin(rgb(tex(job['composite']['color'], RES))), chan(mt, 1, 0.0), chan(mt, 0, 0.5))
-            under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32),)
+            under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32), lut.lens() if lut is not None else None)
         elif keep is not None: layers[..., 6] *= keep   # (scope lenses, the SSG 08's scope: CS2's base)
         r = finalize(layers, hd.island, pp, pm, under)
         # the finish's relief (first person: dist/skin-render.js): <kit>_nrm.jpg in the HD layout, x y z as 0..1.

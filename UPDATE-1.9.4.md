@@ -214,6 +214,9 @@ Known limits:
 - Silk Tiger is darker than CS2's picture (steel blue for pale cyan and peach).
 - Where paint is scratched off by wear, the gun under it is still the default finish (green on the AWP), not CS2's bare
   material.
+- The AWP's scope lenses are the same dark, dull glass under every finish. Before, the rear lens showed a coloured patch
+  (the sky and the lights mirrored in it, or the finish's paint).
+- The AWP's finishes shine a little less (their reflections × .33, was .45).
 - Relief is drawn on your own gun only, not on other players' guns, and only AWP finishes have it so far. 497 finishes
   on the other guns bring a relief map in CS2 (AK-47 | The Oligarch among them); the tool can bake them once the look is
   approved.
