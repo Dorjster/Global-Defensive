@@ -31,7 +31,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MODELS, CHECK_KITS, FAMILY_FB } from './cs2-skins/models.mjs';
+import { MODELS, CHECK_KITS, FAMILY_FB, PAINT_MASK } from './cs2-skins/models.mjs';
 import { validateManifest, installSkins, addSkins, fbIdFor, stageProblem, claimStage, MANIFEST, STAGE_MARK, ICON_W, ICON_H, KNIFE_MODELS } from './cs2-skins/manifest.mjs';
 import { createHash } from 'node:crypto';
 
@@ -122,7 +122,9 @@ for (const [kn, k] of Object.entries(catalog.knives)) {
   if (fins.length) plan.knives[kn] = fins;
 }
 const nGun = Object.values(plan.guns).reduce((n, f) => n + f.length, 0), nKnife = Object.values(plan.knives).reduce((n, f) => n + f.length, 0);
-const legacyGuns = Object.entries(plan.guns).filter(([, f]) => f.some(e => e.legacy)).map(([g]) => g);
+// (a paint-mask gun's pattern-style paints from CS2's legacy folder are composited in the legacy layout too — bake.py, AWP | Fade)
+const oldPaint = (gid, e) => e.legacy || (PAINT_MASK.has(gid) && !!catalog.weapons[gid].legacy && /\/paints\/legacy\//.test(e.src || '') && existsSync(path.join(EXPORT, catalog.weapons[gid].model + '.glb')));
+const legacyGuns = Object.entries(plan.guns).filter(([g, f]) => f.some(e => oldPaint(g, e))).map(([g]) => g);
 const perFinishMB = 1.1 * (RES / 1024) ** 2, estMB = (nGun + nKnife) * perFinishMB + (FP2K ? nKnife * perFinishMB * 4 : 0) + Object.keys(plan.knives).length * 0.4 + (nGun + nKnife) * 0.01 + 1;
 console.log(`To bake at ${RES}²: ${nKnife} knife finishes (${Object.entries(plan.knives).map(([k, f]) => k + ' ' + f.length).join(', ')}), ${nGun} gun finishes on ${Object.keys(plan.guns).length} guns (${legacyGuns.length} need a legacy lookup) — about ${estMB.toFixed(0)} MB`);
 if (catalog.problems?.length) console.log('  not importable: ' + catalog.problems.join('; '));
@@ -149,8 +151,8 @@ const jobFile = (name, j) => { const f = path.join(WORK, 'jobs', name + '.json')
 const tasks = [];
 const common = { vpk: VPK, root: OUT, cache: CACHE, wear_tex: catalog.shared.wear, force: FORCE, bake_version: BAKE_VERSION };
 for (const [gid, fins] of Object.entries(plan.guns)) {
-  const g = catalog.weapons[gid], lut = fins.some(e => e.legacy) ? lutOf(gid) : null;
-  tasks.push({ key: gid, res: RES, job: { ...common, res: RES, kind: 'gun', model: gid, out: path.join(OUT, gid), composite: g.composite, legacy_composite: g.legacy, lut, finishes: fins } });
+  const g = catalog.weapons[gid], lut = fins.some(e => oldPaint(gid, e)) ? lutOf(gid) : null;
+  tasks.push({ key: gid, res: RES, job: { ...common, res: RES, kind: 'gun', model: gid, paint_mask: PAINT_MASK.has(gid), out: path.join(OUT, gid), composite: g.composite, legacy_composite: g.legacy, lut, finishes: fins } });
 }
 for (const [kn, fins] of Object.entries(plan.knives)) {
   const k = catalog.knives[kn];

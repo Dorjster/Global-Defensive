@@ -83,6 +83,8 @@ class Layout:
     def __init__(self, comp, res, island=None):
         self.res = res; self.uvscale = comp['uvscale']; self.len = comp['len']
         ao = tex(comp['ao'], res, True); self.occ = chan(ao, 1, 1.0); self.cav = chan(ao, 0, 1.0); self.edge = chan(ao, 3, 1.0) if ao.shape[2] > 3 else 1 - 0 * self.cav
+        # the AO texture's alpha is CS2's paint mask for the pattern styles (see paint_mask()); None where the model has none
+        self.mask = chan(ao, 3, 0.0) if ao.shape[2] > 3 else None
         m = tex(comp['masks'], res, True); self.mr, self.mg, self.mb = chan(m, 0), chan(m, 1), chan(m, 2)
         self.comp = comp; self._pos = None
         v, u = np.mgrid[0:res, 0:res].astype(np.float32); self.u = (u + 0.5) / res; self.v = (v + 0.5) / res
@@ -91,6 +93,31 @@ class Layout:
     def pos(self):
         if self._pos is None: self._pos = tex(self.comp['pos'], self.res, True)
         return self._pos
+
+
+MASK_STYLES = (1, 2, 3, 4, 5)   # hydrographic, spray, anodized, anodized multicolour, anodized airbrush
+
+
+def paint_mask(L, f):
+    """-> (H, W) 1 where this finish's paint lies, 0 where CS2 keeps the gun's own base; None = no mask for this finish.
+    CS2 (as CS:GO's customweapon shader) blends the paint out by the alpha of the model's composite AO texture: the
+    parts a pattern style does not paint. On the AWP that is the scope, its rings and mount, the barrel, the bolt, the
+    bipod, the magazine, the cheek rest and the butt pad: every hydrographic / anodized / fade AWP econ icon shows them
+    in the gun's own dark metal and rubber, the finish on the stock's body alone (1.9.4: the bake painted the whole gun —
+    AWP | Fade's scope pink and its butt pad silver, Man-o'-war's scope and barrel gold, Lightning Strike's purple).
+    (0.58 – 0.68: the blend edge of CS:GO's shader, from memory; the AWP's alpha is 0 or 1 on 95 % of its texels.)
+    Custom and gunsmith finishes (their artwork covers every part and its own alpha is something else), patinas (their
+    material mask, composite()) and solid finishes that bring their own paint-by-number masks are not masked.
+    Only for the models the job names (job paint_mask, tools/cs2-skins/models.mjs PAINT_MASK): the other guns' looks
+    were approved as they are baked."""
+    if KNIFE or not job.get('paint_mask') or L.mask is None: return None
+    F = int(f['F'])
+    if F not in MASK_STYLES and not (F == 0 and not f['params'].get('g_bOverrideDefaultMasks')): return None
+    t = np.clip((L.mask - 0.58) / 0.10, 0, 1)
+    # ... and only on the model's first material (masks R: the AWP's stock): its muzzle clamp and bipod feet are open in
+    # the alpha too (masks B), yet BOOM's, Lightning Strike's, Man-o'-war's and Fade's icons show them plain (only
+    # Electric Hive's are purple there — not reproduced)
+    return ((1 - t * t * (3 - 2 * t)) * np.clip(L.mr, 0, 1)).astype(np.float32)
 
 
 def colours(P):
@@ -135,9 +162,14 @@ def composite(L, f):
         pos = L.pos(); pu, pv = 1 - pos[..., 2], 1 - pos[..., 1]
         uu, vv = xform(pu, pv, scale, -rot, off)        # (rotation sense mirrored vs our position-map axes: calibrated against the knife Fade icons)
         if F == 5:                                     # (the fade spans the painted part: CS2's exact projection is unknown)
-            live = (mr > .5) & L.island if KNIFE else L.island
+            pm = paint_mask(L, f)
+            live = (mr > .5) & L.island if KNIFE else L.island if pm is None else L.island & (pm > .5) & getattr(L, 'uvcover', True)
             lo, hi = np.percentile(uu[live], [2, 98]) if live.any() else (0, 1)
-            uu = 0.05 + 0.95 * (hi - uu) / max(1e-4, hi - lo); pat = sample(tex(pt), uu, vv * 0 + 0.5, True, True)
+            if pm is None: uu = 0.05 + 0.95 * (hi - uu) / max(1e-4, hi - lo)
+            else: uu = 0.18 + 0.80 * (uu - lo) / max(1e-4, hi - lo)
+            # (a masked gun — the AWP: the fade spans the painted stock, colour 1 at its front to colour 3 at the butt,
+            #  as AWP | Fade's econ icon: gold by the barrel, pink at the grip, purple-blue at the butt; calibrated on it)
+            pat = sample(tex(pt), uu, vv * 0 + 0.5, True, True)
         else: pat = sample(tex(pt), uu, vv)
     elif F in (1, 4, 7):
         uu, vv = xform(u, v, scale, rot, off); pat = sample(tex(pt), uu, vv); pat_uv = (uu, vv)
@@ -199,12 +231,14 @@ def composite(L, f):
     wt = tex(job['wear_tex'], keep=True)[..., :1]; ws = 1.0 if KNIFE else 1.6
     w = sample(wt, u * ws, v * ws)[..., 0]
     e = (w * (0.6 + 0.4 * occ) + 0.3 * (1 - L.edge) - 0.15) if KNIFE else (w * (0.55 + 0.45 * occ) + 0.25 * (1 - L.cav))
-    cover = (mr if KNIFE or F == 7 else np.ones_like(u)).astype(np.float32)   # (patina: CS2 keeps the gun's own base off the material
+    cover = (mr if KNIFE or F == 7 else np.ones_like(u)).astype(np.float32)
+    pm = paint_mask(L, f)
+    if pm is not None: cover = cover * pm              # (the parts CS2's pattern styles leave unpainted: paint_mask())   # (patina: CS2 keeps the gun's own base off the material
     # mask — the Sawed-Off | Highwayman's wooden pump and stock, Rainbow Spoon's grips; 1.9.3 painted the pattern there)
     return np.concatenate([pc, metal[..., None], rough[..., None], e[..., None], cover[..., None], occ[..., None]], 2).astype(np.float32)
 
 
-def finalize(layers, island, path_paint, path_mrw):
+def finalize(layers, island, path_paint, path_mrw, under=None):
     pc, metal, rough, e, cover, occ = layers[..., :3], layers[..., 3], layers[..., 4], layers[..., 5], layers[..., 6], layers[..., 7]
     painted = island & (cover > 0.5)
     es = np.sort(e[painted][::3]) if painted.any() else np.array([0.0, 1.0], np.float32)
@@ -219,6 +253,16 @@ def finalize(layers, island, path_paint, path_mrw):
         alb = alb * k[..., None] + (0.045 * aof)[..., None] * hb[..., None]
         metal = metal * k; rough = rough * k + 0.7 * hb; rank = rank * k + hb; cov = island.astype(np.float32)
     else: cov = np.clip(cover, 0, 1) * island
+    if under is not None and not KNIFE:
+        # where this finish leaves a part unpainted CS2 shows the weapon's SUBSTRATE (the composite inputs' colour and
+        # rough / metal maps: the AWP's a neutral dark gunmetal), never the default finish — whose olive green is itself a
+        # paint on that substrate. The game's base texture is the default finish's look, so with coverage 0 an unpainted
+        # scope drew default green (owner: "some scopes are default green"). The substrate is written into the bake there
+        # (coverage 1, never worn); `under` = (linear rgb, metal, rough, keep) — keep 0 where the game's own base must
+        # show (the scope's lenses: glass).
+        sub, sm, sr, keep = under; w = np.clip(cover, 0, 1)[..., None]; k1 = w[..., 0]
+        alb = alb * w + sub * aof[..., None] * (1 - w); metal = metal * k1 + sm * (1 - k1); rough = rough * k1 + sr * (1 - k1)
+        rank = rank * k1 + (1 - k1); cov = keep * island
     mrw = np.stack([metal, rough, rank, cov], -1)
     a1, _ = dilate(np.concatenate([lin2srgb(alb), mrw[..., :3]], 2), island, 8)
     srgb, mrw3 = a1[..., :3], a1[..., 3:6]
@@ -267,13 +311,17 @@ for f in job['finishes']:
         except Exception: old = {}
         if old.get('v') == BAKE_V: print('RESULT ' + json.dumps(old), flush=True); continue
     try:
-        if f.get('legacy') and not KNIFE:
+        # (a pattern-style paint from CS2's weapons/paints/legacy folder without items_game's use_legacy_model — AWP | Fade:
+        #  its econ icon shows the legacy layout's paint mask (scope, rings and mount plain); the HD layout's would paint them)
+        old = bool(f.get('legacy')) or (bool(job.get('paint_mask')) and lut is not None and bool(job.get('legacy_composite')) and int(f['F']) in MASK_STYLES and '/paints/legacy/' in (f.get('src') or ''))
+        if old and not KNIFE:
             if lut is None or not job.get('legacy_composite'): raise RuntimeError('legacy finish but no legacy lookup / composite inputs')
             if leg is None: leg = Layout(job['legacy_composite'], min(2048, RES * 2), island=None)
-            layers = composite(leg, f)
             if leg.res != lut.legacy_cover.shape[0]:
                 cov = resize(lut.legacy_cover[..., None].astype(np.float32), leg.res)[..., 0] > 0.5
             else: cov = lut.legacy_cover
+            leg.uvcover = cov                           # (the legacy mesh's own texels: a masked fade spans these — composite(), F 5)
+            layers = composite(leg, f)
             layers, _ = dilate(layers, cov, 6)
             if job.get('dump_legacy'):   # (check renders: the finish in CS2's legacy layout, before the move)
                 save(os.path.join(job['dump_legacy'], f'{kit}_legacy_paint.png'), lin2srgb(layers[..., :3] * (0.35 + 0.65 * layers[..., 7:8])))
@@ -282,8 +330,15 @@ for f in job['finishes']:
             # (default 'paint': HD texels whose nearest legacy point is farther than 2% of the gun — parts CS2 remodelled,
             #  e.g. the Five-SeveN grip — take the paint of that nearest same-facing point instead of showing bare base)
         else: layers = composite(hd, f)
-        if lut is not None and not KNIFE: layers[..., 6] *= lut.keep(bool(f.get('legacy')), int(f['F']))   # (scope lenses, the SSG 08's scope: CS2's base)
-        r = finalize(layers, hd.island, pp, pm); r.update(kit=kit, ok=True, s=round(time.time() - t0, 2), v=BAKE_V)
+        keep = lut.keep(old, int(f['F'])) if lut is not None and not KNIFE else None
+        under = None
+        if job.get('paint_mask') and not KNIFE:
+            if 'sub' not in _cache:
+                mt = tex(job['composite']['metal'], RES)   # (R roughness, G metalness, as the knives' base maps)
+                _cache['sub'] = (srgb2lin(rgb(tex(job['composite']['color'], RES))), chan(mt, 1, 0.0), chan(mt, 0, 0.5))
+            under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32),)
+        elif keep is not None: layers[..., 6] *= keep   # (scope lenses, the SSG 08's scope: CS2's base)
+        r = finalize(layers, hd.island, pp, pm, under); r.update(kit=kit, ok=True, s=round(time.time() - t0, 2), v=BAKE_V)
     except Exception as ex:
         r = dict(kit=kit, ok=False, error=f'{type(ex).__name__}: {ex}')
     if r.get('ok'): os.makedirs(job['cache'], exist_ok=True); open(side, 'w').write(json.dumps(r))

@@ -11,11 +11,18 @@ import { readFileSync, existsSync } from 'node:fs'; import { inflateSync } from 
 import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+// 1.9.4, the AWP's scope and stock: CS2's pattern styles (hydrographic, spray, anodized, anodized multicolour, fade) paint
+// the AWP's stock alone — its scope, rings, barrel, bolt, bipod, cheek rest and butt pad keep the gun's own dark metal and
+// rubber — CS2's substrate, written into the bake there (every such AWP econ icon; the paint mask is the alpha of the model's composite AO texture, on its first
+// material). The bake follows it for the guns models.mjs PAINT_MASK names — the AWP alone: the other guns' looks were
+// approved as baked. These two run everywhere (no CS2 files needed); the baked textures are checked below.
+{ const { PAINT_MASK } = await import('../tools/cs2-skins/models.mjs'); const bake = readFileSync(path.join(root, 'tools', 'cs2-skins', 'bake.py'), 'utf8');
+  ok(PAINT_MASK.has('sniper') && PAINT_MASK.size === 1, 'the paint mask is on for the AWP and for no other gun: ' + [...PAINT_MASK]);
+  ok(/MASK_STYLES = \(1, 2, 3, 4, 5\)/.test(bake) && /if pm is not None: cover = cover \* pm/.test(bake) && /sub \* aof\[\.\.\., None\] \* \(1 - w\)/.test(bake) && /if KNIFE or not job\.get\('paint_mask'\) or L\.mask is None: return None/.test(bake), 'bake.py keeps the pattern styles\' paint off the texels CS2\'s paint mask leaves plain, only for a job that asks (paint_mask)'); }
 const DIR = process.env.GD_SKINS_DIR ? path.resolve(process.env.GD_SKINS_DIR) : path.join(root, 'user-assets', 'skins');
 if (!existsSync(path.join(DIR, 'skins.json'))) { console.log('SKIP: gd-skin-scopes · no installed CS2 finishes at ' + DIR); process.exit(0); }
 const man = JSON.parse(readFileSync(path.join(DIR, 'skins.json'), 'utf8'));
-let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-
 // a PNG's pixels (8-bit grey / RGB / RGBA, non-interlaced: what imglib.save writes)
 function readPng(file) {
   const b = readFileSync(file); assert.equal(b.readUInt32BE(0), 0x89504e47, file + ': not a PNG');
@@ -32,10 +39,14 @@ function readPng(file) {
 }
 const cover = (img, [x, y]) => { const X = Math.floor((x + 0.5) * img.w / 1024), Y = Math.floor((y + 0.5) * img.h / 1024); return img.ch === 4 ? img.px[(Y * img.w + X) * 4 + 3] / 255 : 1; };
 
+const MASKED = new Set([2, 3, 4, 5, 6]);   // items_game paint styles CS2's paint mask applies to: hydrographic, spray, anodized, anodized multicolour, anodized airbrush (fade)
+const mr = (img, [x, y]) => { const X = Math.floor((x + 0.5) * img.w / 1024), Y = Math.floor((y + 0.5) * img.h / 1024), i = (Y * img.w + X) * img.ch; return [img.px[i], img.px[i + 1]]; }, sub = {};
 const ART = new Set([5, 7, 9]);   // items_game paint styles: anodized multicolour, custom, gunsmith
 const P = {
   sniper: { plain: [[244, 193], [265, 198], [268, 210], [241, 214], [262, 195], [262, 203], [246, 27], [212, 77]],   // the scope lenses
-            body: [[139, 655], [860, 329], [808, 54], [880, 942], [585, 924], [766, 871]] },
+            body: [[232, 459], [411, 539], [192, 545], [579, 951], [312, 539], [674, 948]],                             // the stock (1.9.4: was points all over the gun — the barrel and scope are not the body of a pattern-style AWP)
+            scope: [[668, 650], [622, 666], [636, 675], [582, 747], [575, 666], [786, 745]],                           // the scope's tube
+            barrel: [[188, 821], [407, 827], [324, 831], [48, 871], [354, 827], [172, 870]] },
   ssg08:  { plain: [[518, 471], [388, 395], [527, 412], [947, 899], [58, 649], [61, 727]],                            // the scope (and its rings)
             body: [[772, 899], [454, 843], [479, 789], [200, 1010], [410, 891], [564, 617]] },
   sg553:  { plain: [[529, 185], [712, 354], [719, 359], [535, 185], [526, 189], [710, 367]],                          // the sight's lenses
@@ -54,6 +65,14 @@ for (const [gid, pts] of Object.entries(P)) {
     if (f.style !== 8) for (const p of pts.body) ok(cover(img, p) > 0.9, `${gid} ${kit}: the body is painted at ${p} (coverage ${cover(img, p)})`);
     if (plain === true) for (const p of pts.plain) ok(cover(img, p) === 0, `${gid} ${kit} (${f.legacy ? 'legacy' : 'HD'}, style ${f.style}): CS2 leaves the scope plain, but the paint covers ${p} (coverage ${cover(img, p).toFixed(2)})`);
     if (plain === false) for (const p of pts.plain) ok(cover(img, p) > 0.9, `${gid} ${kit} (style ${f.style}): CS2 paints the scope, coverage ${cover(img, p).toFixed(2)} at ${p}`);
+    // the AWP's scope tube and barrel: under the pattern styles CS2's substrate (the same dark gunmetal under every such
+    // finish — never the finish's paint, never the default finish's green: written into the bake, coverage 1); under
+    // custom / gunsmith the artwork's own
+    for (const part of ['scope', 'barrel']) for (const p of pts[part] || []) {
+      if (MASKED.has(f.style)) { ok(cover(img, p) > 0.9, `${gid} ${kit} (style ${f.style}): the ${part} carries CS2's substrate (coverage 1), not the game's default-finish base — coverage ${cover(img, p).toFixed(2)} at ${p}`);
+        const v = mr(img, p), key = gid + part + p; sub[key] ??= { kit, v };
+        ok(Math.abs(v[0] - sub[key].v[0]) <= 2 && Math.abs(v[1] - sub[key].v[1]) <= 2 && v[0] <= 26, `${gid} ${kit} (style ${f.style}): the ${part} at ${p} is CS2's substrate — the same non-metal surface under every pattern-style finish — but its metal / rough are ${v} (${sub[key].kit}: ${sub[key].v}): the finish's paint covers it`); }
+      else if (ART.has(f.style) && f.style !== 5) ok(cover(img, p) > 0.9, `${gid} ${kit} (style ${f.style}): the artwork paints the ${part}, coverage ${cover(img, p).toFixed(2)} at ${p}`); }
     checked++;
   }
 }
