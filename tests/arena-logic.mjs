@@ -12,6 +12,10 @@ const game = { levels: {} }; let now = 1e9;
 startArena(game, { map: 'yard', bots: 2 }, now);
 assert.equal(game.mode, 'arena'); assert.equal(game.payday, false); assert.equal(game.arena.bots.length, 2);
 assert.equal(botRoster(game).length, 2); assert(botRoster(game).every(b => b.bot && b.pose.gun));
+{ const b0 = game.arena.bots[0], k = String(b0.name).trim().toLowerCase().slice(0, 40), was = game.combat;   // (1.9.4 AGENTS: a planting bot holds the bomb in its pose — drawn in his hands, not his gun with the bomb on his back)
+  game.combat = { ...(was || {}), d: { ...(was?.d || {}), round: { plant: { by: k, start: now } } } }; const r = botRoster(game);
+  assert.equal(r.find(x => x.name === b0.name).pose.weapon, 'c4'); assert.equal(r.find(x => x.name !== b0.name).pose.weapon, game.arena.bots[1].weapon); game.combat = was;
+  assert.equal(botRoster(game).find(x => x.name === b0.name).pose.weapon, b0.weapon); }
 // Loadouts: any primary + a pistol; knives by name.
 assert.match(arenaApply(game, { type: 'loadout', primary: 'ak', secondary: 'deagle' }, 'Sam'), /AK-47 \+ Desert Eagle/);
 assert.throws(() => arenaApply(game, { type: 'loadout', primary: 'rpg' }, 'Sam'), /Choose a weapon/);

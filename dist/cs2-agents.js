@@ -33,7 +33,7 @@ import { deathFall, DEATH_FALL_S } from './phys-smooth.js';
 import { gloveLook, gloveMaterial, gloveVersion } from './glove-assets.js';   // (the death fall's curve: package P)
 import { agentRig, startRagdoll, updateRagdoll, stopRagdoll, deathOf, deathCtx, loadCs2Ragdolls, trackVy } from './gd-ragdoll.js';   // (v53 DEATH: the death ragdoll — CS2's own when imported)
 import { useHitboxes } from './gd-hitboxes.js';
-import { gaitOf, cycleRate, wrapPhase } from './gd-agent-anim.js';   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
+import { LET_GO, gaitOf, cycleRate, wrapPhase, newerOne, newestOf, beforeDefuse, airWeights, DIP_W, DIP_S } from './gd-agent-anim.js'; const AWD = { aw: 0, jt: 9, dip: 0 };   // (1.9.2 ITEM 14: the cycle's pace from CS2's own clips, the legs' yaw, in the air / on a ladder — the same state the hit boxes use)   // (v53 AGENTS H8: CS2's hit capsules, installed with the agents)
 import { flinchOf, flinchBuf, flinchTurn, FH, FS3, FS2, FS1, FS0, FP } from './gd-flinch.js';   // (2d: the hit flinch on the living — visual only, the hit boxes keep their pose)
 
 const templates = {}; let loading = null;
@@ -63,7 +63,8 @@ function splitClips(list) { const m = new Map(); for (const c of list) { const u
   m.set(c.name, { full: c, upper: new THREE.AnimationClip(c.name + '#up', c.duration, up), lower: new THREE.AnimationClip(c.name + '#lo', c.duration, lo) }); } return m; }
 export const hasAgent = side => !!templates[side];
 // The same from files read elsewhere (tests/gd-agent-hold.mjs parses user-assets' agents and clips in node): sides { ct, t } → scenes, clips → the animations file's.
-export const agentClipNames = () => CLIPS ? [...CLIPS.keys()] : [];   // (1.9.2 ITEM 14: which clips are in — tools/import-cs2-sleeves.mjs bakes the ladder's hit boxes only with its clip)
+export const agentClipNames = () => CLIPS ? [...CLIPS.keys()] : [];
+export const clipSeconds = n => CLIPS?.get(n)?.full.duration ?? NaN;   // (1.9.4 AGENTS round 2: a clip's length — tools/import-cs2-sleeves.mjs samples the defuse's enter and one turn of its loop)   // (1.9.2 ITEM 14: which clips are in — tools/import-cs2-sleeves.mjs bakes the ladder's hit boxes only with its clip)
 export function useAgents(sides = {}, clips = null, holds = undefined) { for (const [side, sc] of Object.entries(sides)) templates[side] = prepare(sc); if (clips) CLIPS = splitClips(clips); if (holds !== undefined) useHolds(holds?.holds, holds?.clips); return Object.keys(templates); }   // (holds: { holds: holds.json, clips: holds-clips.json }, null to drop them)
 // Its pictures at the size Settings → Texture quality asks for (stored at 2048), filtered as set.
 // (b12 AGENTS) The ORM picture (tools/upgrade-cs2-agent-textures.mjs: AO / roughness / metal, stored at half the normal's
@@ -224,7 +225,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   // Their gun's mode (multiplayer.js: the pose's shot.wm, gd-weapon-modes poseModeOf): a USP-S / M4A1-S with its silencer
   // off is drawn without it, as CS2 hides the world model's 'silencer' bone (weapon-models.js SILENCER_SPLIT). A compare per frame.
   function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
-  let deadT = 0, fallNew = true;   // (the death fall: seconds since this body died; first update not yet run)
+  let deadT = 0, fallNew = true, wasDead = false, lifeAt;   // (lifeAt: the life last drawn standing — multiplayer.js numbers them, s.life)   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
     if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * .5; for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? rimFor(shade) : 0; } }
     const k = Math.min(1, dt * 10); st.speed += ((s.speed || 0) - st.speed) * Math.min(1, dt * 8); st.crouch += ((s.crouch ? 1 : 0) - st.crouch) * k; st.gun += ((s.aim && !s.dead ? 1 : 0) - st.gun) * k;
@@ -232,6 +233,8 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
     // Death: toppled about the feet as a body falls (phys-smooth.js deathFall: slow to start, fastest as it lands, ~0.5 s,
     // a small rebound; the same at any frame rate) — the old exponential leapt a third of the way over in 60 ms and crept.
     // Already down when first drawn (joined mid-round): lying there. Back up (a new round): eased up as before.
+    if (!s.dead && ((wasDead) || (s.life !== undefined && lifeAt !== undefined && s.life !== lifeAt))) { A?.revive(); fall = 0; deadT = 0; }   // (1.9.4 AGENTS round 5: back up — the last life's one-shot clip goes: animator revive; round 6: keyed on the life itself (s.life), not on a dead frame having been drawn — a body hidden through its death (smoke, out of view: not animated) came back in its last life's shot clip — and standing at once, as CS2 spawns him, not eased up from the fall)
+    if (!s.dead && s.life !== undefined) lifeAt = s.life; wasDead = !!s.dead;
     if (rag && !s.dead) trackVy(VY, g, dt);   // (v53 DEATH r2: the body's vertical speed from its place — a remote player's own isn't sent)
     if (rag) { if (s.dead) { if (!ragTried) { ragTried = true; fall = 0; fallG.rotation.x = 0; fallG.position.y = 0; ragOn = startRagdoll(rag, deathOf(p?.name), s.vx || 0, Number.isFinite(s.vy) ? s.vy : VY[1], s.vz || 0, deathCtx()); } }   // (v53 DEATH: down — the ragdoll from this pose; r2: its vertical speed too — a death in a jump or a fall keeps it)
       else if (ragTried) { ragTried = false; if (ragOn) { stopRagdoll(rag); ragOn = false; fallG.visible = true; if (gun) gun.visible = true; } } }
@@ -466,6 +469,11 @@ onModelRegistered(id => { if (HOLDS?.[id]) setTimeout(() => warmHolds([id]), 0);
 // its family's (knife/draw for every knife, nade/draw for the grenades, pistol/draw, ak/draw); the bomb has none (held at
 // once). Its length is the first-person deploy's (weapons-data deployMs: CS2's vdata m_flDeployDuration — the clips were
 // authored to it: cz75 1.83 s, sniper 1.27 s, m4 1.13 s, both sides the same).
+// (1.9.4 AGENTS) The reload clip an item plays (its own, else its class's: CS2's pistol or AK reload; crouched: the
+// crouched one when there is one — chosen as it starts) and the planter's clip (CS2 forces the planter's duck). Also read
+// by tools/import-cs2-sleeves.mjs, which poses the hit capsules through the same clips.
+export function reloadClipOf(gid, cls, cr = 0) { if (!CLIPS || !gid) return null; const b = CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak'; return b + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'); }
+export const PLANT_CLIP = 'c4/plant_crouch';
 export function drawClipOf(id, gid, cls) { if (!CLIPS || !id) return null; const k = KNIFE_ID.test(id), n = gid && CLIPS.has(gid + '/draw') ? gid : k ? 'knife' : NADE_IDS.has(id) ? 'nade' : id === 'c4' ? null : cls === 'pistol' ? 'pistol' : cls === 'rifle' ? 'ak' : null; return n && CLIPS.has(n + '/draw') ? n + '/draw' : null; }
 export function deploySOf(id) { const w = weaponById(id === 'knife-t' ? 'knife' : id) || (KNIFE_ID.test(id) ? weaponById('knife') : null); return Math.max(.2, (w?.deployMs || 1000) / 1000); }
 function animator(body, T) {
@@ -480,7 +488,7 @@ function animator(body, T) {
   // own) and a landing's knee dip; on a ladder the class's ladder clip at the climb's own cycle.
   const rootB = body.getObjectByName('root_motion'), rootQ0 = rootB ? rootB.quaternion.clone() : null, lyQ = new THREE.Quaternion(), UPV = new THREE.Vector3(0, 1, 0), GW = { sp: 0, i0: 0, i1: 1, f: 0, moving: 0, run: 0 };
   let airW = 0, ladW = 0, jumpT = 9, landT = 9, wasAir = false, legY = 0;
-  let phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
+  let outK = 1, sync = null, oneC = null, oneCName = null, phase = 0, hold = null, holdC = null, holdLo = null, holdLoC = null, one = null, oneT = 0, oneD = 1, drawA = null, drawPend = false, curId = null, armed = false, oneFull = null, lastAct = null, lastShot = 0, timed = false, gid = null, cls = 'rifle', cr = 0, knifeOn = false, fitNow = null, pitch = 0;
   const wpn = body.getObjectByName('wpn'), carry = new THREE.Group(), turn = new THREE.Group(); carry.name = 'wpn-carry'; turn.name = 'wpn-turn'; carry.add(turn); if (wpn) {   /* (named: tests read the gun's own frame, under turn) */ wpn.add(carry); carry.scale.setScalar(1 / T.k); carry.quaternion.copy(WPN_CARRY); }   // the gun in game units, its muzzle along the bone's x (WPN_CARRY), its grip in the palm (setGun)
   // The chest on the hips as the gun's hold has it (CS2 points the gun where the player looks). The legs come from the
   // walk clips and the chest, arms and gun from the gun's hold — a full pose CS2 authored over its own turned hips (a
@@ -515,6 +523,9 @@ function animator(body, T) {
     oneOff.set(c.name, r); return r; };
   const fkAt = (list, t, out) => { out.identity(); for (let i = 0; i < list.length; i++) { const [b, ip, iq] = list[i], R = restOf.get(b); if (ip) fv.fromArray(ip.evaluate(t)); else fv.copy(R[0]); if (iq) fq.fromArray(iq.evaluate(t)).normalize(); else fq.copy(R[1]); out.multiply(tm.compose(fv, fq, R[2])); } return out; };
   let oneName = null;
+  // (1.9.4 AGENTS) The gun's hand ↔ pivot relation part way down: standing and crouched holds' relations blended (it snapped at half way).
+  const mxP = new THREE.Vector3(), mxQ = new THREE.Quaternion(), mxS = new THREE.Vector3(), mxP2 = new THREE.Vector3(), mxQ2 = new THREE.Quaternion(), mxS2 = new THREE.Vector3(), offMx = new THREE.Matrix4();
+  const offMix = k => { offP.decompose(mxP, mxQ, mxS); offPC.decompose(mxP2, mxQ2, mxS2); mxP.lerp(mxP2, k); mxQ.slerp(mxQ2, k); mxS.lerp(mxS2, k); return offMx.compose(mxP, mxQ, mxS); };
   const offOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c || !handR || !pivot || chain[0]?.parent !== pivot.parent) return false; fk(c, chain, hm); fk(c, [pivot], out).premultiply(hm.invert()); return true; };
   const poseOf = (name, out) => { const c = CLIPS.get(name)?.full; if (!c) return false; const tp = c.tracks.find(t => t.name === 'pelvis.quaternion'), t0 = c.tracks.find(t => t.name === 'spine_0.quaternion');
     if (!tp || !t0) return false; out.fromArray(tp.values, 0).multiply(aq.fromArray(t0.values, 0)); return true; };
@@ -546,10 +557,58 @@ function animator(body, T) {
     // Mid-throw (the thrower's next weapon comes up while the arm still swings) it is drawn once the throw is over.
     if (!id) { drawPend = false; turn.visible = true; return; }
     if (id === was) return; const first = !armed; armed = true; if (first) { turn.visible = true; return; }   // (first dressed — joined, respawned: holding it already, no draw)
-    if (one && lastAct === 'throw' && one.getClip().name.startsWith('nade/throw') && !NADE_IDS.has(id)) { drawPend = true; turn.visible = false; return; }
+    if (!timed && one && lastAct === 'throw' && one.getClip().name.startsWith('nade/throw') && !NADE_IDS.has(id)) { drawPend = true; turn.visible = false; return; }   // (timed: the switch's draw from its own pose replaces the throw clip — timedClips)
     startDraw(); }
-  function startDraw() { drawPend = false; turn.visible = true; if (one) { one.setEffectiveWeight(0); one = null; } if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } drawA = null;
+  function startDraw() { drawPend = false; turn.visible = true; if (timed) return;   // (1.9.4 round 2: timed — multiplayer.js drT — the draw is held at its moment in update(), not started here)
+    if (one) { one.setEffectiveWeight(0); one = null; } if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } drawA = null;
     const n = drawClipOf(curId, gid, cls); if (!n) return; play(n); if (!one) return; const D = one.getClip().duration; one.timeScale = D / deploySOf(curId); oneD = D / one.timeScale; drawA = one; }
+  // (1.9.4 AGENTS) A clip held at time t (its own seconds): started once (play), then its time set each frame (timeScale 0:
+  // the mixer leaves it there) — oneT is set so the fades in and out (below) are those of a clip run from its start.
+  // nameC: its crouched version (a reload: CS2's <gun>/reload_crouch), played with it and weighted by how far down — as the
+  // hold and the crouched hold are — so a duck mid-reload moves the arms and head smoothly (it switched clips at half way).
+  // (round 2) sc: the clip's seconds per second (a draw is sped to end with the first-person deploy: its duration / deploySOf);
+  // loop: a looping clip's turn (the defuse loop) — at full weight from its first frame, as the enter → loop chain plays.
+  // → true while held, false when there is none or it is past its end (then let go of, as a clip run out).
+  function synced(name, full, t, dt, nameC = null, sc = 1, loop = false) {
+    if (!name || !CLIPS.has(name) || t * sc >= CLIPS.get(name).full.duration) { if (sync && one && oneName === sync) { if (oneName === name || timed) stopOne(); else { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } } sync = null; return false; }   // (past its end: as a clip run out — its fade out (0.15 s before the end) is over, so it goes at once: a body not animated for a while (hidden in smoke, a stalled page) played the rest of an old draw from where it was held, up to a second after the hit capsules had the hold; nothing new starts)
+    if (sync !== name || !one || oneName !== name) { play(name, full); sync = name; if (!one || oneName !== name) { sync = null; return false; }
+      const c = nameC && nameC !== name && CLIPS.has(nameC) ? get(nameC, 'upper') : null; if (oneC && oneC !== c) oneC.setEffectiveWeight(0); oneC = c; oneCName = c ? nameC : null; if (c) { c.reset(); c.setLoop(THREE.LoopOnce, 1); c.clampWhenFinished = true; } }
+    const D = one.getClip().duration, tt = Math.min(t * sc, D); one.timeScale = 0; one.time = tt; oneD = D / sc; oneT = (loop ? Math.max(t, .08 + dt) : t) - dt; if (oneFull) { oneFull.timeScale = 0; oneFull.time = tt; } if (oneC) { oneC.timeScale = 0; oneC.time = Math.min(t, oneC.getClip().duration); } return true; }
+  const stopOne = () => { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } if (oneC) { oneC.setEffectiveWeight(0); oneC = null; } };
+  // (1.9.4 AGENTS round 5) Back from the dead (a new round, a respawn): what the last life was playing once (its last shot's
+  // kick, a swing, a reload, a throw) is not this life's — the mixer is not run while the body lies, so that clip waited
+  // there and came back with the body: a CT killed mid-spray with the USP-S stood up with his arms straight out over the
+  // FAMAS he respawned with (verifier: 7 of 16 respawns on Ancient). Let go of at once, as a fresh agent: this frame's own
+  // timed clip (the draw, a plant) starts from here.
+  function revive() { if (one) stopOne(); else if (oneC) { oneC.setEffectiveWeight(0); oneC = null; } sync = null; drawA = null; drawPend = false; lastAct = null; oneT = 0; turn.visible = true; }
+  const letGo = () => { if (sync && one && oneName === sync) { if (timed) stopOne(); else { oneT = Math.max(oneT, oneD - .15); one.timeScale = 1; if (oneFull) oneFull.timeScale = 1; } } sync = null; };
+  // (1.9.4 AGENTS round 8) Timed (the clip's moment from the pose stream): a clip no longer asked for goes at once, as the
+  // hit capsules drop it — and another clip past its end no longer lets go of the one held without its fade: the held
+  // reload then ran on at full weight to its end (timeScale 1, oneT never moved) while the capsules had the hold, the head
+  // up to 4.1 HU off for 0.4–0.6 s (verifier round 8: LAN MAG-7 / M4 reloads after a shot, the moment drawn stepping back
+  // before the reload's start).   // (over or broken off: let go in 0.15 s)
+  const shotClip = () => knifeOn ? 'knife/swing' : gid ? (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot' : null;
+  // (1.9.4 AGENTS round 2) Timed (multiplayer.js: every clip from the pose stream / the round, at the drawn moment — the
+  // host's hit capsules pose the same, gd-hitboxes.js composed): the plant, else the reload, else the newest of the draw,
+  // the shot's kick (none with a grenade or the bomb in hand: no such clip, as the capsules) and the throw (CS2's
+  // nade/throw, crouched nade/throw_crouch, from the grenade's release: thT), else the defuse (CS2's enter, then its loop —
+  // standing, or crouched when ducked). Each past its end lets go and the next in line is asked.
+  function timedClips(s, dt, rlT, plT) {
+    let shT = !s.dead && s.shT >= 0 ? s.shT : -1, thT = !s.dead && s.thT >= 0 && s.thT < (CLIPS.get('nade/throw')?.full.duration || 0) ? s.thT : -1, drT = !s.dead && s.drT >= 0 ? s.drT : -1; const dfT = !s.dead && s.dfT >= 0 ? s.dfT : -1;
+    if (plT >= 0 && synced(PLANT_CLIP, true, plT, dt)) return;
+    if (!(plT >= 0) && !s.dead && s.pcT >= 0 && s.pcT < LET_GO && s.ptT >= 0 && synced(PLANT_CLIP, true, s.ptT, dt)) { outK = 1 - s.pcT / LET_GO; return; }   // (final: a plant let go of — the clip held where it stopped, fading out over LET_GO (it popped to standing in one frame); the hit capsules fade the same: gd-hitboxes pickAct)
+    if (one && !sync && oneName === 'nade/throw') return;
+    if (rlT >= 0 && gid && synced(reloadClipOf(gid, cls, 0), false, rlT, dt, reloadClipOf(gid, cls, 1))) return;
+    const dfOn = dfT >= 0 && s.act === 'defuse' ? dfT : -1; if (dfOn >= 0) { drT = beforeDefuse(drT, dfOn); shT = beforeDefuse(shT, dfOn); thT = beforeDefuse(thT, dfOn); }   // (round 6: begun before the defuse — gives way to it, as the capsules: gd-agent-anim beforeDefuse)
+    const w = newestOf(drT, curId === 'c4' || NADE_IDS.has(curId) ? -1 : shT, thT);
+    if (w === 3) { if (synced('nade/throw', false, thT, dt, 'nade/throw_crouch')) return; }
+    if (w === 1) { const n = drawClipOf(curId, gid, cls); if (n && synced(n, false, drT, dt, null, CLIPS.get(n).full.duration / deploySOf(curId))) return; }
+    else if (w === 2 && synced(shotClip(), false, shT, dt)) return;   // (w: 1 the draw, 2 the shot, 3 the throw — gd-agent-anim newestOf)
+    if (dfT >= 0 && s.act === 'defuse') { const c = cr > .5, en = c ? 'defuse/enter_crouch' : 'defuse/enter', lp = c ? 'defuse/loop_crouch' : 'defuse/loop', De = CLIPS.get(en)?.full.duration || 0, Dl = CLIPS.get(lp)?.full.duration || 0;
+      if (dfT < De) { if (synced(en, true, dfT, dt)) return; } else if (Dl > 0 && synced(lp, true, (dfT - De) % Dl, dt, null, 1, true)) return; }
+    else if (!s.dead && s.dcT >= 0 && s.dcT < LET_GO && s.dtT >= 0) { const c = cr > .5, en = c ? 'defuse/enter_crouch' : 'defuse/enter', lp = c ? 'defuse/loop_crouch' : 'defuse/loop', De = CLIPS.get(en)?.full.duration || 0, Dl = CLIPS.get(lp)?.full.duration || 0, t = s.dtT;   // (final: a defuse let go of, as the plant)
+      if (t < De ? synced(en, true, t, dt) : Dl > 0 && synced(lp, true, (t - De) % Dl, dt, null, 1, true)) { outK = 1 - s.dcT / LET_GO; return; } }
+    letGo(); }
   function play(name, full = false) { const a = get(name, 'upper'); if (!a) return; if (one && one !== a) one.setEffectiveWeight(0); one = a; a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1; oneT = 0; oneD = a.getClip().duration; drawA = null; oneName = name;
     if (oneFull) oneFull.setEffectiveWeight(0); oneFull = full ? get(name, 'lower') : null; if (oneFull) { oneFull.reset(); oneFull.setLoop(THREE.LoopOnce, 1); oneFull.clampWhenFinished = true; oneFull.timeScale = 1; } }
   function update(dt, s, g, fl = null) {   // (fl: the hit flinch, gd-flinch.js — null without one)
@@ -558,31 +617,43 @@ function animator(body, T) {
     const an = s.an && s.an.on ? s.an : null, vx = an ? an.vx : (s.vx || 0), vz = an ? an.vz : (s.vz || 0); legY = an && !s.dead ? an.ly : 0;
     // Moving which way, relative to where the legs face (−z in g, turned by the legs' yaw)?
     g.getWorldQuaternion(fq); fv.set(0, 0, -1).applyQuaternion(fq); gaitOf(vx, vz, Math.atan2(-fv.x, -fv.z) + legY, GW); const sp = an ? GW.sp : (s.speed || 0), i0 = GW.i0, i1 = GW.i1, f = GW.f;
-    cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = an ? GW.moving : Math.min(1, sp / 4), run = GW.run; if (!an) GW.sp = sp;
+    // (1.9.4 AGENTS) How far ducked: the eye's height over the feet when the page has it (s.duck, gd-agent-anim.js duckOf —
+    // the same number the host's hit capsules blend stand ↔ crouch by), else eased toward the crouch bit as before.
+    if (Number.isFinite(s.duck)) cr = Math.max(0, Math.min(1, s.duck)); else cr += ((s.crouch ? 1 : 0) - cr) * Math.min(1, dt * 10); const moving = an ? GW.moving : Math.min(1, sp / 4), run = GW.run; if (!an) GW.sp = sp;
     // In step: the planted foot keeps pace with the ground (gd-agent-anim cycleRate: each clip's own measured pace); the phase is shared, so blends don't slide.
     const L = loco[cls] || loco.rifle; phase = an ? an.gp : wrapPhase(phase + dt * cycleRate(GW, cr > .5));
     const inAir = !!an?.air && !s.dead, onLad = !!an?.lad && !s.dead && !!L.ladder; if (inAir && !wasAir) jumpT = 0; else if (!inAir && wasAir) landT = 0; wasAir = inAir; jumpT += dt; landT += dt;
-    airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10);
+    airW += ((inAir ? 1 : 0) - airW) * Math.min(1, dt * 15); ladW += ((onLad ? 1 : 0) - ladW) * Math.min(1, dt * 10); let dipK = !inAir && landT < DIP_S ? DIP_W * (1 - landT / DIP_S) : 0;
+    if (an && an.ja !== undefined && !s.dead) { airWeights(an, AWD); airW = AWD.aw; jumpT = AWD.jt; dipK = AWD.dip; }   // (1.9.4 AGENTS round 8: from the pose stream's take-off / landing — multiplayer.js an.ja / an.ld — the same weights the hit capsules take, gd-agent-anim airWeights; eased here on its own, they trailed by up to 2.5 HU at the take-off and 4.2 HU on landing)
     // A plant / defuse / reload / throw / shot / swing starts once, as it happens.
+    // (1.9.4 AGENTS) A reload / plant at a given moment (s.rlT / s.plT: seconds since it began, on the clock the body is
+    // drawn at — multiplayer.js, from the pose stream; the host's hit capsules pose the same clip at the same moment,
+    // gd-hitboxes.js): its clip held at that time, not run on from when this page first heard of it.
+    const rlT = !s.dead && Number.isFinite(s.rlT) && s.rlT >= 0 ? s.rlT : -1, plT = !s.dead && Number.isFinite(s.plT) && s.plT >= 0 ? s.plT : -1;
+    timed = !!s.timed; outK = 1; if (timed) timedClips(s, dt, rlT, plT); else if (plT >= 0) synced(PLANT_CLIP, true, plT, dt); else if (rlT >= 0 && gid) synced(reloadClipOf(gid, cls, 0), false, rlT, dt, reloadClipOf(gid, cls, 1)); else letGo();
     const act = s.act || null; if (act !== lastAct) { const prevAct = lastAct; lastAct = act; if (prevAct === 'throw' && drawPend) startDraw();
-      if ((prevAct === 'defuse' || prevAct === 'plant') && one && oneName && /^(defuse|c4)\//.test(oneName)) oneT = Math.max(oneT, oneD - .15);   // (b13 plantdefuse review: a plant / defuse that ends or is broken off lets go of its clip in 0.15 s — it played on, up to 2 s)
-      if (act === 'reload') play((CLIPS.has(gid + '/reload') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + (cr > .5 && CLIPS.has(gid + '/reload_crouch') ? '/reload_crouch' : '/reload'));
-      else if (act === 'throw') { play('nade/throw'); if (one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') play('c4/plant_crouch', true);   /* (b13 plantdefuse: CS2 forces the planter's duck — its planting_crouch clip, from the first frame, while the body's crouch still eases down) */ else if (act === 'defuse') play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
-    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2)) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }
+      if (!timed && (prevAct === 'defuse' || prevAct === 'plant') && one && oneName && /^(defuse|c4)\//.test(oneName)) oneT = Math.max(oneT, oneD - .15);   // (b13 plantdefuse review: a plant / defuse that ends or is broken off lets go of its clip in 0.15 s — it played on, up to 2 s)
+      if (act === 'reload') { if (rlT < 0) play(reloadClipOf(gid, cls, cr)); }
+      else if (act === 'throw') { if (!timed) { sync = null; play('nade/throw'); }   /* (timed: held at the release's moment in timedClips, above) */ if (!timed && one && oneName === 'nade/throw' && curId && !NADE_IDS.has(curId)) { drawPend = true; turn.visible = false; } }   /* (switched before the throw was seen: the next weapon hidden, drawn after) */ else if (act === 'plant') { if (plT < 0) play(PLANT_CLIP, true); }   /* (b13 plantdefuse: CS2 forces the planter's duck — its planting_crouch clip, from the first frame, while the body's crouch still eases down) */ else if (act === 'defuse' && !timed) play(cr > .5 ? 'defuse/enter_crouch' : 'defuse/enter', true); }
+    if (s.shotAt && s.shotAt !== lastShot) { lastShot = s.shotAt; if (!timed && !sync && (!one || (one === drawA ? oneT > oneD * .8 : oneT > .2))) play(knifeOn ? 'knife/swing' : (CLIPS.has(gid + '/shoot') ? gid : cls === 'pistol' ? 'pistol' : 'ak') + '/shoot'); }   // (1.9.4: not over a reload / plant held to its moment)
     if (drawPend && !one) startDraw();   // (b12 review: a held-back draw never waits on a throw clip that did not play — no clip, or stopped: the next weapon is never left hidden)
-    let ow = 0; if (one) { oneT += dt; const D = oneD, defChain = lastAct === 'defuse' && !!oneName?.startsWith('defuse/'); ow = Math.min(1, oneT / .08, defChain ? 1 : (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (defChain) { play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); oneT = .08; }   /* (b13 plantdefuse review: enter → loop → loop with no fade between — each 2 s the defuser popped up to the idle pose for 0.2 s) */   /* (b13 plantdefuse: the loop loops for as long as the defuse runs — it played once and the defuser stood up mid-defuse) */ else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
-    if (lastAct === 'defuse' && !drawPend) { const want = cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop'; if (!one) { play(want, true); ow = 0; } else if (/^defuse\/loop/.test(oneName || '') && oneName !== want && Math.abs(cr - .5) > .4) { play(want, true); oneT = .08; } }   /* (b14 defuse: a defuser may switch, throw, reload and crouch — after such a clip the defuse loop comes back, and a crouch or a stand mid-defuse swaps the standing / crouched loop; it stood idle after a draw) */
-    if (one) one.setEffectiveWeight(ow); const fw = oneFull ? ow : 0; if (oneFull) oneFull.setEffectiveWeight(fw);
+    let ow = 0; if (one) { oneT += dt; const D = oneD, defChain = (lastAct === 'defuse' || outK < 1) && !!oneName?.startsWith('defuse/'); ow = Math.min(1, oneT / .08, defChain ? 1 : (D - oneT) / .15); if (oneT >= D) { if (drawPend) { startDraw(); ow = 0; } else if (defChain) { play(cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop', true); oneT = .08; }   /* (b13 plantdefuse review: enter → loop → loop with no fade between — each 2 s the defuser popped up to the idle pose for 0.2 s) */   /* (b13 plantdefuse: the loop loops for as long as the defuse runs — it played once and the defuser stood up mid-defuse) */ else { one.setEffectiveWeight(0); one = null; if (oneFull) { oneFull.setEffectiveWeight(0); oneFull = null; } ow = 0; } } }
+    if (lastAct === 'defuse' && !drawPend && !timed) { const want = cr > .5 ? 'defuse/loop_crouch' : 'defuse/loop'; if (!one) { play(want, true); ow = 0; } else if (/^defuse\/loop/.test(oneName || '') && oneName !== want && Math.abs(cr - .5) > .4) { play(want, true); oneT = .08; } }   /* (b14 defuse: a defuser may switch, throw, reload and crouch — after such a clip the defuse loop comes back, and a crouch or a stand mid-defuse swaps the standing / crouched loop; it stood idle after a draw) */
+    if (oneC && !(one && sync && oneName === sync)) { oneC.setEffectiveWeight(0); oneC = null; }   // (its crouched partner goes with the synced clip)
+    if (outK < 1 && one && sync && oneName === sync) ow *= outK;   // (final: let go of — fading out, timedClips)
+    if (one) one.setEffectiveWeight(oneC ? ow * (1 - cr) : ow); if (oneC) oneC.setEffectiveWeight(ow * cr); const fw = oneFull ? ow : 0;
+    // (final) A plant / defuse held at its moment, fading in (its first 0.08 s): the legs stand under it — nobody walks while kneeling down, and the hit capsules fade the clip in over the standing legs (gd-hitboxes wholeBody: a plant begun on the run had the head 3.3 HU off for 2–3 frames).
+    const stillIn = !!sync && !!one && !!oneFull && oneName === sync && outK >= 1 && oneT < .08, mvg = stillIn ? 0 : moving; if (oneFull) oneFull.setEffectiveWeight(fw);
     // Legs: idle ↔ (walk ↔ run) or crouch idle ↔ crouch walk, between the two nearest of the eight directions.
     for (const a of all) a.setEffectiveWeight(0);
     const lw = 1 - fw, set = (list, w) => { if (w <= 0) return; const a0 = list[i0], a1 = list[i1]; if (a0) { a0.setEffectiveWeight(w * (1 - f)); a0.time = phase * a0.getClip().duration; } if (a1) { a1.setEffectiveWeight(w * f); a1.time = phase * a1.getClip().duration; } };
     // Standing still: the hold's own legs (CS2's per-gun idle is the whole body), else the class idle.
     // (1.9.2 ITEM 14) In the air standing: CS2's jump clip from the take-off, then its in-air pose (crouched in the air: the
     // crouch's legs, as the hit boxes); a landing bends the knees for 0.25 s; on a ladder its climb clip at the climb's cycle.
-    const aOK = !!L.air, aw = aOK ? airW * (1 - cr) : 0, lad = L.ladder ? ladW : 0, dip = !inAir && landT < .25 && L.idleC ? .45 * (1 - landT / .25) * (1 - cr) * (1 - lad) : 0, gnd = lw * (1 - aw) * (1 - lad) * (1 - dip);
-    const still = gnd * (1 - moving), lo = holdLo || L.idle, loC = holdLoC && holdLoC !== holdLo ? holdLoC : L.idleC; if (holdLo) holdLo.setEffectiveWeight(0); if (holdLoC) holdLoC.setEffectiveWeight(0);
+    const aOK = !!L.air && !stillIn, aw = aOK ? airW * (1 - cr) : 0, lad = L.ladder && !stillIn ? ladW : 0, dip = dipK > 0 && L.idleC && !stillIn ? dipK * (1 - cr) * (1 - lad) : 0, gnd = lw * (1 - aw) * (1 - lad) * (1 - dip);
+    const still = gnd * (1 - mvg), lo = holdLo || L.idle, loC = holdLoC && holdLoC !== holdLo ? holdLoC : L.idleC; if (holdLo) holdLo.setEffectiveWeight(0); if (holdLoC) holdLoC.setEffectiveWeight(0);
     if (lo) lo.setEffectiveWeight(still * (1 - cr)); if (loC) loC.setEffectiveWeight(loC === lo ? still : still * cr);
-    set(L.walk, gnd * moving * (1 - cr) * (1 - run)); set(L.run, gnd * moving * (1 - cr) * run); set(L.crouch, gnd * moving * cr);
+    set(L.walk, gnd * mvg * (1 - cr) * (1 - run)); set(L.run, gnd * mvg * (1 - cr) * run); set(L.crouch, gnd * mvg * cr);
     if (aw > 0) { const J = L.jump, jd = J ? J.getClip().duration : 0, w = lw * aw * (1 - lad); if (J && jumpT < jd) { J.setEffectiveWeight(w); J.time = jumpT; } else { L.air.setEffectiveWeight(w); L.air.time = 0; } }
     if (dip > 0) L.idleC.setEffectiveWeight(L.idleC.getEffectiveWeight() + lw * dip);
     if (lad > 0) { L.ladder.setEffectiveWeight(lw * lad); L.ladder.time = phase * L.ladder.getClip().duration; }
@@ -592,19 +663,21 @@ function animator(body, T) {
     // frame's turn on it, which then built up every frame, the chest spinning round as the hips moved. Its clip value first.)
     if (s1Kept) { spine.quaternion.copy(s1clip); for (let i = 0; i < upKept.length; i++) upKept[i][0].quaternion.copy(upKept[i][1]); if (pivot) { pivot.position.copy(pvClipP); pivot.quaternion.copy(pvClipQ); pivot.scale.copy(pvClipS); } }   // (the gun's pivot too: set from the hand below)
     mixer.update(s.dead ? 0 : dt); if (spine) { s1clip.copy(spine.quaternion); s1Kept = true; for (let i = 0; i < upKept.length; i++) upKept[i][1].copy(upKept[i][0].quaternion); if (pivot) { pvClipP.copy(pivot.position); pvClipQ.copy(pivot.quaternion); pvClipS.copy(pivot.scale); } }
-    if (baseOn && pelvis && spine0 && spine && !s.dead && fw < .5) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion).invert(); aq2.copy(cr > .5 ? holdBaseC : holdBase); spine.quaternion.premultiply(aq.multiply(aq2)); }   // (the chest as the hold has it on its hips; not while a plant / defuse moves the whole body)
-    if (rootB) { rootB.quaternion.copy(rootQ0); if (legY) { lyQ.setFromAxisAngle(UPV, legY); rootB.quaternion.premultiply(lyQ);   // (1.9.2 ITEM 14: the legs' yaw at the root — about the feet, the body's up)
-      if (spine && pelvis && spine0) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion); aq2.copy(aq).invert(); lyQ.setFromAxisAngle(UPV, -legY); spine.quaternion.premultiply(aq2.multiply(lyQ).multiply(aq)); } } }   // (and the chest turned back by it: spine_1 ← (hips·spine_0)⁻¹ · turn(−yaw) · (hips·spine_0) · spine_1 — the chest, arms, gun and head where the player aims)
+    if (baseOn && pelvis && spine0 && spine && !s.dead && fw < 1) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion).invert(); aq2.slerpQuaternions(holdBase, holdBaseC, cr); aq.multiply(aq2); if (fw > 0) aq.slerp(IDQ, fw); spine.quaternion.premultiply(aq); }   // (the chest as the hold has it on its hips; 1.9.4 AGENTS: between the standing and the crouched hold's by how far down — it snapped at half way, the head 7 HU and the gun with it — and let go of as a plant / defuse clip takes the whole body — dropped at half way, the chest snapped ~5 HU 0.04 s into a plant)
+    const lyD = legY * (1 - fw);   // (final: the legs' yaw lets go as a plant / defuse clip takes the whole body — the clip's own feet; it stayed on under the clip while the hit capsules knelt as filed: a planter who had turned on the spot (the legs up to 45° behind the look) knelt with his head 9–12 HU, a defuser 3.5 HU, from the capsule for the whole plant / defuse)
+    if (rootB) { rootB.quaternion.copy(rootQ0); if (lyD) { lyQ.setFromAxisAngle(UPV, lyD); rootB.quaternion.premultiply(lyQ);   // (1.9.2 ITEM 14: the legs' yaw at the root — about the feet, the body's up)
+      if (spine && pelvis && spine0) { aq.copy(pelvis.quaternion).multiply(spine0.quaternion); aq2.copy(aq).invert(); lyQ.setFromAxisAngle(UPV, -lyD); spine.quaternion.premultiply(aq2.multiply(lyQ).multiply(aq)); } } }   // (and the chest turned back by it: spine_1 ← (hips·spine_0)⁻¹ · turn(−yaw) · (hips·spine_0) · spine_1 — the chest, arms, gun and head where the player aims)
     // Aim pitch (CS2 layers its aim poses over the hold): the chest bends up / down where the player looks, a third at each
     // of spine_1, _2, _3 about the agent's right — the arms, hands and gun (it rides the right hand, next) go with it, so the
     // hold itself never changes. (Their clip values are put back before the next mixer pass: upKept.)
-    pitch += (Math.max(-1.2, Math.min(1.2, s.pitch || 0)) * (s.dead ? 0 : 1) - pitch) * Math.min(1, dt * 12);
-    if (spine && spine0 && pelvis && Math.abs(pitch) > 1e-3 && (fw < .5 || lastAct === 'defuse')) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
-      for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pitch / 3)); aq.multiply(b.quaternion); } }
+    { const want = Math.max(-1.2, Math.min(1.2, s.pitch || 0)); pitch = s.dead ? pitch * (1 - Math.min(1, dt * 12)) : want; }   // (1.9.4 AGENTS: the look as the pose has it — already interpolated with the place, multiplayer.js ipitch — not eased again: the capsules bend by it at once, so an eased chest lagged them up to ~3 HU at the head in a quick look up / down)
+    const pw = lastAct === 'defuse' ? pitch : pitch * (1 - fw);   // (1.9.4: faded as the whole-body clip takes over, not dropped at half way)
+    if (spine && spine0 && pelvis && Math.abs(pw) > 1e-3) {   /* (b13 plantdefuse review: CS2's aim layers stay on over the defuse clip — its spine is upright, so a standing defuser looking down at the bomb bends over it, not stands straight) */ aq.copy(pelvis.parent.quaternion).multiply(pelvis.quaternion).multiply(spine0.quaternion);
+      for (let i = 0; i < spineUp.length; i++) { const b = spineUp[i]; fv.set(-1, 0, 0).applyQuaternion(aq2.copy(aq).invert()); b.quaternion.premultiply(aq2.setFromAxisAngle(fv, pw / 3)); aq.multiply(b.quaternion); } }
     // (2d) The hit flinch (gd-flinch.js): over the pose and the aim, under the gun — the pivot below rides the hand, so the gun goes with the chest.
     if (fl && !s.dead && fw < .5) { flinchTurn(pelvis, fl, FP); flinchTurn(spine0, fl, FS0); flinchTurn(spine, fl, FS1); flinchTurn(s2B, fl, FS2, 1, .5); flinchTurn(s3B, fl, FS3, 1, .5); flinchTurn(neckB, fl, FH, neckB ? .4 : 0); flinchTurn(headB, fl, FH, neckB ? .6 : 1); }
-    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); const base = cr > .5 ? offPC : offP, O = one && ow > .001 ? offTracks(CLIPS.get(oneName).full) : null;   // the gun in the right hand
-      if (O) { const t = Math.min(one.time, one.getClip().duration); fkAt(O.chain, t, offA); fkAt(O.piv, t, offB).premultiply(offA.invert()); base.decompose(oP, oQ, oS); offB.decompose(oP2, oQ2, oS2); oP.lerp(oP2, ow); oQ.slerp(oQ2, ow); oS.lerp(oS2, ow); hm.multiply(offA.compose(oP, oQ, oS)); } else hm.multiply(base);   // (b12: under a clip played once, its own relation)
+    if (offOn && !s.dead && fw < .5) { hm.identity(); for (const b of chain) hm.multiply(tm.compose(b.position, b.quaternion, b.scale)); const base = cr <= 0 ? offP : cr >= 1 ? offPC : offMix(cr), oa = oneC && cr > .5 ? oneC : one, O = oa && ow > .001 ? offTracks(CLIPS.get(oa === oneC ? oneCName : oneName).full) : null;   // the gun in the right hand (1.9.4: crouched mid-reload, the crouched reload's)
+      if (O) { const t = Math.min(oa.time, oa.getClip().duration); fkAt(O.chain, t, offA); fkAt(O.piv, t, offB).premultiply(offA.invert()); base.decompose(oP, oQ, oS); offB.decompose(oP2, oQ2, oS2); oP.lerp(oP2, ow); oQ.slerp(oQ2, ow); oS.lerp(oS2, ow); hm.multiply(offA.compose(oP, oQ, oS)); } else hm.multiply(base);   // (b12: under a clip played once, its own relation)
       hm.decompose(pivot.position, pivot.quaternion, pivot.scale); }
     // A stand-in gun (fitStandIn): the left wrist moved by the gap between CS2's grip and this gun's surface (in wpn's frame:
     // it follows the gun walking, aiming), two-bone IK with the elbow bent as the clip has it, the hand turned as the clip
@@ -614,5 +687,5 @@ function animator(body, T) {
       wpn.updateWorldMatrix(true, false); ikT.addScaledVector(ikD.copy(fitNow.ikL).applyMatrix3(ikM.setFromMatrix4(wpn.matrixWorld)), ikW); ikB.sub(ikA);
       ik(armL[0], armL[1], armL[2], ikLen, ikT, ikB, 1); setWorldQuat(armL[2], ikQ); }
   }
-  return { mixer, update, setGun, carry, turn, get clip() { return one ? oneName : null; } };   // (clip: the one-shot playing — b13 plantdefuse tests)
+  return { mixer, update, setGun, carry, turn, revive, get clip() { return one ? oneName : null; } };   // (clip: the one-shot playing — b13 plantdefuse tests)
 }

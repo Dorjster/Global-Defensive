@@ -357,13 +357,13 @@ export function defuseApply(game, a, name, pose, now, hostPose = null, opts = nu
   if ((game.combat.down || {})[k]) throw Error('You are dead');
   if (a.type === 'buy-kit') { const e = buyError(game, name, pose, now); if (e) throw Error(e); if (t !== 'ct') throw Error('Only CTs use a defuse kit'); if (d.kits[k]) throw Error('You have a kit'); pay(game, name, 'kit'); d.kits[k] = true; ((d.bought ??= {})[k] ??= []).push({ kind: 'kit', item: 'kit', price: PRICE.kit }); return 'Bought a defuse kit'; }
   if (a.type === 'plant') {
-    if (!a.hold) { if (r.plant?.by === k) r.plant = null; return 'Stopped planting'; }
+    if (!a.hold) { if (r.plant?.by === k) stopPlant(r, now); return 'Stopped planting'; }
     if (r.phase !== 'live') throw Error('Not now'); if (d.bomb.carrier !== k) throw Error('You don’t have the bomb');
     if (r.plant?.by === k) return 'Planting…';
     const site = siteAt(game, pose); if (!site) throw Error('Plant on site A or B'); r.plant = { by: k, start: now, ms: DEFUSE.plantMs, x: pose.x, z: pose.z, y: Math.max(0, Number.isFinite(pose.y) || Number.isFinite(pose.fy) ? feetOfPose(pose) : 0), site, ...anchor(hostPose) }; return 'Planting…';
   }
   if (a.type === 'defuse') {
-    if (!a.hold) { if (r.defuse?.by === k) { noteDefuse(r, now); r.defuse = null; if (a.why === 'cone') spark(r, k, now); } return 'Stopped defusing'; }
+    if (!a.hold) { if (r.defuse?.by === k) { noteDefuse(r, now); stopDefuse(r, now); if (a.why === 'cone') spark(r, k, now); } return 'Stopped defusing'; }
     if (r.phase !== 'planted' || t !== 'ct') throw Error('Nothing to defuse'); const b = r.planted; if (r.defuse?.by === k) return d.kits[k] ? 'Defusing with kit…' : 'Defusing…';
     if (!pose || Math.hypot(pose.x - b.x, pose.z - b.z) > DEFUSE_REACH || (Number.isFinite(pose.y) && Number.isFinite(b.y) && (pose.y < b.y || feetOfPose(pose) - b.y > DEFUSE_UP))) throw Error('Get closer to the bomb');
     { const L = lookOf(a, hostPose); if (L && Number.isFinite(pose.y)) { const v = defuseView(pose.x, pose.y, pose.z, L.yaw, L.pitch, b, 'start', opts?.los || null); if (!v.ok) throw Error(v.why === 'far' ? 'Get closer to the bomb' : 'Look at the bomb'); } }   // (b14 defuse: CS2's start cone — SDK UseByPlayerNow(Start))
@@ -420,11 +420,11 @@ export function defuseTick(game, players, now, { hurtAll, posOf, los = null }) {
   const alive = t => members(game, players).filter(m => d.teams[m.k] === t && !(C.down || {})[m.k] && !m.bot?.ctl).length;   // (a controlled bot's body is its controller: counted once)
   // Planting: stand still on the site with the bomb.
   // Planting stops only for a real move away (actMoved: past ACT_TOL's grace, 5 units — more than a stop's slide plus position lag), death or losing the bomb.
-  if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { r.plant = null; changed = true; }
+  if (r.plant) { const p = posOf(r.plant.by); if (!p || (C.down || {})[r.plant.by] || actMoved(r.plant, p, now) || d.bomb.carrier !== r.plant.by) { stopPlant(r, now); changed = true; }
     else if (now - r.plant.start >= DEFUSE.plantMs && r.phase === 'live') { const pc = creditKey(d, r.plant.by); if (recording(game)) statOf(game, pc).plants++; r.planted = { x: r.plant.x, z: r.plant.z, y: r.plant.y, site: r.plant.site, at: now, explodeAt: now + DEFUSE.bombMs, by: r.plant.by, ...(pc !== r.plant.by ? { cr: pc } : {}), ...(Number.isFinite(p.yaw) ? { yaw: Math.round(p.yaw * 100) / 100 } : {}) };   /* (yaw: v53 DETAILS — the planter's facing; the bomb lies that way, as CS2's planted C4 does in play — not in the files) */ r.phase = 'planted'; d.bomb.carrier = null; gain(d, pc, PLANT_AWARD); r.plant = null; r.defuse = null; changed = true; } }
   if (r.defuse) { const p = posOf(r.defuse.by), L = r.defuse.hum && r.planted ? poseLook(p) : null, v = L && Number.isFinite(p.y) ? defuseView(p.x, p.y, p.z, L.yaw, L.pitch, r.planted, 'keep', los || null) : null;   /* (b14 defuse: CS2's keep cone each tick on the defuser's newest pose — SDK C4Think UseByPlayerNow(Progress); bots: none) */
-    if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { r.defuse = null; changed = true; }   // (b14 review: death / a move first — a dead defuser's pose keeps a free death-cam look, which must never spark)
-    else if (v && !v.ok && now - r.defuse.start >= ACT_TOL.lookMs) { const k = r.defuse.by; r.defuse = null; spark(r, k, now); changed = true; }
+    if (!p || (C.down || {})[r.defuse.by] || actMoved(r.defuse, p, now)) { stopDefuse(r, now); changed = true; }   // (b14 review: death / a move first — a dead defuser's pose keeps a free death-cam look, which must never spark)
+    else if (v && !v.ok && now - r.defuse.start >= ACT_TOL.lookMs) { const k = r.defuse.by; stopDefuse(r, now); spark(r, k, now); changed = true; }
     else if (now - r.defuse.start >= (r.defuse.ms > 0 ? r.defuse.ms : DEFUSE.defuseMs)) { const dc = creditKey(d, r.defuse.by); if (dc !== r.defuse.by) r.defuse.cr = dc; if (recording(game)) statOf(game, dc).defuses++; gain(d, dc, DEFUSE_AWARD); end(game, 'ct', 'defuse', now); return true; } }
   if (r.phase === 'live' || r.phase === 'planted') {
     if (r.phase === 'planted' && now >= r.planted.explodeAt) { r.boom = c4Boom(game, r.planted, r.planted.explodeAt); end(game, 't', 'bomb', now); return true; }   // (b9: CS2's blast — each body hurt as the wave reaches it, after the round is won: gd-c4-blast-host.js, arena-logic.js c4BlastTick; hurtAll is no longer called)
@@ -455,7 +455,7 @@ function end(game, winner, reason, now) {
   // (the report goes in the match stats, sent once — not in every frame of the round's end; the MVP card's numbers stay on r.mvp)
   const sum = roundReport(game); if (r.mvp) { const L = LIVE.get(r); r.mvp.dmg = sum[r.mvp.k]?.d || 0; r.mvp.hs = L?.hs[r.mvp.k] || 0; r.mvp.as = L?.as[r.mvp.k] || 0; }
   if (r.phase !== 'warmup') { const m = msOf(d); if (r.mvp) msRow(m, r.mvp.k)[3]++; m.r.push([winner, reason]); if (m.r.length > 40) m.r.shift(); m.sum = sum; m.sumN = d.n; msTouch(m); }
-  r.phase = 'over'; r.winner = winner; r.reason = reason; r.overAt = now; r.plant = null; r.defuse = null;   // (mvp: before the defuse is cleared)
+  r.phase = 'over'; r.winner = winner; r.reason = reason; r.overAt = now; stopPlant(r, now); stopDefuse(r, now);   // (mvp: before the defuse is cleared)
   d.score[winner]++; const loser = other(winner); (d.history ??= []).push({ n: d.n, winner, reason, at: now, score: { ...d.score } }); if (d.history.length > 40) d.history.shift();
   for (const [k, t] of Object.entries(d.teams)) { if (t !== 't' && t !== 'ct') continue; if (t === winner) gain(d, k, WIN[reason]); else if (noIncome(C, loser, reason, k)) gain(d, k, 0); else gain(d, k, lossBonus(d.loss[loser]) + (loser === 't' && r.planted ? PLANT_LOSS_BONUS : 0)); }   // (b15 economy: sides only — a spectator or an unassigned player earns nothing)
   d.loss[loser] = Math.min(LOSS_MAX, (d.loss[loser] || 0) + 1); d.loss[winner] = Math.max(0, d.loss[winner] - 1);
@@ -539,10 +539,17 @@ export function takeover(game, name, botName, players = [], now = Date.now()) {
 // Control ends. how: 'death' (you died in it: the bot is dead for the round — your body already dropped its gear) or
 // 'back' (the round's end, your leaving, a side change: the bot has the body back where you are, with what you carry,
 // and you are dead again — your own down record from before). True when someone was released.
+// (1.9.4 AGENTS final) A plant / defuse that stops short (the key let go, a step, a look away, the planter down, the
+// round over): the round keeps who, when (the host's clock) and how far into the clip (pc / dc) — every page fades that
+// clip out from there over 0.15 s and the host's hit capsules fade with it (gd-agent-anim cancelT / LET_GO, cs2-agents
+// timedClips, gd-hitboxes pickAct). Before, round.plant just went: the kneeling body popped to standing in one frame.
+// A plant that completes is not one (round.planted: the clip's own end, gd-agent-anim plantT).
+export function stopPlant(r, now) { const p = r?.plant; if (p && Number.isFinite(p.start) && Number.isFinite(now)) r.pc = { by: p.by, at: now, t: Math.max(0, Math.round(now - p.start) / 1000) }; if (r) r.plant = null; }
+export function stopDefuse(r, now) { const p = r?.defuse; if (p && Number.isFinite(p.start) && Number.isFinite(now)) r.dc = { by: p.by, at: now, t: Math.max(0, Math.round(now - p.start) / 1000) }; if (r) r.defuse = null; }
 export function releaseCtl(game, k, how = 'back', players = [], now = Date.now()) {
   const A = game.arena, C = game.combat, d = C?.d, c = d?.ctl?.[k]; if (!c) return false;
   delete d.ctl[k]; let any = false; for (const x in d.ctl) { any = true; break; } if (!any) delete d.ctl;
-  const b = botOf(game, c.b), r = d.round; if (r?.plant?.by === k) r.plant = null; if (r?.defuse?.by === k) r.defuse = null;
+  const b = botOf(game, c.b), r = d.round; if (r?.plant?.by === k) stopPlant(r, now); if (r?.defuse?.by === k) stopDefuse(r, now);
   if (!b) { (C.down ??= {})[k] = { until: 4e15, by: '', weapon: 'bot removed', at: now }; A.dirty = true; return true; }
   const bk = c.b; b.ctl = null;
   if (how === 'death') { b.ctlPose = null; b.ctlGone = true; b.ctlDown = null; b.weapon = null; b.ammo = 0; b.reserve = 0; b.own = null; b.dead = true; b.target = null;

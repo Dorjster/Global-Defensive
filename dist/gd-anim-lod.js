@@ -14,7 +14,9 @@ export const NEAR_FULL = 160;
 // body's own frame counter (odd / even).
 export const UNITS_PER_M = 100 / 16.5;
 export const nearFull = () => { const m = gdPresetNow().lodM; return m > 0 ? Math.min(NEAR_FULL, m * UNITS_PER_M) : NEAR_FULL; };
-export function agentAnimDt(far, seen, skip, dt) { return far < nearFull() && seen ? dt : skip % 2 === 0 ? dt * 2 : 0; }
+// changed: his death state differs from the one last drawn (he just died or came back) — that frame is always drawn
+// (1.9.4 AGENTS round 4: a far or unseen body skipped on it lay in its ragdoll for a frame at his spawn while his hit boxes stood).
+export function agentAnimDt(far, seen, skip, dt, changed = false) { return far < nearFull() && seen ? dt : skip % 2 === 0 ? dt * 2 : changed ? dt : 0; }
 // The camera's view as a frustum, refreshed by frame(); seen(x, y, z) for a standing body's feet at (x, y, z): a sphere
 // round its middle (72 HU tall ≈ 11 units: centre 5.5 up, radius 7 — a gun held out included).
 export function createViewTest(camera) {

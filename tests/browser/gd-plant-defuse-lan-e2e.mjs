@@ -13,7 +13,7 @@
 //    Host sees CS2's defuse clips; both pages agree on the outcome. Frame sheet: scoped defuse, a throw mid-defuse, the
 //    look-away + spark.
 //   GD_MAPS_DIR=<maps> GD_ASSETS_DIR=<assets> node tests/browser/gd-plant-defuse-lan-e2e.mjs <repo-root> <out-dir>
-import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { chromium } from 'playwright-core'; import { headRecStart, headRecStop } from './gd-head-rec.mjs'; import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, existsSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [root = '.', out = path.join(os.tmpdir(), 'gd-plant-defuse-e2e')] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 const MAPS = process.env.GD_MAPS_DIR || path.join(root, 'user-maps'), ASSETS = process.env.GD_ASSETS_DIR || path.join(root, 'user-assets'), MAP = process.env.GD_MAP || 'dust2';
 if (!existsSync(path.join(MAPS, MAP + '.bsp'))) { console.log('SKIP: no CS2 map file ' + MAP + ' in ' + MAPS); process.exit(0); }
@@ -119,7 +119,12 @@ await cee.mouse.up(); await cee.waitForTimeout(250); await snap(host, shots.thro
 { const ns = Object.values(await host.evaluate(() => __nades)); const sm2 = ns.find(n => n.kind === 'smoke' && /cee/i.test(n.by));
   check('Mouse2 pulls the pin mid-defuse (strength 0); Mouse1 added: towards medium; Mouse2 let go: no throw yet, full', r1?.state !== 'idle' && r1?.s === 0 && r2?.s > .2 && r2?.s <= .5 && r3?.state === 'held' && r3?.s >= .99, JSON.stringify({ r1, r2, r3 }));
   check('…let go of Mouse1: the host streams Cee\'s smoke at full strength, thrown while defusing; the defuse runs on', !!sm2 && sm2.strength === 'long' && sm2.defusing === 'cee' && await defBy() === 'cee', JSON.stringify({ sm2, def: await defBy() })); }
+const cs2Body = !!(await seen(host, 'cee'))?.cs; if (cs2Body) await headRecStart(host, 'cee');   // (final: Cee's body on the host's page, every drawn frame through the let-go)
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(500); check('let go of E: the defuse stopped (progress lost, as CS2)', !(await R(host)).defuse);
+if (cs2Body) { const hr = await headRecStop(host), rows = hr.rows, i0 = rows.findIndex(r => r.rdc), fade = rows.filter(r => r.dc >= 0), after = i0 >= 0 ? rows.slice(Math.max(0, i0 - 2)) : []; let step = 0; for (let i = 1; i < after.length; i++) step = Math.max(step, Math.abs(after[i].y - after[i - 1].y));
+  const worst = after.reduce((b, r) => Math.max(b, r.err), 0), dcRec = await host.evaluate(() => __infra.lab.world.operations.game.combat?.d?.round?.dc || null);
+  check('…the defuse let go of fades out on the host\'s page (CS2 agents): the round keeps who, when and how far in (round.dc), the clip is drawn fading for 0.15 s, the drawn head never moves more than 4 HU in a frame and the head capsule stays within 3 HU of it (rounds 8–9: the clip went in one frame)', !hr.err && dcRec?.by === 'cee' && dcRec.t > 0 && fade.length >= 2 && step < 4 && worst < 3,
+    `round.dc ${JSON.stringify(dcRec)} · ${fade.length} fading frames, largest head step ${step.toFixed(2)} HU a frame, head capsule worst ${worst} HU over ${after.length} frames${hr.err ? ' · ' + hr.err : ''}`); }
 // 2c. the AWP: scope in while defusing; a held trigger fires 150 ms after E is let go (b15: live CS2's fire delay)
 w = await toSlot('Digit1', /sniper/); await cee.waitForTimeout(500); await lookBomb(true); await cee.waitForTimeout(300);
 await cee.keyboard.down('KeyE'); await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.defuse?.by === 'cee', null, { timeout: 5000 }).catch(() => {});
@@ -160,11 +165,18 @@ check('E still held, looking back at the bomb: the defuse starts again (from 0)'
 // (b14 review) the host enforces the cone on its own: Cee's page is made to swallow its own 'cone' let-go (a stale or
 // tampered client), Cee flicks away fast (one frame) — the host's tick ends the defuse from Cee's pose and both pages spark
 { await cee.waitForTimeout(400); const st0 = (await R(host)).defuse?.start, sp1 = await host.evaluate(() => __infra.lab.world.operations.game.combat.d.round.spark?.n || 0), ht1 = await host.evaluate(() => __taps.length), ct1 = await cee.evaluate(() => __taps.length);
-  await cee.evaluate(() => { const u = __infra.lab.arenaUI, f = u.defuseHold; globalThis.__dhSent = []; globalThis.__dhOrig = f; u.defuseHold = (h, l, w) => { __dhSent.push([h, w || null]); return !h && w === 'cone' ? Promise.resolve({ ok: 'swallowed' }) : f.call(u, h, l, w); }; });
+  // (1.9.4 AGENTS final 2) The page's second let-go is swallowed with it: arena-ui.js holdSync sends a plain let-go (no
+  // 'cone') on the next frame while the host still has the defuse and the page does not hold it (setHeld, every frame) —
+  // with only the first swallowed, that plain let-go raced Cee's flicked pose to the host: whichever came first decided
+  // (the let-go: the defuse ends with no spark — this check red in 3 of 3 runs on one machine, green on another, and the
+  // same on 1.9.3's code). The page now sends no let-go at all, so only the host's own tick can end the defuse.
+  await cee.evaluate(() => { const u = __infra.lab.arenaUI, f = u.defuseHold, sh = u.setHeld; globalThis.__dhSent = []; globalThis.__dhOrig = f; globalThis.__shOrig = sh; globalThis.__dhSw = false;
+    u.defuseHold = (h, l, w) => { __dhSent.push([h, w || null]); if (!h && w === 'cone') { __dhSw = true; return Promise.resolve({ ok: 'swallowed' }); } return f.call(u, h, l, w); };
+    u.setHeld = (p, d) => sh.call(u, p, d || __dhSw); });
   await look(cee, DX, DZ, DX + HDG[0] * 10, DEY, DZ + HDG[1] * 10, DEY); await cee.waitForTimeout(700);
   const r = await R(host), sp = await host.evaluate(() => __infra.lab.world.operations.game.combat.d.round.spark), sent = await cee.evaluate(() => __dhSent), ht = (await host.evaluate(() => __taps)).slice(ht1).filter(t => t[0] === 'c4.spark'), ct = (await cee.evaluate(() => __taps)).slice(ct1).filter(t => t[0] === 'c4.spark');
-  await cee.evaluate(() => { __infra.lab.arenaUI.defuseHold = __dhOrig; });
-  check('host-enforced: Cee\'s own let-go swallowed, a fast flick away — the host\'s tick ends the defuse from Cee\'s pose, records the spark, both pages hear it once', !!st0 && !r.defuse && sp?.n === sp1 + 1 && sp.by === 'cee' && sent.some(x => x[0] === false && x[1] === 'cone') && ht.length === 1 && ct.length === 1, JSON.stringify({ st0, def: r.defuse, sp, sp1, sent, ht, ct }));
+  await cee.evaluate(() => { __infra.lab.arenaUI.defuseHold = __dhOrig; __infra.lab.arenaUI.setHeld = __shOrig; });
+  check('host-enforced: Cee\'s own let-go swallowed (and its re-send), a fast flick away — the host\'s tick ends the defuse from Cee\'s pose, records the spark, both pages hear it once', !!st0 && !r.defuse && sp?.n === sp1 + 1 && sp.by === 'cee' && sent.some(x => x[0] === false && x[1] === 'cone') && ht.length === 1 && ct.length === 1, JSON.stringify({ st0, def: r.defuse, sp, sp1, sent, ht, ct }));
   await lookBomb(); const back2 = await host.waitForFunction(st => { const d = __infra.lab.world.operations.game.combat.d.round.defuse; return d?.by === 'cee' && d.start > st; }, st0 || 0, { timeout: 4000 }).then(() => true, () => false);
   check('…E still held, looking back: the defuse starts again', back2, JSON.stringify((await R(host)).defuse)); }
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(500);

@@ -856,7 +856,8 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
   Before 1.9.2 the clips were assumed authored at 130 / 250 / 85 HU/s. Measured planted-foot slide: walk 6.8 HU/s (was 21.0), run 22.6 HU/s (was 42.7; the rest is CS2's run clip's own uneven feet, which CS2 hides with foot IK). (gd-agent-anim.js · GAIT, cycleRate)
 - Aim yaw layer: standing still, the legs keep their facing while the look turns, up to 45° either way, then they are dragged along.
   Moving, in the air or on a ladder they turn back under the look (8/s). The chest, arms, gun and head always face the look. [GD: CS2's limit is in its animation graph, not in the install's text files] (gd-agent-anim.js · LEG_MAX; cs2-agents.js · root_motion turn)
-- Aim pitch layer: the chest bends where the player looks, as before (±1.2 rad over spine_1..3).
+- Aim pitch layer: the chest bends where the player looks, as before (±1.2 rad over spine_1..3). 1.9.4: at the pose's pitch at once (it is already interpolated with the place),
+  as the capsules bend; before, the drawn chest eased toward it again (12/s) and lagged the capsules up to ~3 HU at the head in a quick look up or down. (cs2-agents.js)
 - In the air: CS2's jump clip of the class from the take-off (0.4 s), then its in-air pose; crouched in the air, the crouch's legs. A landing bends the knees for 0.25 s. (cs2-agents.js)
 - On a ladder: CS2's ladder climb (ladder_facing_fast_<class>, 1.6 s), one cycle per 24 HU climbed [CS2 clip, measured], at most 2.5 cycles a second [GD] (GD climbs at 200 HU/s: 8 a second would be a blur).
   The clip comes from the CS2 install (tools/import-cs2-agent-clips.mjs). Without it the walk's legs stand. (gd-agent-anim.js · LADDER_CYCLE, LADDER_RATE)
@@ -866,6 +867,27 @@ Applies with the imported CS2 agents (the built-in soldiers are posed by GD's ow
   The Dual Berettas and the R8 keep their palm grip: their exports have no `weapon` bone on the bore, so the export leaves them out. [GD]
 - The Zeus x27 is held as a pistol, in the Glock's hold (CS2: pistol_taser, a pistol's idle). Before 1.9.4 it stood in the AK's two-handed rifle stance with the left hand 15 cm from where a pistol's is. Its hit boxes are the pistol's too, even with a hit box file imported before 1.9.4, which names the Zeus the AK's. [CS2] (cs2-agents.js · setWeapon; gd-hitboxes.js · holdOf)
 - Plant, defuse, reload, shot, throw, knife swing and draw clips are played over the walk as before (b12–b14).
+- Draw, shot, throw and defuse at the moment drawn (1.9.4) [CS2 clips; GD timing], as the reload and plant below: a draw starts at the first pose with another item in hand
+  (its clip sped to end with the item's deploy time; a body's first pose — joined, respawned — starts none), the shot's kick (a knife: its swing) at the first pose with a new
+  shot number (another within 0.2 s of its start is the same clip, as before), the throw (nade/throw; crouched, nade/throw_crouch, the two blended by how far down) at the
+  grenade's release on the host's clock, the defuse (defuse/enter, then its loop; standing or crouched) at the round's defuse start. The plant comes first, then the reload,
+  then whichever of the draw, the shot and the throw began last, then the defuse; while defusing, a draw, shot or throw begun before the defuse started gives way to it (round 6:
+  the AWP's shot clip, fired as E was let go, came back over the next crouched defuse; nobody fires while defusing — gd-agent-anim.js · beforeDefuse). No shot clip with a grenade or the bomb in hand. A clip past its end is gone at once (a body not
+  animated for a while — hidden in smoke, a stalled page — used to play the rest of an old draw from where it was held). Before 1.9.4 these clips started when their pose arrived,
+  one interpolation delay ahead of the body, and the draw after a throw waited for the throw clip. (gd-agent-anim.js · oneStep, newestOf, defuseT, throwT; cs2-agents.js · timedClips)
+- The eye others see (1.9.4): a pose's eye is the movement's own — the feet plus the duck's eye height — not your view, which eases over each step (up to 18 HU) and after a
+  teleport. Before 1.9.4 a player walking up stairs sent a lowered eye and was drawn half crouched (his head 6.5 HU low, the hit capsules with it). [CS2: the server's eye has no
+  step smoothing] Spectating in the eye, the watched eye is eased over steps as your own view is (16/s; a teleport or another player: at once). (lab.js · eyeY; arena-spectate.js · easeStep)
+- A bot planting holds the bomb (its pose's item is the C4 for the plant), as a player does: drawn in his hands, not his gun with the bomb still on his back. (arena-logic.js · botRoster)
+- How far ducked (1.9.4): the body crouches with the eye. Every pose carries the eye's height over the feet; between 64.06 HU (standing) and 46.05 HU (ducked) the
+  body is drawn part way down by that amount, the crouched hold's chest and gun blended with the standing hold's [CS2 eye heights; GD blend]. Before 1.9.4 the drawn body eased
+  toward the crouch bit (set only when fully down, cleared at once on standing up) and its chest snapped about 7 HU at half way. (gd-agent-anim.js · duckOf; cs2-agents.js · animator)
+- Reload and plant at the moment drawn (1.9.4): a reload starts at the first pose with a new reload-start number (shot.rs; bots shot.r) and is drawn at the time since then on
+  the clock the body is drawn at (a switch or a shot ends it; a shotgun's next shell is the same reload); crouched, CS2's crouched reload, the two blended part way down.
+  The planter's clip (c4/plant_crouch) is drawn at the time since the round's plant began. Before 1.9.4 a reload started when its pose arrived, one interpolation delay ahead of
+  the body. Just planted, the plant clip runs on to its end (it fades back into the hold) for the planter, drawn and hit alike. (gd-agent-anim.js · reloadStep, sinceStamp, plantT, PLANT_S; multiplayer.js · place; cs2-agents.js · synced)
+- Whole-body clips (plant, defuse) take over the chest gradually (1.9.4): the hold's chest turn and the aim pitch fade out by the clip's weight. Before 1.9.4 both
+  were dropped at half the fade-in, and the chest snapped about 5 HU 0.04 s into a plant. [GD] (cs2-agents.js · animator)
 - Others' shots, muzzle flashes and tracers leave the drawn gun's own muzzle on the agent (the gun as it hangs on CS2's weapon bone that frame; a silencer off: CS2's m_vecMuzzlePos0), not a fixed spot off the eye. (cs2-agents.js · muzzleAt; multiplayer.js)
 - Levels of detail: CS2 ships its agents with one level (model_lod_count 0) [CS2]. GD makes two more [GD] (tools/make-cs2-agent-lods.mjs):
   LOD1 half the triangles, LOD2 a fifth to a third (UV seams and borders never move). They share the agent's vertices, skin and PBR pictures (base colour, normal, ORM).
@@ -1001,7 +1023,7 @@ Full rules are in sections 6 and 7.
   but the base formula is in its code, not its files, so GD's approximation stays (checked in 1.9.2 ITEM 23).
 - "Armored" means any kevlar at all, not the part hit. Total flinch is capped at 2 × punch + 1°. The camera shows 45% of it. (weapons.js · flinch)
 - It decays exponentially 8/s + linearly 18°/s, always (the spray punch's decay constants, 5.6; it has no velocity). A burn tick never gives aim punch. (weapons-data.js · RECOIL_DECAY; lab.js · onHurt)
-- It runs on the victim's computer only. The third-person flinch is cosmetic. (gd-flinch.js)
+- It runs on the victim's computer only. The third-person flinch (gd-flinch.js) changes no damage or aim; from 1.9.4's final round the hit capsules follow it (11: hit boxes on a moving body). (gd-flinch.js)
 
 ### 4.9 Hit boxes
 
@@ -1011,6 +1033,59 @@ Full rules are in sections 6 and 7.
   The host poses the target at the moment the shooter saw (lag-comp keeps the state with each pose). Measured against the drawn agent: median 0.02 HU, worst 1.2 HU
   (before 1.9.2, the still hold: median 20 HU, worst 40 HU). Host and client use the same shapes.
   The samples come from the import (tools/import-cs2-sleeves.mjs, hit box file version 3); a version 2 file keeps the still hold. (gd-hitboxes.js · animPose; combat-logic.js · traceShot)
+- 1.9.4: the capsules also follow the body as drawn while it ducks, reloads and plants (3.17), on the host and every page alike [CS2 capsules and clips; GD sampling]:
+  - Part way down: every capsule between its standing and crouched place by how far down the eye is (the host from the eye height of the pose at the moment the shooter saw;
+    the shooter's page from the body as it draws it). Before 1.9.4 the capsules jumped at the crouch bit, up to 16 HU off the drawn head for 0.2–0.3 s at each duck and stand-up.
+  - Mid-reload: every capsule above spine_1 (head, neck, chest, arms, hands) where the gun's own reload clip has it at that moment — CS2's reload clips move the head up to
+    6.7 HU (sniper, M4) and the arms much more; the head's capsule has a 4.3 HU radius (8.6 HU across), so before 1.9.4 only the middle of a reloading player's drawn head counted. The legs still
+    walk under it. Crouched: the crouched reload's capsules, the two blended part way down.
+  - Planting: every capsule where the planter's clip has it (the kneel moves the head up to 19 HU from the crouched hold), no aim pitch over it (as drawn). The host takes the
+    round's plant time 25 ms before the hit arrived (PLANT_SEEN: about when a LAN shooter saw it).
+  - The plant's end (round 5) [CS2 clip c4/plant_crouch, 3.3 s; GD fade]: over the clip's last 0.15 s (its fade out, as drawn) the capsules go from the plant to the hold the
+    body has then (standing or still part way down, the item now in hand) by the clip's weight w = (3.3 s − t) / 0.15 s; the look's pitch comes back at w < ½. The samples
+    were made over the bomb's crouched hold, so that hold's share is taken out (gd-hitboxes.js · plantOut). Before: the full plant pose to the last sample, then the hold
+    at once — the head capsule up to 13.7 HU from the drawn head over the last 0.1 s. Now: within 2.8 HU (1.0 HU when the eye rises with CS2's duck's end).
+  - A body that comes back (a new round, a respawn) comes back as its new life (round 6) [GD; CS2 spawns a player standing, holding his gun]. Every page draws others one
+    interpolation delay (~0.1 s) in the past, but "down" was the host's word now, so for that delay a respawned body stood on its last life's poses: no gun in its hands (a
+    dead bot's pose names none), its last life's reload or shot clip playing on, a corpse frame at the spawn, and the host's hit test rewound those same poses. Now:
+    - the host marks every pose of a down player `dn` (lan/room.mjs for players, arena-logic.js · botRoster for bots); NET_PROTOCOL gd1-5;
+    - a page keeps the body down while the pose it draws is a down one, and stands him up with his new life's first pose drawn: its place, its item, standing at once;
+    - that first pose starts nothing of the last life: no reload, draw or shot clip (multiplayer.js and the host's pose history alike: lag-comp.js · record);
+    - each life is numbered on every frame, seen or not, and the agent drops whatever it was playing once (a shot's kick, a swing, a reload, a throw, a draw) on a new life,
+      even when it was never drawn dead (killed and kept hidden by a smoke or out of view until the next round) (cs2-agents.js · revive, s.life);
+    - a hit on the moment of a last life's pose (the shooter saw the body still lying) is refused by the host: nothing standing there to hit (lag-comp.js · rewound hbDown;
+      combat-logic.js · traceShot).
+    Checked in Node (tests/gd-agent-life.mjs) and over LAN on the host's and the guest's screen (tests/browser/gd-agent-hitboxes-lan-e2e.mjs).
+  - A bot's eye (round 6) [CS2 forced duck at a plant; duck speed 8/s, arena-move.js DUCK]: a bot's pose carries its eye over its feet (`ey`), so its duck is the same number
+    on every page and in its hit capsules. A planting bot goes down at the duck speed from the plant's start and stands back up as fast once it is planted (1/8 s); standing
+    otherwise. Before, a bot rose from the plant by an easing of its own on each page (about 0.3 s) while its capsules stood at once: the head capsule up to 11.5 HU off the
+    drawn head for 4–5 frames at every plant's end. (gd-agent-anim.js · botEye; arena-logic.js · botRoster)
+  - The samples: the import plays each gun's reload (standing and crouched, both sides) and the plant through cs2-agents' own animator and keeps the capsules 20 times a
+    second (`acts` in the version 3 file: 1.9.3 and older read past it, so one file serves both). tools/import-cs2-sleeves.mjs --hitboxes-only --rebake re-poses from the
+    CS2 set already read. (gd-hitboxes.js · upperAt, plantAt, blendInto, composed; combat-logic.js · traceShot, PLANT_SEEN; lag-comp.js · record, at)
+  - Measured against the drawn agent (tests/gd-hitboxes-acts.mjs, both sides, every gun): mid-reload worst end point 1.8 HU (a fast hand between two samples), the head within
+    0.1 HU (before: median 9 HU, worst 40 HU); walking mid-reload worst 0.8 HU; the plant worst 0.2 HU (before 32 HU); ducking worst 1.3 HU (before: the 16 HU jump);
+    ducking mid-reload: head within 1.2 HU. A plant started on the run (a bot planting as it arrives): over the clip's 0.08 s fade-in the head within 0.9 HU and
+    every end point within 2.0 HU (final 2; the round before: 2.1 and 2.2 HU; before the legs stood under the fade: 3.1 HU and an ankle 5.3 HU).
+  - 1.9.4 also: the draw, the shot's kick (a knife's swing), the throw and the defuse, at the moments the body is drawn in them (3.17): every capsule above spine_1 (the defuse:
+    the whole body, its chest bent by the look as drawn) where that clip has it; samples per item, standing and crouched, both sides (`acts.upper`, `acts.defuse`).
+    Measured against the drawn agent (tests/gd-hitboxes-acts.mjs): the head within 0.9 HU at every moment of every such clip (before: the still hold's, up to 5.7 HU off);
+    every capsule within 3 HU firing, 2 HU defusing, 7 HU drawing and throwing (a hand moving fast between two of the 20 samples a second: a draw's first 0.1 s, a throw's swing).
+  - Grid of rays across the drawn silhouette (4 views, 0.5 HU apart, 177 poses): head pixels hit as head 80.7 % → 91.2 % on average; mid-reload 62.6 % → 91.5 %, planting
+    20.8 % → 98.9 %, ducking 55.1 % → 91.5 %, standing up 56.6 % → 91.4 %; still and moving poses unchanged (91.7 %). The CT agent (SAS) reaches 84 % still: his helmet and mask
+    stand outside CS2's head capsule, as in CS2; the T agent (Phoenix) 99 %.
+  - The hit test allocates nothing per ray in any state (still, part way down, walking, mid-reload, planting, standing up from the plant,
+    jumping, landing) (1.9.4 round 9) [GD]: the doubles it computes go to its helpers through typed scratch slots, not as arguments, and it
+    uses Math.sqrt, not Math.hypot. Counted in a child Node with a 64 MB new space (no garbage collection inside a pass, so every byte shows),
+    less the caller's own argument boxing measured on a do-nothing function (tests/gd-hitboxes.mjs part 6). Final round: the states' test
+    (tests/gd-hitboxes-acts.mjs 9) takes nothing off — its loop passes numbers boxed once beforehand and is never optimized, so it allocates
+    nothing itself (it reads 0.01 bytes a ray on a do-nothing function) — and reads 0.01 bytes a ray over 13 states (also: a plant let go of,
+    a body turned since it was animated, the hit flinch walking and mid-reload); one 16-byte heap number a ray added to rayHit reads 16.01 and
+    fails both tests. (Round 9's states' test took off ~40 bytes a ray too much — its loop boxed for the do-nothing call but not for rayHit —
+    and passed with that number added.) The states handed to rayHit are one object shape (the same keys in the same order: lag-comp acts,
+    multiplayer place): the same keys made a dozen different ways are read through V8's generic path, which boxes every double it loads.
+    (Before round 9: about 3.4–3.9 KB a ray at a moving body — walking, jumping, landing — whenever its pose is not the one cached for the
+    shot before, 117 bytes mid-reload, 32 standing up from the plant, 6 planting; the old least-of-N heap check could not see it.) (gd-hitboxes.js · DA, PT, PLT, BWS, WL, GAV; gd-agent-anim.js · gaitOfA)
 - Without the import, GD's own body [GD]: torso cylinder radius 1.5 u (9.75 HU) from feet to 9.4 u (61.1 HU);
   head sphere radius 0.7 u (≈ 4.55 HU) centred at 10.25 u (66.6 HU), top ≈ 71 HU.
   Torso zones: chest above 6.85 u (44.5 HU), stomach above 4.77 u (31 HU), legs below. Crouched heights × 0.78. (weapons-data.js · rayBody, zoneAt)
@@ -1027,6 +1102,16 @@ Full rules are in sections 6 and 7.
   A shot that misses on the host is refused ("Missed"). (combat-logic.js · traceShot)
 - Tolerances [GD]: eye within 4 u of the pose (+0.06 u/ms of lead, up to 200 ms); look yaw within 1.2 rad of the pose
   (judged once a later pose arrives); body padded 0.35 u for near misses. (combat-logic.js · SHOT_TOL)
+  1.9.4: the pose's eye is the movement's own (feet + the duck's eye height, 3.17) and a shot leaves the view, which eases over a step
+  (18 HU = 2.77 u) or after a teleport. Round 8: the host takes off the shot's height check only what the shooter's own pose history shows of
+  that ease — each pose's jump in the feet's height beyond the climb or fall the poses before it were on (a riser taken, a duck's tuck in the
+  air, a teleport), faded as the view lets go of it (e^(−16 t), 62 ms), at most 3 u. A shooter who has not stepped (standing, crouched behind
+  cover, walking on the flat) gets nothing off it. Before round 8 a flat 3 u (about 19.5 HU) came off every shot's height check, so a client
+  could claim an eye up to ~45 HU above or below its pose at any time. Final round: a pose's jump counts only where the view really eases —
+  between two poses on the ground (a stair, a kerb, a teleport) or when the eye's height changed in the air (the duck's tuck). A jump's
+  take-off, a landing or a fall is not eased by the view and buys nothing (round 8 still gave a take-off 9.5 HU and a ledge 2.1 HU for
+  ~60 ms; measured now: standing, ducking on the ground, running on the flat, jumping, walking off a ledge 0 HU; an 18 HU stair 18.8 HU,
+  the air tuck 17.6 HU; the first 33 ms of a 30° ramp taken at a run 4.1 HU, once). [GD] (lag-comp.js · ease, onGround; combat-logic.js · traceShot, STEP_EASE)
 - Aim punch must be within the gun's bound + 2 × 4° flinch + 2° ("Recoil out of bounds"). The bound [GD]: the highest and lowest pitch
   and widest yaw the punch reaches (read every 1/128 s) firing CS2's recoil at 0.75 × the cycle (both modes, a magazine or 66 rounds,
   whichever is longer), × 1.2. (weapons-data.js · punchBound; combat-logic.js · punchMax)
@@ -1103,6 +1188,65 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
   past that, the oldest body at least 10 s old is hidden [ragdoll_lru_min_age 10, WEB-depot]. (gd-ragdoll.js · RAGDOLL_LIMIT, LRU_MIN_AGE_S)
 - At most 10 bodies are simulated at once (Low presets 4) [GD]. A death past that puts the slowest trembling body to sleep where it lies; if every body is still falling,
   the new body falls the old way (a stiff topple). (gd-ragdoll.js · CAP, CAP_LOW)
+- Standing up again (next round or respawn): the body's bones get back the pose they had when it fell, and its animation takes over from there
+  in the same frame. Every bone is where a never-killed agent's is: the hold, the gun in the hand, the hit boxes on the drawn head [GD].
+  (1.9.4: they were given the model's rest pose, and a bone whose clip value had not changed since the death kept it — a bent-back
+  right forearm, a hanging gun, the body ~7 HU off its feet — and the head capsule was up to 6.9 HU off the drawn head.) (gd-ragdoll.js · read, restore)
+- The frame a player dies or comes back is always drawn, even for a far or unseen body that is otherwise animated every other
+  frame [GD]. (1.9.4 round 4: a body skipped on that frame lay in its ragdoll at his spawn for one frame while his hit boxes
+  stood.) (gd-anim-lod.js · agentAnimDt changed; multiplayer.js · csDdDrawn)
+- A body animated every other frame keeps its limbs a frame back on the frames it is not animated, while its place and facing move on
+  every frame (1.9.4 round 9) [GD]. A shot names both moments: `seen`, the moment of its place and facing, and `as`, the moment its
+  limbs were last animated at (multiplayer.js aSeen; lab.js shootTargets passes the clips, duck, look and item of that moment). The host
+  takes the place and facing from `seen` and the clips, look, item and duck from `as`, so the hit capsules sit on the limbs drawn, not a
+  frame newer. `as` counts only up to 120 ms before `seen` (lag-comp.js AS_MS) and never after it; else the limbs come from `seen`.
+  A body last animated 0.12 s back or more (out of a smoke, back in view) is animated on the frame it is drawn again. Both are one
+  number (gd-agent-anim.js DRAWN_MS = 120): every skipped frame's moment is one the host accepts. (Round 9 had 100 and 120: at
+  17–20 fps every skipped frame's limbs were 100–118 ms old and the host ignored `as`.) The crouch bit comes from `as` too (the
+  capsules' duck when a pose has no eye height); the eye's height stays the one at `seen` — with the eye it gives the feet, placed at `seen`.
+  The limbs' gait is the one of the facing they were animated at (final round): the shooter's page keeps it (anD.yw) and the host takes
+  the facing at `as` (hbAnim.yw); the walk / run clips are blended by the way moved relative to the facing, so a body that turned on a
+  frame it was not animated keeps the blend drawn. (The dev-app probe: bots looking round at their spawn turn ~1 rad in a frame — their
+  head capsule stood 3.1–3.6 HU off the drawn head on those frames, 12 of the 15 frames over 3 HU on Nuke Low; with the drawn facing 0.01 HU.)
+  The shooter's own capsules hold the item the limbs are drawn holding (multiplayer.js wAnim, lab.js shootTargets), as the host's do —
+  not the newest pose's (round 9 stored it and never read it). (Round 8 drew a
+  far body every frame through a shot, a draw or a reload instead, seen or not, and still left a running far bot's head capsule up to
+  4.07 HU off the drawn head on every other frame (Nuke Low, bots 2,164 to 3,029 HU away), 2.3–2.5 HU nearer than 2,000 HU; the camera's
+  distance alone picks the rate, so through a scope that was about half the head's width.) (multiplayer.js · aSeen, anD; lag-comp.js · rewound)
+- A plant, a defuse, one of them let go of, or a throw in view is still animated every frame (1.9.4 round 9) [GD]: the host poses those from
+  the round's own clock at its now, not from the moment the shot names. Out of view they keep the animation LOD. (multiplayer.js · fast)
+- A plant or a defuse that stops short fades out (final round) [GD]: the host leaves who, when and how far into the clip on the round
+  (round.pc / round.dc — the key let go, a step, a look away, down, the round over), every page holds the clip where it stopped and
+  fades it out over 0.15 s, and the hit capsules fade with it (the defuse straight between the two poses; the plant along the bend of the
+  clip's own sampled last 0.15 s, the same fade out of the kneel). Rounds 8–9 dropped the clip at once: the kneeling body stood in one
+  frame. Measured against the drawn CS2 agent, 6 cases: the head capsule within 2.2 HU through the fade, the drawn head at most 2.1 HU a
+  frame. (arena-defuse.js · stopPlant, stopDefuse; gd-agent-anim.js · cancelT, LET_GO; cs2-agents.js · timedClips, outK; gd-hitboxes.js · pickAct, composed)
+- Under a plant or a defuse the clip owns the legs (final round) [GD]: the legs' own yaw (4.9: up to 45° behind the look after turning on
+  the spot) lets go as the clip takes the body, and through the clip's 0.08 s fade-in the legs stand (drawn and hit alike — nobody
+  walks while kneeling down). Before, the drawn root stayed turned under the clip while the capsules knelt as filed: a planter who had
+  turned on the spot had his head 9–12 HU from its capsule for the whole plant, a defuser 3.5 HU; and a plant begun on the run had the
+  head up to 3.3 HU off for 2–3 frames. Now 0.0 HU once the clip has the body, at most 2.0 HU in its fade-in (the defuse's 0.8). (cs2-agents.js · lyD, stillIn; gd-hitboxes.js · wholeBody, STILL)
+- The fade into a plant or defuse turns each part round the part it hangs on (final 2) [GD]: over the clip's first 0.08 s the drawn
+  body's mixer blends every bone's turn from the pose it has to the clip's. The hit capsules moved each end point straight between
+  the two poses: a planter who began standing (a bot with its gun still drawn, a player whose eye is still going down) had his head
+  capsule up to 2.4 HU from the drawn head for 2–5 frames, and a shot at the edge of the drawn head could miss the body. Now each
+  capsule's centre swings round the centre of the capsule it hangs on (head → neck → spine_3 … spine_0 → pelvis; arms from spine_3;
+  legs from the pelvis — by the bone names in CS2's hit box file), by the fade's share of the turn between its two poses; the hips'
+  own place goes straight, as the mixer blends a place. In a plant the chest, neck and head come in later than the hips and legs —
+  the drawn mixer holds the hold on those bones twice (the hold and the hold's own standing legs clip) against the clip once: at
+  clip weight w they are w / (2 − w) of the way (measured on the drawn agent for every hold: 0.11 / 0.27 / 0.47 / 0.72 at
+  w 0.21 / 0.42 / 0.63 / 0.83); a defuse's clips come in on the chest as on the legs. Measured against the drawn CS2 agent
+  (tests/gd-hitboxes-acts.mjs): a plant begun standing with the bomb, a pistol, a rifle, the AWP or the knife in hand, every frame
+  of the fade-in at 60 and 240 fps: head within 1.4 HU (before 2.4); begun on the run: 0.9 HU (before 2.1); a defuse: 0.8 HU. In
+  the dev app (9 bots, 150 s a map): worst 1.2 HU on Nuke and 0.93 HU on Mirage (before 2.25 and 2.23). A hit box file without
+  bone names keeps the straight blend. (gd-hitboxes.js · arcIn, arcVec, flinchSetup par / ord / lag)
+- The moment another body is drawn at never steps back (1.9.4 round 8) [GD]: after a dry buffer the play-out clock could step back about
+  0.1 s, which un-started a reload (or a draw) already drawn — the drawn reload then ran on at full weight while the hit capsules had the
+  hold, the head up to 4.1 HU off for 0.4–0.6 s. Now the body is held at the moment already shown until the clock catches up (a step back
+  of 0.6 s or more, or any step over a new clock — serverNow's jump of more than 250 ms, a host clock reset — is taken at once:
+  round 8 held the body there for as long as the clock stepped back, up to 0.6 s, round 9 takes it at once, as before 1.9.4), and the host rewinds a hit to that same moment. A clip at its moment (reload, draw,
+  shot, throw, defuse) that is no longer asked for goes at once on every page, as the capsules drop it; before, a clip past its end
+  could let go of the held one without its fade. (multiplayer.js · place rtHi; cs2-agents.js · synced, letGo)
 
 ---
 
@@ -2580,8 +2724,24 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   CS2's cl_crosshair_recoil option (the crosshair follows the aim punch) is not in GD.
 - The wallbang formula is CS:GO's; the loss is taken from base damage and turned into a multiplier; the surface damage modifier is unused.
 - Armor rounding is GD's reading of CS2. Arms and neck counting as armored chest is CS:GO's rule (arms: public CS2 tools agree; neck: unconfirmed).
-- Hit boxes on a moving body (4.9): the arms of a reload, shot, throw, swing or draw clip, the jump's take-off clip (the in-air pose is used from the take-off), a landing's knee dip and
-  a plant / defuse clip's whole body are drawn but not followed by the capsules; a crouch switches the capsules at once while the drawn body eases down (0.2 s). [GD]
+- Hit boxes on a moving body (4.9): the hit flinch is followed by the capsules (1.9.4 final round) [GD; CS2 poses its hit boxes from the animated body]. A body hit in the last 0.3 s is
+  drawn flinching (gd-flinch.js: pelvis, spine_0 … _3, neck_0 and head_0 tipped about a horizontal world axis and twisted about up); the capsules take the same turns
+  in the same order, each group about its bone's place (spine_1 … _3: the pose's pivots; pelvis, spine_0, neck and head: the point of their capsule's axis nearest
+  the bone, from the file's raw boxes). The numbers are flinchOf's own (gd-flinch-pose.js flinchAt: no three.js, the host loads it). The shooter's page keeps the
+  host-clock moment, the newest hit record and the place it drew the flinch with (multiplayer.js flT / flI / flX / flZ — on animated frames only), poses its own
+  capsules with it and names the moment and the record in the hit (action.fa / fi); the host recomputes the flinch from its own records at that moment
+  (within 600 ms back, 100 ms ahead of its clock; only records the page had) — nothing is taken on trust. Not while planting or defusing (the drawn body does not
+  flinch then). Before: after a head shot that did not kill, the drawn head stood 3–7 HU from its 4.3 HU capsule for ~0.15 s (measured against the drawn CS2
+  agent, 400 random flinches: 61 over 3 HU, worst 7.1 HU; now worst 0.36 HU). (gd-flinch-pose.js; gd-hitboxes.js · flGroups, capsuleAtFl; combat-logic.js · traceShot, FLINCH_BACK)
+  Reloads, plants, the crouch's ease, draws, shots, knife swings, throws and
+  defuses are followed (1.9.4); a fast hand can sit up to 7 HU off between two of the 20 samples a second (a draw's first 0.1 s, a throw's swing). [GD]
+- The jump (1.9.4 round 8) [CS2 clips rifle/pistol/knife jump, air, idle_crouch; GD weights]: the take-off and the landing are stamped from the pose stream (the moment the
+  in-air bit flips, half way between a ground pose and an air pose), on the host and every page alike. From the take-off CS2's jump clip plays (0.4 s, then the in-air pose)
+  and its share of the legs eases in as 1 − e^(−15 t); from the landing that share eases out at the same rate from where the jump left it, and the knee dip (CS2's crouch
+  idle legs) is 0.45 at the touch-down, gone in 0.25 s. Crouched in the air: the crouch legs. The capsules' legs blend the same clips by the same weights (the file's
+  `loco.cls.*.jump` 20 samples a second and `dip`, an addition 1.9.3 reads past). Before: the capsules took the in-air pose at once at the take-off and the standing pose
+  at once on landing while the drawn body eased — the head 2.5 HU off at the take-off and 4.2 HU on landing; now within 0.1 HU (every capsule within 1 HU).
+  (gd-agent-anim.js · airStep, airAt, airWeights; gd-hitboxes.js · animPoseNow; cs2-agents.js · animator; tools/import-cs2-sleeves.mjs · poseLoco)
 - The legs' 45° turn limit standing still and the ladder clip's 2.5 cycles a second cap are GD's (3.17). The agents' second and third levels of detail are GD's own (CS2 has one).
 - The R8 hammer delay (234 ms) is a CS:GO code value. The R8's fan mode raises its run speed to 220 HU/s.
 - The Negev's slow-while-firing lasts one cycle + 50 ms after the last shot (CS2's duration unknown).

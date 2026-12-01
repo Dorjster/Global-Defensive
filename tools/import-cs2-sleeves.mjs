@@ -131,7 +131,7 @@ export function locoSample(a) {
   for (let i = 0; i < B.length; i++) if (i !== 2) { const q = B[i].quaternion; out.push(q.x, q.y, q.z, q.w); }
   return out.map(r5);
 }
-export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder = true } = {}) {
+export async function poseLoco(THREE, { makeAgent, clipSeconds }, side, boxes, lvl, { ladder = true } = {}) {
   const { WALK, RUN, HU: H } = await import('../dist/gd-agent-anim.js'), { weaponById } = await import('../dist/weapons-data.js');
   const lo = lvl.map((L, i) => L === 0 ? i : -1).filter(i => i >= 0), out = { P: LOCO_P, lo, bones: [...LOCO_BONES], parent: [...LOCO_PARENT], cls: {} };
   const ref = makeAgent({ name: 'loco-ref-' + side }, side); ref.setWeapon('ak'); ref.update(1 / 60, { speed: 0, aim: 'rifle' }); ref.g.updateMatrixWorld(true); const RB = bonesOf(ref);
@@ -141,7 +141,7 @@ export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder 
   ref.dispose?.(); const still = new Set([1, 3, 4, 5, 6, 7, 8]);   // (bones whose place must never move: their rest is kept once)
   for (const [cls, item] of Object.entries(LOCO_ITEMS)) {
     const a = makeAgent({ name: 'loco-' + side }, side); a.setWeapon(item); const aim = aimOf(weaponById, item), C = {}, B = bonesOf(a);
-    const st = (gp, vx, vz, crouch, air = false, lad = false) => ({ speed: Math.hypot(vx, vz), crouch, aim, dead: false, pitch: 0, an: { on: true, gp, vx, vz, ly: 0, air, lad } });
+    const st = (gp, vx, vz, crouch, air = false, lad = false, x = null) => ({ speed: Math.hypot(vx, vz), crouch, aim, dead: false, pitch: 0, an: { on: true, gp, vx, vz, ly: 0, air, lad, ...x } });
     const run = (n, s) => { for (let i = 0; i < n; i++) a.update(1 / 60, s); };
     const take = () => { for (const i of still) if (B[i].position.distanceTo(new THREE.Vector3().fromArray(out.rest[i])) > 1e-4) throw Error(LOCO_BONES[i] + ' moved off its rest place: the samples need its place too'); return locoSample(a); };
     for (const [g, sp, crouch] of [['walk', WALK, 0], ['run', RUN, 0], ['crouch', 85 * H, 1]]) {
@@ -150,10 +150,52 @@ export async function poseLoco(THREE, { makeAgent }, side, boxes, lvl, { ladder 
       C[g] = arr; }
     run(60, st(0, 0, 0, 0, true)); C.air = take();
     C.ladder = null; if (ladder) { run(60, st(0, 0, 0, 0, false, true)); const arr = []; for (let k = 0; k < LOCO_P; k++) { run(2, st(k / LOCO_P, 0, 0, 0, false, true)); arr.push(...take()); } C.ladder = arr; }
+    // (1.9.4 AGENTS round 8) CS2's jump clip alone (the legs from the take-off: an.ja, the air pose's share set to 1) at
+    // ACT_HZ to its end, and the landing's knee dip alone (the class's crouch idle legs: an.dw 1) — the hit capsules blend
+    // them as the drawn body does (gd-agent-anim airWeights). An addition to the class's samples 1.9.3 and older read past.
+    { run(90, st(0, 0, 0, 0)); const jd = clipSeconds ? clipSeconds(cls + '/jump') : NaN; C.jump = null; C.dip = null;   // (after the others, from a settled still body: the samples above stay as baked before)
+      if (jd > 0) { const arr = [], n = Math.floor(jd * ACT_HZ) + 2; for (let k = 0; k < n; k++) { a.update(1 / 60, st(0, 0, 0, 0, true, false, { ja: k / ACT_HZ, aw: 1 })); arr.push(...take()); } C.jump = arr; C.jd = +jd.toFixed(6); }
+      if (clipSeconds && clipSeconds(cls + '/idle_crouch') >= 0) { run(30, st(0, 0, 0, 0, false, false, { ja: NaN, ld: 0, at: 1, aw: 0, dw: 1 })); C.dip = take(); }
+      run(30, st(0, 0, 0, 0)); }
     a.dispose?.(); out.cls[cls] = C; }
   return out;
 }
 // Node stand-ins so three.js' GLTFLoader and dist/cs2-agents.js load here (pictures are not drawn), as tests/gd-agent-hold.mjs.
+// (1.9.4 AGENTS: `acts`, added to file version 3 — 1.9.3 and older read past it) The clips that move the chest, arms and head away from the still hold, which every other
+// player sees and CS2 poses its hit boxes through: each gun's reload (standing; crouched: its crouched clip when CS2 has
+// one) and the planter's whole body (c4/plant_crouch, CS2's forced duck). Played by cs2-agents' own animator at a given
+// time (update's rlT / plT: the moment multiplayer.js draws it and the host rewinds a shot to), sampled ACT_HZ times a
+// second from its start until it has faded back into the hold. A reload sample: every capsule above spine_1 (lvl > 0, in
+// order: `up`) as its end points less spine_1's place, then spine_2's and spine_3's places less spine_1's — so the legs
+// (walking, ducking) carry it as they carry the hold (gd-hitboxes.js upperAt); a plant sample: every capsule's end points
+// and the three pivots in the body's frame (plantAt). HU, 0.01.
+export const ACT_HZ = 20;
+const RELOADS = new Set(['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'lmg']); const NADES = new Set(['he', 'flash', 'smoke', 'molotov', 'incendiary', 'decoy']);
+export async function poseActs(THREE, CA, side, boxes, out) {
+  const { weaponById } = await import('../dist/weapons-data.js'), up = out.lvl.map((l, i) => l > 0 ? i : -1).filter(i => i >= 0), r2 = x => Math.round(x * 100) / 100, res = { hz: ACT_HZ, up, reload: {}, plant: null };
+  const run = (id, duck, key, full, extra = {}, until = Infinity) => { const a = CA.makeAgent({ name: 'acts-' + side }, side); a.setWeapon(id); const aim = aimOf(weaponById, id), st = x => ({ speed: 0, crouch: duck > .5, duck, aim, dead: false, pitch: 0, timed: true, ...extra, ...x });
+    for (let i = 0; i < 60; i++) a.update(1 / 60, st({ act: null })); const d = []; let n = 0, began = false;
+    for (let k = 0; k < ACT_HZ * 12 && k / ACT_HZ < until; k++) { a.update(1 / ACT_HZ, st({ [key]: k / ACT_HZ })); const on = !!a.clip; if (on) began = true; if (began && !on) break; if (k > 2 && !began) break;
+      const caps = hangBoxes(THREE, a, boxes), A = aimOfPose(THREE, a, boxes), s1 = A.piv.slice(0, 3); n++;
+      if (full) { for (const c of caps) d.push(...c.slice(0, 6)); d.push(...A.piv); }
+      else { for (const i of up) for (let e = 0; e < 6; e++) d.push(caps[i][e] - s1[e % 3]); for (let e = 3; e < 9; e++) d.push(A.piv[e] - s1[e % 3]); } }
+    a.dispose?.(); return began && n >= 2 ? { n, d: d.map(r2) } : null; };
+  for (const key of Object.keys(out.poses)) { const w = weaponById(key); if (!w || !RELOADS.has(w.kind)) continue;
+    const st = run(key, 0, 'rlT', false), cr = run(key, 1, 'rlT', false); if (st && cr) res.reload[key] = { st, cr }; }
+  if (side === 't') { res.plant = run('c4', 1, 'plT', true); const pd = CA.clipSeconds('c4/plant_crouch'); if (res.plant && pd > 0) res.plant.D = +pd.toFixed(9); }   // (1.9.4 round 5: the clip's own seconds — the hit boxes fade it out to there with the drawn body: gd-hitboxes.js plantOut)
+  // (round 2) Every item's draw (drT: its own clip, sped to the deploy time) and shot (shT: its shoot clip, a knife's swing),
+  // standing and crouched, each the capsules above spine_1 as a reload's — the same samples shared between items (sets, by index).
+  const sets = [], key = new Map(), put = e => { const j = JSON.stringify(e); if (!key.has(j)) { key.set(j, sets.length); sets.push(e); } return key.get(j); }, draw = {}, shoot = {};
+  for (const id of Object.keys(out.ids)) { const dst = run(id, 0, 'drT', false), dcr = run(id, 1, 'drT', false); if (dst && dcr) draw[id] = put({ st: dst, cr: dcr });
+    if (id === 'c4' || NADES.has(id)) continue; const sst = run(id, 0, 'shT', false), scr = run(id, 1, 'shT', false); if (sst && scr) shoot[id] = put({ st: sst, cr: scr }); }
+  res.upper = { sets, draw, shoot };
+  // the thrower: CS2's nade/throw (crouched: nade/throw_crouch, by how far down — as the reload), from the release on
+  { const td = CA.clipSeconds('nade/throw'), tst = td > 0 ? run('he', 0, 'thT', false) : null, tcr = td > 0 ? run('he', 1, 'thT', false) : null; if (tst && tcr) { res.upper.throw = put({ st: tst, cr: tcr }); res.upper.td = r2(td * 1000) / 1000; } }
+  // the defuser (CT): CS2's defuse/enter then one turn of defuse/loop, standing and crouched — the whole body, as the plant
+  if (side === 'ct') { const e = CA.clipSeconds('defuse/enter'), l = CA.clipSeconds('defuse/loop'), ec = CA.clipSeconds('defuse/enter_crouch'), lc = CA.clipSeconds('defuse/loop_crouch');
+    if ([e, l, ec, lc].every(v => v > 0)) { const st = run('knife', 0, 'dfT', true, { act: 'defuse' }, e + l), cr = run('knife', 1, 'dfT', true, { act: 'defuse' }, ec + lc); if (st && cr) res.defuse = { st: { ...st, e: r2(e * 1000) / 1000, l: r2(l * 1000) / 1000 }, cr: { ...cr, e: r2(ec * 1000) / 1000, l: r2(lc * 1000) / 1000 } }; } }
+  return res;
+}
 export async function nodeAgents(assets) {
   globalThis.self ??= globalThis; globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
   { const w = console.warn; console.warn = (...a) => { if (!/PropertyBinding/.test(String(a[0]))) w(...a); }; }
@@ -262,12 +304,13 @@ async function main() {
   // 1. hit boxes: the set of the agent each side is drawn as, posed on that agent; every other agent's set compared
   let hb = null;
   if (!has('--sleeves-only')) {
-    const sets = {}; for (const a of agents.concat(Object.values(drawn).filter(Boolean))) if (!sets[a]) try { sets[a] = hitboxSetOf(s2v(['-i', raw(a), '-b', 'MDAT'], 'utf8'), vmdlOf(a)); } catch (e) { console.warn('  hit boxes', a, e.message); }
+    const sets = {}; let rebaked = null; if (has('--rebake')) { const cur = man.models?.hitboxes?.file && JSON.parse(readFileSync(path.join(ASSETS, man.models.hitboxes.file), 'utf8')); if (!cur?.raw?.ct || !cur?.raw?.t) throw Error('--rebake: no installed hit box file with its raw set'); sets[drawn.ct] = cur.raw.ct; sets[drawn.t] ??= cur.raw.t; rebaked = cur; }   // (1.9.4: re-posed from the CS2 set already read, on the agents and clips as drawn now)
+    else for (const a of agents.concat(Object.values(drawn).filter(Boolean))) if (!sets[a]) try { sets[a] = hitboxSetOf(s2v(['-i', raw(a), '-b', 'MDAT'], 'utf8'), vmdlOf(a)); } catch (e) { console.warn('  hit boxes', a, e.message); }
     const ref = sets[drawn.ct] || sets[drawn.t], same = Object.entries(sets).filter(([, s]) => JSON.stringify(s.boxes) === JSON.stringify(ref.boxes)).map(([a]) => a), differ = Object.keys(sets).filter(a => !same.includes(a));
     const hasLadder = !!CA.agentClipNames?.().includes('rifle/ladder');   // (tools/import-cs2-agent-clips.mjs)
     hb = { version: 3, from: 'CS2: m_hitboxsets "cstrike" of ' + Object.values(drawn).map(vmdlOf).join(' and ') + ' (MDAT), posed on user-assets/agents with cs2_anims.glb hold clips, every item', units: 'hu', made: new Date().toISOString(),
-      agents: drawn, sameIn: same, differIn: differ, pitch: 'cs2-agents.js: ±1.2 rad, a third on each of spine_1..3 about axis through piv (gd-hitboxes.js)', loco: 'cs2-agents.js animator: per class, gait, direction and phase (gd-agent-anim.js; gd-hitboxes.js animPose)', sides: {}, raw: {} };
-    for (const side of ['ct', 't']) { const s = sets[drawn[side]]; if (!s) throw Error('no hit box set for the ' + side + ' agent ' + drawn[side]); hb.raw[side] = s; hb.sides[side] = await poseAll(THREE, CA, side, s.boxes); hb.sides[side].loco = await poseLoco(THREE, CA, side, s.boxes, hb.sides[side].lvl, { ladder: hasLadder });
+      agents: drawn, sameIn: rebaked?.sameIn || same, differIn: rebaked?.differIn || differ, pitch: 'cs2-agents.js: ±1.2 rad, a third on each of spine_1..3 about axis through piv (gd-hitboxes.js)', loco: 'cs2-agents.js animator: per class, gait, direction and phase (gd-agent-anim.js; gd-hitboxes.js animPose)', acts: 'cs2-agents.js animator: each gun\'s reload standing / crouched, the plant, ' + ACT_HZ + ' samples a second (gd-hitboxes.js upperAt / plantAt)', sides: {}, raw: {} };
+    for (const side of ['ct', 't']) { const s = sets[drawn[side]]; if (!s) throw Error('no hit box set for the ' + side + ' agent ' + drawn[side]); hb.raw[side] = s; hb.sides[side] = await poseAll(THREE, CA, side, s.boxes); hb.sides[side].loco = await poseLoco(THREE, CA, side, s.boxes, hb.sides[side].lvl, { ladder: hasLadder }); hb.sides[side].acts = await poseActs(THREE, CA, side, s.boxes, hb.sides[side]);
       console.log(`  hit boxes ${side}: ${Object.keys(hb.sides[side].ids).length} items in ${Object.keys(hb.sides[side].poses).length} distinct holds (standing and crouched)`); }
     report.hitboxes = { boxes: ref.boxes.length, groups: [...new Set(ref.boxes.map(b => b.group))].sort(), sameIn: same.length, differIn: differ };
     console.log(`hit boxes: ${ref.boxes.length} capsules, groups ${report.hitboxes.groups.join(' ')}; identical in ${same.length} of ${Object.keys(sets).length} agents${differ.length ? ' (differ: ' + differ.join(', ') + ')' : ''}`);
@@ -287,7 +330,7 @@ async function main() {
       } catch (e) { console.warn('  sleeves', a, 'skipped:', e.message); } }
     report.sleeves = sleeves;
   }
-  if (!INSTALL) { console.log('built in', WORK, '(--no-install)'); return report; }
+  if (!INSTALL) { if (hb) writeFileSync(path.join(WORK, 'cs2-hitboxes.json'), JSON.stringify(hb)); console.log('built in', WORK, '(--no-install)'); return report; }
   // install (back-up rule)
   const mp = path.join(ASSETS, 'manifest.json'); copyFileSync(mp, path.join(ASSETS, `manifest.bak-sleeves-${stamp()}.json`));
   const put = {};
