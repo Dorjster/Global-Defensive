@@ -15,6 +15,12 @@
 // clips are on this computer): a walk's planted foot moves 93–114 HU/s, a run's 180–229, a crouch walk's 88 — not CS2's
 // 130 / 250 / 85 movement speeds that GD played them at before 1.9.2 (a run's feet slid ~30 %). [CS2 clips, measured]
 export const HU = 2.54 / 16.5;                            // game units per Hammer unit
+// (1.9.4 AGENTS final) How old the limbs a body is drawn with may be (ms of its own clock): a body animated every other
+// frame (far, out of view: gd-anim-lod.js) keeps them from the frame before; one whose drawn limbs are this old or older is
+// animated on the frame it is drawn (multiplayer.js), and the host poses the hit capsules' limbs at the moment a hit names
+// (action.as) up to this far before the moment seen (lag-comp.js AS_MS) — one number, so every skipped frame's moment is
+// one the host accepts (they were 120 and 100: at 17-20 fps every skipped frame's limbs were 100-118 ms old and ignored).
+export const DRAWN_MS = 120;
 export const DIR8 = Object.freeze(['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']);
 // Each gait's clip length (s: CS2 vnmclip m_flDuration, the same for rifle, pistol and knife) and its planted foot's
 // speed per direction (HU/s, DIR8 order).
@@ -90,7 +96,7 @@ export function lerpPhase(a, b, k) { const d = wrapPhase(b - a); return wrapPhas
 // The body's animation state for the hit test / the drawn agent: from a pose's `ga` and mover bits. → out
 // { gp, vx, vz, ly, air, lad, on } (on: false — no state sent: the still pose, as before 1.9.2).
 export function animOf(ga, mv, out) {
-  out.on = Array.isArray(ga) && ga.length === 4; if (!out.on) { out.gp = 0; out.vx = 0; out.vz = 0; out.ly = 0; out.air = false; out.lad = false; return out; }
+  out.on = Array.isArray(ga) && ga.length === 4; if (!out.on) { out.gp = 0; out.vx = 0; out.vz = 0; out.ly = 0; out.lad = false; out.air = false; return out; }   // (the keys in the same order either way: one object shape — rayHit reads a state's doubles without boxing only while it sees few shapes)
   out.gp = +ga[0] || 0; out.vx = +ga[1] || 0; out.vz = +ga[2] || 0; out.ly = +ga[3] || 0;
   out.lad = Number.isInteger(mv) && (mv & MV_LADDER) !== 0; out.air = Number.isInteger(mv) && !out.lad && (mv & MV_GROUND) === 0; return out;
 }
@@ -153,6 +159,13 @@ export function oneStep(state, s, shot, weapon) {
 // `now`; NaN when this body is not defusing. (CS2's defuse/enter, then defuse/loop for as long as it lasts — standing,
 // or crouched when ducked: cs2-agents.js, gd-hitboxes.js.)
 export const defuseT = (round, key, now) => Number.isFinite(now) && round?.defuse && round.defuse.by === key && Number.isFinite(round.defuse.start) ? Math.max(0, (now - round.defuse.start) / 1000) : NaN;
+// (1.9.4 AGENTS final) A plant or a defuse let go of (the key released, a step, a look away — arena-defuse.js stopPlant /
+// stopDefuse leave round.pc / round.dc: { by, at — the host's moment, t — seconds into the clip then }): its clip stays
+// where it stopped and fades out over LET_GO, drawn (cs2-agents timedClips) and hit (gd-hitboxes pickAct) alike — it
+// popped to standing in one frame (rounds 8–9), the head 20–30 HU in a frame. → seconds since it was let go of (NaN:
+// none, another body's, or over); the clip's own moment is rec.t.
+export const LET_GO = .15;
+export const cancelT = (rec, key, now) => rec && rec.by === key && Number.isFinite(rec.at) && Number.isFinite(now) && now >= rec.at && now - rec.at < LET_GO * 1000 ? (now - rec.at) / 1000 : NaN;
 // Which of a draw (dr) and a shot clip (sh) — seconds since each began, NaN / negative: none — plays over the hold: the one
 // begun last (1 the draw, 2 the shot, 0 neither). The drawn agent and the hit capsules both ask this.
 export const newerOne = (dr, sh) => dr >= 0 ? (sh >= 0 && sh < dr ? 2 : 1) : sh >= 0 ? 2 : 0;

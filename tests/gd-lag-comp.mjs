@@ -5,6 +5,7 @@
 // nothing, and a shot at someone who was behind the wall all along is still refused.
 import assert from 'node:assert/strict';
 import { createPoseHistory, rewound, MAX_UNLAG, AS_MS } from '../dist/lag-comp.js';
+import { readFileSync } from 'node:fs';
 import { startArena, arenaApply } from '../dist/arena-logic.js';
 import { combatApply, lineOfFire } from '../dist/combat-logic.js';
 import { ARENA_MAPS, mapBoxes } from '../dist/arena-maps.js';
@@ -64,4 +65,23 @@ assert.throws(() => shot(hist(-1), { seen: 900 }), /wall/); n++;    // behind th
   ok('as: the place and facing at seen, the look, hold and clips at as', Math.abs(P.x - 40) < 1e-9 && Math.abs(P.yaw - .4) < 1e-9 && Math.abs(P.hbPitch - .384) < 1e-9 && P.hbWeapon === 'ak' && Math.abs(P.hbAnim.gp - A.hbAnim.gp) < 1e-12 && P.hbAnim.sh === A.hbAnim.sh && Q.hbWeapon === 'deagle' && Math.abs(Q.hbAnim.gp - A.hbAnim.gp) > 1e-3, JSON.stringify([P.x, P.yaw, P.hbPitch, P.hbWeapon, P.hbAnim.gp, A.hbAnim.gp, Q.hbAnim.gp]));
   const old = b({ seen: 400, as: 400 - AS_MS - 1 }), late = b({ seen: 400, as: 416 }), bad = b({ seen: 400, as: 'x' });
   ok('as more than AS_MS before seen, after it, or not a number: ignored (the limbs at seen)', [old, late, bad].every(q => q.hbWeapon === Q.hbWeapon && q.hbPitch === Q.hbPitch && q.hbAnim.gp === Q.hbAnim.gp), JSON.stringify([old.hbPitch, late.hbPitch, bad.hbPitch])); }
+// ── (1.9.4 AGENTS final) One number for how old drawn limbs may be; the crouch bit and the gait's facing at `as`; the eye's ease ──
+{ const AN = await import('../dist/gd-agent-anim.js'), mp = readFileSync(new URL('../dist/multiplayer.js', import.meta.url), 'utf8');
+  ok('AS_MS is gd-agent-anim DRAWN_MS (120 ms), the same number multiplayer.js forces an animation at: every skipped frame\'s drawn moment is one the host accepts (they were 100 and 120)', AS_MS === AN.DRAWN_MS && AN.DRAWN_MS === 120 && mp.includes('m.seen-m.aSeen>=DRAWN_MS') && !/aSeen>=\d/.test(mp), `${AS_MS} ${AN.DRAWN_MS}`);
+  // poses every 10 ms: crouched (the bit and the eye) until 300 ms, the look turning 1 rad a second
+  const H = createPoseHistory(); for (let s = 0; s <= 600; s += 10) H.record('b', s, { x: s / 10, y: 9.7, z: 0, yaw: s / 1000, crouched: s < 300, ey: s < 300 ? 7 : 9.7, weapon: 'ak', ga: [(s / 500) % 1, 0, -10, 0], mv: 8, shot: { pitch: s / 1000, n: 0 } });
+  const R = [{ id: 'b', name: 'Bob', pose: { x: 60, y: 9.7, z: 0, yaw: 0, weapon: 'ak', shot: { pitch: 0 } } }], b = a => rewound(H, R, { type: 'hit', target: 'b', ...a }, 'x')[0].pose;
+  const at = d => b({ seen: 400, as: 400 - d }), plain = b({ seen: 400 });
+  ok('limbs 100 to 120 ms old (a body animated every other frame at 17–20 fps) are posed at the moment drawn — the round 9 limit of 100 ms put them back at `seen`; 121 ms is too old',
+    [100, 105, 110, 115, 119, 120].every(d => Math.abs(at(d).hbPitch - (400 - d) / 1000) < 1e-9) && at(121).hbPitch === plain.hbPitch, [100, 110, 119, 120, 121].map(d => at(d).hbPitch).join(' '));
+  const c = b({ seen: 310, as: 290 }), c0 = b({ seen: 310 });
+  ok('the crouch bit is the one at `as` too (the capsules\' duck when a pose has no eye height); the eye stays the one at `seen` — with y it gives the feet, which are placed at `seen`', c.crouched === true && c0.crouched === false && c.ey === c0.ey && c.y === c0.y && c.hbAnim.dk === 1 && c0.hbAnim.dk < .1, JSON.stringify([c.crouched, c0.crouched, c.ey, c0.ey, c.hbAnim.dk, c0.hbAnim.dk]));
+  ok('the facing the limbs\' gait was drawn for goes with them (hbAnim.yw: the yaw at `as`); without `as` none (the facing at `seen`)', Math.abs(at(16).hbAnim.yw - .384) < 1e-9 && Math.abs(at(16).yaw - .4) < 1e-9 && Number.isNaN(plain.hbAnim.yw), `${at(16).hbAnim.yw} ${plain.hbAnim.yw}`);
+  // the shooter's eye allowance (ease): only a step on the ground or a tuck in the air
+  const HUu = AN.HU, E = AN.EYE_STAND, D = AN.EYE_DUCK, G = 8, run = f => { const h = createPoseHistory(); let mx = 0; for (let s = 0; s <= 2000; s += 33) { h.record('me', s, f(s)); for (let t = s; t < s + 33; t += 11) mx = Math.max(mx, h.ease('me', t)); } return mx / HUu; };
+  const stand = run(() => ({ x: 0, y: E, z: 0, yaw: 0, ey: E, mv: G })), duck = run(s => { const d = Math.floor(s / 300) % 2 ? D : E; return { x: 0, y: d, z: 0, yaw: 0, ey: d, mv: G }; }), flat = run(s => ({ x: s / 4 * HUu, y: E, z: 0, yaw: 0, ey: E, mv: G }));
+  const jump = run(s => { const t = (s % 900) / 1000, y = Math.max(0, 301.99 * t - 400 * t * t) * HUu; return { x: 0, y: y + E, z: 0, yaw: 0, ey: E, mv: y > 0 ? 0 : G }; }), ledge = run(s => { const t = Math.max(0, (s - 500) / 1000), y = Math.max(-100, -400 * t * t) * HUu; return { x: 0, y: y + E, z: 0, yaw: 0, ey: E, mv: y > -100 * HUu && t > 0 ? 0 : G }; });
+  const stairs = run(s => ({ x: 0, y: Math.floor(s / 200) * 18 * HUu + E, z: 0, yaw: 0, ey: E, mv: G })), tuck = run(s => { const t = (s % 900) / 1000, y = Math.max(0, 301.99 * t - 400 * t * t) * HUu, dk = t > .2 && y > 0; return { x: 0, y: y + (dk ? 18 * HUu : 0) + (dk ? D : E), z: 0, yaw: 0, ey: dk ? D : E, mv: y > 0 ? 0 : G }; });
+  ok('the host\'s eye check gives way only where the view really eases: nothing standing, ducking on the ground, running on the flat, jumping (was 9.5 HU at the take-off) or walking off a ledge (was 2.1 HU); an 18 HU stair or a duck\'s tuck in the air their own size, never over STEP_EASE',
+    stand === 0 && duck === 0 && flat === 0 && jump === 0 && ledge === 0 && stairs > 15 && stairs < 19.5 && tuck > 15 && tuck < 19.5, `HU: standing ${stand}, ducking ${duck}, flat ${flat}, jump ${jump.toFixed(1)}, ledge ${ledge.toFixed(1)}, stairs ${stairs.toFixed(1)}, air tuck ${tuck.toFixed(1)}`); }
 console.log('PASS: lag compensation · ' + n + ' checks (history, limit, clock restart; in a match: hit where seen, too old and always hidden refused; the crouch then, the trigger moment, the shooter\'s speed)');

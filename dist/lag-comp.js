@@ -4,13 +4,14 @@
 // names the moment of the target it saw (`seen`, on that clock) and the shooter's own moment (`ct`), and range, walls
 // and knife reach are checked between those two poses (combat-logic.js) — never further back than MAX_UNLAG behind the
 // newest pose, so an old or forged moment buys nothing.
-import { animBetween, reloadStep, sinceStamp, duckOf, oneStep, airStep, airAt } from './gd-agent-anim.js';
-export const MAX_UNLAG = 400, KEEP_MS = 1000, VEL_MS = 150, AS_MS = 100;
+import { animBetween, reloadStep, sinceStamp, duckOf, oneStep, airStep, airAt, DRAWN_MS } from './gd-agent-anim.js';
+export const MAX_UNLAG = 400, KEEP_MS = 1000, VEL_MS = 150, AS_MS = DRAWN_MS;   // (AS_MS: the oldest drawn limbs a page shows — gd-agent-anim DRAWN_MS, the same number multiplayer.js forces an animation at)
 // (1.9.4 AGENTS) With the animation state: how far ducked (dk, from the eye's height then) and how far into a reload
 // (rl, seconds: the newer pose's reload stamp) — the hit capsules pose both as the body is drawn (gd-hitboxes.js).
 // (round 2) and how far into a draw (dr) and a shot clip (sh): the newer pose's stamps, as multiplayer.js place draws them.
+const onGround = q => q.m === undefined || (q.m & 8) !== 0;   // (gd-step-state.js MV.ground; no mover bits — an older page: as on the ground)
 const feetOf = q => Number.isFinite(q.ey) ? q.y - q.ey : q.y;   // (the feet's height: the eye less its height over them — a duck on the ground moves the eye, not the feet)
-const acts = (an, ey, b, t, q = b) => { an.dk = duckOf(ey); an.rl = sinceStamp(b.rl, t); an.dr = sinceStamp(b.dw, t); an.sh = sinceStamp(b.sh, t); an.pl = NaN; an.df = NaN; an.th = NaN; return airAt(an, q, t); };   // (round 8: q — the pose whose mover bits are drawn, the nearer: its take-off / landing stamps, gd-agent-anim airAt)
+const acts = (an, ey, b, t, q = b) => { an.dk = duckOf(ey); an.rl = sinceStamp(b.rl, t); an.dr = sinceStamp(b.dw, t); an.sh = sinceStamp(b.sh, t); an.pl = NaN; an.df = NaN; an.th = NaN; an.pc = NaN; an.pt = NaN; an.dc = NaN; an.dt = NaN; an.yw = NaN; an.fl = null; return airAt(an, q, t); };   // (final: every key a state has — the let-go fades, the drawn facing (yw: rewound sets it from `as`), the flinch (traceShot))   // (round 8: q — the pose whose mover bits are drawn, the nearer: its take-off / landing stamps, gd-agent-anim airAt)
 export function createPoseHistory() {
   const by = new Map();
   return {
@@ -57,6 +58,7 @@ export function createPoseHistory() {
       const h = by.get(id); if (!h || h.length < 2 || !Number.isFinite(s)) return 0; let e = 0;
       for (let i = h.length - 1; i >= 1; i--) { const b = h[i]; if (b.s > s + 50) continue; const age = s - b.s; if (age > 400) break;
         const a = h[i - 1], fa = feetOf(a), fb = feetOf(b), dt = b.s - a.s; if (!(dt > 0)) continue; let lead = 0;
+        if (!(onGround(a) && onGround(b)) && !(Math.abs(b.ey - a.ey) > 1e-3)) continue;   // (final: only what the view eases — a step taken on the ground (both poses standing on it: stairs, a kerb, a teleport) or a duck's tuck in the air (the eye's height changed); a jump's take-off, a landing or a fall is not eased by the view and buys nothing: before, a take-off's first 33 ms counted ~1.5 units)
         if (i >= 2) { const z = h[i - 2], dz = a.s - z.s; if (dz > 0 && dz < 200) lead = (fa - feetOf(z)) / dz * Math.min(dt, 200); }
         e += Math.max(0, Math.abs(fb - fa) - Math.abs(lead)) * Math.exp(-16 * Math.max(0, age) / 1000); }
       return e < cap ? e : cap; },
@@ -77,6 +79,6 @@ export function rewound(history, roster, action, actor) {
   // clips, duck, look and hold come from then and its place and facing from `seen`. At most AS_MS before `seen` (and
   // never after it): an old or forged moment poses nothing older than two slow frames.
   const target = p => { const r = back(p, +action.seen, false), as = +action.as; if (r === p || !Number.isFinite(as) || !(as < +action.seen) || +action.seen - as > AS_MS) return r;
-    const q = history.at(p.id, as); if (!q) return r; const pose = r.pose; if (Number.isFinite(q.p)) pose.hbPitch = q.p; if (q.w) pose.hbWeapon = q.w; if (q.an) pose.hbAnim = q.an; return r; };
+    const q = history.at(p.id, as); if (!q) return r; const pose = r.pose; if (Number.isFinite(q.p)) pose.hbPitch = q.p; if (q.w) pose.hbWeapon = q.w; if (q.an) { pose.hbAnim = q.an; q.an.yw = q.yaw; }   /* (final: the gait of the facing then — the limbs were drawn for it) */ pose.crouched = q.crouched; return r; };   // (final: the crouch bit then too — the capsules' duck without an eye height (older clients), as the body is drawn; pose.ey stays the eye at `seen`: with y it gives the feet, which are placed at `seen`)
   return roster.map(p => p.id === action.target && Number.isFinite(action.seen) ? target(p) : p.id === actor && Number.isFinite(own) ? back(p, own, true) : p);
 }

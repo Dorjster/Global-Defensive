@@ -46,7 +46,7 @@
 // from round 8 (the file's loco jump / dip samples, gd-agent-anim airWeights).
 // Allocation-free per ray (numbers and typed arrays only); a bounding cylinder rejects most rays before any capsule.
 import { rayBody, weaponById, HU } from './weapons-data.js';
-import { gaitOfA, locoClassOf, LEG_MAX, newerOne, newestOf, beforeDefuse, airWeights } from './gd-agent-anim.js';
+import { gaitOfA, locoClassOf, LEG_MAX, newerOne, newestOf, beforeDefuse, airWeights, LET_GO } from './gd-agent-anim.js';
 const AWH = { aw: 0, jt: 9, dip: 0 }, JUMP_HZ = 20;   // (1.9.4 round 8: the jump's weights — scratch; the jump clip's samples a second, tools/import-cs2-sleeves.mjs ACT_HZ)
 
 // CS2 hit group → our damage zone (see above), and its name (Source's HITGROUP order).
@@ -230,6 +230,7 @@ export function useHitboxes(json) {
   const next = {};
   for (const side of ['ct', 't']) { const J = json.sides[side]; if (!J || typeof J.poses !== 'object' || typeof J.ids !== 'object' || !Array.isArray(J.lvl)) return false;
     if (!J.lvl.every(v => v === 0 || v === 1 || v === 2 || v === 3)) return false; const lvl = Uint8Array.from(J.lvl);
+    flinchSetup(lvl, json.raw?.[side]?.boxes);
     const S = { poses: Object.create(null), ids: Object.create(null), base: 'ak' };
     for (const [k, p] of Object.entries(J.poses)) { const st = packPose(p?.stand, lvl), cr = packPose(p?.crouch, lvl); if (!st || !cr) return false; for (const [P, e] of [[st, p.stand], [cr, p.crouch]]) P.lo = Array.isArray(e.lo) && e.lo.length === LK && e.lo.every(Number.isFinite) ? Float64Array.from(e.lo) : null; S.poses[k] = { stand: st, crouch: cr }; }
     for (const [id, k] of Object.entries(J.ids)) { if (!S.poses[k]) return false; S.ids[id] = k; }
@@ -245,6 +246,55 @@ export const hitboxInfo = () => T ? T.meta : null;
 // The installed pose for an item (game units, the body's frame, at pitch 0) — for the tests and the overlay picture.
 // null without a file.
 export const hitboxPose = (item = 'ak', crouched = false, side = 'ct') => T ? T[side === 't' ? 't' : 'ct'].poses[holdOf(item, side)][crouched ? 'crouch' : 'stand'] : null;
+// ── (1.9.4 AGENTS final) The hit flinch on the capsules ──
+// A body hit in the last 0.3 s is drawn flinching (gd-flinch.js: CS2's head snap and chest jolt — pelvis, spine_0 … _3,
+// neck_0 and head_0 each tipped about a horizontal world axis and twisted about up, parent before child, over the pose
+// and the aim). Until 1.9.4's final round the capsules kept their pose: for ~0.15 s after a head shot the drawn head stood
+// 3–4 HU from its capsule (radius 4.3 HU) — the follow-up shot at its far edge missed. Now the capsules take the same
+// turns: fl (gd-flinch-pose.js flinchAt — the same numbers flinchOf gives the drawn bones; 15 doubles, world axes) turns
+// seven groups in the drawn order — 0 pelvis and the legs, 1 spine_0, 2 spine_1, 3 spine_2, 4 spine_3 with the arms, 5 the
+// neck, 6 the head — each about its bone's place: spine_1 … _3 the pose's own pivots (after the look's pitch), the others
+// the point of their capsule's axis nearest the bone's origin (the file's raw boxes: its end points in the bone's frame —
+// within 1.4 HU of the origin for the head, 0.4 for the neck; a file without them flinches spine_1 … _3 only). The ray is
+// taken into each group's frame (x = Aᵀ(x' − b)), then into its level's as before. Allocation-free.
+const FGL = new Uint8Array([0, 0, 1, 2, 3, 3, 3]), FSL = new Uint8Array([5, 4, 3, 2, 1, 0, 0]), FSH = new Float64Array([1, 1, 1, 1, 1, .4, .6]), FTK = new Float64Array([0, 0, 0, .5, .5, 0, 0]);   // (per group: its level; its slot of fl — gd-flinch FP, FS0, FS1, FS2, FS3, FH, FH; its share of it; its share of the twist: cs2-agents' flinchTurn calls)
+const FA = new Float64Array(7 * 12), FRY = new Float64Array(7 * 6), FY = new Float64Array(2), FR = new Float64Array(9), FL_PAD = 3, FL_TW = 14;   // (FA: per group [A row-major 9, b 3]; FY: cos, sin of the body's yaw; FL_PAD: game units added to the bounds while flinching)
+function flinchSetup(lvl, boxes) {
+  const n = lvl.length, fg = new Int8Array(n), ts = new Float64Array(n), fp = new Int8Array(7).fill(-1), ok = Array.isArray(boxes) && boxes.length === n;
+  for (let i = 0; i < n; i++) { const b = ok ? boxes[i] : null, nm = String(b?.bone || '').toLowerCase(), g = nm === 'head_0' ? 6 : nm === 'neck_0' ? 5 : lvl[i] === 3 ? 4 : lvl[i] === 2 ? 3 : lvl[i] === 1 ? 2 : nm === 'spine_0' ? 1 : 0; fg[i] = g;
+    if ((g === 6 || g === 5 || g === 1 || nm === 'pelvis') && Array.isArray(b.a) && Array.isArray(b.b) && b.a.length === 3 && b.b.length === 3 && [...b.a, ...b.b].every(Number.isFinite)) { const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1], dz = b.b[2] - b.a[2], dd = dx * dx + dy * dy + dz * dz;
+      ts[i] = dd > 1e-9 ? Math.max(-1, Math.min(2, -(b.a[0] * dx + b.a[1] * dy + b.a[2] * dz) / dd)) : 0; fp[g] = i; } }
+  lvl.fg = fg; lvl.ts = ts; lvl.fp = fp;
+}
+function flAny(fl) { for (let i = 0; i < 12; i++) if (fl[i] !== 0) return true; return fl[FL_TW] !== 0; }
+// FA ← each group's turn so far (the drawn order: the pelvis first, each child about its own place as its parents left it).
+// S: the composed pose; bent: the look's pitch is on (LV holds its levels). FY: the yaw's cos / sin.
+function flGroups(S, fl, bent) {
+  const lvl = S.lvl, fp = lvl.fp, ts = lvl.ts, C = S.caps, c = FY[0], s = FY[1];
+  for (let g = 0; g < 7; g++) { const o = g * 12, p = o - 12; let px = 0, py = 0, pz = 0, L = 0, has = true;
+    if (g >= 2 && g <= 4) { const k = (g - 2) * 3; px = S.piv[k]; py = S.piv[k + 1]; pz = S.piv[k + 2]; L = g - 2; }
+    else { const i = fp[g]; if (i < 0) has = false; else { const q = i * STRIDE, t = ts[i]; px = C[q] + (C[q + 3] - C[q]) * t; py = C[q + 1] + (C[q + 4] - C[q + 1]) * t; pz = C[q + 2] + (C[q + 5] - C[q + 2]) * t; L = lvl[i]; } }
+    const sl = FSL[g] * 2, sh = FSH[g], wx = fl[sl] * sh, wz = fl[sl + 1] * sh, x = c * wx - s * wz, z = s * wx + c * wz, m = Math.sqrt(x * x + z * z), tw = fl[FL_TW] * FTK[g], tip = m > 1e-5, twOn = Math.abs(tw) > 1e-5;
+    if (!has || (!tip && !twOn)) { if (g === 0) { for (let e = 0; e < 12; e++) FA[e] = e === 0 || e === 4 || e === 8 ? 1 : 0; } else for (let e = 0; e < 12; e++) FA[o + e] = FA[p + e]; continue; }
+    if (bent && L > 0) { const N = L * 12, ax = px, ay = py, az = pz; px = LV[N] * ax + LV[N + 1] * ay + LV[N + 2] * az + LV[N + 9]; py = LV[N + 3] * ax + LV[N + 4] * ay + LV[N + 5] * az + LV[N + 10]; pz = LV[N + 6] * ax + LV[N + 7] * ay + LV[N + 8] * az + LV[N + 11]; }
+    // R = tip (about (x, 0, z) / m by m) · twist (about up by tw)
+    if (tip) { const ux = x / m, uz = z / m, c0 = Math.cos(m), s0 = Math.sin(m), k = 1 - c0; FR[0] = c0 + ux * ux * k; FR[1] = -uz * s0; FR[2] = ux * uz * k; FR[3] = uz * s0; FR[4] = c0; FR[5] = -ux * s0; FR[6] = uz * ux * k; FR[7] = ux * s0; FR[8] = c0 + uz * uz * k; }
+    else { FR[0] = 1; FR[1] = 0; FR[2] = 0; FR[3] = 0; FR[4] = 1; FR[5] = 0; FR[6] = 0; FR[7] = 0; FR[8] = 1; }
+    if (twOn) { const ct = Math.cos(tw), st = Math.sin(tw); for (let r = 0; r < 9; r += 3) { const a0 = FR[r], a2 = FR[r + 2]; FR[r] = a0 * ct - a2 * st; FR[r + 2] = a0 * st + a2 * ct; } }
+    if (g === 0) { for (let e = 0; e < 9; e++) FA[e] = FR[e]; FA[9] = px - (FR[0] * px + FR[1] * py + FR[2] * pz); FA[10] = py - (FR[3] * px + FR[4] * py + FR[5] * pz); FA[11] = pz - (FR[6] * px + FR[7] * py + FR[8] * pz); continue; }
+    // the bone's place as its parents left it, then (A, b) ← (R·A, R·(b − c) + c)
+    const cx = FA[p] * px + FA[p + 1] * py + FA[p + 2] * pz + FA[p + 9], cy = FA[p + 3] * px + FA[p + 4] * py + FA[p + 5] * pz + FA[p + 10], cz = FA[p + 6] * px + FA[p + 7] * py + FA[p + 8] * pz + FA[p + 11];
+    for (let col = 0; col < 3; col++) { const a0 = FA[p + col], a1 = FA[p + 3 + col], a2 = FA[p + 6 + col]; FA[o + col] = FR[0] * a0 + FR[1] * a1 + FR[2] * a2; FA[o + 3 + col] = FR[3] * a0 + FR[4] * a1 + FR[5] * a2; FA[o + 6 + col] = FR[6] * a0 + FR[7] * a1 + FR[8] * a2; }
+    const b0 = FA[p + 9] - cx, b1 = FA[p + 10] - cy, b2 = FA[p + 11] - cz; FA[o + 9] = FR[0] * b0 + FR[1] * b1 + FR[2] * b2 + cx; FA[o + 10] = FR[3] * b0 + FR[4] * b1 + FR[5] * b2 + cy; FA[o + 11] = FR[6] * b0 + FR[7] * b1 + FR[8] * b2 + cz; }
+}
+// A capsule's end points as rayHit sees them at that pitch and flinch (fl: gd-flinch-pose flinchAt's buffer or null; yaw:
+// the body's) → out[0..5]: the tests and the probe.
+export function capsuleAtFl(P, i, pitch, fl, yaw, out) {
+  const th = thOf(pitch), bent = !P.np && Math.abs(th) > 1e-6; if (bent) capsuleAt(P, i, pitch, out); else for (let e = 0; e < 6; e++) out[e] = P.caps[i * STRIDE + e];
+  if (!fl || !P.lvl.fg || !flAny(fl)) return out; FY[0] = Math.cos(+yaw || 0); FY[1] = Math.sin(+yaw || 0); if (bent) { TH[0] = th; levels(P, LV); } flGroups(P, fl, bent);
+  const M = P.lvl.fg[i] * 12; for (let o = 0; o <= 3; o += 3) { const x = out[o], y = out[o + 1], z = out[o + 2]; out[o] = FA[M] * x + FA[M + 1] * y + FA[M + 2] * z + FA[M + 9]; out[o + 1] = FA[M + 3] * x + FA[M + 4] * y + FA[M + 5] * z + FA[M + 10]; out[o + 2] = FA[M + 6] * x + FA[M + 7] * y + FA[M + 8] * z + FA[M + 11]; }
+  return out;
+}
 // A capsule's end points as rayHit sees them at that pitch (game units, the body's frame) → out[0..5]: the overlay
 // picture and the tests.
 export function capsuleAt(P, i, pitch, out) {
@@ -272,10 +322,11 @@ function animPoseNow(Sd, S, held, an, crouched, yaw, O) {
   const L = Sd.loco; if (!L || !an || !an.on || !S.lo) return copyPose(S, O);
   const C = L.cls[locoClassOf(held || 'ak', weaponById(held)?.kind === 'pistol')] || L.cls.rifle, P = L.P, gp = Number.isFinite(an.gp) ? an.gp - Math.floor(an.gp) : 0, ly = Number.isFinite(an.ly) ? Math.max(-LEG_MAX, Math.min(LEG_MAX, an.ly)) : 0;
   blendStart(); DA[2] = gp; let m = 0;
-  if (an.lad && C.ladder) { DA[1] = 1; blendPhased(C.ladder, 0, P); m = 1; }
+  if (STILL) m = 0;   // (final: under a plant / defuse fading in — the legs stand, as drawn: cs2-agents `whole`)
+  else if (an.lad && C.ladder) { DA[1] = 1; blendPhased(C.ladder, 0, P); m = 1; }
   else { airWeights(an, AWH); const air = crouched ? 0 : (C.jump || C.dip || an.ja !== undefined ? AWH.aw : an.air ? 1 : 0), dip = crouched || !C.dip ? 0 : AWH.dip, g = (1 - air) * (1 - dip);   // (1.9.4 round 8: as the drawn body — the ground legs by (1 − air)(1 − dip), the jump clip / in-air pose by air, the knee dip by dip: gd-agent-anim airWeights; crouched in the air: the crouch legs, as drawn. A file without the jump samples and no stamps: the in-air pose at once, as before)
     if (dip > 0) { DA[0] = 0; DA[1] = dip; blendAdd(C.dip, 0, 0); }   // (the mixer's order: the crouch idle (dip) first, the gait, the jump / in-air pose, the hold's still legs last)
-    let mg = 0; if (g > 0) { GAV[0] = +an.vx || 0; GAV[1] = +an.vz || 0; GAV[2] = (+yaw || 0) + ly; gaitOfA(GAV, GO); mg = GO.moving;
+    let mg = 0; if (g > 0) { GAV[0] = +an.vx || 0; GAV[1] = +an.vz || 0; GAV[2] = (YWS[0] < 1e8 ? YWS[0] : +yaw || 0) + ly; gaitOfA(GAV, GO);   /* (final: the gait of the facing the limbs were drawn for) */ mg = GO.moving;
       if (mg > 0) { const lo0 = GO.i0 < GO.i1 ? GO.i0 : GO.i1, hi0 = GO.i0 < GO.i1 ? GO.i1 : GO.i0, wLo = (lo0 === GO.i0 ? 1 - GO.f : GO.f) * g, wHi = g * mg - wLo * mg;   // (the mixer's own order: the lower direction's clip first)
         if (crouched) { DA[1] = mg * wLo; blendPhased(C.crouch, lo0, P); DA[1] = wHi; blendPhased(C.crouch, hi0, P); }
         else { DA[1] = mg * wLo * (1 - GO.run); blendPhased(C.walk, lo0, P); DA[1] = wHi * (1 - GO.run); blendPhased(C.walk, hi0, P); DA[1] = mg * wLo * GO.run; blendPhased(C.run, lo0, P); DA[1] = wHi * GO.run; blendPhased(C.run, hi0, P); } }
@@ -333,31 +384,61 @@ function blendInto(A, B, k, O) {
 // (an.th: CS2's nade/throw from the grenade's release) — gd-agent-anim newestOf — else the defuse (an.df); each only
 // within its samples (past them the clip has faded out). → PK: k 0 none,
 // 1 plant, 2 upper body (set: the item's samples), 3 defuse (set: standing / crouched); t seconds into it.
-const PK = { k: 0, set: null }, PT = new Float64Array(1), PLT = new Float64Array(1);   // (PT[0]: t — a typed slot, so a double written per ray boxes nothing)
+const PK = { k: 0, set: null }, PT = new Float64Array(1), PLT = new Float64Array(1), FW = new Float64Array([1]); let STILL = false;   // (FW[0]: the weight of a plant / defuse let go of — 1 while it runs, 1 → 0 over LET_GO after its cancel; STILL: the legs standing under one fading in)   // (PT[0]: t — a typed slot, so a double written per ray boxes nothing)
 const upFits = (A, set, t, dk) => !!set && t >= 0 && t <= ((dk <= 0 ? set.st.n : dk >= 1 ? set.cr.n : Math.max(set.st.n, set.cr.n)) - 1) / A.hz;
 function pickAct(Sd, key, held, an, dk) {
-  PK.k = 0; PT[0] = -1; PK.set = null; const A = Sd.acts; if (!an || !A) return PK;
-  if (an.pl >= 0 && A.plant && an.pl < A.plant.D) { PK.k = 1; PT[0] = an.pl; return PK; }   // (round 5: to the clip's end — its fade out, plantOut)
+  PK.k = 0; PT[0] = -1; PK.set = null; FW[0] = 1; const A = Sd.acts; if (!an || !A) return PK;
+  if (an.pl >= 0 && A.plant && an.pl < A.plant.D) { PK.k = 1; PT[0] = an.pl; return PK; }
+  if (!(an.pl >= 0) && an.pc >= 0 && an.pc < LET_GO && A.plant && an.pt >= 0 && an.pt < A.plant.D) { PK.k = 1; PT[0] = an.pt; FW[0] = 1 - an.pc / LET_GO; return PK; }   // (final: a plant let go of — its clip held where it stopped, fading out over LET_GO as the drawn body's: gd-agent-anim cancelT, cs2-agents timedClips)   // (round 5: to the clip's end — its fade out, plantOut)
   if (an.rl >= 0 && upFits(A, A.reload[key], an.rl, dk)) { PK.k = 2; PT[0] = an.rl; PK.set = A.reload[key]; return PK; }
   const df = an.df >= 0 && A.defuse ? an.df : -1, id = held || 'ak', th = beforeDefuse(an.th < A.td ? an.th : NaN, df), dr = beforeDefuse(an.dr, df), sh = beforeDefuse(an.sh, df), w = newestOf(dr, A.shoot?.[id] ? sh : NaN, th), set = w === 1 ? A.draw?.[id] : w === 2 ? A.shoot[id] : w === 3 ? A.throw : null, t = w === 1 ? dr : w === 2 ? sh : th;   // (round 6: a clip begun before the defuse gives way to it — gd-agent-anim beforeDefuse, as cs2-agents timedClips)   // (no shot clip with a grenade or the bomb in hand: no samples — the drawn agent plays none either)
   if (set && upFits(A, set, t, dk)) { PK.k = 2; PT[0] = t; PK.set = set; return PK; }
   if (an.df >= 0 && A.defuse) { PK.k = 3; PT[0] = an.df; PK.set = dk > .5 ? A.defuse.cr : A.defuse.st; }
+  else if (an.dc >= 0 && an.dc < LET_GO && A.defuse && an.dt >= 0) { PK.k = 3; PT[0] = an.dt; PK.set = dk > .5 ? A.defuse.cr : A.defuse.st; FW[0] = 1 - an.dc / LET_GO; }   // (final: a defuse let go of, as the plant)
   return PK;
 }
 // The body's pose for a ray: its hold standing and / or crouched (dk), moving (an), and the clip over it (PK) → PF.
 // Cached: every pellet of a shot (the host's and the shooter's) hits the same pose.
-const MK = new Float64Array(12); let mP = null, mHeld = null, mSet = null;
+const HP = new Float64Array(3), MK = new Float64Array(12), YWS = new Float64Array([1e9]); let mP = null, mHeld = null, mSet = null; const PC = mkPose();   // (YWS[0]: the facing the limbs' gait was drawn for (an.yw) or 1e9: the body's own — a typed slot, set by rayHit / hitboxAnimPose: a double loaded and passed on as an argument is boxed)
 function composed(Sd, P2, key, held, an, dk, yaw, mv) {
-  const bits = an ? (an.air ? 1 : 0) + (an.lad ? 2 : 0) + (an.on ? 4 : 0) : 0, pk = PK.k, pt = PT[0];
-  if (mP === P2 && mHeld === held && mSet === PK.set && MK[0] === (an ? an.gp : 0) && MK[1] === (an ? an.vx : 0) && MK[2] === (an ? an.vz : 0) && MK[3] === (an ? an.ly : 0) && MK[4] === bits && MK[5] === yaw && MK[6] === dk && MK[7] === pk && MK[8] === pt && MK[9] === (mv ? 1 : 0)) return PF;
-  mP = P2; mHeld = held; mSet = PK.set; MK[0] = an ? an.gp : 0; MK[1] = an ? an.vx : 0; MK[2] = an ? an.vz : 0; MK[3] = an ? an.ly : 0; MK[4] = bits; MK[5] = yaw; MK[6] = dk; MK[7] = pk; MK[8] = pt; MK[9] = mv ? 1 : 0;
+  const bits = an ? (an.air ? 1 : 0) + (an.lad ? 2 : 0) + (an.on ? 4 : 0) : 0, pk = PK.k, pt = PT[0], fw = FW[0];
+  if (mP === P2 && mHeld === held && mSet === PK.set && MK[0] === (an ? an.gp : 0) && MK[1] === (an ? an.vx : 0) && MK[2] === (an ? an.vz : 0) && MK[3] === (an ? an.ly : 0) && MK[4] === bits && MK[5] === yaw && MK[6] === dk && MK[7] === pk && MK[8] === pt && MK[9] === (mv ? 1 : 0) && MK[10] === fw && MK[11] === YWS[0]) return PF;
+  mP = P2; mHeld = held; mSet = PK.set; MK[0] = an ? an.gp : 0; MK[1] = an ? an.vx : 0; MK[2] = an ? an.vz : 0; MK[3] = an ? an.ly : 0; MK[4] = bits; MK[5] = yaw; MK[6] = dk; MK[7] = pk; MK[8] = pt; MK[9] = mv ? 1 : 0; MK[10] = fw; MK[11] = YWS[0];
   if (pk !== 1 && pk !== 3) return normalPose(Sd, P2, held, an, dk, yaw, mv, pk === 2 ? PK.set : null);
-  const pl = pt, ref = pk === 3 && dk <= .5 ? P2.stand : P2.crouch, W = pk === 1 ? Sd.acts.plant : PK.set, np = pk === 1;   // (a whole-body clip: the plant, the defuse — the same fade in)
+  if (fw >= 1) return wholeBody(Sd, P2, held, an, dk, yaw, mv, pk);
+  // (final) Let go of (a plant / defuse cancelled): the drawn body is the clip, held where it stopped, at weight fw over the
+  // pose it has now.
+  if (pk === 1 && pt >= PLANT_IN) {   // The plant: the way out of the kneel is not a straight line (the mixer blends each bone's turn: the chest
+    // and head swing 3–4 HU sideways of the chord between the two poses) — but the file has such a way out sampled: the clip's
+    // own last 0.15 s, the same fade from the kneel to the bomb's crouched hold Hc. How far that sampled way S(w) leaves ITS
+    // chord, at the same weight w, is added to this body's chord (1 − w) · now + w · clip(where it stopped):
+    //   bend(w) = S(w) − (1 − w) · Hc − w · Ce − [the hips' share of the same: the clip itself rises in those 0.15 s]
+    // (Ce: the clip where its own fade begins; the hips' place blends straight, so what they are off the chord by is the
+    // clip's own movement, taken off every point.) Let go of while still fading in (its first 0.08 s): the chord, below.
+    const Pl = Sd.acts.plant, D = Pl.D, hz = Sd.acts.hz, wt = fw, tc = pt > D - PLANT_OUT ? D - PLANT_OUT : pt, tl = (Pl.n - 1) / hz;
+    let te = D - wt * PLANT_OUT; if (te > tl) te = tl; const ws = Math.max(1e-6, (D - te) / PLANT_OUT), sc = wt < ws ? wt / ws : 1;   // (past the last sample: its bend, scaled down with the weight)
+    normalPose(Sd, P2, held, an, dk, yaw, mv, null); PLT[0] = tc; plantAt(Sd.acts, P2.crouch, PB, Pl, true);
+    const n = PF.n, F = PF.caps, B = PB.caps, K = PC.caps, h = Pl.hold.caps, lvl = PF.lvl, ip = lvl.fp ? lvl.fp[0] : -1;
+    for (let i = 0; i < n * STRIDE; i++) if (i % STRIDE < 6) F[i] += (B[i] - F[i]) * wt; for (let e = 0; e < 9; e++) PF.piv[e] += (PB.piv[e] - PF.piv[e]) * wt;   // the chord
+    if (ip >= 0 && ws < 1) { PLT[0] = te; plantAt(Sd.acts, P2.crouch, PB, Pl, true); PLT[0] = D - PLANT_OUT; plantAt(Sd.acts, P2.crouch, PC, Pl, true); const q = ip * STRIDE;
+      for (let d = 0; d < 3; d++) { const sp = (B[q + d] + B[q + 3 + d]) / 2, hp = (h[q + d] + h[q + 3 + d]) / 2, cp = (K[q + d] + K[q + 3 + d]) / 2; HP[d] = sp - (1 - ws) * hp - ws * cp; }
+      for (let i = 0; i < n * STRIDE; i++) { const d = i % STRIDE; if (d < 6) F[i] += sc * (B[i] - (1 - ws) * h[i] - ws * K[i] - HP[d % 3]); }
+      for (let e = 0; e < 9; e++) PF.piv[e] += sc * (PB.piv[e] - (1 - ws) * Pl.hold.piv[e] - ws * PC.piv[e] - HP[e % 3]); }
+    PF.np = wt >= .5; boundsOf(PF, !PF.np); return PF; }
+  // The defuse (its clip stands or crouches as the hold does — the two poses are close) and a plant still fading in: end point by end point, (1 − fw) · now + fw · the clip's pose.
+  { wholeBody(Sd, P2, held, an, dk, yaw, mv, pk); const n = PF.n, F = PF.caps, K = PC.caps, np = PF.np; for (let i = 0; i < n * STRIDE; i++) K[i] = F[i]; for (let e = 0; e < 9; e++) PC.piv[e] = PF.piv[e];
+    normalPose(Sd, P2, held, an, dk, yaw, mv, null);
+    for (let i = 0; i < n * STRIDE; i++) if (i % STRIDE < 6) F[i] += (K[i] - F[i]) * fw; for (let e = 0; e < 9; e++) PF.piv[e] += (PC.piv[e] - PF.piv[e]) * fw;
+    PF.np = np && fw >= .5; boundsOf(PF, !PF.np); return PF; }
+}
+function wholeBody(Sd, P2, held, an, dk, yaw, mv, pk) {
+  const pl = PT[0], ref = pk === 3 && dk <= .5 ? P2.stand : P2.crouch, W = pk === 1 ? Sd.acts.plant : PK.set, np = pk === 1;   // (a whole-body clip: the plant, the defuse — the same fade in)
   if (pk === 1 && pl > W.D - PLANT_OUT) return plantOut(Sd, P2, held, an, dk, yaw, mv);
   if (pl >= PLANT_IN) { PLT[0] = pl; return plantAt(Sd.acts, ref, PF, W, np); }
   {   // (its first 0.08 s: the clip fading in over whatever the body was doing — a bot plants as it arrives): the sample then (the fade from the still hold, as the mixer
     // blends it) plus what this body's pose differs from that still hold by, fading out — P = plant(t) + (1 − t / 0.08) · (now − plant(0))
-    normalPose(Sd, P2, held, an, dk, yaw, mv, null); PLT[0] = 0; plantAt(Sd.acts, ref, PB, W, np); const k = 1 - pl / PLANT_IN, F = PF.caps, B = PB.caps;
+    // (final: `now` with the legs standing — the drawn body's legs stand from the clip's first frame, cs2-agents `whole`: a plant begun on the run had the head up to 3.3 HU off for 2–3 frames)
+    STILL = FW[0] >= 1; normalPose(Sd, P2, held, an, dk, yaw, mv, null); STILL = false; PLT[0] = 0; plantAt(Sd.acts, ref, PB, W, np); const k = 1 - pl / PLANT_IN, F = PF.caps, B = PB.caps;
     for (let i = 0; i < PF.n * STRIDE; i++) if (i % STRIDE < 6) F[i] = k * (F[i] - B[i]); for (let e = 0; e < 9; e++) PF.piv[e] = k * (PF.piv[e] - PB.piv[e]);
     PLT[0] = pl; plantAt(Sd.acts, ref, PB, W, np); for (let i = 0; i < PF.n * STRIDE; i++) if (i % STRIDE < 6) F[i] += B[i]; for (let e = 0; e < 9; e++) PF.piv[e] += PB.piv[e];
     PF.R = Math.max(PF.R + PB.R, PB.R); PF.top = Math.max(PF.top + Math.abs(PB.top), PB.top); PF.low = Math.min(PF.low - Math.abs(PB.low), PB.low); PF.np = np && pl >= PLANT_IN / 2; return PF; }
@@ -397,7 +478,7 @@ function normalPose(Sd, P2, held, an, dk, yaw, mv, R) {   // (R: the upper body'
 // The posed capsules of a moving body (a copy: tests, the overlay picture) — null without a file.
 export function hitboxAnimPose(item = 'ak', crouched = false, side = 'ct', an = null, yaw = 0) {
   if (!T) return null; const sd = side === 't' ? 't' : 'ct', Sd = T[sd], key = holdOf(item, sd), dk = duckArg(crouched), mv = !!(an && an.on && Sd.loco);
-  pickAct(Sd, key, item, an, dk); mP = null; const A = composed(Sd, Sd.poses[key], key, item, an, dk, yaw, mv);
+  pickAct(Sd, key, item, an, dk); mP = null; YWS[0] = an && Number.isFinite(an.yw) ? an.yw : 1e9; const A = composed(Sd, Sd.poses[key], key, item, an, dk, yaw, mv);
   return { caps: Float64Array.from(A.caps.subarray(0, A.n * STRIDE)), n: A.n, lvl: A.lvl, piv: Float64Array.from(A.piv), u: A.u, R: A.R, top: A.top, low: A.low, np: A.np };
 }
 export const hitboxesMove = () => !!T?.ct?.loco;
@@ -423,10 +504,12 @@ export function rayHit(ox, oy, oz, dx, dy, dz, fx, fy, fz, yaw = 0, crouched = f
   // reload: its sphere round spine_1 (acts.rb); a plant: its own)
   const LBd = mv ? Sd.lb : null; let R0 = 0, top0 = -Infinity, low0 = Infinity;
   if (pk === 1 || pk === 3) { const W = pk === 1 ? Sd.acts.plant : PK.set; R0 = W.R; top0 = W.top; low0 = W.low; }   // (a defuse: its own, over every pitch)
-  if (pk === 1 && PT[0] > Sd.acts.plant.D - PLANT_OUT) { const S1 = composed(Sd, P2, key, held, an, dk, yaw, mv); R0 = S1.R; top0 = S1.top; low0 = S1.low; }   // (round 5: standing up from the plant — posed first, its own bounds over its pitch: plantOut)
+  YWS[0] = an && Number.isFinite(an.yw) ? an.yw : 1e9;   // (final: the facing the legs' gait was drawn for — the moment the body was last animated, multiplayer.js anD.yw / lag-comp.js rewound: a body turning on a frame its limbs are not animated keeps the gait of the facing before)
+  if ((pk === 1 && PT[0] > Sd.acts.plant.D - PLANT_OUT) || FW[0] < 1) { const S1 = composed(Sd, P2, key, held, an, dk, yaw, mv); R0 = S1.R; top0 = S1.top; low0 = S1.low; }   // (round 5: standing up from the plant — posed first, its own bounds over its pitch: plantOut)
   if (pk === 0 || pk === 2 || PT[0] < PLANT_IN) for (let q = 0; q < 2; q++) { if (q === 0 ? dk >= 1 : dk <= 0) continue; const S0 = q ? P2.crouch : P2.stand;
     R0 = Math.max(R0, LBd ? Math.max(S0.R + LBd.dU, LBd.R) : S0.R); top0 = Math.max(top0, LBd ? Math.max(S0.top + LBd.dU, LBd.top) : S0.top); low0 = Math.min(low0, LBd ? Math.min(S0.low - LBd.dU, LBd.low) : S0.low);
     if (pk === 2) { const B = Sd.acts.rb, du = LBd ? LBd.dU : 0, p1 = S0.piv; R0 = Math.max(R0, Math.sqrt(p1[0] * p1[0] + p1[2] * p1[2]) + du + B); top0 = Math.max(top0, p1[1] + du + B); low0 = Math.min(low0, p1[1] - du - B); } }
+  const fl = an ? an.fl : null, fOn = !!fl && !(an.pl >= 0) && !(an.df >= 0) && (FW[0] >= 1 || FW[0] < .5) && flAny(fl);   /* (not while planting or defusing — the drawn body does not flinch then, cs2-agents: s.act — nor under a let-go clip still over half weight) */ if (fOn) { R0 += FL_PAD; top0 += FL_PAD; low0 -= FL_PAD; }   // (final: the hit flinch — the capsules tipped as the drawn bones are, below)
   const R = R0 + pad, hh = ldx * ldx + ldz * ldz, lowB = low0, topB = top0;
   if (hh > 1e-12) { const tc = -(lx * ldx + lz * ldz) / hh, px = lx + ldx * tc, pz = lz + ldz * tc; if (px * px + pz * pz > R * R) return miss(out);
     const half = Math.sqrt((R * R - px * px - pz * pz) / hh), y0 = ly + ldy * (tc - half), y1 = ly + ldy * (tc + half); if (Math.max(y0, y1) < lowB - pad || Math.min(y0, y1) > topB + pad || tc + half < 0) return miss(out); }
@@ -443,7 +526,16 @@ export function rayHit(ox, oy, oz, dx, dy, dz, fx, fy, fz, yaw = 0, crouched = f
   // the ends, else the nearer end's sphere.) Written out here, not called: V8 boxes the doubles passed to a call it does
   // not inline (13 a capsule).
   const C = S.caps; let best = -1, bi = -1;
-  for (let i = 0, o = 0; i < S.n; i++, o += STRIDE) { const q = bent ? S.lvl[i] * 6 : 0, ox = RY[q], oy = RY[q + 1], oz = RY[q + 2], dx = RY[q + 3], dy = RY[q + 4], dz = RY[q + 5];
+  if (fOn) { if (YWS[0] < 1e8) { FY[0] = Math.cos(YWS[0]); FY[1] = Math.sin(YWS[0]); } else { FY[0] = c; FY[1] = s; } flGroups(S, fl, bent);   // (the flinch's world axes into the body's frame as it faced when the flinch was drawn)   // the ray into each flinch group's frame, then into its level's
+    for (let g = 0; g < 7; g++) { const M = g * 12, q = g * 6, ex = lx - FA[M + 9], ey = ly - FA[M + 10], ez = lz - FA[M + 11];
+      let x0 = FA[M] * ex + FA[M + 3] * ey + FA[M + 6] * ez, y0 = FA[M + 1] * ex + FA[M + 4] * ey + FA[M + 7] * ez, z0 = FA[M + 2] * ex + FA[M + 5] * ey + FA[M + 8] * ez;
+      let x1 = FA[M] * ldx + FA[M + 3] * ldy + FA[M + 6] * ldz, y1 = FA[M + 1] * ldx + FA[M + 4] * ldy + FA[M + 7] * ldz, z1 = FA[M + 2] * ldx + FA[M + 5] * ldy + FA[M + 8] * ldz;
+      const L = FGL[g]; if (bent && L > 0) { const N = L * 12, fx0 = x0 - LV[N + 9], fy0 = y0 - LV[N + 10], fz0 = z0 - LV[N + 11];
+        x0 = LV[N] * fx0 + LV[N + 3] * fy0 + LV[N + 6] * fz0; y0 = LV[N + 1] * fx0 + LV[N + 4] * fy0 + LV[N + 7] * fz0; z0 = LV[N + 2] * fx0 + LV[N + 5] * fy0 + LV[N + 8] * fz0;
+        const gx = x1, gy1 = y1, gz = z1; x1 = LV[N] * gx + LV[N + 3] * gy1 + LV[N + 6] * gz; y1 = LV[N + 1] * gx + LV[N + 4] * gy1 + LV[N + 7] * gz; z1 = LV[N + 2] * gx + LV[N + 5] * gy1 + LV[N + 8] * gz; }
+      FRY[q] = x0; FRY[q + 1] = y0; FRY[q + 2] = z0; FRY[q + 3] = x1; FRY[q + 4] = y1; FRY[q + 5] = z1; } }
+  const RA = fOn ? FRY : RY, fg = S.lvl.fg;
+  for (let i = 0, o = 0; i < S.n; i++, o += STRIDE) { const q = fOn ? fg[i] * 6 : bent ? S.lvl[i] * 6 : 0, ox = RA[q], oy = RA[q + 1], oz = RA[q + 2], dx = RA[q + 3], dy = RA[q + 4], dz = RA[q + 5];
     const ax = C[o], ay = C[o + 1], az = C[o + 2], bx = C[o + 3], by = C[o + 4], bz = C[o + 5], r = C[o + 6] + pad;
     const bax = bx - ax, bay = by - ay, baz = bz - az, oax = ox - ax, oay = oy - ay, oaz = oz - az;
     const baba = bax * bax + bay * bay + baz * baz, bard = bax * dx + bay * dy + baz * dz, baoa = bax * oax + bay * oay + baz * oaz, rdoa = dx * oax + dy * oay + dz * oaz, oaoa = oax * oax + oay * oay + oaz * oaz;

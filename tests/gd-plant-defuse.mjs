@@ -194,7 +194,7 @@ ok(!/bombActRefusal/.test(nd), 'arena-nades.js: no throw refusal while defusing'
 ok(/E\('c4\.spark', 'DoSpark'/.test(snd), 'gd-sounds.js: CS2\'s DoSpark');
 ok(/crouch:m\.crouch\|\|\(kneel&&rr\.plant\?\.by===rk\)/.test(mp), 'multiplayer.js: a planter crouched, a defuser by his own crouch');
 ok(/PLANT_CLIP = 'c4\/plant_crouch'/.test(ag) && /act === 'plant'\) \{ if \(plT < 0\) play\(PLANT_CLIP, true\); \}/.test(ag) && /if \(plT >= 0\) synced\(PLANT_CLIP, true, plT, dt\)/.test(ag), 'cs2-agents.js: CS2 planting_crouch clip (1.9.4: held at the round\'s plant moment, plT)');
-ok(/defChain = lastAct === 'defuse' && !!oneName\?\.startsWith\('defuse\/'\)/.test(ag) && /else if \(defChain\) \{ play\(cr > \.5 \? 'defuse\/loop_crouch' : 'defuse\/loop', true\); oneT = \.08; \}/.test(ag), 'cs2-agents.js: the defuse loop repeats while the defuse runs');
+ok(/defChain = \(lastAct === 'defuse' \|\| outK < 1\) && !!oneName\?\.startsWith\('defuse\/'\)/.test(ag) && /else if \(defChain\) \{ play\(cr > \.5 \? 'defuse\/loop_crouch' : 'defuse\/loop', true\); oneT = \.08; \}/.test(ag), 'cs2-agents.js: the defuse loop repeats while the defuse runs');
 ok(/defChain \? 1 : \(D - oneT\) \/ \.15/.test(ag), 'cs2-agents.js: no fade between enter / loop / loop');
 ok(/\(prevAct === 'defuse' \|\| prevAct === 'plant'\) && one && oneName && .{0,40}oneT = Math\.max\(oneT, oneD - \.15\)/.test(ag), 'cs2-agents.js: a plant / defuse that ends lets go of its clip in 0.15 s');
 ok(/const pw = lastAct === 'defuse' \? pitch : pitch \* \(1 - fw\);/.test(ag) && /Math\.abs\(pw\) > 1e-3/.test(ag), 'cs2-agents.js: aim pitch stays on over the defuse clip (1.9.4: faded, not dropped, as a plant takes the whole body)');
