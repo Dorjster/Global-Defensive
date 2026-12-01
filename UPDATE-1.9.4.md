@@ -74,8 +74,13 @@ host, and the broken poses are gone.
 - At the sides and bottom of the head CS2's neck capsule overlaps the head's and is reached first: a neck hit, as in CS2.
 - A fast-moving hand can be up to 7 HU off for a moment (the first 0.1 s of a draw, the swing of a throw): the clips are
   sampled 20 times a second.
-- The first 0.08 s of a plant or defuse (the clip fading in) and the 0.15 s of one let go of: the head capsule can be up
-  to 2.7 HU from the drawn head (the drawn bones turn; the capsules move between the two poses).
+- The first 0.08 s of a plant (the clip fading in): the head capsule can be up to 1.4 HU from the drawn head (2.0 HU
+  if the planter had just turned on the spot), for 2 to 5 frames. It was up to 2.4 HU (2.7 after a turn) before the
+  last fix: the capsules now swing each part round the part it hangs on, as the drawn bones do, and bring the chest and
+  head in as late as the drawn body does. A defuse's fade-in: within 0.8 HU. The 0.15 s of a plant or defuse let go of:
+  within 2.2 HU.
+- A shot fired with your eye inside another player's hit capsule (standing in the same spot) does not hit that capsule.
+  This is as in 1.9.3 and is not changed here.
 - The Dual Berettas are still drawn as one pistol on other players; the hit boxes use that hold.
 - Smoke, wall and map behaviour are untouched.
 
@@ -110,8 +115,9 @@ pixels the capsules miss: 9.6 % → 7.0 %; capsule hits outside the drawn body: 
 | A jump: take-off / landing | 2.5 / 4.2 | 0.08 |
 | Flinching after a hit (160 bodies, 1–2 hits) | median 1.5, worst 5.1, 33 of 160 over 3 | median 0.04, worst 0.28 |
 | A far body turned 0.5–1.1 rad since it was animated | worst 3.2 | worst 0.04 |
-| Planting / defusing after turning on the spot | 9–12 / 3.5, the whole clip | 0.0 (2.7 in the 0.08 s fade-in) |
-| A plant begun on the run, first 0.25 s (900 frames) | worst 3.3 | worst 2.4 |
+| Planting / defusing after turning on the spot | 9–12 / 3.5, the whole clip | 0.0 (2.0 / 0.8 in the 0.08 s fade-in) |
+| A plant begun on the run, first 0.25 s (900 frames) | worst 3.3 | worst 1.3 |
+| A plant begun standing, bomb or gun in hand (6 holds, every frame of the fade-in at 60 and 240 fps) | the crouched hold's capsules: 19–32 | worst 1.4 (2.4 in earlier 1.9.4 builds) |
 | A plant / defuse let go of (6 cases) | the body stood in one frame | worst 2.2 through a 0.15 s fade; the head moves at most 2.1 a frame |
 
 **In the desktop app** (dev build, CS2 assets, 9 bots, 150 s a map, every frame the main camera drew; the head capsule the
@@ -119,13 +125,19 @@ shot uses against the drawn head):
 
 | | 1.9.3's code (the commit before this work) | 1.9.4 |
 |---|---|---|
-| Nuke, Low: frames with the head hit box more than 3 HU from the drawn head | 312 of 66,651 (worst 36.1 HU) | 0 of 65,127 (worst 2.25 HU) |
-| Mirage, Medium: the same | 480 of 56,271 (worst 36.2 HU) | 0 of 69,882 (worst 2.23 HU) |
-| A bot planting (both maps, 426 frames each in 1.9.4) | 32.1 HU off on every frame | median 0.01 HU, 99 % within 1.7 HU, worst 2.25 HU (two frames of a plant's fade-in) |
-| Bots more than 2,000 HU away, frames over 3 HU | counted in the rows above | 0 of 60,224 and 0 of 57,147 |
-| Frames a far body was not animated on (every other frame), worst | — | 0.22 and 0.11 HU |
+| Nuke, Low: frames with the head hit box more than 3 HU from the drawn head | 312 of 66,651 (worst 36.1 HU) | 0 of 50,118 (worst 1.2 HU) |
+| Mirage, Medium: the same | 480 of 56,271 (worst 36.2 HU) | 0 of 45,654 (worst 0.93 HU) |
+| A bot planting (460 and 276 frames in 1.9.4) | 32.1 HU off on every frame | median 0.01 HU, 99 % within 0.56 HU, worst 1.2 HU (one frame of a plant's fade-in; 2.25 HU before the last fix) |
+| Bots more than 2,000 HU away, frames over 3 HU | counted in the rows above | 0 of 42,177 and 0 of 39,755 |
+| Frames a far body was not animated on (every other frame), worst | — | 0.56 and 0.13 HU |
+| Frames where a shot 0.8 of the radius off the centre of the drawn head misses the whole body | 689 of 68,628 (Nuke) | 1 of 50,238 and 2 of 46,095 (see below) |
 | Bots flinching from a hit, worst (344 and 345 frames) | the capsules did not flinch | 0.09 and 0.27 HU |
 | First frame after a respawn | Mirage: 5 of 21 drawn lying, the head up to 302 HU off | 0 of 12 and 0 of 13 lying, head 0.01 HU, no hidden gun |
+
+The three frames in the last row: one is a planter 0.055 s into the plant's fade-in (head capsule 1.2 HU off; the
+1.9.4 build before the last fix had 2 and 8 such frames in a run of each map). The other two are a bot that came back
+at the spot the camera stood on (63 HU from its feet): the eye was inside its head capsule, and a ray that starts inside
+a capsule does not hit it. Its capsule was 0.01 HU from the drawn head; this is not a pose error and is the same in 1.9.3.
 
 The same frames posed the way the last 1.9.4 build before the final round did (limbs at the drawn moment, but no flinch,
 the newest facing and item): 11 frames over 3 HU on Nuke (worst 3.56 HU) and 6 on Mirage (worst 5.04 HU). Those were the
@@ -152,10 +164,19 @@ Darja's shots at the upper edge of Bob's drawn head while he reloaded: 3 of 3 he
 zone her own screen predicted every time, in both runs. After 5 kills a run, no frame of the first 0.6 s back showed the
 last life's shot clip or a hidden gun.
 
-The LAN suites at this commit: gd-agent-hitboxes-lan-e2e 10 of 10 checks (2 runs), gd-plant-defuse-lan-e2e 33 of 33
-(2 runs), gd-agents3d-lan-e2e 9 of 9 (7 runs). That last test used to fail about one run in three for a reason
-of its own: at one Mirage spawn it put Bob inside or behind a wall, where no bullet reaches him. It now puts him where the
-map's sight lines say Darja sees him, and reads his turn on every frame her page draws.
+The LAN suites at this commit: gd-agent-hitboxes-lan-e2e 10 of 10 checks (3 runs), gd-plant-defuse-lan-e2e 33 of 33
+(6 runs), gd-agents3d-lan-e2e 9 of 9 (7 runs). Three things about these tests:
+
+- gd-agents3d-lan-e2e used to fail about one run in three for a reason of its own: at one Mirage spawn it put Bob inside
+  or behind a wall, where no bullet reaches him. It now puts him where the map's sight lines say Darja sees him, and reads
+  his turn on every frame her page draws.
+- Its shot at Bob's ankle is now decided by the first shot fired down an open line: a leg hit, or the check fails. Before,
+  it made up to six tries and one leg hit among them passed. In the 7 runs the first shot was a leg hit every time.
+- gd-plant-defuse-lan-e2e has a check where a tampered page does not tell the host it looked away from the bomb, and the
+  host must end the defuse by itself. The test swallowed only the page's first let-go; the page's hold re-sync then sent a
+  plain let-go one frame later, and that raced the page's new look to the host. When the let-go won, the defuse ended with
+  no spark and the check failed (3 of 3 runs on one machine, and the same on 1.9.3's code). The test now swallows both, so
+  only the host's own check can end the defuse. The game's code is unchanged here.
 
 **The host's eye check** (how far above or below the shooter's pose a shot may start, beyond the fixed 26 HU tolerance):
 
@@ -185,6 +206,19 @@ against 44 in the same pair. On Low the two are level (107.3 against 106.7 fps o
 from these runs, and a difference under about 2 % cannot be told on this machine. The other players' update costs about
 0.1 ms a frame more on Medium (under 1 % of a 17 ms frame). A body out of view is animated every other frame, as in 1.9.3;
 only a plant, a defuse, one of them let go of, or a throw in view is animated every frame.
+
+Where that 0.1 ms goes (CPU time of one body's animation update in Node with CS2's agents, least of 9 passes, 1.9.3's
+code → 1.9.4): standing 12.5 → 12.5 µs, running 16.7 → 16.7, reloading 22 → 22, crouched 24 → 14, firing 22.7 → 30.
+A firing body costs about 7 µs more a frame. Each shot's kick is now drawn from that shot's own moment, so the hit boxes
+can follow it; that blends the kick over the hold on more frames and keeps the left hand's reach for the gun running.
+Nine bodies firing at once is about 0.07 ms a frame, and a browser profile of a 20 s fight shows the same (the agents'
+animator 0.25 ms a frame against 0.18). Low shows less because it animates bodies past 15 m every other frame. Two small
+costs were taken out in the last round: the host's clock was read twice per body each frame, and each body's record key
+was built again every frame.
+
+Three more Medium pairs were run in the last round with the order swapped (1.9.3's code first). The machine was busier
+(load average 1.4 to 13.8; the same code ran from 53 to 103 fps), so they say nothing about frame rate: 93.8 / 52.9 / 56.1
+fps against 102.6 / 68.9 / 54.3, the other players' update 0.51 / 1.00 / 0.95 ms against 0.36 / 0.66 / 0.88.
 
 ### For the host
 

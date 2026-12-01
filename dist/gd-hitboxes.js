@@ -265,6 +265,12 @@ function flinchSetup(lvl, boxes) {
     if ((g === 6 || g === 5 || g === 1 || nm === 'pelvis') && Array.isArray(b.a) && Array.isArray(b.b) && b.a.length === 3 && b.b.length === 3 && [...b.a, ...b.b].every(Number.isFinite)) { const dx = b.b[0] - b.a[0], dy = b.b[1] - b.a[1], dz = b.b[2] - b.a[2], dd = dx * dx + dy * dy + dz * dz;
       ts[i] = dd > 1e-9 ? Math.max(-1, Math.min(2, -(b.a[0] * dx + b.a[1] * dy + b.a[2] * dz) / dd)) : 0; fp[g] = i; } }
   lvl.fg = fg; lvl.ts = ts; lvl.fp = fp;
+  // (final 2) What each capsule hangs on (arcIn): its bone's parent capsule by name, the hips' −1; ord: parents first.
+  { const UPB = { head_0: 'neck_0', neck_0: 'spine_3', spine_3: 'spine_2', spine_2: 'spine_1', spine_1: 'spine_0', spine_0: 'pelvis', arm_upper_l: 'spine_3', arm_upper_r: 'spine_3', arm_lower_l: 'arm_upper_l', arm_lower_r: 'arm_upper_r', hand_l: 'arm_lower_l', hand_r: 'arm_lower_r', leg_upper_l: 'pelvis', leg_upper_r: 'pelvis', leg_lower_l: 'leg_upper_l', leg_lower_r: 'leg_upper_r', ankle_l: 'leg_lower_l', ankle_r: 'leg_lower_r' };
+    const nm = i => String(boxes[i]?.bone || '').toLowerCase(), par = new Int8Array(n).fill(-1), ord = new Uint8Array(n), hip = fp[0];
+    if (ok && hip >= 0 && n <= 64) { for (let i = 0; i < n; i++) { if (i === hip) continue; let u = UPB[nm(i)], p = -1; for (let h = 0; u && p < 0 && h < 8; h++) { for (let j = 0; j < n; j++) if (j !== i && nm(j) === u) { p = j; break; } if (p < 0) u = UPB[u]; } par[i] = p < 0 ? hip : p; }
+      let m = 0; const done = new Uint8Array(n); for (let pass = 0; pass < n && m < n; pass++) for (let i = 0; i < n; i++) if (!done[i] && (par[i] < 0 || done[par[i]])) { done[i] = 1; ord[m++] = i; }
+      if (m === n) { lvl.par = par; lvl.ord = ord; lvl.lag = Uint8Array.from(par, (_, i) => /^(spine_[123]|neck_0|head_0)$/.test(nm(i)) ? 1 : 0); } } }
 }
 function flAny(fl) { for (let i = 0; i < 12; i++) if (fl[i] !== 0) return true; return fl[FL_TW] !== 0; }
 // FA ← each group's turn so far (the drawn order: the pelvis first, each child about its own place as its parents left it).
@@ -431,6 +437,39 @@ function composed(Sd, P2, key, held, an, dk, yaw, mv) {
     for (let i = 0; i < n * STRIDE; i++) if (i % STRIDE < 6) F[i] += (K[i] - F[i]) * fw; for (let e = 0; e < 9; e++) PF.piv[e] += (PC.piv[e] - PF.piv[e]) * fw;
     PF.np = np && fw >= .5; boundsOf(PF, !PF.np); return PF; }
 }
+// (final 2) A body fading into a whole-body clip (the plant, the defuse), as the mixer blends it: each bone's TURN goes
+// from the body's to the clip's, so every part swings round the part it hangs on — moved straight (each end point between
+// its two places) the head was up to 2.4 HU off the drawn head for the 2–3 frames of a plant begun standing.
+// F: the body now (→ the result), B: the clip's first sample (the still hold it was sampled fading from), T: its sample
+// now, k: 1 → 0 over the fade. Per capsule, in the order of the skeleton (lvl.ord, each after the one it hangs on —
+// lvl.par): its centre's arm from its parent's centre in T, turned by k of the turn that takes that arm in B to the arm in
+// F (and as much longer), hung on the parent's new centre; the hips' centre goes straight (the mixer blends a place
+// straight); its two ends the same way about its own centre. k = 1: the body as it is; k = 0: the sample. No turn to take
+// (a zero arm, arms in line): the straight difference. A file without bone names: every capsule end point straight.
+// The chest and everything on it (spine_1 up: the aim levels 1–3) fade in later than the hips and legs: the drawn body's
+// mixer has the hold on those bones twice (the hold and the hold's own standing legs clip, each 1 − w) against the clip's
+// w, so they are w / (2 − w) of the way where the legs are w (cs2-agents update: measured on the drawn agent, every hold —
+// 0.11 / 0.27 / 0.47 / 0.72 at w 0.21 / 0.42 / 0.63 / 0.83). In k = 1 − w: 2k / (1 + k). `late`: the plant — the defuse's
+// clips fade in on the chest as on the legs (measured the same way: the head 0.39 HU off without it, 0.58 with).
+const AV = new Float64Array(3), ACN = new Float64Array(64 * 3), ACB = new Float64Array(64 * 3), ACT = new Float64Array(64 * 3), ACR = new Float64Array(64 * 3);
+function arcVec(nx, ny, nz, bx, by, bz, tx, ty, tz, k) {
+  const lb = Math.sqrt(bx * bx + by * by + bz * bz), ln = Math.sqrt(nx * nx + ny * ny + nz * nz); let ax = by * nz - bz * ny, ay = bz * nx - bx * nz, az = bx * ny - by * nx; const sl = Math.sqrt(ax * ax + ay * ay + az * az);
+  if (lb < 1e-6 || ln < 1e-6 || sl < 1e-9 * lb * ln) { AV[0] = tx + k * (nx - bx); AV[1] = ty + k * (ny - by); AV[2] = tz + k * (nz - bz); return; }
+  ax /= sl; ay /= sl; az /= sl; const g = Math.atan2(sl, bx * nx + by * ny + bz * nz) * k, c = Math.cos(g), s = Math.sin(g), dt = (ax * tx + ay * ty + az * tz) * (1 - c), sc = 1 + k * (ln / lb - 1);
+  AV[0] = sc * (tx * c + (ay * tz - az * ty) * s + ax * dt); AV[1] = sc * (ty * c + (az * tx - ax * tz) * s + ay * dt); AV[2] = sc * (tz * c + (ax * ty - ay * tx) * s + az * dt);
+}
+function arcIn(PFp, PBp, PTp, k0, late) {
+  const F = PFp.caps, B = PBp.caps, T = PTp.caps, n = PFp.n, lvl = PFp.lvl, par = lvl.par, ord = lvl.ord, lag = lvl.lag, ip = lvl.fp ? lvl.fp[0] : -1, ku = late ? 2 * k0 / (1 + k0) : k0; let k = k0;
+  if (ip < 0 || !par || n > 64) { for (let i = 0; i < n * STRIDE; i++) if (i % STRIDE < 6) F[i] = T[i] + k * (F[i] - B[i]); for (let e = 0; e < 9; e++) PFp.piv[e] = PTp.piv[e] + k * (PFp.piv[e] - PBp.piv[e]); return; }
+  for (let i = 0; i < n; i++) { const o = i * STRIDE, q = i * 3; for (let d = 0; d < 3; d++) { ACN[q + d] = (F[o + d] + F[o + 3 + d]) / 2; ACB[q + d] = (B[o + d] + B[o + 3 + d]) / 2; ACT[q + d] = (T[o + d] + T[o + 3 + d]) / 2; } }
+  for (let j = 0; j < n; j++) { const i = ord[j], q = i * 3, p = par[i] * 3; k = lag[i] ? ku : k0;
+    if (par[i] < 0) for (let d = 0; d < 3; d++) ACR[q + d] = ACT[q + d] + k * (ACN[q + d] - ACB[q + d]);
+    else { arcVec(ACN[q] - ACN[p], ACN[q + 1] - ACN[p + 1], ACN[q + 2] - ACN[p + 2], ACB[q] - ACB[p], ACB[q + 1] - ACB[p + 1], ACB[q + 2] - ACB[p + 2], ACT[q] - ACT[p], ACT[q + 1] - ACT[p + 1], ACT[q + 2] - ACT[p + 2], k); ACR[q] = ACR[p] + AV[0]; ACR[q + 1] = ACR[p + 1] + AV[1]; ACR[q + 2] = ACR[p + 2] + AV[2]; } }
+  for (let i = 0; i < n; i++) { const o = i * STRIDE, q = i * 3; k = lag[i] ? ku : k0;
+    arcVec(F[o] - ACN[q], F[o + 1] - ACN[q + 1], F[o + 2] - ACN[q + 2], B[o] - ACB[q], B[o + 1] - ACB[q + 1], B[o + 2] - ACB[q + 2], T[o] - ACT[q], T[o + 1] - ACT[q + 1], T[o + 2] - ACT[q + 2], k);
+    for (let d = 0; d < 3; d++) { F[o + d] = ACR[q + d] + AV[d]; F[o + 3 + d] = ACR[q + d] - AV[d]; } }   // (the other end: the same arm, turned round — a capsule's two ends are opposite its centre)
+  k = ku; { const q = ip * 3, f = PFp.piv, b = PBp.piv, t = PTp.piv; for (let e = 0; e < 9; e += 3) { arcVec(f[e] - ACN[q], f[e + 1] - ACN[q + 1], f[e + 2] - ACN[q + 2], b[e] - ACB[q], b[e + 1] - ACB[q + 1], b[e + 2] - ACB[q + 2], t[e] - ACT[q], t[e + 1] - ACT[q + 1], t[e + 2] - ACT[q + 2], k); f[e] = ACR[q] + AV[0]; f[e + 1] = ACR[q + 1] + AV[1]; f[e + 2] = ACR[q + 2] + AV[2]; } }
+}
 function wholeBody(Sd, P2, held, an, dk, yaw, mv, pk) {
   const pl = PT[0], ref = pk === 3 && dk <= .5 ? P2.stand : P2.crouch, W = pk === 1 ? Sd.acts.plant : PK.set, np = pk === 1;   // (a whole-body clip: the plant, the defuse — the same fade in)
   if (pk === 1 && pl > W.D - PLANT_OUT) return plantOut(Sd, P2, held, an, dk, yaw, mv);
@@ -438,9 +477,8 @@ function wholeBody(Sd, P2, held, an, dk, yaw, mv, pk) {
   {   // (its first 0.08 s: the clip fading in over whatever the body was doing — a bot plants as it arrives): the sample then (the fade from the still hold, as the mixer
     // blends it) plus what this body's pose differs from that still hold by, fading out — P = plant(t) + (1 − t / 0.08) · (now − plant(0))
     // (final: `now` with the legs standing — the drawn body's legs stand from the clip's first frame, cs2-agents `whole`: a plant begun on the run had the head up to 3.3 HU off for 2–3 frames)
-    STILL = FW[0] >= 1; normalPose(Sd, P2, held, an, dk, yaw, mv, null); STILL = false; PLT[0] = 0; plantAt(Sd.acts, ref, PB, W, np); const k = 1 - pl / PLANT_IN, F = PF.caps, B = PB.caps;
-    for (let i = 0; i < PF.n * STRIDE; i++) if (i % STRIDE < 6) F[i] = k * (F[i] - B[i]); for (let e = 0; e < 9; e++) PF.piv[e] = k * (PF.piv[e] - PB.piv[e]);
-    PLT[0] = pl; plantAt(Sd.acts, ref, PB, W, np); for (let i = 0; i < PF.n * STRIDE; i++) if (i % STRIDE < 6) F[i] += B[i]; for (let e = 0; e < 9; e++) PF.piv[e] += PB.piv[e];
+    // (final 2) …that difference turned as the mixer turns each bone, not moved straight: arcIn.
+    STILL = FW[0] >= 1; normalPose(Sd, P2, held, an, dk, yaw, mv, null); STILL = false; PLT[0] = 0; plantAt(Sd.acts, ref, PB, W, np); PLT[0] = pl; plantAt(Sd.acts, ref, PC, W, np); arcIn(PF, PB, PC, 1 - pl / PLANT_IN, np);
     PF.R = Math.max(PF.R + PB.R, PB.R); PF.top = Math.max(PF.top + Math.abs(PB.top), PB.top); PF.low = Math.min(PF.low - Math.abs(PB.low), PB.low); PF.np = np && pl >= PLANT_IN / 2; return PF; }
 }
 const PLANT_IN = .08, PLANT_OUT = .15;   // (cs2-agents: a clip played once fades in over 0.08 s, out over its last 0.15 s)

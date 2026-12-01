@@ -165,11 +165,18 @@ check('E still held, looking back at the bomb: the defuse starts again (from 0)'
 // (b14 review) the host enforces the cone on its own: Cee's page is made to swallow its own 'cone' let-go (a stale or
 // tampered client), Cee flicks away fast (one frame) — the host's tick ends the defuse from Cee's pose and both pages spark
 { await cee.waitForTimeout(400); const st0 = (await R(host)).defuse?.start, sp1 = await host.evaluate(() => __infra.lab.world.operations.game.combat.d.round.spark?.n || 0), ht1 = await host.evaluate(() => __taps.length), ct1 = await cee.evaluate(() => __taps.length);
-  await cee.evaluate(() => { const u = __infra.lab.arenaUI, f = u.defuseHold; globalThis.__dhSent = []; globalThis.__dhOrig = f; u.defuseHold = (h, l, w) => { __dhSent.push([h, w || null]); return !h && w === 'cone' ? Promise.resolve({ ok: 'swallowed' }) : f.call(u, h, l, w); }; });
+  // (1.9.4 AGENTS final 2) The page's second let-go is swallowed with it: arena-ui.js holdSync sends a plain let-go (no
+  // 'cone') on the next frame while the host still has the defuse and the page does not hold it (setHeld, every frame) —
+  // with only the first swallowed, that plain let-go raced Cee's flicked pose to the host: whichever came first decided
+  // (the let-go: the defuse ends with no spark — this check red in 3 of 3 runs on one machine, green on another, and the
+  // same on 1.9.3's code). The page now sends no let-go at all, so only the host's own tick can end the defuse.
+  await cee.evaluate(() => { const u = __infra.lab.arenaUI, f = u.defuseHold, sh = u.setHeld; globalThis.__dhSent = []; globalThis.__dhOrig = f; globalThis.__shOrig = sh; globalThis.__dhSw = false;
+    u.defuseHold = (h, l, w) => { __dhSent.push([h, w || null]); if (!h && w === 'cone') { __dhSw = true; return Promise.resolve({ ok: 'swallowed' }); } return f.call(u, h, l, w); };
+    u.setHeld = (p, d) => sh.call(u, p, d || __dhSw); });
   await look(cee, DX, DZ, DX + HDG[0] * 10, DEY, DZ + HDG[1] * 10, DEY); await cee.waitForTimeout(700);
   const r = await R(host), sp = await host.evaluate(() => __infra.lab.world.operations.game.combat.d.round.spark), sent = await cee.evaluate(() => __dhSent), ht = (await host.evaluate(() => __taps)).slice(ht1).filter(t => t[0] === 'c4.spark'), ct = (await cee.evaluate(() => __taps)).slice(ct1).filter(t => t[0] === 'c4.spark');
-  await cee.evaluate(() => { __infra.lab.arenaUI.defuseHold = __dhOrig; });
-  check('host-enforced: Cee\'s own let-go swallowed, a fast flick away — the host\'s tick ends the defuse from Cee\'s pose, records the spark, both pages hear it once', !!st0 && !r.defuse && sp?.n === sp1 + 1 && sp.by === 'cee' && sent.some(x => x[0] === false && x[1] === 'cone') && ht.length === 1 && ct.length === 1, JSON.stringify({ st0, def: r.defuse, sp, sp1, sent, ht, ct }));
+  await cee.evaluate(() => { __infra.lab.arenaUI.defuseHold = __dhOrig; __infra.lab.arenaUI.setHeld = __shOrig; });
+  check('host-enforced: Cee\'s own let-go swallowed (and its re-send), a fast flick away — the host\'s tick ends the defuse from Cee\'s pose, records the spark, both pages hear it once', !!st0 && !r.defuse && sp?.n === sp1 + 1 && sp.by === 'cee' && sent.some(x => x[0] === false && x[1] === 'cone') && ht.length === 1 && ct.length === 1, JSON.stringify({ st0, def: r.defuse, sp, sp1, sent, ht, ct }));
   await lookBomb(); const back2 = await host.waitForFunction(st => { const d = __infra.lab.world.operations.game.combat.d.round.defuse; return d?.by === 'cee' && d.start > st; }, st0 || 0, { timeout: 4000 }).then(() => true, () => false);
   check('…E still held, looking back: the defuse starts again', back2, JSON.stringify((await R(host)).defuse)); }
 await cee.keyboard.up('KeyE'); await cee.waitForTimeout(500);

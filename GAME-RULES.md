@@ -1027,8 +1027,8 @@ Full rules are in sections 6 and 7.
     CS2 set already read. (gd-hitboxes.js · upperAt, plantAt, blendInto, composed; combat-logic.js · traceShot, PLANT_SEEN; lag-comp.js · record, at)
   - Measured against the drawn agent (tests/gd-hitboxes-acts.mjs, both sides, every gun): mid-reload worst end point 1.8 HU (a fast hand between two samples), the head within
     0.1 HU (before: median 9 HU, worst 40 HU); walking mid-reload worst 0.8 HU; the plant worst 0.2 HU (before 32 HU); ducking worst 1.3 HU (before: the 16 HU jump);
-    ducking mid-reload: head within 1.2 HU. A plant started on the run (a bot planting as it arrives): over the clip's 0.08 s fade-in the head within 3.1 HU and
-    a striding ankle within 5.3 HU (the mixer turns the legs; the capsules move them straight).
+    ducking mid-reload: head within 1.2 HU. A plant started on the run (a bot planting as it arrives): over the clip's 0.08 s fade-in the head within 0.9 HU and
+    every end point within 2.0 HU (final 2; the round before: 2.1 and 2.2 HU; before the legs stood under the fade: 3.1 HU and an ankle 5.3 HU).
   - 1.9.4 also: the draw, the shot's kick (a knife's swing), the throw and the defuse, at the moments the body is drawn in them (3.17): every capsule above spine_1 (the defuse:
     the whole body, its chest bent by the look as drawn) where that clip has it; samples per item, standing and crouched, both sides (`acts.upper`, `acts.defuse`).
     Measured against the drawn agent (tests/gd-hitboxes-acts.mjs): the head within 0.9 HU at every moment of every such clip (before: the still hold's, up to 5.7 HU off);
@@ -1187,7 +1187,21 @@ Visual only: a body never blocks bullets, grenades or movement (4.9). Every comp
   the spot) lets go as the clip takes the body, and through the clip's 0.08 s fade-in the legs stand (drawn and hit alike — nobody
   walks while kneeling down). Before, the drawn root stayed turned under the clip while the capsules knelt as filed: a planter who had
   turned on the spot had his head 9–12 HU from its capsule for the whole plant, a defuser 3.5 HU; and a plant begun on the run had the
-  head up to 3.3 HU off for 2–3 frames. Now 0.0 HU once the clip has the body, at most 2.7 HU in its fade-in. (cs2-agents.js · lyD, stillIn; gd-hitboxes.js · wholeBody, STILL)
+  head up to 3.3 HU off for 2–3 frames. Now 0.0 HU once the clip has the body, at most 2.0 HU in its fade-in (the defuse's 0.8). (cs2-agents.js · lyD, stillIn; gd-hitboxes.js · wholeBody, STILL)
+- The fade into a plant or defuse turns each part round the part it hangs on (final 2) [GD]: over the clip's first 0.08 s the drawn
+  body's mixer blends every bone's turn from the pose it has to the clip's. The hit capsules moved each end point straight between
+  the two poses: a planter who began standing (a bot with its gun still drawn, a player whose eye is still going down) had his head
+  capsule up to 2.4 HU from the drawn head for 2–5 frames, and a shot at the edge of the drawn head could miss the body. Now each
+  capsule's centre swings round the centre of the capsule it hangs on (head → neck → spine_3 … spine_0 → pelvis; arms from spine_3;
+  legs from the pelvis — by the bone names in CS2's hit box file), by the fade's share of the turn between its two poses; the hips'
+  own place goes straight, as the mixer blends a place. In a plant the chest, neck and head come in later than the hips and legs —
+  the drawn mixer holds the hold on those bones twice (the hold and the hold's own standing legs clip) against the clip once: at
+  clip weight w they are w / (2 − w) of the way (measured on the drawn agent for every hold: 0.11 / 0.27 / 0.47 / 0.72 at
+  w 0.21 / 0.42 / 0.63 / 0.83); a defuse's clips come in on the chest as on the legs. Measured against the drawn CS2 agent
+  (tests/gd-hitboxes-acts.mjs): a plant begun standing with the bomb, a pistol, a rifle, the AWP or the knife in hand, every frame
+  of the fade-in at 60 and 240 fps: head within 1.4 HU (before 2.4); begun on the run: 0.9 HU (before 2.1); a defuse: 0.8 HU. In
+  the dev app (9 bots, 150 s a map): worst 1.2 HU on Nuke and 0.93 HU on Mirage (before 2.25 and 2.23). A hit box file without
+  bone names keeps the straight blend. (gd-hitboxes.js · arcIn, arcVec, flinchSetup par / ord / lag)
 - The moment another body is drawn at never steps back (1.9.4 round 8) [GD]: after a dry buffer the play-out clock could step back about
   0.1 s, which un-started a reload (or a draw) already drawn — the drawn reload then ran on at full weight while the hit capsules had the
   hold, the head up to 4.1 HU off for 0.4–0.6 s. Now the body is held at the moment already shown until the clock catches up (a step back
