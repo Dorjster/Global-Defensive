@@ -280,6 +280,36 @@ def finalize(layers, island, path_paint, path_mrw, under=None):
     return dict(pal=pal, accent=acc, cover=round(float(cov[island].mean()) if island.any() else 0.0, 4), metal=round(float(metal[sel].mean()) if sel.any() else 0.0, 3), rough=round(float(rough[sel].mean()) if sel.any() else 0.0, 3))
 
 
+def relief_tex(f):
+    """the finish's own normal map (CS2: F_OVERRIDE_NORMAL on the old paints, g_bUseNormalMap on the new ones — the
+    engraving of Gungnir, Chrome Cannon's raised scrollwork), or None: no map, the default / template flat one, or
+    switched off"""
+    P, n = f['params'], f['tex'].get('g_tNormal')
+    if not n or is_default(n) or '/templates/' in n: return None
+    if 'g_bUseNormalMap' in P and not P['g_bUseNormalMap']: return None
+    return n if (P.get('F_OVERRIDE_NORMAL') or P.get('g_bUseNormalMap')) else None
+
+
+def own_normal():
+    """the HD gun's own normal map (x, y, z; flat where the install has none): the default material's, beside its
+    rough / metal map (weapons/models/<gun>/materials/<gun>_default_normal_*)"""
+    if 'own_n' not in _cache:
+        d = os.path.dirname(job['composite']['metal']) + '/'
+        c = sorted(p for p in V.find(d, '.vtex_c') if '/' not in p[len(d):] and '_normal_' in p[len(d):] and 'default' in p[len(d):])
+        _cache['own_n'] = decode_normal(resize(vtex.decode(V.read(c[0])), RES)) if c else np.broadcast_to(np.array([0, 0, 1], np.float32), (RES, RES, 3)).copy()
+        print(f"{job['model']}: the gun's own normal map: {c[0] if c else 'none (flat)'}", flush=True)
+    return _cache['own_n']
+
+
+def decode_normal(a):
+    """CS2's compiled normal maps hold two channels, hemi-octahedral (checked on the AWP's own: this decode gives the
+    exported glTF normal map within .02): x = (r + g) / 2, y = (r - g) / 2 of the -1..1 values, z = 1 - |x| - |y|"""
+    if a.shape[2] >= 3 and float(np.abs(a[..., 2] - 0.5).mean()) > 0.2: n = a[..., :3] * 2 - 1   # (a plain x, y, z picture)
+    else:
+        fx, fy = a[..., 0] * 2 - 1, a[..., 1] * 2 - 1; x, y = (fx + fy) / 2, (fx - fy) / 2; n = np.stack([x, y, 1 - np.abs(x) - np.abs(y)], -1)
+    return (n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)).astype(np.float32)
+
+
 lut = Lookup(job['lut'], RES) if job.get('lut') else None
 hd = Layout(job['composite'], RES, island=lut.hd_cover if lut is not None else None)
 leg = None
@@ -338,7 +368,21 @@ for f in job['finishes']:
                 _cache['sub'] = (srgb2lin(rgb(tex(job['composite']['color'], RES))), chan(mt, 1, 0.0), chan(mt, 0, 0.5))
             under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32),)
         elif keep is not None: layers[..., 6] *= keep   # (scope lenses, the SSG 08's scope: CS2's base)
-        r = finalize(layers, hd.island, pp, pm, under); r.update(kit=kit, ok=True, s=round(time.time() - t0, 2), v=BAKE_V)
+        r = finalize(layers, hd.island, pp, pm, under)
+        # the finish's relief (first person: dist/skin-render.js): <kit>_nrm.jpg in the HD layout, x y z as 0..1.
+        # 'replace': a paint made for the HD mesh — its map is the whole gun's (the gun's own detail with the relief on
+        # it), drawn instead of the gun's; 'add': an old paint — its map holds the engraving alone on the flat old
+        # mesh, moved to the HD layout (its lean turned into each HD island's frame) and laid over the gun's own.
+        nt = relief_tex(f) if job.get('relief') and not KNIFE else None; pn = os.path.join(OUT, f'{kit}_nrm{sfx}.jpg')
+        if nt:
+            if old:   # the engraving's lean added to the gun's own normal's (its z kept: the detail tilts the gun's surface)
+                nm = lut.apply_normal(decode_normal(tex(nt, leg.res))); own = own_normal(); mode = 'add'
+                nm = np.concatenate([own[..., :2] + nm[..., :2], own[..., 2:3]], -1); nm = nm / np.maximum(np.linalg.norm(nm, axis=-1, keepdims=True), 1e-6)
+            else: nm = decode_normal(tex(nt, RES)); mode = 'replace'
+            nm = np.where(hd.island[..., None], nm, np.array([0, 0, 1], np.float32)); nm, _ = dilate(nm, hd.island, 4)
+            save(pn + '.tmp.jpg', nm * 0.5 + 0.5, quality=95); os.replace(pn + '.tmp.jpg', pn); r['nrm'] = mode
+        elif os.path.exists(pn): os.remove(pn)
+        r.update(kit=kit, ok=True, s=round(time.time() - t0, 2), v=BAKE_V)
     except Exception as ex:
         r = dict(kit=kit, ok=False, error=f'{type(ex).__name__}: {ex}')
     if r.get('ok'): os.makedirs(job['cache'], exist_ok=True); open(side, 'w').write(json.dumps(r))

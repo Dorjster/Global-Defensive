@@ -31,7 +31,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MODELS, CHECK_KITS, FAMILY_FB, PAINT_MASK } from './cs2-skins/models.mjs';
+import { MODELS, CHECK_KITS, FAMILY_FB, PAINT_MASK, RELIEF } from './cs2-skins/models.mjs';
 import { validateManifest, installSkins, addSkins, fbIdFor, stageProblem, claimStage, MANIFEST, STAGE_MARK, ICON_W, ICON_H, KNIFE_MODELS } from './cs2-skins/manifest.mjs';
 import { createHash } from 'node:crypto';
 
@@ -152,7 +152,7 @@ const tasks = [];
 const common = { vpk: VPK, root: OUT, cache: CACHE, wear_tex: catalog.shared.wear, force: FORCE, bake_version: BAKE_VERSION };
 for (const [gid, fins] of Object.entries(plan.guns)) {
   const g = catalog.weapons[gid], lut = fins.some(e => oldPaint(gid, e)) ? lutOf(gid) : null;
-  tasks.push({ key: gid, res: RES, job: { ...common, res: RES, kind: 'gun', model: gid, paint_mask: PAINT_MASK.has(gid), out: path.join(OUT, gid), composite: g.composite, legacy_composite: g.legacy, lut, finishes: fins } });
+  tasks.push({ key: gid, res: RES, job: { ...common, res: RES, kind: 'gun', model: gid, paint_mask: PAINT_MASK.has(gid), relief: RELIEF.has(gid), out: path.join(OUT, gid), composite: g.composite, legacy_composite: g.legacy, lut, finishes: fins } });
 }
 for (const [kn, fins] of Object.entries(plan.knives)) {
   const k = catalog.knives[kn];
@@ -207,7 +207,7 @@ for (const [gid, fins] of Object.entries(plan.guns)) {
     const r = results[gid]?.[e.kit]; if (!r?.ok) continue;
     const ic = path.join(OUT, iconRel(gid, e.kit));
     finishes[e.kit] = { name: e.name, rarity: e.rarityName, style: e.style, wear: e.wear, legacy: !!e.legacy, pearl: pearl(e),
-      paint: `${gid}/${e.kit}_paint.jpg`, mrw: `${gid}/${e.kit}_mrw.png`, ...(has(ic) ? { icon: rel(ic) } : {}), fbId: fbIdFor({ style: e.style, pal: r.pal, accent: r.accent }, builtins) };
+      paint: `${gid}/${e.kit}_paint.jpg`, mrw: `${gid}/${e.kit}_mrw.png`, ...(r.nrm && existsSync(path.join(OUT, gid, e.kit + '_nrm.jpg')) ? { nrm: `${gid}/${e.kit}_nrm.jpg`, relief: r.nrm } : {}), ...(has(ic) ? { icon: rel(ic) } : {}), fbId: fbIdFor({ style: e.style, pal: r.pal, accent: r.accent }, builtins) };
   }
   if (Object.keys(finishes).length) man.weapons[gid] = { model: 'cs2_' + gid, uv: 0, len: g.composite.len, finishes };
 }

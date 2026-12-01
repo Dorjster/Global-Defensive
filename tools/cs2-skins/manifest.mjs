@@ -45,6 +45,7 @@ export function manifestFiles(m) {
   for (const [k, b] of Object.entries(m.base || {})) for (const [t, rel] of Object.entries(b || {})) if (rel) out.push({ rel, role: `base ${k} ${t}`, w: res, h: res });
   for (const [gid, g] of Object.entries(m.weapons || {})) for (const [kit, f] of Object.entries(g.finishes || {})) {
     out.push({ rel: f.paint, role: `${gid}/${kit} paint`, w: res, h: res }, { rel: f.mrw, role: `${gid}/${kit} mrw`, w: res, h: res });
+    if (f.nrm) out.push({ rel: f.nrm, role: `${gid}/${kit} relief`, w: res, h: res });   // (1.9.4: the finish's own normal map, where CS2 has one)
     if (f.icon) out.push({ rel: f.icon, role: `${gid}/${kit} icon`, w: ICON_W, h: ICON_H });
   }
   for (const [fam, f] of Object.entries(m.knives || {})) {

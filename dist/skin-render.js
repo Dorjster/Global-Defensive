@@ -378,6 +378,16 @@ const clampSeed = s => Math.max(1, Math.min(1000, s | 0));
 function bindTex(I, e) {
   if (I.tex !== e) { if (I.tex) { unwant(I.tex, I); release(I.tex); } I.tex = e; if (e) acquire(e); }
   const U = I.U; if (e && e.state === 'ready') { U.uSkPaint.value = e.paint; U.uSkMRW.value = e.mrw; } else { U.uSkPaint.value = U.uSkMRW.value = dummyTexture(); if (e) want(e, I); }
+  relief(I, e && e.state === 'ready' ? e.nrm : null);
+}
+// 1.9.4, a finish's RELIEF (owner: "Chrome Cannon should be embossed", "Gungnir with embossed surface exact as CS2"): CS2's
+// engraved finishes bring their own normal map (the bake: <kit>_nrm.jpg — the gun's normal map with the finish's relief
+// in it, tools/cs2-skins/bake.py). Your own gun's material draws it in place of its own normal map while that finish is
+// on: the same sampler and the same program (a material without a normal map is left alone — nothing compiles), so a
+// finish without relief costs nothing and one with it costs one picture on your own gun.
+function relief(I, t) {
+  const m = I.m; if (I.relief && m.normalMap === I.relief && I.relief !== t) m.normalMap = I.reliefOwn; if (I.relief !== t) { I.relief = null; I.reliefOwn = null; }
+  if (t && m.normalMap && m.normalMap !== t) { I.reliefOwn = m.normalMap; I.relief = t; m.normalMap = t; }
 }
 function setSkin(I, skin, tint) {
   const U = I.U, r = resolve(skin), mask = !!I.m.userData.skinMask; I.skin = skin; I.tint = tint;

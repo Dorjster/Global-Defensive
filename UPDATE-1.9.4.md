@@ -14,10 +14,10 @@ lemon gold, peach wood). The same for Golden Coil, Royal Paladin, Imperial Drago
 
 After: your own gun is lit by the map's daylight, as in CS2:
 
-- Under the open sky the light on your gun's paint is much stronger (×18 on its diffuse light), and its metal reflects the brightness of the map
-  around you. Where the sun reaches you, the map's own sun lights the gun, from its own direction and in its own colour.
+- Under the open sky the light on your gun's paint is much stronger (×16 on its diffuse light), and its metal reflects the brightness of the map
+  around you (×3.2). Where the sun reaches you, the map's own sun lights the gun, from its own direction and in its own colour.
 - Indoors and in shade nothing changes, and a gun with no finish looks as before (only a finish's paint takes this light).
-- Your arms and gloves get a gentler share of that light, so black gloves stay dark.
+- Your arms and gloves keep 1.9.3's light (final fix round 2: they had a gentler share of it, and the gloves drew lighter grey).
 - In that light the gun's colours are a little richer (×1.2), because the map's tone curve greys bright colours.
 - Measured on Mirage's A site against the owner's CS2 screenshots: Gungnir's blue H 207 S .49 V .75 (Medium), S .51
   V .76 (Low) (CS2: H 207 S .59 V .69), its knotwork white (V .92); Gold Arabesque's receiver H 48 S .43 V .81 (Medium),
@@ -37,9 +37,8 @@ frame of the same pose with the wood painted magenta.
 
 1.9.3's first try at this (reverted) made the whole map about 14 % darker: the map's automatic exposure measured the
 brighter gun and turned everything down. Now the exposure measures your gun and arms as they would look without the new
-daylight. Measured on Mirage's A site with a rifle or a knife in hand, settled: the map draws 0.7–2.0 % darker than
-1.9.3 (several runs, Medium and Low; with the daylight switched off it draws exactly as 1.9.3). The rest comes from the
-edges of your gun, where a pixel mixes the daylit gun with the map behind it.
+daylight. Measured on Mirage's A site with a rifle or a knife in hand, settled: see "Final fix round 2" below (the
+earlier rounds measured up to 2.5 % darker on Low; the cause was the view-model probes, not the daylight).
 
 ### Doppler, Gamma Doppler and the other anodized finishes
 
@@ -171,6 +170,55 @@ extra part (like a scope lens) and left it unpainted.
 
 After: a part is only treated as a small extra when it really is small. The Nova's finishes were baked again into the
 app's folder (the old ones kept as a backup) and cover the whole gun like every other Nova finish (paint coverage .26 → .89).
+
+### The AWP's scope and stock (owner, Dec 1: "colors are okay now — scope and stock")
+
+What was wrong, and what CS2's own files say:
+
+- **A scope painted where CS2 leaves it plain.** CS2's pattern finishes (hydrographic, anodized, fade: BOOM, Electric
+  Hive, Graphite, Lightning Strike, Man-o'-war, Silk Tiger, Fade) paint only the AWP's stock. The scope, its rings, the
+  barrel, the bolt, the bipod, the cheek rest and the butt pad stay plain dark gunmetal and rubber — every such AWP
+  picture in CS2 shows it, and the gun's files carry the mask (the alpha of its paint AO picture, on its first material).
+  Our bake painted the whole gun: Fade's scope was pink and its butt pad silver, Man-o'-war's scope and barrel gold,
+  Lightning Strike's purple. The bake now follows the mask.
+- **Default green under the paint.** Where a finish leaves a part unpainted the game showed the AWP's default finish
+  there — olive green. CS2 shows the gun's bare material (a neutral dark grey; the green is itself a paint). The bake now
+  writes that bare material into those parts, so an unpainted scope is dark grey-black, as in CS2.
+- **Fade ran the wrong way.** Its colours were spread over the whole gun, purple at the muzzle and silver at the butt.
+  It now spans the stock: gold by the barrel, pink at the grip, purple-blue at the butt, as CS2's picture of it.
+- **Dark paint and warm paint in the sun.** A paint under about a sixth of full brightness (charcoal, black carbon)
+  now keeps its depth in daylight (× .35 at its darkest), and a bright warm paint that passes full brightness is
+  scaled back as a whole instead of losing its red first (Dragon Lore's tan had turned lemon-yellow). Both are small
+  changes and both are for the AWP only (`GUN_LOOK.sniper.dark` / `.hue` in `dist/skin-render.js`).
+- **Relief.** 14 of the 35 AWP finishes bring their own relief map in CS2 (Chrome Cannon's raised scrollwork, Gungnir's
+  and The Prince's engraving, Desert Hydra, Duality, Neo-Noir, Containment Breach, Wildfire, Printstream, Ice Coaled,
+  LongDog, Queen's Gambit, Sovereign Flame, CMYK). The bake now makes one more picture for those (`<kit>_nrm.jpg`),
+  and your own gun draws it in place of its normal map while that finish is on. It uses the picture slot the gun's
+  normal map already had: nothing new is compiled, and a finish without relief costs nothing.
+
+25 AWP finishes were baked again into the app's folder (the 7 pattern finishes, Medusa, and the old-layout ones whose
+data picture changed by at most 2/255); 14 relief pictures were added. The folder as it was is kept beside it as
+`skins.bak-20261201-awp`. No other gun and no knife was baked or changed: an AK, an M4 and a karambit pictured with the
+code before and after are the same picture (mean difference ≤ 0.001), and the map is as bright as before.
+
+Checked on Mirage, Low, in the sun (all 35, idle and inspect, beside CS2's own picture of each), in shade (9), and on
+Medium and High (7).
+
+Known limits:
+
+- Electric Hive's muzzle clamp and bipod feet are purple in CS2; ours are plain. Why CS2 paints them on this one
+  finish and not on BOOM or Lightning Strike is not found.
+- Mortis and Duality draw lighter than CS2's pictures of them (olive-tan and pale pink for dark brown and dark red).
+  The bake treats their whole stock as metal, which the sun lights up; there is no CS2 screenshot of them in daylight to
+  settle it, so they are left as they were.
+- Silk Tiger is darker than CS2's picture (steel blue for pale cyan and peach).
+- Where paint is scratched off by wear, the gun under it is still the default finish (green on the AWP), not CS2's bare
+  material.
+- Relief is drawn on your own gun only, not on other players' guns, and only AWP finishes have it so far. 521 finishes
+  on the other guns bring a relief map in CS2 (AK-47 | The Oligarch among them); the tool can bake them once the look is
+  approved.
+- The pictures the colour test takes are brighter when the computer is busy with other work (a gun's Hydra V .71
+  busy, .64 idle, same code). Pictures taken while a bake was running were thrown away and taken again.
 
 ### Gloves
 

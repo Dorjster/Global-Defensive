@@ -40,6 +40,11 @@ export const MODELS = { ...GUNS, ...KNIVES };
 // rest and butt pad. CS2 does this on every gun; only the AWP is listed because the other guns' baked looks were
 // approved by the owner as they are (1.9.4). Add a gun here only together with a look at its finishes.
 export const PAINT_MASK = new Set(['sniper']);
+// Guns whose finishes get their CS2 relief baked (bake.py relief_tex: the finish's own normal map — Chrome Cannon's
+// raised scrollwork, Gungnir's engraving — as <kit>_nrm.jpg, drawn in first person by dist/skin-render.js). The bake
+// and the shader take any gun; the AWP alone is listed until the owner has approved the look (521 finishes on the
+// other guns bring a normal map: AK-47 | The Oligarch ak47_puffer_custom and the rest).
+export const RELIEF = new Set(['sniper']);
 // The finishes every curated import includes (the visual check list, PLAN §8.2) on top of the best-known per gun.
 export const CHECK_KITS = { ak: ['cu_ak47_cobra'], sniper: ['cu_awp_asimov'], m4s: ['cu_m4a1s_printstream'], usps: ['cu_usp_kill_confirmed'], pistol: ['so_red'], deagle: ['hy_ddpat_urb'] };
 // Built-in finish each old knife-skin id maps to, and back (PLAN §2.7): the importer's fbId for these families.

@@ -21,6 +21,7 @@ const tierSize = t => Math.min(TIERS[t] || 512, gdTexSize(textureSize()));   /* 
 // star knives) and the preset's first-person cap reaches it (gdFpTexSize: Medium and up, Settings' texture quality
 // Medium or higher) — the skin's paint was 1024 on a knife a hand's length from the eye.
 const fp2k = e => e.tier === 'fp' && !!e.files?.paint2k && !!e.files?.mrw2k && gdFpTexSize(textureSize() * 2) >= 2048;
+const reliefOf = e => e.tier === 'fp' && typeof e.files?.nrm === 'string' && !fp2k(e);   // (your own gun alone: one more picture only where the finish has relief)
 let manifest = null, manifestP = null, base = '/user-assets/skins/', gate = () => true, fetchGate = null, renderer = null, readyFn = null, manifestFns = new Set();
 const entries = new Map(), fetchQ = [], uploadQ = []; let inflight = 0, pumping = false, bytes = 0, trickling = 0, nextFetchT = 0, nextUpT = 0;
 export const TRICKLE_FETCH = 1500, TRICKLE_UP = 250;   // (ms: in the fight, between two shown pairs' fetches — ≤ ~1 MB/s on a guest's link — and two uploads)
@@ -79,7 +80,7 @@ export function finishStyle(model, finish) {
 // The pair for (model, finish, tier), made on first ask (not loaded yet: want() queues it). null: nothing to draw.
 export function texEntry(model, finish, tier = 'tp') {
   const files = finishFiles(model, finish); if (!files) return null; const key = model + '|' + finish + '|' + tier; let e = entries.get(key);
-  if (!e) { e = { key, model, finish, tier, files, look: finishStyle(model, finish), state: 'idle', refs: 0, used: 0, bytes: 0, size: 0, paint: null, mrw: null, img: null, waiters: new Set() }; entries.set(key, e); }
+  if (!e) { e = { key, model, finish, tier, files, look: finishStyle(model, finish), state: 'idle', refs: 0, used: 0, bytes: 0, size: 0, paint: null, mrw: null, nrm: null, img: null, waiters: new Set() }; entries.set(key, e); }
   return e;
 }
 export function acquire(e) { if (e) { e.refs++; e.used = performance.now(); } }
@@ -96,8 +97,10 @@ function fetchLoop() {
     const open = (fetchGate || gate)(), i = open ? 0 : nextOwn(fetchQ, !trickling && performance.now() >= nextFetchT); if (i < 0) break;
     const e = fetchQ.splice(i, 1)[0]; if (e.state !== 'queued') continue; const tr = !open && e.tier !== 'fp'; if (tr) { trickling++; nextFetchT = performance.now() + TRICKLE_FETCH; }
     e.state = 'fetch'; inflight++; stats.fetches++; const big = fp2k(e), size = big ? 2048 : tierSize(e.tier), v = '?m=' + encodeURIComponent(manifest?.made || '');
-    Promise.all([fetchImage(base + (big ? e.files.paint2k : e.files.paint) + v, { size, data: false }), fetchImage(base + (big ? e.files.mrw2k : e.files.mrw) + v, { size, data: true })])
-      .then(([p, m]) => { if (e.state !== 'fetch') { p.close?.(); m.close?.(); return; } e.img = [p, m]; e.state = 'decoded'; uploadQ.push(e); })
+    // (1.9.4: your own hand's finish with a CS2 relief map — files.nrm, the gun's normal map with the finish's engraving
+    //  in it — brings that third picture; every other pair is two, as before)
+    Promise.all([fetchImage(base + (big ? e.files.paint2k : e.files.paint) + v, { size, data: false }), fetchImage(base + (big ? e.files.mrw2k : e.files.mrw) + v, { size, data: true }), reliefOf(e) ? fetchImage(base + e.files.nrm + v, { size: Math.min(size, TIERS.fp), data: true }).catch(() => null) : null])
+      .then(([p, m, nr]) => { if (e.state !== 'fetch') { p.close?.(); m.close?.(); nr?.close?.(); return; } e.img = nr ? [p, m, nr] : [p, m]; e.state = 'decoded'; uploadQ.push(e); })
       .catch(err => { e.state = 'failed'; e.retry = performance.now() + 30000; stats.failed++; console.warn('skin texture', e.key, err?.message); if (readyFn) readyFn(e); })   // (its materials told: a finish whose pictures cannot load draws its built-in stand-in)
       .finally(() => { inflight--; if (tr) trickling--; kick(); });
   }
@@ -125,13 +128,13 @@ function pump() {
   if (at > 0) uploadQ.unshift(uploadQ.splice(at, 1)[0]);   // (that pair first, past the others still waiting for a quiet moment)
   if (!open && uploadQ[0].tier !== 'fp') nextUpT = now + TRICKLE_UP;
   const e = uploadQ[0], r = renderer || globalThis.__infra?.renderer;
-  if (e.state === 'decoded') { const which = e.paint ? 1 : 0, t = texOf(e.img[which], which === 1, e.tier); if (which) e.mrw = t; else e.paint = t;
+  if (e.state === 'decoded') { const which = !e.paint ? 0 : !e.mrw ? 1 : 2, t = texOf(e.img[which], which > 0, e.tier); if (which === 2) e.nrm = t; else if (which) e.mrw = t; else e.paint = t;
     try { r?.initTexture(t); } catch (err) { console.warn('skin upload', e.key, err?.message); } stats.uploads++; const b = sizeOf(e.img[which]); e.bytes += b; bytes += b;
-    if (e.paint && e.mrw) { uploadQ.shift(); e.state = 'ready'; e.img = null; e.size = e.paint.image.width; if (readyFn) readyFn(e); else e.waiters.clear(); evict(); } }   // (the images stay on the textures: three.js keeps them for a context loss)
+    if (e.paint && e.mrw && (e.img.length < 3 || e.nrm)) { uploadQ.shift(); e.state = 'ready'; e.img = null; e.size = e.paint.image.width; if (readyFn) readyFn(e); else e.waiters.clear(); evict(); } }   // (the images stay on the textures: three.js keeps them for a context loss)
   else uploadQ.shift();
   if (uploadQ.length) { pumping = true; raf(pump); }
 }
-function drop(e) { for (const t of [e.paint, e.mrw]) if (t) { t.dispose(); t.image?.close?.(); } for (const i of e.img || []) i?.close?.(); bytes -= e.bytes; e.bytes = 0; e.paint = e.mrw = e.img = null; e.state = 'idle'; e.waiters.clear(); entries.delete(e.key); }
+function drop(e) { for (const t of [e.paint, e.mrw, e.nrm]) if (t) { t.dispose(); t.image?.close?.(); } for (const i of e.img || []) i?.close?.(); bytes -= e.bytes; e.bytes = 0; e.paint = e.mrw = e.nrm = e.img = null; e.state = 'idle'; e.waiters.clear(); entries.delete(e.key); }
 // Over the budget: the least recently used pictures nobody shows go (only while the gate is open — never mid-round).
 export function evict(budget = SKIN_BUDGET) {
   if (bytes <= budget || !gate()) return 0; let n = 0; const free = [...entries.values()].filter(e => !e.refs && e.state === 'ready').sort((a, b) => a.used - b.used);
