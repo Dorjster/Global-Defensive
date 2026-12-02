@@ -126,8 +126,12 @@ try {
   const GL = GLM ? (GLM.finishes?.sporty_poison_frog_blue_white ? 'sporty_poison_frog_blue_white' : GLM.types?.sporty?.finishes?.[0]) : null;
   let rA = null, rZ = null; const picks = {};
   if (PARTS.has('own')) { rA = await act(B, { type: 'skin', weapon: 'aug', skin: { finish: 'cs2:' + AUG, wear: .1, seed: 321, st: true, name: 'Bobs AUG' } }); rZ = await act(B, { type: 'skin', weapon: 'zeus', skin: { finish: 'cs2:' + ZEUS, wear: .2, seed: 17, st: true, name: 'Bobs Zeus' } }); }
-  if (PARTS.has('guns')) for (const g of GUNS) picks[g] = await act(D, { type: 'skin', weapon: g, skin: { finish: 'cs2:' + KITS[g], wear: .05, seed: 7 } });
-  if (PARTS.has('gloves') && GL) picks.gloves = await act(D, { type: 'skin', weapon: 'gloves', skin: { finish: 'cs2g:' + GL, wear: .1 } });
+  // (one pick every 40 ms at most: the room takes at most 35 requests a second from a player (lan/room.mjs RATE, since 1.0.0)
+  //  and answers more with 429 "Too many updates" — 35 guns and the gloves sent back to back on an idle machine were 36 in
+  //  under a second, so the gloves were refused. A player in the menu picks one at a time; nothing here is retried.)
+  const paced = async a => { const t0 = Date.now(), r = await act(D, a); const w = 40 - (Date.now() - t0); if (w > 0) await D.waitForTimeout(w); return r; };
+  if (PARTS.has('guns')) for (const g of GUNS) picks[g] = await paced({ type: 'skin', weapon: g, skin: { finish: 'cs2:' + KITS[g], wear: .05, seed: 7 } });
+  if (PARTS.has('gloves') && GL) picks.gloves = await paced({ type: 'skin', weapon: 'gloves', skin: { finish: 'cs2g:' + GL, wear: .1 } });
   for (const p of [D, B]) await closeMenus(p);
   if (PARTS.has('guns')) { const bad = Object.entries(picks).filter(([, r]) => /error|next round/i.test(say(r))); check('the host takes Darja\'s picks at once (not "applies next round")', !bad.length, say(bad.slice(0, 3)));
     const onB = await B.waitForFunction(K => Object.entries(K).every(([g, k]) => __infra.lab.world.operations.game.arena?.skins?.darja?.[g]?.finish === 'cs2:' + k), KITS, { timeout: 20000 }).then(() => true, () => false);
