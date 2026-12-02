@@ -612,6 +612,7 @@ Bots use a much simpler mover on the host (3.16).
   your body is also CS2's full hull (16 HU half-width) against the map's real player collision, sampled as vertical lines every 8 HU
   (each line's solid counts 4 HU to each side). So you stop 16 HU from a vent's wall (±4), as in CS2, not 8.45 HU.
   A zone runs from 24 HU under its floor to 72 HU over it (vents: to the ceiling, for the shaft drop). Gaps under 56 HU by the lines keep the columns' body.
+  So does a floor in a cell beside such a gap's cell (a door's mouth: the hull's sampled lines closed 32–40 HU door mouths CS2's hull walks). [GD, 1.9.5] (bsp-map.js · HULL_SCOPE.mouth)
   [CS2 hull; zones GD] (bsp-map.js · hullZonesOf, HULL_TIGHT, HULL_MIN; arena-maps.js · hullOf; arena-move.js · blocked)
 - Why only in zones, not everywhere (measured in 1.9.2 on the eight imported CS2 maps, tests/gd-hull-scope.mjs --all): the cost fits.
   The hull everywhere ('wide': 93–99 % of floors) adds at most 1.9 µs a tick per player (zones: at most 0.4 µs; 4.3–9.8 µs base),
@@ -688,6 +689,16 @@ Bots use a much simpler mover on the host (3.16).
     column one line further out is then what keeps a body out of a broken window's frame, as in 1.9.3 (CS2: the clip). The importer and
     the load-time table leave out the same stretches. [GD] (cs2-map.js · slantOffBreaks, breakBoxes)
   - Players only. Bullets have no thin columns, and grenades and smoke use CS2's own triangles, so neither changes. [GD]
+- Walls of one-face sheets (CS2's player clips round furniture and along walls, on the slant to the grid) stand where CS2 has them, to within 8 HU.
+  What 1.9.4 left of the thin-wall rule made such a sheet solid on all four lines of every 16 HU column it crosses: it stood up to a whole
+  column proud. Inferno has 27 000 such lines: the door of its balcony room (55 HU wide in CS2) was 32–40 and shut. From 1.9.5
+  (slant-rule.mjs THIN_RULE 2) a sheet is solid on the lines whose own 8 HU cell it passes through, and a column that leaves with one solid
+  line keeps one more beside it (a half column), so no sheet is anywhere open. [GD; CS2: the map's own collision]
+  - Map files imported from 1.9.5 on are built this way (header thinRule 2). Files imported before get the same stretches taken out when
+    the map loads (cs-maps/cs2-sheet-fix.js, made by tools/maps/sheet-fix.mjs), only for the exact file the table was made from: the
+    app's pre-1.9.4 file, or a 1.9.4 import. Any other file is left as it is, with a console warning to re-import it. Inferno and Nuke
+    imported fresh against the app's files with both tables, every players' line compared: 0 differences. Beside a breakable nothing
+    is taken out, as above. Players only. [GD] (slant-rule.mjs · sheetTable, packLines; cs2-map.js · sheetLines, slantFix)
   - On all eight CS2 maps: no new standing spot inside CS2's collision, and no slab walked through where CS2's triangles block it. [GD]
 - Players never give a wall plane: a player blocks as a flat box. (arena-move.js · planeHit)
 - Known limit: sliding is still a little off on walls 10–15° off the map grid. (UPDATE-1.9.0.md)

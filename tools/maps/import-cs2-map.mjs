@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
 import { meshSolids } from '../../dist/mesh-solids.js';
 import { THIN_BACK, OLD_THIN_BACK, slantTable, slantByLine, cutLine } from './slant-rule.mjs';
+import { THIN_RULE, sheetTable } from './slant-rule.mjs';
 import { slantOffBreaks } from '../../dist/cs2-map.js';
 import { surfaceOf, SURFACES } from '../../dist/map-light.js';
 import { surfaceName as cs2Surface, SURFACE_HASH, MAT_SURFACE } from '../../dist/gd-surface-props.js';
@@ -343,6 +344,9 @@ const RADAR = radarMask(path.join(dir, '..', 'radar'), id); console.log(RADAR ? 
 // Grenades keep the old rule (their triangles decide: nade-mesh), bullets have no thin columns.
 function grid(soup, ladderCut = false, pens = false) { const F = openFlags(soup), S = meshSolids(soup.pos, soup.idx, 64, F.open, F.piece, 8, 4, soup.grp, pens, !pens, OLD_THIN_BACK), offs = new Uint32Array(cols * rows + 1), vals = [], surf = []; let t = Date.now();
   let SLANT = null; if (ladderCut) { const fix = slantTable(dir, { x0: X0, y0: Y0, cols, rows }), brk = moverLooks.filter(ml => ml.kind === 'break').map(ml => models[out[ml.ent].model.slice(1)]).filter(Boolean), kept = slantOffBreaks(fix, brk); SLANT = slantByLine(kept);   // (beside a breakable the old rule's stretches stay: cs2-map.js slantOffBreaks, as on load)
+    // (1.9.5 walk: and the one-face sheets' whole columns — slant-rule.mjs sheetTable, the same way: after the slabs', beside
+    // a breakable none; a line in both tables loses both lists' stretches. header.thinRule says so: cs2-map.js skips its table)
+    { const sheet = slantOffBreaks(sheetTable(dir, { x0: X0, y0: Y0, cols, rows }), brk); for (const e of sheet) { const k = e[0] + ',' + e[1], f = SLANT.get(k); if (f) SLANT.set(k, [...f, ...e.slice(2)]); else SLANT.set(k, e); } console.log(`  one-face sheets on the slant: ${sheet.length} lines less their whole columns`); }
     console.log(`  slabs on the slant: ${kept.length} lines less the old thin rule's stretches (${fix.kept} kept beside a column's lone solid line, ${fix.length - kept.length} lines beside a breakable as they were)`); }
   const cuts = ladderCut ? ladderClears(S) : []; if (cuts.length) console.log(`  ${cuts.filter(k => !k.fill).length} ladders cleared of their rungs, ${cuts.filter(k => k.fill).length} with the void behind walled`);
   // Each breakable's own box is its to block (its mover box, till it breaks): the static solid in it goes — Nuke's vent
@@ -400,7 +404,7 @@ const P = grid(players, true), N = grid(nades), B = grid(bullets, false, true), 
 // The file: "CS2M", version, header length, header JSON, then the grids (each: offsets Uint32 × (cols·rows+1), values Int16),
 // then a byte per player stretch: what its top is made of (a footstep surface: header.surfaces; 255: unknown).
 const header = Buffer.from(JSON.stringify({ id, source: 'Counter-Strike 2 (' + path.basename(dir) + ')', grid: { x0: X0, y0: Y0, step: 8, cols, rows, z0: Z0, z1: Z1 }, models, entities: out, ladderBoxes,
-  sizes: { players: [P.offs.length, P.vals.length], nades: [N.offs.length, N.vals.length], surfaces: P.surf.length, bullets: [B.offs.length, B.vals.length, B.surf.length] }, surfaces: SURFACES, pens: PENS, thinBack: THIN_BACK, props, modeOff: modeProps(dir), ...(NM ? { nadeMesh: NM.info } : {}) }));   // (modeOff: another mode's walls and props the exported look still draws — mode-props.mjs, bsp-map.js)
+  sizes: { players: [P.offs.length, P.vals.length], nades: [N.offs.length, N.vals.length], surfaces: P.surf.length, bullets: [B.offs.length, B.vals.length, B.surf.length] }, surfaces: SURFACES, pens: PENS, thinBack: THIN_BACK, thinRule: THIN_RULE, props, modeOff: modeProps(dir), ...(NM ? { nadeMesh: NM.info } : {}) }));   // (modeOff: another mode's walls and props the exported look still draws — mode-props.mjs, bsp-map.js)
 const pad = b => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]), u32 = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
 const file = Buffer.concat([Buffer.from('CS2M'), u32(1), u32(header.length), pad(header), ...[P, N].flatMap(g => [Buffer.from(g.offs.buffer), pad(Buffer.from(g.vals.buffer))]), pad(Buffer.from(P.surf.buffer)), Buffer.from(B.offs.buffer), pad(Buffer.from(B.vals.buffer)), pad(Buffer.from(B.surf.buffer)), ...(NM ? [NM.buf] : [])]);   // (then the bullets' layer and what each of its stretches is made of: header.pens)   // (then each player stretch's surface: an index into the header's `surfaces`)
 const target = path.join(outDir, id + '.bsp'); mkdirSync(path.dirname(target), { recursive: true });

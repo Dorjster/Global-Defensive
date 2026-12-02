@@ -4,7 +4,7 @@
 // sampled every 8 units, at the very points the builder's rays fall on. Grenades get their own (CS2's grenade clips
 // in, its player clips out). Pure: the room host, the clients and the tests share it.
 import { windowPanes } from './nade-mesh.js';   // (v53 LINEUPS: CS2's window panes — below)
-import SLANT_FIX from './cs-maps/cs2-slant-fix.js'; import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
+import SLANT_FIX from './cs-maps/cs2-slant-fix.js'; import SHEET_FIX from './cs-maps/cs2-sheet-fix.js'; import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
 export const isCs2Map = buf => { const u = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, 4); return u[0] === 67 && u[1] === 83 && u[2] === 50 && u[3] === 77; };   // "CS2M"
 export function parseCs2Map(buf) {
   const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), dv = new DataView(ab), hl = dv.getUint32(8, true);
@@ -38,6 +38,17 @@ export function parseCs2Map(buf) {
   // stretch count), never another: an older file that is not it is said so (re-import the map), not patched blind.
   { const sf = SLANT_FIX[H.id]; if (sf && !H.thinBack) { if (sf.g[0] === G.x0 && sf.g[1] === G.y0 && sf.g[2] === G.cols && sf.g[3] === G.rows && sf.g[4] === P.offs[n - 1]) P.fix = slantFix(slantOffBreaks(sf.l, breakBoxes(H)), G, P, at, P.fix);
     else console.warn(`[GD] ${H.id}: this map file was imported before 1.9.4 and is not the one cs2-slant-fix.js was made for — doors on the slant (Dust II's long and mid doors) may block: re-import it (tools/maps/import-cs2-map.mjs)`); } }
+  // One-face sheets on the slant (1.9.5 walk: CS2's player clips round furniture and along walls, the shells of buildings —
+  // Inferno is built of them): a file made before 1.9.5 has each solid on every line of the 16-unit columns it crosses,
+  // up to a column proud of where it is — the door of Inferno's balcony room (55 units in CS2) was 32 and shut, walls
+  // stood out of their faces. The stretches only that made, less the half column kept where a sheet would otherwise
+  // leave a column one solid line, go (cs-maps/cs2-sheet-fix.js, tools/maps/sheet-fix.mjs; the rule: tools/maps/
+  // slant-rule.mjs sheetTable) — after the slant table's, beside a breakable none, and only on the very files the table
+  // was made for: g, imported before 1.9.4 (the slant table fitted it, above); g6, imported with 1.9.4 (header.thinBack).
+  // A file imported since (header.thinRule) has the lines already.
+  { const sf = SHEET_FIX[H.id], fits = g => !!g && g[0] === G.x0 && g[1] === G.y0 && g[2] === G.cols && g[3] === G.rows && g[4] === P.offs[n - 1];
+    if (sf && !H.thinRule) { if (fits(H.thinBack ? sf.g6 : sf.g)) P.fix = slantFix(slantOffBreaks(sheetLines(sf.b, G), breakBoxes(H)), G, P, at, P.fix);
+      else console.warn(`[GD] ${H.id}: this map file was imported before 1.9.5 and is not the one cs2-sheet-fix.js was made for — walls of one-face sheets stand proud and may shut a doorway (Inferno's balcony room): re-import it (tools/maps/import-cs2-map.mjs)`); } }
   // Solid stretches [bottom, top] (Hammer units) on the line through (x, y), clipped to [z0, z1].
   const spans = (g, x, y, z0, z1) => { const i = at(g, x, y), out = []; if (i < 0) return out; const f = g.fix?.get(i);
     if (f) { for (let k = 0; k < f.length; k += 2) { const b = f[k] / 2, t = f[k + 1] / 2; if (t > z0 && b < z1) out.push([Math.max(b, z0), Math.min(t, z1)]); } return out; }
@@ -146,6 +157,13 @@ export function slantOffBreaks(list, boxes, pad = SLANT_BREAK_PAD) {
   return out;
 }
 
+// The sheets' table of one map, unpacked (cs-maps/cs2-sheet-fix.js b — tools/maps/slant-rule.mjs packLines: per line, in
+// the grid's order, varints: lines on from the last, its stretches, then each stretch's bottom on from the last top (zigzag)
+// and its length, half units, the first bottom from −32768) → [[x, y, bottom, top, …], …] (Hammer units), as slantFix takes.
+export function sheetLines(b64, G) { const bin = atob(b64), out = []; let o = 0, line = 0;
+  const get = () => { let v = 0, m = 1, c; do { c = bin.charCodeAt(o++); v += (c & 127) * m; m *= 128; } while (c > 127); return v; };
+  while (o < bin.length) { line += get(); const k = get(), e = [G.x0 + (line % G.cols) * G.step, G.y0 + Math.floor(line / G.cols) * G.step]; let z = -32768; for (let q = 0; q < k; q++) { const d = get(), b = z + (d & 1 ? -(d + 1) / 2 : d / 2), t = b + get(); e.push(b / 2, t / 2); z = t; } out.push(e); }
+  return out; }
 // The players' lines less the stretches listed for them (cs-maps/cs2-slant-fix.js: [x, y, bottom, top, …], Hammer units)
 // — each taken out of the line's runs (the fixes so far, else the file's). Returns the line fixes with these added.
 export function slantFix(list, G, P, at, fix) {
