@@ -194,7 +194,9 @@ const MAP_REFL = `\n\tif (uSkGr > 0.5 && uSkMapRefl > 0.0 && uSkMode > 2.5 && sk
 // dragon faint on it. A painted pixel over 1 in its brightest channel is scaled back to 1 as a whole (× hue): it keeps
 // its hue and saturation at full brightness — tan stays tan, Asiimov's and Gungnir's whites stay white (a touch warm,
 // as the sun is).
-export const GUN_LOOK = { sniper: { day: .4, knee: .25, rate: .3, form: .7, refl: .33, dark: .35, hue: .85 } };   // (refl: × what its painted metal reflects — the studio sweep, the map's light, an anodized finish's candy and white streaks: the sky's reflection lifted the AWP's dark paint to pale grey and burnt Fade's stock white)
+const AWP_LOOK = { day: .4, knee: .25, rate: .3, form: .7, refl: .33, dark: .35, hue: .85 };
+export const GUN_LOOK = { sniper: AWP_LOOK, gun: AWP_LOOK };   // (1.9.5, the owner: "gun skins except AWPs look opacity decreased outside, in the building it's okay" — every gun's finish takes the look he approved on the AWP: `gun` is every model that is not a knife and has no entry of its own; knives keep theirs)
+//   // (refl: × what its painted metal reflects — the studio sweep, the map's light, an anodized finish's candy and white streaks: the sky's reflection lifted the AWP's dark paint to pale grey and burnt Fade's stock white)
 export const FP_SUN_K = { value: 2 }, FP_DAY = { value: 16 }, FP_DAY_REFL = { value: 3.4 };
 // (your arms and gloves: not in this daylight — 1.9.4 final fix round 2: FP_ARMS (day × 2, sun × .5) drew the gloves visibly
 // lighter grey than 1.9.3; arms are not a skin — they keep 1.9.3's light)
@@ -408,7 +410,7 @@ function setSkin(I, skin, tint) {
   const alt = e && e.state !== 'ready' ? readyAlt(I.model, r.cs2, I.tier) : null;
   bindTex(I, e, alt); const three = !!e && e.state === 'ready' || !!alt, wait = !!e && !three && e.state !== 'failed'; U.uSkMode.value = three ? 3 : wait || r.id === 'none' ? 0 : I.fit ? 2 : 1; U.uSkPearl.value = three ? (e.look?.anodized ? e.look.pearl * SKIN_ANO.pearl : 0) : wait ? 0 : L.pearl; U.uSkAno.value = three && e.look?.anodized ? 1 : 0; { const knife = String(r.cs2).startsWith('cs2k:'), kid = U.uSkAno.value ? r.cs2.slice(knife ? 5 : 4) : '', k = kid ? SKIN_ANO.kit[kid + '@' + I.model] ?? SKIN_ANO.kit[kid] : null; U.uSkKnife.value = knife ? 1 : 0; U.uAnoGamma.value = (knife ? SKIN_ANO.gamma.value : SKIN_ANO.gammaGun.value) * (k?.[2] ?? 1); U.uAnoKit.value.set(k?.[0] ?? 1, k?.[1] ?? 1, k?.[3] ?? 1, k?.[4] ?? 1); }
   U.uSkinVC.value = three ? 0 : wait ? (mask ? 0 : tint ? 1 : 2) : 2;
-  { const G = GUN_LOOK[I.model]; U.uSkGunLook.value.set(G?.day ?? 1, G?.knee ?? .4, G?.rate ?? .5, G?.refl ?? 1); U.uSkForm.value = G?.form ?? 0; U.uSkDark.value.set(G?.dark ?? 1, G?.hue ?? 0); }   // (GUN_LOOK: the AWP's own daylight)
+  { const G = GUN_LOOK[I.model] || (U.uSkKnife.value ? null : GUN_LOOK.gun); if (I.look !== G) { I.look = G; U.uSkGunLook.value.set(G?.day ?? 1, G?.knee ?? .4, G?.rate ?? .5, G?.refl ?? 1); U.uSkForm.value = G?.form ?? 0; U.uSkDark.value.set(G?.dark ?? 1, G?.hue ?? 0); } }   /* (written only when the look changes — gun to knife on the same material: each number written is a boxed double) */   // (GUN_LOOK: the AWP's own daylight)
   { const E = SKIN_ANO.env, m = I.m; if (E.polish && (m.envMap === E.base || m.envMap === E.polish)) m.envMap = U.uSkAno.value ? E.polish : E.base; }   // (the chrome studio with an anodized finish: the same size of picture, no new program)
   U.uSkWear.value = three ? w : Math.min(w, L.wear);   // (a CS2 bake: the skin's own wear, clamped by the host into the kit's range; a built-in look: its own cap)
 }
