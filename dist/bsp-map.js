@@ -309,7 +309,10 @@ const HULL_TIGHT = 96, HULL_MIN = 56, HULL_DOWN = 24, VENT = /vent/i;
 // (b15 stage 1 gap: HULL_SCOPE.mode — '' (the game: the zones above); 'wide': every floor with a crouched body's room is a
 // zone except the gaps narrower than HULL_MIN; 'every': every such floor. A measuring switch only (tests/gd-hull-scope.mjs
 // benches it on the eight maps, GAME-RULES 3.5 has why the game keeps the zones); read when a map is built.)
-export const HULL_SCOPE = { mode: '' };
+// (1.9.5 walk: HULL_SCOPE.mouth — a floor in a cell beside a narrow gap's cell (a door's mouth, under HULL_MIN by the lines) is
+// no zone either: the hull's lines, each wall up to 4 off, shut 32–40-unit door mouths that CS2's hull walks. On in the
+// game; a test turns it off to measure. tests/gd-sheet-walls.mjs.)
+export const HULL_SCOPE = { mode: '', mouth: true };
 function hullZonesOf(G, bsp, { x0, y1, W, D, zLow, U, cols, rows }) {
   if (!bsp.solidAny) return null; const { n, z, place, places } = G, ceil = G.ceil, vent = places.map(p => VENT.test(p || '')), any = bsp.solidAny, own = new Map(), narrow = new Map();
   const add = (m, i, lo, hi) => { let a = m.get(i); if (!a) m.set(i, a = []); for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) { a[k] = Math.min(a[k], lo); a[k + 1] = Math.max(a[k + 1], hi); return; } a.push(lo, hi); };
@@ -323,7 +326,7 @@ function hullZonesOf(G, bsp, { x0, y1, W, D, zLow, U, cols, rows }) {
     for (const [dx, dy] of [[1, 0], [0, 1]]) { const e = wallAt(hx, hy, dx, dy, z0, z1, HULL_TIGHT); if (!e) continue; const w = wallAt(hx, hy, -dx, -dy, z0, z1, HULL_TIGHT + 8 - e); if (w) narrowest = Math.min(narrowest, e + w - 8); }
     if (narrowest < HULL_MIN && HULL_SCOPE.mode !== 'every') add(narrow, i, f - HULL_DOWN, f + 72); else if (narrowest < HULL_TIGHT || HULL_SCOPE.mode) { add(own, i, f - HULL_DOWN, f + 72); nt++; } }
   if (!own.size) return null;
-  const cells = new Map(), clash = (j, lo, hi) => { const a = narrow.get(j); if (a) for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) return true; return false; };
+  const cells = new Map(), clash1 = (j, lo, hi) => { const a = narrow.get(j); if (a) for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) return true; return false; }, clash = (j, lo, hi) => { if (!HULL_SCOPE.mouth) return clash1(j, lo, hi); const c = j % cols, r = (j / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc >= 0 && rr >= 0 && cc < cols && rr < rows && clash1(rr * cols + cc, lo, hi)) return true; } return false; };
   for (const [i, a] of own) { const c = i % cols, r = (i / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue; const j = rr * cols + cc; for (let k = 0; k < a.length; k += 2) if (!clash(j, a[k], a[k + 1])) add(cells, j, a[k], a[k + 1]); } }
   const LC = 2 * cols + 8, lines = new Map(), vals = [];
   for (const [j, a] of cells) { const c = j % cols, r = (j / cols) | 0; cells.set(j, Float32Array.from(a, h => (h - zLow) * U));

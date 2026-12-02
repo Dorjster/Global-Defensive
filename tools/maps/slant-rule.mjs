@@ -16,7 +16,7 @@ const minus = (A, B) => { const out = []; for (const [a, b] of A) { let segs = [
 // OLD, NEW: meshSolids(…, thinCols true, OLD_THIN_BACK / THIN_BACK); G: the lines (x0, y0, cols, rows — x0 + c·8);
 // lo, hi: the soup's bounds (lines further than 8 units out are skipped); Z0, Z1: the heights looked at.
 // Returns [[x, y, bottom, top, …], …] (Hammer units) — the format of dist/cs-maps/cs2-slant-fix.js.
-export function slantDiff(OLD, NEW, G, lo, hi, Z0, Z1) {
+export function slantDiff(OLD, NEW, G, lo, hi, Z0, Z1, held = false) {
   const fix = [];
   for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) { const x = G.x0 + c * 8, y = G.y0 + r * 8; if (x < lo[0] - 8 || x > hi[0] + 8 || y < lo[1] - 8 || y > hi[1] + 8) continue;
     const A = OLD.solidSpans(x, y, Z0, Z1); if (!A.length) continue; const d = minus(A, NEW.solidSpans(x, y, Z0, Z1)); if (!d.length) continue;
@@ -33,7 +33,11 @@ export function slantDiff(OLD, NEW, G, lo, hi, Z0, Z1) {
     for (const z of zs) { const on = []; for (const x of xs) for (const y of ys) if (solidAt(x, y, z)) on.push([x, y]); if (on.length !== 1) continue;
       const [lx, ly] = on[0], ps = [[lx === xs[0] ? xs[1] : xs[0], ly], [lx, ly === ys[0] ? ys[1] : ys[0]]];
       const score = ([px, py]) => { let c = 0; for (let dx = -8; dx <= 8; dx += 8) for (let dy = -8; dy <= 8; dy += 8) if ((dx || dy) && !(px + dx === lx && py + dy === ly) && solidAt(px + dx, py + dy, z)) c++; return c; };
-      const p = score(ps[1]) > score(ps[0]) ? ps[1] : ps[0], key = p[0] + ',' + p[1]; (keepAt.get(key) || keepAt.set(key, []).get(key)).push(z); }
+      // (held — the sheets' table, below: OLD is the 1.9.4 lines, which hold the old rule's stretch on some of a column's
+      // lines only; the line kept is one that still has it at this height, else the column would be left its lone line)
+      const has = ([px, py]) => { const f = at.get(px + ',' + py); if (!f) return false; for (let q = 2; q + 1 < f.length; q += 2) if (z > f[q] && z < f[q + 1]) return true; return false; }, h0 = held && has(ps[0]), h1 = held && has(ps[1]);
+      const dg = [lx === xs[0] ? xs[1] : xs[0], ly === ys[0] ? ys[1] : ys[0]];   // (…or, neither beside it: the line across the column — two of four, the whole column)
+      const p = held && h0 !== h1 ? (h1 ? ps[1] : ps[0]) : held && !h0 && has(dg) ? dg : score(ps[1]) > score(ps[0]) ? ps[1] : ps[0], key = p[0] + ',' + p[1]; (keepAt.get(key) || keepAt.set(key, []).get(key)).push(z); }
     for (const [key, Z] of keepAt) { const f = at.get(key); if (!f) continue; const keep = [f[0], f[1]];
       for (let q = 2; q + 1 < f.length; q += 2) { if (Z.some(z => z > f[q] && z < f[q + 1])) { kept++; continue; } keep.push(f[q], f[q + 1]); } f.length = 0; f.push(...keep); } }
   for (let i = fix.length - 1; i >= 0; i--) if (fix[i].length <= 2) fix.splice(i, 1);
@@ -60,7 +64,7 @@ export function cutLine(sp, f) {
 // built here, the same for both (b16 doors r3: the importer's own soup, its window panes taken out, opened 14 lines on
 // Anubis and 226 on Overpass the table keeps — one of them at floor height inside CS2's player clip; with this soup a
 // file made now holds the very lines an older file holds with the table). Returns slantDiff's list (fix.kept: see there).
-export function slantTable(dir, G) {
+export function playersSoup(dir) {
   // The players' soup, as the importer joins it (its world without the triangles CS2 makes not solid to players, grenade
   // clips and ladders out; its solid entities placed as Source does).
   const meshes = readGlb(path.join(dir, 'world_physics_physics.glb')); attrFlags(meshes, dir).forEach((F, i) => { meshes[i].attr = F; });
@@ -80,7 +84,36 @@ export function slantTable(dir, G) {
       if (prev === undefined) edges.set(k, t); else { if (prev >= 0) { const ra = find(prev), rb = find(t); if (ra !== rb) parent[ra] = rb; } edges.set(k, prev >= 0 ? -1 - prev : prev - nt * 2); } }
     const bad = new Set(); for (const [, v] of edges) if (v >= 0 || v < -nt) { if (v >= 0) bad.add(find(v)); else bad.add(find(-1 - ((-v - 1) % nt))); }
     const open = new Uint8Array(nt), piece = new Int32Array(nt); for (let t = 0; t < nt; t++) { piece[t] = find(t); if (bad.has(piece[t])) open[t] = 1; } return { open, piece }; }
-  const F = openFlags(), OLD = meshSolids(pos, idx, 64, F.open, F.piece, 8, 4, null, false, true, OLD_THIN_BACK), NEW = meshSolids(pos, idx, 64, F.open, F.piece, 8, 4, null, false, true, THIN_BACK);
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i + k]); hi[k] = Math.max(hi[k], pos[i + k]); }
+  const F = openFlags(); return { pos, idx, open: F.open, piece: F.piece };
+}
+const SOUPS = new Map(), soupOf = dir => { let S = SOUPS.get(dir); if (!S) { SOUPS.clear(); SOUPS.set(dir, S = playersSoup(dir)); S.OLD = meshSolids(S.pos, S.idx, 64, S.open, S.piece, 8, 4, null, false, true, OLD_THIN_BACK); S.lo = [Infinity, Infinity, Infinity]; S.hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < S.pos.length; i += 3) for (let k = 0; k < 3; k++) { S.lo[k] = Math.min(S.lo[k], S.pos[i + k]); S.hi[k] = Math.max(S.hi[k], S.pos[i + k]); } } return S; };
+export function slantTable(dir, G) {
+  const { pos, idx, open, piece, OLD, lo, hi } = soupOf(dir), F = { open, piece }, NEW = meshSolids(pos, idx, 64, F.open, F.piece, 8, 4, null, false, true, THIN_BACK);
   return slantDiff(OLD, NEW, G, lo, hi, lo[2] - 8, hi[2] + 8);
 }
+// 1.9.5 walk — one-face sheets on the slant (THIN_RULE 2). What 1.9.4 left of the thin-wall rule — a slanted face with
+// nothing solid 6 units behind it (a sheet: CS2's player clips round furniture and along walls, the shells of buildings)
+// solid on all four lines of every 16-unit column it crosses — stands such a face up to a whole column proud of where
+// it is: a sheet's tip 2 units into a column filled the column. Inferno is built of such sheets (29 000 of its lines):
+// the door of its balcony room, 55 units wide in CS2, was 32 and shut to the hull; walls stood 16–20 units out of
+// their faces ("invisible objects"), doorways were pinched. The rule now: a sheet is solid on the lines whose own 8-unit
+// cell it passes through (as every steep face is), and where that leaves a column one solid line at some height — the
+// builder's columns are solid where two of their four lines are, so the sheet would be walked through there — the
+// old rule's stretch stays on one more line of the column beside it (slantDiff's kept half column, as for the slabs):
+// a sheet stands 0–8 units proud of its face instead of 0–16, and no column it crosses is left open.
+// sheetTable: the stretches the 1.9.4 lines (the old rule less slantTable's) hold that this rule doesn't — taken out of
+// each players' line after slantTable's, by the importer and (files made before: no header.thinRule) on load
+// (dist/cs-maps/cs2-sheet-fix.js, tools/maps/sheet-fix.mjs; cs2-map.js). Beside a breakable none are taken out, as slantTable's.
+export const THIN_RULE = 2;
+export function sheetTable(dir, G) {
+  const { pos, idx, open, piece, OLD, lo, hi } = soupOf(dir), S1 = lessSlant(OLD, slantTable(dir, G)), BARE = meshSolids(pos, idx, 64, open, piece, 8, 4, null, false, false);
+  return slantDiff(S1, BARE, G, lo, hi, lo[2] - 8, hi[2] + 8, true);
+}
+// The sheets' table as it is stored (cs2-sheet-fix.js: one string a map, read only when that map loads — Inferno's is
+// 29 000 lines): the lines in the grid's order, each as varints — how many lines on from the last, how many stretches,
+// then per stretch its bottom on from the last top (zigzag: 2d, or −2d − 1 below it) and its length (half units; the first
+// bottom from −32768).
+export function packLines(fix, G) { const by = fix.map(f => [Math.round((f[1] - G.y0) / 8) * G.cols + Math.round((f[0] - G.x0) / 8), f]).sort((a, b) => a[0] - b[0]), out = []; let last = 0;
+  const put = v => { if (!(v >= 0) || !Number.isInteger(v)) throw new Error('packLines: ' + v); while (v > 127) { out.push((v & 127) | 128); v = Math.floor(v / 128); } out.push(v); };
+  for (const [i, f] of by) { put(i - last); last = i; put((f.length - 2) / 2); let z = -32768; for (let q = 2; q + 1 < f.length; q += 2) { const b = Math.round(f[q] * 2), t = Math.round(f[q + 1] * 2); const d = b - z; put(d < 0 ? -2 * d - 1 : 2 * d); put(t - b); z = t; } }
+  return Buffer.from(out).toString('base64'); }
