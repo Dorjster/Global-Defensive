@@ -108,4 +108,21 @@ T.resetSkinTextures(); await T.loadSkinManifest(false, null); check('no manifest
   for (let i = 0; i < 60 && w512.state !== 'ready'; i++) await tick(20);
   check('…a gun drawn plain while nothing was in: its preview drawn the moment it is in, then its 512', m20 === 0 && early && m21 === 3 && U2.uSkMode.value === 3 && U2.uSkPaint.value === w512.paint, `before ${m20} preview ${m21} (512 ${early ? 'not yet' : 'already'}) after ${U2.uSkMode.value}`); unskinObject(g2);
   T.setSkinLoader(ok0); T.resetSkinTextures(); }
+// 1.9.4, a finish's relief (CS2's engraved finishes bring a normal map: manifest finish.nrm): your own gun (tier 'fp')
+// loads it as a third picture and draws it in place of the gun's own normal map while that finish is on; another
+// player's gun (tier 'tp') and a finish without one load two pictures, as before, and keep their normal map.
+{ T.resetSkinTextures(); T.setSkinGate(() => true); fetched.length = 0;
+  await T.loadSkinManifest(false, { ...MAN, made: 'test-relief', weapons: { sniper: { model: 'cs2_sniper', uv: 0, len: 53, finishes: {
+    relief: { style: 9, paint: 'sniper/r_paint.jpg', mrw: 'sniper/r_mrw.png', nrm: 'sniper/r_nrm.jpg', relief: 'replace' }, flat: { style: 7, paint: 'sniper/f_paint.jpg', mrw: 'sniper/f_mrw.png' } } } } });
+  const mk = tier => { const own = new THREE.Texture(), r = new THREE.Group(); r.add(new THREE.Mesh(new THREE.BoxGeometry(.2, .3, 3), new THREE.MeshStandardMaterial({ map: new THREE.Texture(), normalMap: own }))); prepareModel(r, { model: 'sniper', uv: 'cs2', tier }); return { r, own, get m() { return r.children[0].material; } }; };
+  const mine = mk('fp'), theirs = mk('tp'), bare = (() => { const r = new THREE.Group(); r.add(new THREE.Mesh(new THREE.BoxGeometry(.2, .3, 3), new THREE.MeshStandardMaterial({ map: new THREE.Texture() }))); prepareModel(r, { model: 'sniper', uv: 'cs2', tier: 'fp' }); return r; })();
+  const wait = async e => { for (let i = 0; i < 80 && e.state !== 'ready'; i++) await tick(20); };
+  skinObject(mine.r, { finish: 'cs2:relief', wear: 0, seed: 1 }); skinObject(theirs.r, { finish: 'cs2:relief', wear: 0, seed: 1 }); skinObject(bare, { finish: 'cs2:relief', wear: 0, seed: 1 });
+  const ef = T.texEntry('sniper', 'cs2:relief', 'fp'), et = T.texEntry('sniper', 'cs2:relief', 'tp'); await wait(ef); await wait(et);
+  check('a finish with relief: your own gun fetches its normal map as a third picture (data, not colour-managed); another player\'s gun fetches two', ef.state === 'ready' && !!ef.nrm && et.state === 'ready' && !et.nrm && fetched.filter(f => /r_nrm\.jpg/.test(f.url)).length === 1 && fetched.find(f => /r_nrm\.jpg/.test(f.url)).data === true, `fp ${ef.state} nrm ${!!ef.nrm} · tp ${et.state} nrm ${!!et.nrm} · ${fetched.filter(f => /r_nrm/.test(f.url)).length} relief fetches`);
+  check('…and draws it in place of the gun\'s own normal map (the same sampler: no new program); the other player\'s gun and a material without a normal map keep theirs', mine.m.normalMap === ef.nrm && theirs.m.normalMap === theirs.own && !bare.children[0].material.normalMap);
+  skinObject(mine.r, { finish: 'cs2:flat', wear: 0, seed: 1 }); await wait(T.texEntry('sniper', 'cs2:flat', 'fp'));
+  check('a finish without relief after it: the gun\'s own normal map is back, and no relief was fetched for it', mine.m.normalMap === mine.own && !fetched.some(f => /f_nrm/.test(f.url)) && !T.texEntry('sniper', 'cs2:flat', 'fp').nrm);
+  skinObject(mine.r, { finish: 'cs2:relief', wear: 0, seed: 1 }); await tick(60); const on = mine.m.normalMap === ef.nrm; unskinObject(mine.r); await tick(20);
+  check('the relief finish again, then no skin: on, then the gun\'s own normal map', on && mine.m.normalMap === mine.own); T.resetSkinTextures(); }
 console.log(`${bad ? 'FAIL' : 'PASS'}: skin textures · ${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

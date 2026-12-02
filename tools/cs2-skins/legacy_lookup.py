@@ -8,7 +8,7 @@
 # plain (res,res) uint8 = bits for texels CS2 does not paint with the finish's own composite (bake.py leaves them at the
 # gun's base: coverage 0): 1 = the nearest legacy point is on a second composited material (the SSG 08's scope: CS2
 # composites it on its own and leaves it plain under artwork styles), 2 = on a material CS2 never composites (the scope
-# lenses: shared_scope*, the legacy UVs in u 1..2), 4 = a minor body_hd primitive (the SG 553's lens); stats.
+# lenses: shared_scope*, the legacy UVs in u 1..2), 4 = a minor body_hd primitive (the SG 553's lens; < MINOR_HD of the texels); stats.
 # No Valve data is stored in this file.
 import bpy, sys, os, json, struct, numpy as np, mathutils
 from mathutils.bvhtree import BVHTree
@@ -108,8 +108,18 @@ UVl = Ul[np.maximum(hit_t, 0)]; luv = UVl[:, 0] * bu[:, None] + UVl[:, 1] * bv[:
 lut = np.zeros((RES, RES, 3), np.float32); lut[ys, xs, 0] = luv[:, 0]; lut[ys, xs, 1] = luv[:, 1]; lut[ys, xs, 2] = valid.astype(np.float32)
 ly, lx, _lt, _lb = raster(Ul, RES); cover = np.zeros((RES, RES), np.uint8); cover[ly, lx] = 1
 hdcover = np.zeros((RES, RES), np.uint8); hdcover[ys, xs] = 1
-pl = np.where(valid, np.where(Rl[np.maximum(hit_t, 0)] == 1, 1, np.where(Rl[np.maximum(hit_t, 0)] == 2, 2, 0)), 0) | np.where(Rh[ts] > 0, 4, 0)
+# a minor body_hd primitive (bit 4) is a SMALL one: under MINOR_HD of the HD layout's texels (the SG 553's and AUG's lenses,
+# ~0.1 %). The Nova's body_hd is two big primitives — the longer one was taken for the main and the other (72 % of the
+# gun: receiver, pump, stock) for "minor", so every Nova finish left most of the gun bare (1.9.4: Wild Six, Smart Gun, …)
+# (the triangle -> primitive split trusts the importer's order; where it is off, the "other" primitive's triangles can be
+# the gun's big panels). Same on the legacy side: a second composited material is a smaller part of the gun (the SSG
+# 08's scope, 14 % of the HD texels); the Nova's "second" was 71 % and every artwork-style Nova finish would leave it bare.
+MINOR_HD = 0.05
+qh = Qh[ts]; minor = np.zeros(len(Rh), bool)
+for q in np.unique(Qh[Rh > 0]): minor |= (Qh == q) & (Rh > 0) & ((qh == q).sum() < MINOR_HD * len(ts))
+pl = np.where(valid, np.where(Rl[np.maximum(hit_t, 0)] == 1, 1, np.where(Rl[np.maximum(hit_t, 0)] == 2, 2, 0)), 0) | np.where(minor[ts], 4, 0)
 plain = np.zeros((RES, RES), np.uint8); np.maximum.at(plain, (ys, xs), pl.astype(np.uint8))   # (a texel shared by two triangles: either flag)
+if ((plain & 1) > 0).sum() >= 0.5 * max(1, int(hdcover.sum())): plain &= np.uint8(~1 & 0xFF)   # (half the gun or more is no second material)
 st = dict(texels=int(n), valid=float(valid.mean()), far=float((dist >= TOL).mean()), median_dist=float(np.median(dist[valid]) / diag) if valid.any() else 1.0, diag=diag)
 np.savez_compressed(OUT, lut=lut, legacy_cover=cover, hd_cover=hdcover, plain=plain, stats=np.array([st['valid'], st['far'], st['median_dist'], diag], np.float32))
 st.update(plain={b: float(((plain & b) > 0).sum() / max(1, hdcover.sum())) for b in (1, 2, 4)})

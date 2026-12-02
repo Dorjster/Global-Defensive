@@ -1817,6 +1817,48 @@ Recoil magnitude ± variance per mode [CS2]: Glock-18 18 / burst 30 ± 5; FAMAS 
 - View model: drawn with CS2's viewmodel_fov, 68 by default [GD measured against a CS2 picture] (vertical: 53.7°); console `viewmodel_fov 54–68`
   changes it at once (out of range: clamped) and keeps it on this computer [cvar CS2; range WEB]. Your own gun, knife and gloves are lit by the
   map's light probes (SH9, 4 nearest blended) [GD]. (weapons-data.js · VM_FOV, setViewmodelFov; gd-console.js; gd-vm-probes.js)
+- Daylight on your own view model (1.9.4): under the open sky (a ray straight up from your gun through the map is clear) your
+  gun's diffuse light is ×16 (×18 until fix round 5, which drew Mirage's A site 10–25 % over CS2; 1.9.4 fix: at ×5 the paint's wood and plain paints stayed at about their albedo — Gold
+  Arabesque's wood V .45 for CS2's .76 — while its metal took the map's light) and its satin metal's reflection of the map's light ×2.9 (×3.5 until fix round 5; that light taken grey of its own
+  brightness), and where a ray toward the map's sun is clear the map's own sun lights it (×2, its colour and direction);
+  your arms and gloves take a gentler ×2 and half that sun, and the gun's chroma is ×1.2 after the map's grade (its filmic
+  curve greys bright colours). 1.9.4 fix round 5, under the open sky: a cool painted metal (blue over red: AWP | Gungnir)
+  is drawn ^ 2.2 and ×1.3 chroma — CS2 shows Gungnir's blue H 214 S .77 V .53 (the owner's screenshot, the game's own blue
+  pixel class), GD drew H 208 S .53 V .69 — golds and chromes untouched; the extra daylight diffuse is warm (the sun's colour
+  at the light's brightness: under Dust II's blue sky Gold Arabesque's wood drew lavender-pink) [GD measured against CS2 pictures].
+  Only a CS2 finish's paint takes this (a gun's own unpainted metal and polymer, and a gun
+  with no finish, look as before). Indoors and in shade: as before. Chosen against the owner's
+  CS2 screenshots on Mirage's A site [GD measured against CS2 pictures: AWP | Gungnir's blue H 207 S .59 V .69, AK-47 |
+  Gold Arabesque's receiver H 54 S .35 V .79, its wood H 24 S .36 V .75]. The map's auto exposure reads your gun and arms
+  as they would be without that daylight, so the map draws as bright as before whatever you hold or where (measured
+  1.3–1.7 % darker on Mirage's A site, Low and Medium, against 1.9.3's code — fix round 5: the gun's edge pixels, half gun
+  half map, are read with the daylight) [GD]. A daylit painted pixel brighter than a luminance of .4 (linear) rises at half
+  the rate, hue kept (fix round 5: AWP | Desert Hydra burned white on Mirage) [GD].
+  (skin-render.js · FP_DAY, FP_DAY_REFL, FP_SUN_K, FP_ARMS, FP_VIVID, fpExpoMark; fp-view.js · armsShader; gd-exposure.js · DOWN_FS)
+- Anodized CS2 finishes (paint styles 4–6: Doppler phases 1–4, Ruby, Sapphire, Black Pearl, Gamma Doppler phases 1–4,
+  Emerald, Marble Fade, Fade, the anodized gun finishes) are coloured chrome: sharper reflections, highlights burning to
+  white, deep colour where they reflect the dark, a chrome studio in your hand (strip lights, dark floor), and CS2's
+  pearlescence (the hue that turns with the view angle, the kit's g_flPearlescentScale × .1: at ±.25 Black Pearl and
+  Sapphire drew violet-pink in inspect). The anodized colour is taken after every light (the map's sun and its reflection
+  included): its candy's colour at the light's brightness, never the light's tint (Mirage's warm sun had turned Gamma
+  Doppler Emerald yellow-green, H 62–85 for its icon's 154, while inspecting). A highlight burns toward white by its
+  candy's brightest channel (×.5 from 3 to 8 in linear light, as a display clips a channel: 1.9.4 fix round 2 — by
+  its luminance from .5 at ×.8, the karambit's Emerald drew half its blade white in Mirage's sun and Sapphire never
+  burned) [GD measured against CS2's icons]. 1.9.4 fix round 3: a candy colour is its paint ^ 1.6, guns and knives
+  (SCAR-20 | Emerald and Glock | Gamma Doppler drew 25–30° bluer than their icons at 1) [GD measured against CS2's icons];
+  fix round 5, per finish: its candy (not its white streaks) × a gain — Doppler Phase 1 ×.85, Black Pearl ×.88 (they drew
+  pale lavender: karambit V .83 for its icon's .51), Ruby ×1.15, Sapphire ×.85, Phase 4 ×.9; Phase 3's chroma ×.75, Phase 4's ×.9; Phase 1
+  burns to white from ×.6 of the light, Gamma Doppler Phase 1 from ×2.6 and ×.9; Golden Koi ×1.35, SCAR-20 Emerald ^ ×1.4, the Glock's
+  Gamma Doppler Phase 2 ^ ×1.25 [GD measured against CS2's icons, every knife family];
+  an anodized reflection × (1.05 ÷ the map's auto exposure)^1.5, at most 1, so a dark place the exposure lifts does not
+  turn the blade white (Overpass's underpass on Low) [GD]. Anodized multi's smoke
+  strands (its pattern's alpha) are its gloss [CS2 values: style, pearl, pattern; how they are drawn: GD]. Every knife
+  family, first person, inspect and world. (skin-render.js · SKIN_ANO; skin-textures.js · finishStyle; fp-view.js ·
+  fpEnvPolish; tools/cs2-skins/bake.py · ANO_STRAND)
+- CS2 finish bakes onto a gun with two body layouts (body_legacy → body_hd): texels CS2 leaves at the gun's base are a
+  scope's second material, a never-composited lens, or a minor HD part. A minor part is under 5 % of the HD texels, and a
+  "second material" covering half the gun or more is not one (the Nova: 72 % of its body was left bare under five
+  finishes) [GD]. (tools/cs2-skins/legacy_lookup.py · MINOR_HD; tools/import-cs2-skins.mjs · LUT_VERSION 5)
 - Muzzle flashes (first- and third-person effects), tracers and shell cases come from CS2's particle files (gd-gunfx.js, gd-tracers.js) [CS2].
   Shell cases (1.9.2) are CS2's own casing models — glock_casing (9 mm), ak47_casing (rifles), xm1014_casing (shotguns) — at CS2's size, their colour
   picture baked into vertex colours (tools/import-cs2-casings.mjs); without that import a brass box. One instanced draw per casing model,

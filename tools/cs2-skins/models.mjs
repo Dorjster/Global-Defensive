@@ -35,6 +35,20 @@ export const KNIVES = {
   nomad: knife('weapon_knife_outdoor', 'knife_outdoor', ['outdoor', 'nomad']),
 };
 export const MODELS = { ...GUNS, ...KNIVES };
+// Guns whose pattern-style finishes (hydrographic, spray, anodized, fade) are kept off the parts CS2's paint mask leaves
+// unpainted (bake.py paint_mask: the alpha of the model's composite AO texture) — the AWP's scope, barrel, bipod, cheek
+// rest and butt pad. CS2 does this on every gun; only the AWP is listed because the other guns' baked looks were
+// approved by the owner as they are (1.9.4). Add a gun here only together with a look at its finishes.
+export const PAINT_MASK = new Set(['sniper']);
+// Guns whose finishes get their CS2 relief baked (bake.py relief_tex: the finish's own normal map — Chrome Cannon's
+// raised scrollwork, Gungnir's engraving — as <kit>_nrm.jpg, drawn in first person by dist/skin-render.js). The bake
+// and the shader take any gun; the AWP alone is listed until the owner has approved the look (521 finishes on the
+// other guns bring a normal map: AK-47 | The Oligarch ak47_puffer_custom and the rest).
+export const RELIEF = new Set(['sniper']);
+// Scope glass the lookup's 'never composited' flag misses (bake.py LENS_GLASS): [u, v, radius] in the HD layout at 1024².
+// The AWP's rear lens face (measured on its model: the back-facing disc at the eyepiece, 126 triangles) — the flag, taken
+// from the old model's lens, covers only half of it, so finishes painted the rest (owner: "rear glass is same").
+export const LENS_DISCS = { sniper: [[246.6, 38.3, 19.6]] };
 // The finishes every curated import includes (the visual check list, PLAN §8.2) on top of the best-known per gun.
 export const CHECK_KITS = { ak: ['cu_ak47_cobra'], sniper: ['cu_awp_asimov'], m4s: ['cu_m4a1s_printstream'], usps: ['cu_usp_kill_confirmed'], pistol: ['so_red'], deagle: ['hy_ddpat_urb'] };
 // Built-in finish each old knife-skin id maps to, and back (PLAN §2.7): the importer's fbId for these families.

@@ -102,8 +102,14 @@ export function bloomOf(B, T = null, E = 1) {
 
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 const DOWN = 32;
+// 1.9.4: your own first-person gun, knife and arms count in the measure as they would without the map's daylight on them
+// (skin-render.js FP_EXPO): such a pixel's alpha in the composer's buffer — an opaque material's alpha, which nothing after
+// the scene reads (the passes copy it, the canvas has none) — is how much brighter that light drew it (its display
+// luminance without it ÷ with it, ≤ 1); every other pixel's is 1. So the map's exposure — and how bright the map draws —
+// stays what it was whatever light your gun is in: the 1.9.3 pale-skins round 3 lit the gun by the sun and the whole map
+// drew ~14 % darker (Mirage's A site, a sunlit gun pulled the exposure down).
 const DOWN_FS = `uniform sampler2D tSrc; varying vec2 vUv;
-float lumLog( vec2 p ) { vec3 c = texture2D( tSrc, p ).rgb; return log2( max( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0 ) + 1e-4 ); }
+float lumLog( vec2 p ) { vec4 c = texture2D( tSrc, p ); return log2( max( dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * ( c.a > 0.0 ? min( c.a, 1.0 ) : 1.0 ), 0.0 ) + 1e-4 ); }
 void main() { vec2 cell = 1.0 / vec2( ${DOWN}.0 ), o = vUv - 0.5 * cell; float s = 0.0;
   for ( int y = 0; y < 4; y ++ ) for ( int x = 0; x < 4; x ++ ) s += lumLog( o + ( vec2( float( x ), float( y ) ) + 0.5 ) * 0.25 * cell );
   gl_FragColor = vec4( s / 16.0, 0.0, 0.0, 1.0 ); }`;

@@ -16,7 +16,7 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { anisotropy, fpAnisotropy, decodeImage } from './texture-quality.js';
 import { SH_PARS, SH_UNIFORMS, shStep, vmProbeTick } from './gd-vm-probes.js';   // (3b C: the view model lit by the map's probes)
 import { gdFpTexSize, gdArmsTexSize, onGdPreset } from './gd-preset.js'; import { skinGateOpen, skinFetchOpen } from './skin-textures.js';   // (3b B: first-person texture residency)
-import { FP_LIGHT } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
+import { FP_LIGHT, SKIN_ANO } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
 
 const U = 1 / .165;   // metres → game units
 // Per pack: model scale (the rifle pack is in metres, the others bigger), eye (rig units: height, forward, pitch),
@@ -295,7 +295,22 @@ export function fpEnv() {
     const band = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 1.6, 48, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(.45), side: THREE.BackSide })); band.position.y = .3; s.add(band);
     const pm = new THREE.PMREMGenerator(r); fpEnvTex = pm.fromScene(s, .02, .1, 100, { size: 256 }).texture; fpEnvTex.userData.shared = true; pm.dispose(); s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
   catch (e) { console.warn('first-person reflections', e?.message); fpEnvTex = null; }
+  if (fpEnvTex) fpEnvPolish(r);
   return fpEnvTex;
+}
+// 1.9.4 knives: the studio an anodized CS2 finish (Doppler, Gamma Doppler, the gems, Marble Fade, Fade) reflects in your hand
+// (skin-render.js SKIN_ANO.env: swapped in with the finish, the same size — no program change). CS2's icons of them are shot
+// as chrome is: dark surroundings cut by bright strip lights, so the blade carries white streaks and deep colour between
+// them; in the general studio above (made for gun metal: broad and soft) a Doppler drew a flat pastel. Here: a darker floor
+// (.12 for .16; the walls near black as there), the soft top kept, three narrow bright strips and a thin bright horizon line.
+function fpEnvPolish(r) {
+  if (SKIN_ANO.env.polish || !fpEnvTex) return;
+  try { const s = new THREE.Scene(), box = (w, h, x, y, z, k, rx = 0, ry = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); s.add(m); };
+    s.background = new THREE.Color(.05, .052, .056); box(7, 7, 0, 6, 0, 3, Math.PI / 2); box(.7, 9, -6, 1, 1.5, 9, 0, Math.PI / 2); box(.5, 9, 5.5, 1, -3, 8, 0, -Math.PI / 2.6); box(.45, 9, 2, 1, 6, 7, 0, Math.PI); box(30, 30, 0, -4, 0, .12, -Math.PI / 2);   // (top softbox, three strips: left, right-back, behind; a dark floor)
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, .35, 48, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(1.6), side: THREE.BackSide })); band.position.y = .3; s.add(band);
+    const pm = new THREE.PMREMGenerator(r), t = pm.fromScene(s, .02, .1, 100, { size: 256 }).texture; t.userData.shared = true; pm.dispose(); s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    SKIN_ANO.env.base = fpEnvTex; SKIN_ANO.env.polish = t; }
+  catch (e) { console.warn('first-person polished reflections', e?.message); }
 }
 // A star knife for third person, from its first-person set (there are no world models of them here): the knife's mesh
 // skinned to the set's idle pose, laid in the game's knife convention — blade along −z (blade: its finish mask, red

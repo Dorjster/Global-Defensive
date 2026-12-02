@@ -57,7 +57,7 @@ const brute = (fn, nrm) => { let e = [0, 0, 0]; for (const [f, r, u] of AX) for 
 
 // ── 5. the shader patches ──
 { const sr = src('skin-render.js'), fv = src('fp-view.js'), C = THREE.ShaderChunk;
-  ok(/const LIGHT = shStep\('uSkLight', ' && uSkGr > 0\.5'\) \+ '#include <aomap_fragment>/.test(sr) && /Object\.assign\(sh\.uniforms, U, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS\);/.test(sr) && /GRADE_PARS \+ SH_PARS \+ GLSL/.test(sr), 'skin-render.js: the probe step before AO in the LIGHT patch, first person only (uSkGr), its uniforms shared');
+  ok(/const LIGHT = shStep\('uSkLight', ' && uSkGr > 0\.5'\) \+ '#include <aomap_fragment>/.test(sr) && /Object\.assign\(sh\.uniforms, U, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS, FP_SUN_U\);/.test(sr) && /GRADE_PARS \+ SH_PARS \+ FP_SUN_PARS \+ GLSL/.test(sr), 'skin-render.js: the probe step before AO in the LIGHT patch, first person only (uSkGr), its uniforms shared');
   ok(/const ARM_LIGHT = shStep\('uArmLight'\) \+ '#include <aomap_fragment>/.test(fv) && /Object\.assign\(sh\.uniforms, \{ uArmLight: FP_LIGHT \}, GRADE_U\); Object\.assign\(sh\.uniforms, SH_UNIFORMS\);/.test(fv) && /GRADE_PARS \+ SH_PARS \+ 'uniform float uArmLight;/.test(fv) && /vmProbeTick\(dt, root\)/.test(fv), 'fp-view.js: the CS2 arms the same; each set\'s update ticks the probes');
   const step = V.shStep('uSkLight', ' && uSkGr > 0.5');
   ok(/vec3 fpShIrr\(vec3 n\)/.test(V.SH_PARS) && /uniform vec3 uFpSH\[9\]/.test(V.SH_PARS) && step.includes('inverseTransformDirection(normal, viewMatrix)') && step.includes('BRDF_Lambert(material.diffuseColor)') && step.includes('/ max(uSkLight, 0.05)'), 'the step: world normal, Lambert on the material\'s diffuse, FP_LIGHT divided out (the probe holds the light)');

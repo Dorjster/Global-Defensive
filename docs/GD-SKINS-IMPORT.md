@@ -70,6 +70,7 @@ convention, so three.js loads these with `flipY = false`, like the first-person 
 |---|---|
 | `<model>/<kit>_paint.jpg` | paint albedo, sRGB, with AO and cavity baked in. On knives the handle (outside CS2's blade mask) is matte near-black "paint" (linear about 0.045): black handles, no special case in the shader. |
 | `<model>/<kit>_mrw.png` | data (8-bit PNG with no colour chunks: no sRGB, gAMA, cHRM or iCCP, so no decoder colour-manages it). R = paint metalness, G = paint roughness, B = wear rank (the paint survives where `rank > wear`), A = paint coverage (1 on the painted surface; on knives 1 everywhere, the handle being black "paint" that never wears). Decode it as data: no premultiplied alpha, no colour conversion. |
+| `<model>/<kit>_nrm.jpg` | 1.9.4, only for a finish that brings its own normal map in CS2 (engraving, raised scrollwork) and a gun listed in `tools/cs2-skins/models.mjs` `RELIEF` (the AWP): the gun's normal map with the finish's relief in it, x y z as 0..1 in the glTF sense. Listed in the manifest as the finish's `nrm` (and `relief`: `replace` — a paint made for the HD mesh, its map is the whole gun's; `add` — an old paint's engraving moved to the HD layout and added to the gun's own). Your own first-person gun draws it in place of its normal map while the finish is on. |
 | `<knife>/<kit>_paint2k.jpg`, `_mrw2k.png` | with `--fp2k`: 2048² versions for the star knives. |
 | `base/<knife>_color.jpg`, `_orm.jpg` | CS2's own star-knife base maps: colour, and ORM (R AO, G roughness, B metalness). CS2's knife material uses the flat default normal map, so there is no base normal map. |
 | `shared/grunge.jpg` | CS2's shared gun grunge texture (wear dirt), 1024². |
@@ -105,7 +106,16 @@ channel inputs: Rainbow Spoon, Heat Treated) reads its colour from `g_tCaseHarde
 Pearlescent finishes (Printstream) are baked at the angle-averaged colour: their artwork is
 mint-tinted and CS2 turns the hue with the view angle, which averages to the neutral pearl of the icons, so the bake
 desaturates inside the pearlescence mask (by up to 85% at scale 20). The view-angle shimmer itself, glitter and
-iridescence are not reproduced; `pearl` is in the manifest for a runtime that wants to add it.
+iridescence are not reproduced in the bake; `pearl` is in the manifest, and since 1.9.4 the game turns the hue of an
+anodized finish (styles 4–6: Doppler, Gamma Doppler, the gems, Marble Fade, Fade) with the view angle by it (skin-render.js
+SKIN_ANO.pearl).
+
+Anodized multi (4: Doppler, Gamma Doppler, the gems, Marble Fade; 1.9.4): the colours come from the pattern's RGB as before;
+its ALPHA — the smoke strands of `smoke` / `smoke2`, .1 – .4 — is the finish's gloss: roughness × (1 + `ANO_STRAND` · 1.9 ·
+(mean − t)), t the alpha normalised over its 2nd – 98th percentile, so a strand is about × .55 of `g_flPaintRoughness` and
+the dullest between them × 1.7, the kit's own value on average. The strands then catch the light as in CS2's icons (white
+wisps over the colour). A kit with its own roughness texture keeps it. The game draws anodized bakes as coloured chrome
+(skin-render.js SKIN_ANO: sharper reflections, highlights to white, a chrome studio in your hand).
 
 ### Star-knife base maps: the equal-channel check (3b)
 `base/<knife>_orm.jpg` must carry three different maps (AO red, roughness green, metal blue). The Karambit's installed
