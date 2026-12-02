@@ -1,10 +1,10 @@
-// b12 maps/atmo review · Map atmosphere over LAN in real browsers (muted), on a CS2 map file with the imported assets.
-// A host and a guest on the same match: each computer draws its own Map atmosphere (a per-computer look, nothing synced):
-//  · the guest, on the default (Rich), draws Ancient's haze profile on this map (gradient opacity 0.4, cube-map 200 → 6000);
-//  · the guest switches to CS2 in its settings: its fog is the map's own again at once, the host's stays Rich;
-//  · the guest as a spectator still draws the same fog; no page errors; every fog uniform a finite number;
-//  · (b12 maps/atmo2) Rich is also Ancient's grade: its tone curve and the Rich colour table on both computers; the guest's
-//    CS2 puts its own curve and table back at once while the host keeps Rich.
+// 1.9.5 · Map atmosphere over LAN in real browsers (muted), on a CS2 map file with the imported assets: there is no
+// "Rich (Ancient's look on every map)" any more — every computer draws the map's own CS2 fog and grade. A host with
+// nothing saved and a guest whose 1.9.4 preferences say mapAtmo: 'rich' play the same match:
+//  · both draw exactly the map's own fog from look.json (on Mirage: no gradient haze, its own cube-map fog) and its own
+//    tone curve and colour table (never Ancient's curve or the Rich table) — the same numbers on both;
+//  · saving mapAtmo 'cs2' or 'rich' on the guest changes nothing (the setting is not read); the Settings page does not
+//    offer it; the guest as a spectator still draws the same fog; no page errors; every fog uniform a finite number.
 // The round's freeze time is 0.
 //   GD_MAPS_DIR=<maps> GD_ASSETS_DIR=<assets> [MAP=mirage] [PRESET=Low] node tests/browser/gd-map-atmo-lan-e2e.mjs <repo-root>
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { mkdtempSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -18,7 +18,7 @@ const base = await new Promise((r, j) => { const t = setTimeout(() => j(Error('n
 const browsers = [], launch = () => chromium.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args: ['--mute-audio', '--use-angle=metal'] });
 let ok = 0, n = 0; const errs = []; const check = (name, c, d = '') => { n++; if (c) ok++; console.log((c ? 'PASS ' : 'FAIL ') + name + (d !== '' ? ' · ' + String(d).slice(0, 400) : '')); };
 async function open(who) { const bw = await launch(); browsers.push(bw); const p = await (await bw.newContext({ viewport: { width: 960, height: 600 } })).newPage(); p.on('pageerror', e => errs.push(who + ': ' + e.message)); p.on('dialog', d => d.accept());
-  await p.addInitScript(([n, pr]) => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); if (pr) localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: pr === 'Very Low' ? 'Low' : pr, gdPreset: pr })); }, [who, process.env.PRESET || '']);
+  await p.addInitScript(([n, pr]) => { localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-name', n); localStorage.setItem('infra-face-name', n); const o = { ...(pr ? { graphics: pr === 'Very Low' ? 'Low' : pr, gdPreset: pr } : {}), ...(n === 'Guest' ? { mapAtmo: 'rich' } : {}) }; if (Object.keys(o).length) localStorage.setItem('infra-player-preferences', JSON.stringify(o)); }, [who, process.env.PRESET || '']);
   await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(800); return p; }
 const act = (p, a) => p.evaluate(a => __infra.lab.lan.send({ type: 'arena', action: a }), a);
 const fog = p => p.evaluate(async () => { const C = await import('/cs2-render.js'), B = C.BAKED, a = k => B[k].value.toArray(); const s = { on: B.uFogOn.value, G: a('uFogG'), GH: a('uFogGH'), Gc: a('uFogGc'), C: a('uFogC'), CH: a('uFogCH'), Cc: a('uFogCc'), A: a('uCurveA'), B: a('uCurveB') }; s.lut = B.uLut.value?.name || (B.uLut.value ? 'own' : 'none');
@@ -37,18 +37,16 @@ try {
   await act(host, { type: 'team', team: 't' }); await act(guest, { type: 'team', team: 'ct' }); await host.waitForTimeout(800);
   await act(host, { type: 'settings', freeze: 0 }); await act(host, { type: 'start-match' }); await host.waitForTimeout(2500);
   const h0 = await fog(host), g0 = await fog(guest);
-  check('host (default Rich) draws Ancient\'s haze profile on ' + MAP, h0.on === 1 && Math.abs(h0.G[3] - .4) < 1e-6 && h0.C[3] === 1 && h0.fin, JSON.stringify(h0.G));   // (atmo2: at RICH.near of Ancient's distances)
-  check('guest (default Rich) draws the same profile, from the same map data', g0.on === 1 && JSON.stringify(g0.G) === JSON.stringify(h0.G) && JSON.stringify(g0.Cc) === JSON.stringify(h0.Cc) && g0.fin, JSON.stringify(g0.G));
-  const rg = x => Math.abs(x.A[0] - .1499) < 1e-4 && x.B[2] === 4 && x.lut === 'cs2-rich-lut';
-  if (MAP !== 'ancient') check('host and guest (Rich) draw through Ancient\'s tone curve and the Rich colour table', rg(h0) && rg(g0), JSON.stringify({ A: g0.A, B: g0.B, lut: g0.lut }));
-  await setAtmo(guest, 'cs2'); await guest.waitForTimeout(300); const g1 = await fog(guest), h1 = await fog(host);
-  if (MAP !== 'ancient') check('guest on CS2: its map\'s own curve and table at once; the host keeps Rich\'s', !rg(g1) && g1.lut === 'own' && rg(h1), JSON.stringify({ A: g1.A, B: g1.B, lut: g1.lut }));
-  check('guest switches to CS2: its own fog only, at once (no reload)', g1.G[3] !== g0.G[3] && g1.fin, JSON.stringify(g1.G) + ' ' + JSON.stringify(g1.C));
-  check('the host is untouched (a per-computer look: nothing synced)', JSON.stringify(h1.G) === JSON.stringify(h0.G));
-  await setAtmo(guest, 'rich'); await guest.waitForTimeout(300); const g2 = await fog(guest);
-  check('guest back to Rich: the same haze and grade again', JSON.stringify(g2.G) === JSON.stringify(g0.G) && JSON.stringify(g2.Cc) === JSON.stringify(g0.Cc) && JSON.stringify(g2.A) === JSON.stringify(g0.A) && g2.lut === g0.lut);
+  const own = await host.evaluate(async map => { const r = await (await import('/user-assets.js')).userAssets(), f = r?.models?.look?.file; const lj = f ? await fetch('/user-assets/' + f).then(r => r.json()).catch(() => null) : null; const P = r?.models?.maps?.[map]?.light?.post, F = lj?.maps?.[map]?.fog || null; return { curve: P?.curve || null, g: F?.gradient ? +F.gradient.maxopacity : 0, c: F?.cubemap ? +F.cubemap.maxopacity : 0, cf: F?.cubemap ? +F.cubemap.falloff : null }; }, MAP);
+  const isOwn = x => x.fin && x.lut !== 'cs2-rich-lut' && (!own.curve || Math.abs(x.A[0] - own.curve[0]) < 1e-4 && Math.abs(x.B[2] - own.curve[6]) < 1e-4) && Math.abs(x.G[3] - Math.min(1, own.g)) < 1e-6 && (own.c > 0 ? x.C[3] === Math.min(1, own.c) && Math.abs(x.C[2] - own.cf) < 1e-6 : true);
+  check('host (nothing saved) draws ' + MAP + '\'s own CS2 fog and grade', isOwn(h0), JSON.stringify({ own, G: h0.G, C: h0.C, A: h0.A, B: h0.B, lut: h0.lut }));
+  check('guest (1.9.4 preferences: mapAtmo "rich") draws exactly the same — the map\'s own', isOwn(g0) && JSON.stringify([g0.G, g0.GH, g0.C, g0.CH, g0.Cc, g0.A, g0.B]) === JSON.stringify([h0.G, h0.GH, h0.C, h0.CH, h0.Cc, h0.A, h0.B]), JSON.stringify({ G: g0.G, C: g0.C, A: g0.A, lut: g0.lut }));
+  if (MAP !== 'ancient') check('neither draws Ancient\'s haze profile (gradient opacity 0.4 from 0.7 × its distances) unless it is the map\'s own', own.g > 0 || (h0.G[3] === 0 && g0.G[3] === 0), JSON.stringify(g0.G));
+  for (const v of ['cs2', 'rich']) { await setAtmo(guest, v); await guest.waitForTimeout(300); const g1 = await fog(guest); check('saving mapAtmo "' + v + '" on the guest changes nothing', JSON.stringify(g1) === JSON.stringify(g0), JSON.stringify(g1.G)); }
+  const menu = await guest.evaluate(async () => { const s = await fetch('/gd-menu.js').then(r => r.text()); return /mapAtmo|Map atmosphere/.test(s); });
+  check('the Settings page has no Map atmosphere choice', menu === false);
   await act(guest, { type: 'team', team: 'spec' }); await guest.waitForTimeout(1500); const g3 = await fog(guest);
-  check('as a spectator the guest still draws the map\'s Rich fog', JSON.stringify(g3.G) === JSON.stringify(g0.G) && g3.on === 1);
+  check('as a spectator the guest still draws the map\'s own fog', JSON.stringify(g3.G) === JSON.stringify(g0.G) && JSON.stringify(g3.C) === JSON.stringify(g0.C) && g3.on === g0.on);
   check('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 } catch (e) { check('ran to the end', false, e.stack || e.message); }
 finally { for (const b of browsers) await b.close().catch(() => {}); server.kill(); }

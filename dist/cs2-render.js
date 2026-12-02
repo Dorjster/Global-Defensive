@@ -8,7 +8,7 @@ import { gltfLoader } from './gltf-loader.js';
 import { userAssets, userAssetURL } from './user-assets.js';
 import { borrowDoorMaps, tintDoor, doorStages, lightUnbaked } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
 import { mapFileOf, ARENA_MAPS } from './arena-maps.js'; import { modeOffHit } from './bsp-map.js'; import { islandsOf, sizeOf, dupCut, modeCut, doorTurn, seeThroughName } from './look-cuts.js';
-import { anisotropy } from './texture-quality.js'; import { EXPOSURE_U, BAKED_LIGHTS_U, BAKED_LIGHT_N, setLook, GD_LOOK, EXPOSURE_KEY, EXPOSURE_KEY_FIT } from './gd-exposure.js'; /* (v53 LOOK: CS2's auto exposure and bloom per map — gd-exposure.js) */ import { gdPresetNow } from './gd-preset.js'; /* (v53 stage 6: Very Low's 512 px texture cap on the map's own pictures too) */ import { loadPreferences } from './player-preferences.js'; import { walkFixed } from './render-optimizer.js'; import { noteProgress } from './load-progress.js';
+import { anisotropy } from './texture-quality.js'; import { EXPOSURE_U, BAKED_LIGHTS_U, BAKED_LIGHT_N, setLook } from './gd-exposure.js'; /* (v53 LOOK: CS2's auto exposure and bloom per map — gd-exposure.js) */ import { gdPresetNow } from './gd-preset.js'; /* (v53 stage 6: Very Low's 512 px texture cap on the map's own pictures too) */ import { loadPreferences } from './player-preferences.js'; import { walkFixed } from './render-optimizer.js'; import { noteProgress } from './load-progress.js';
 
 let kept = null; const loading = new Map(), none = new Set();   // kept: { id, root, textures, meshes }; none: maps without a look (or whose look failed)
 // CS2's textures are made for its own baked light (soft, with ambient occlusion); under this game's sun and sky their
@@ -170,86 +170,10 @@ let lookJson = null; const lookData = ua => lookJson ??= (ua.models?.look?.file 
 // gradient fog's own colour; neither: no cube-map fog. A fog that is off (startdisabled), reaches nothing (end ≤ start)
 // or is see-through (maxopacity 0) is left out. No fog in the file (or an import from before GD 1.1): none at all —
 // CS2's look as graded, no haze of ours. Returns which are on (tests).
-// b12 maps/atmo — the owner: "make the other maps look like Ancient's atmosphere". Every map already runs the same
-// pipeline (its own CS2 exposure, curve, colour table, bloom and fog: tools/import-cs2-look.mjs); what sets Ancient apart
-// is its fog. Its env_gradient_fog (start 1, end 4000, max opacity 0.4, falloff 1.4, a height band 22 units under its
-// lowest floor to 778 over it, exponent 1.5) and env_cubemap_fog (200 → 6000, opacity 1, falloff 1.5, no height band)
-// haze its middle distance; the other maps' CS2 fog starts thinning in only past their play space (at 3000 units: Ancient
-// 0.15 / 0.34, Mirage 0 / 0.16, Dust2 0 / 0.10, Anubis 0.03 / 0.01 — FILES: each de_<id> entity lump). Map atmosphere
-// "Rich" (the default, Settings → Video): each fog takes Ancient's profile wherever the map's own is thinner there, in
-// the map's own sky colour (its CS2 sky panorama's horizon, lifted toward Ancient's haze brightness, at most
-// × 1.25 so it still melts into the sky behind it, and softened a fifth toward grey as Ancient's is — no sky: its gradient fog's colour, then Ancient's); a fog of the map's own that is already
-// thicker stays. "CS2" leaves every map exactly as imported. Only the fog uniforms change: the same programs on every
-// preset, nothing more drawn (Low and Very Low included).
-export const ANCIENT_ATMO = { gradient: { start: 1, end: 4000, maxopacity: .4, falloff: 1.4, heightfog: true, heightstart: -22, heightend: 778, vertical: 1.5 }, cubemap: { start: 200, end: 6000, maxopacity: 1, falloff: 1.5, heightfog: false, heightstart: 1, heightend: 1000, vertical: .7 }, color: [197, 204, 217] };   // (b12 review: the cube-map fog keeps Ancient's own height numbers, unused with heightfog off, so no NaN reaches its uniform)
-export const mapAtmoOf = p => (p?.mapAtmo === 'cs2' ? 'cs2' : 'rich');
-const hazeAt = (f, d, hz) => { if (!f || !(+f.end > +f.start) || !(+f.maxopacity > 0)) return 0; let k = Math.min(1, +f.maxopacity) * Math.pow(Math.min(1, Math.max(0, (d - f.start) / (f.end - f.start))), Math.max(.05, +f.falloff || 1)); if (f.heightfog && +f.heightend > +f.heightstart) k *= Math.pow(Math.min(1, Math.max(0, 1 - (hz - f.heightstart) / (f.heightend - f.heightstart))), Math.max(.05, +f.vertical || 1)); return k; };
-// b12 maps/atmo2 (the owner judges by eye; atmo's exact-strength haze did not show): the haze is drawn RICH.near of
-// Ancient's distances (OURS: about the share of Ancient's long sight lines the other maps' lanes have — its haze reaches
-// the same part of a map's play space as on Ancient) and its colour moved RICH.hazeMix of the way to Ancient's own pale
-// blue-grey (FILES: de_ancient env_gradient_fog 197 204 217) — the cool air that reads as Ancient, still the map's sky
-// underneath. A map whose own fog is at least Ancient's (as CS2 has it) keeps its own: Ancient itself, Inferno's gradient.
-export const richHaze = (own, horizon) => { const A = ANCIENT_ATMO; let c = Array.isArray(horizon) ? horizon.slice(0, 3) : Array.isArray(own?.gradient?.color) ? own.gradient.color.map(v => v / 255) : A.color.map(v => v / 255);
-  const m = Math.max(...c, 1e-3), lift = Math.min(1.25, Math.max(1, A.color[2] / 255 / m)); c = c.map(v => Math.min(1, v * lift)); const y = .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; c = c.map(v => v + (y - v) * .2);   // (lifted at most a quarter: the haze still melts into the sky behind it)
-  return c.map((v, i) => v + (A.color[i] / 255 - v) * RICH.hazeMix); };
-export function atmoFog(fog, hm, horizon = null) {
-  const z0 = hm?.zLow || 0, A = ANCIENT_ATMO, d = 3000, hz = z0 + 64, own = fog || {}, k = RICH.near, c = richHaze(own, horizon);
-  const gA = { ...A.gradient, heightstart: z0 + A.gradient.heightstart, heightend: z0 + A.gradient.heightend }, g = { ...gA, start: A.gradient.start * k, end: A.gradient.end * k, color: c.map(v => Math.round(v * 255)), strength: 1 }, cm = { ...A.cubemap, start: A.cubemap.start * k, end: A.cubemap.end * k };
-  const keepG = hazeAt(own.gradient, d, hz) >= hazeAt(gA, d, hz), keepC = (Array.isArray(horizon) || Array.isArray(own.gradient?.color)) && hazeAt(own.cubemap, d, hz) >= hazeAt(A.cubemap, d, hz);   // (kept: in the colour CS2's own would take — fogUniforms)
-  return { fog: { ...own, gradient: keepG ? own.gradient : g, cubemap: keepC ? own.cubemap : cm }, horizon: keepC ? horizon : c, rich: { gradient: !keepG, cubemap: !keepC } };
-}
-let fogLast = null;   // (the map in play: its fog again when the player changes Map atmosphere)
-export function mapFog(fog, hm, horizon, mode = mapAtmoOf(loadPreferences())) { fogLast = { fog, hm, horizon }; if (mode !== 'rich' || !fog) return { ...fogUniforms(fog, hm, horizon), atmo: 'cs2' }; const a = atmoFog(fog, hm, horizon); return { ...fogUniforms(a.fog, hm, a.horizon), atmo: 'rich', rich: a.rich }; }
-globalThis.addEventListener?.('infra-preferences', e => { if (fogLast) mapFog(fogLast.fog, fogLast.hm, fogLast.horizon, mapAtmoOf(e.detail)); });
-// b12 maps/atmo2 — Ancient's GRADE on every map too (Map atmosphere "Rich"; "CS2", and Ancient itself: each map's own).
-// What sets Ancient's picture apart besides its haze (measured on our CS2-mode frames of the 8 maps, OURS: atmo2 sheets):
-// its filmic curve at exposure 1.7 rolls the highlights off instead of clipping them (95th percentile ~0.7, nothing at
-// white), its colours are muted (mean saturation 0.16–0.18 against 0.21–0.52 on the others) and its shadows sit in a
-// cool, lifted air (5th percentile ~0.14). Rich gives every other map:
-//  · Ancient's tone curve (FILES: de_ancient_postprocess_v1.vpost — Hable 0.15 / 0.50 / 0.10 / 0.20 / 0.02 / 0.30, white
-//    4; Inferno, Anubis and Cache already share it) at the exposure that keeps the map's own mid-tone where its CS2 grade
-//    shows it (the scene light its own curve and exposure take to its key, EXPOSURE_KEY_FIT, taken to that key again:
-//    richExposure) — that key itself moved RICH.keyPull of the way (in log) toward Ancient's own (0.0886): glaring
-//    Anubis and Mirage settle a little darker, dim Overpass a little brighter, as Ancient sits — times RICH.expo; the
-//    auto exposure aims for that key (a map without a fitted key keeps its own). And Ancient's exposure behaviour (FILES: its post_processing_volume, 1.0 – 1.7,
-//    speeds 1 / 1): a range of 1.7 : 1 under that exposure — bright places settle darker, as on Ancient;
-//  · Ancient's bloom (FILES: its CBloomLayer, ADD 0.163 — Medium and up, in the bloom pass the preset already has);
-//  · the map's own colour table, then Ancient's own on top of it, RICH.anc of the way (FILES: ancient_lut — mostly a deeper
-//    shadow curve, grey 0.13 → 0.07), then Ancient's mood (OURS, fitted by eye on the sheets): colours at RICH.sat of their
-//    own saturation, shadows lifted RICH.lift into the haze's colour (richHaze — the same air as the fog). A new 32³
-//    table, built once per map on the CPU (richLutData) and swapped into uLut.
-// Uniform and texture values only: the same programs, passes and draws on every preset (Low and Very Low included).
-export const RICH = Object.freeze({ near: .7, hazeMix: .4, anc: .5, sat: .82, lift: .06, pop: .3, keyPull: .3, expo: 1, range: 1.7 });
-const habY = (x, c) => x * (c[0] * x * (c[5] - c[4]) + c[1] * (c[2] * c[5] - c[4])) / (c[5] * (x * (c[0] * x + c[1]) + c[3] * c[5]));
-export const toneOf = (x, c) => { const y = habY(Math.max(0, x), c) / habY(c[6], c); return Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0; };   // (cs2Grade0 before its table: scene light × exposure → display-linear)
-const toneInv = (y, c) => { let lo = 0, hi = 256; for (let i = 0; i < 64; i++) { const m = (lo + hi) / 2; if (toneOf(m, c) < y) lo = m; else hi = m; } return (lo + hi) / 2; };
-export const ownExposure = P => (Number.isFinite(P.use) ? P.use : Math.min(...P.exposure) + (Math.max(...P.exposure) - Math.min(...P.exposure)) * EXPOSURE_AT) * 2 ** (P.bias || 0);
-export const richKey = (key, fit = true) => fit ? key * Math.pow((EXPOSURE_KEY_FIT.ancient ?? key) / key, RICH.keyPull) : key;   // (a map without a fitted key — Cache: one key for all — keeps its own: no measured mid-tone to move)
-export function richExposure(P, anc, key, to = key) { const e = ownExposure(P), x = toneInv(Math.min(.9, key), P.curve) / e, r = toneInv(Math.min(.9, to), anc.curve) / Math.max(x, 1e-6) * RICH.expo; return Number.isFinite(r) && r > 0 ? r : e; }
-const lutAt = (L, r, g, b) => { const n = 32, f = v => Math.min(n - 1.0001, Math.max(0, v * (n - 1))), x = f(r), y = f(g), z = f(b), x0 = x | 0, y0 = y | 0, z0 = z | 0, dx = x - x0, dy = y - y0, dz = z - z0, o = [0, 0, 0];   // (a 32³ RGBA table, trilinear, as the GPU samples it)
-  for (let k = 0; k < 8; k++) { const ix = x0 + (k & 1), iy = y0 + (k >> 1 & 1), iz = z0 + (k >> 2), w = (k & 1 ? dx : 1 - dx) * (k >> 1 & 1 ? dy : 1 - dy) * (k >> 2 ? dz : 1 - dz), i = ((iz * n + iy) * n + ix) * 4; o[0] += w * L[i]; o[1] += w * L[i + 1]; o[2] += w * L[i + 2]; }
-  return [o[0] / 255, o[1] / 255, o[2] / 255]; };
-export function richLutData(src, haze, k = RICH, anc = null) {   // (src: the map's own table, RGBA 32³ as loadLut keeps it — none: the identity; anc: Ancient's)
-  const n = 32, out = new Uint8Array(n * n * n * 4), q = v => Math.round(Math.min(1, Math.max(0, v)) * 255);
-  for (let t = 0, i = 0; t < n * n * n; t++, i += 4) { let r = src ? src[i] / 255 : (t % n) / 31, g = src ? src[i + 1] / 255 : ((t / n | 0) % n) / 31, b = src ? src[i + 2] / 255 : (t / (n * n) | 0) / 31;
-    if (anc && k.anc > 0) { const a = lutAt(anc, r, g, b); r += (a[0] - r) * k.anc; g += (a[1] - g) * k.anc; b += (a[2] - b) * k.anc; }
-    if (k.pop > 0) { const y0 = .2126 * r + .7152 * g + .0722 * b; if (y0 > 1e-3) { const s = (y0 + k.pop * 4 * y0 * (1 - y0) * (y0 - .3)) / y0; r *= s; g *= s; b *= s; } }   // (atmo2: Ancient's contrast — its mid-tones and highlights stand clear of its shadows; the filmic roll-off alone leaves the other maps flat: OURS, by eye)
-    const y = .2126 * r + .7152 * g + .0722 * b, a = k.lift * (1 - y) * (1 - y); r = y + (r - y) * k.sat; g = y + (g - y) * k.sat; b = y + (b - y) * k.sat;
-    out[i] = q(r + (haze[0] - r) * a); out[i + 1] = q(g + (haze[1] - g) * a); out[i + 2] = q(b + (haze[2] - b) * a); out[i + 3] = 255; }
-  return out; }
-const lut3 = data => { const t = new THREE.Data3DTexture(data, 32, 32, 32); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.NoColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.ClampToEdgeWrapping; t.unpackAlignment = 1; t.needsUpdate = true; t.name = 'cs2-rich-lut'; return t; };
-// The grade of the map in play, both ways (prepare fills it): { id, own: { curve, w, use }, lut, look, rich: { curve, w, lut, look } | null }.
-let gradeLast = null, gradeMode = null;
-export function richGradeOf(id, P, look, anc, lutData, haze, ancLut = null) {   // (exported for tests: Rich's numbers for map id, or null — Ancient, no Ancient import, no curve)
-  const AP = anc?.post, AL = anc?.look; if (id === 'ancient' || !AP || !Array.isArray(AP.curve) || AP.curve.length !== 7 || !Array.isArray(P?.curve) || P.curve.length !== 7) return null;
-  const key = EXPOSURE_KEY_FIT[id] ?? EXPOSURE_KEY, rk = richKey(key, id in EXPOSURE_KEY_FIT), w = richExposure(P, AP, key, rk), V = look?.volume, AV = AL?.volume;
-  const rl = look && V ? { ...look, volume: { ...V, minexposure: w / RICH.range, maxexposure: w, exposurespeedup: AV?.exposurespeedup ?? 1, exposurespeeddown: AV?.exposurespeeddown ?? 1 }, tone: { ...(AL?.tone || {}), m_flExposureBias: 0 }, bloom: AL?.bloom || look.bloom } : null;
-  return { curve: AP.curve.slice(), w, key: rk, look: rl, lut: richLutData(lutData, haze, RICH, ancLut) }; }
-export function mapGrade(mode = mapAtmoOf(loadPreferences())) {
-  const G = gradeLast; if (!G) return null; gradeMode = mode; const r = mode === 'rich' && G.rich ? G.rich : null, c = r ? r.curve : G.own.curve;
-  BAKED.uCurveA.value.set(c[0], c[1], c[2], c[3]); BAKED.uCurveB.value.set(c[4], c[5], c[6], r ? r.w : G.own.w); BAKED.uLut.value = r ? r.tex : G.lut; BAKED.uLutOn.value = BAKED.uLut.value ? 1 : 0;
-  setLook(G.id, r ? r.look : G.look, r ? r.w : G.own.use); if (r && GD_LOOK.id !== null) GD_LOOK.key = r.key; return r ? 'rich' : 'cs2'; }
-globalThis.addEventListener?.('infra-preferences', e => { const m = mapAtmoOf(e.detail); if (gradeLast && m !== gradeMode) mapGrade(m); });   // (only on a change: setLook restarts the auto exposure)
+// 1.9.5 (the owner: "remove the 'Rich as Ancient' option"): every map is drawn with its own CS2 atmosphere — its own fog
+// (here), exposure range, tone curve, colour table and bloom (prepare, gd-exposure.js setLook), as imported. b12's Map
+// atmosphere "Rich" (Ancient's haze, curve, bloom and a CPU-built colour table laid over the other seven maps — the
+// default) and its setting are gone: nothing reads preferences.mapAtmo any more (a saved 'rich' or 'cs2' is ignored).
 export function fogUniforms(fog, hm, horizon = null) {
   const U = hm?.U || 1, z0 = hm?.zLow || 0, ok = f => f && Number.isFinite(+f.start) && +f.end > +f.start && +f.maxopacity > 0;
   const set = (F, H, f) => { F.set(f.start * U, 1 / ((f.end - f.start) * U), Math.max(.05, +f.falloff || 1), Math.min(1, +f.maxopacity));
@@ -296,10 +220,9 @@ export function ensureMapRender(id) {
       const lm = v.light?.file ? loadLightMap(userAssetURL(ua, v.light.file)).catch(e => { console.warn('map light', id, e?.message); return null; }) : null;   // (without it: lit by the sun and sky as before)
       const mk = v.light?.mask ? loadSunMask(userAssetURL(ua, v.light.mask)).catch(e => { console.warn('map sun', id, e?.message); return null; }) : null;
       const lt = v.light?.post?.lut ? loadLut(userAssetURL(ua, v.light.post.lut)).catch(e => { console.warn('map grading', id, e?.message); return null; }) : null;
-      const al = id !== 'ancient' && ua.models?.maps?.ancient?.light?.post?.lut && v.light?.post?.lut ? loadLut(userAssetURL(ua, ua.models.maps.ancient.light.post.lut)).catch(() => null) : null;   // (b12 maps/atmo2: Ancient's colour table, for Rich's — richLutData; read on the CPU only, never uploaded)
       const dl = v.light?.dir && nmPreset() && globalThis.__gdLmDir !== false ? loadLightMap(userAssetURL(ua, v.light.dir)).catch(e => { console.warn('map light direction', id, e?.message); return null; }) : null;   // (GD 1.1 Phase 2: Medium and up — CS2_NM)
       const sk = v.light?.sky?.file ? new THREE.TextureLoader().loadAsync(userAssetURL(ua, v.light.sky.file)).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }).catch(e => { console.warn('map sky', id, e?.message); return null; }) : null;
-      return Promise.all([gltfLoader().loadAsync(userAssetURL(ua, file), e => noteProgress('Downloading the map\'s look', e.loaded, e.total || 0)), lm, mk, lt, sk, lookData(ua), dl, al]).then(([g, t, m, l, k, lj, dd, aL]) => { if (!t && dd) { dd.image?.close?.(); dd = null; }   /* (no light map: no baked look to shade) */ setLook(id, t ? lj?.maps?.[id] : null, v.light?.post?.use); /* (v53 LOOK: GD_LOOK for gd-exposure.js / graphics.js) */ return capMapTextures(g, mapTexCap(), { tex: t, mask: m }, lightCapNow()).then(() => prepare(id, g, t ? { ...v.light, tex: t, mask: m, lutTex: l, skyTex: k, dirTex: dd, fog: lj?.maps?.[id]?.fog || null, look: lj?.maps?.[id] || null, ancient: { post: ua.models?.maps?.ancient?.light?.post || null, look: lj?.maps?.ancient || null, lut: aL || null } } : null, key)); }); })
+      return Promise.all([gltfLoader().loadAsync(userAssetURL(ua, file), e => noteProgress('Downloading the map\'s look', e.loaded, e.total || 0)), lm, mk, lt, sk, lookData(ua), dl]).then(([g, t, m, l, k, lj, dd]) => { if (!t && dd) { dd.image?.close?.(); dd = null; }   /* (no light map: no baked look to shade) */ setLook(id, t ? lj?.maps?.[id] : null, v.light?.post?.use); /* (v53 LOOK: GD_LOOK for gd-exposure.js / graphics.js) */ return capMapTextures(g, mapTexCap(), { tex: t, mask: m }, lightCapNow()).then(() => prepare(id, g, t ? { ...v.light, tex: t, mask: m, lutTex: l, skyTex: k, dirTex: dd, fog: lj?.maps?.[id]?.fog || null, look: lj?.maps?.[id] || null } : null, key)); }); })
     .catch(e => { console.warn('map look', id, e?.message); return null; });
   p.done = false; p.then(r => { p.done = true; loading.delete(id); if (!r) none.add(id); }); loading.set(id, p); return p;   // (none, or it failed: the map is drawn from its columns — not asked again this page)
 }
@@ -561,13 +484,12 @@ function prepare(id, gltf, light, key = '') {
   // (CS2's grading: the map's exposure — as fitted to CS2's footage, else its auto exposure's range at EXPOSURE_AT — curve and table)
   { const P = light?.post; if (P && Array.isArray(P.curve) && P.curve.length === 7) { const [A, B, C, D, E, F, W] = P.curve, e0 = Math.min(...P.exposure), e1 = Math.max(...P.exposure);
       BAKED.uCurveA.value.set(A, B, C, D); BAKED.uCurveB.value.set(E, F, W, (Number.isFinite(P.use) ? P.use : e0 + (e1 - e0) * EXPOSURE_AT) * 2 ** (P.bias || 0)); BAKED.uGrade.value = 1; BAKED.uLut.value = light.lutTex || null; BAKED.uLutOn.value = light.lutTex ? 1 : 0; if (light.lutTex) textures.add(light.lutTex);
-      /* (b12 maps/atmo2: Ancient's grade for Map atmosphere Rich, beside the map's own — mapGrade picks) */ gradeLast = null; const rg = richGradeOf(id, P, light.look, light.ancient, light.lutTex?.image?.data || null, richHaze(light.fog, light.skyTex ? light.sky?.horizon : null), light.ancient?.lut?.image?.data || null); light.ancient?.lut?.dispose?.();
-      if (rg) { rg.tex = lut3(rg.lut); rg.lut = null; textures.add(rg.tex); } gradeLast = { id, own: { curve: P.curve.slice(), w: BAKED.uCurveB.value.w, use: P.use }, lut: light.lutTex || null, look: light.look || null, rich: rg }; mapGrade(); }
-    else { gradeLast = null; BAKED.uGrade.value = 0; BAKED.uLutOn.value = 0; BAKED.uLut.value = null; } }
+      setLook(id, light.look || null, P.use); }   // (the map's own exposure range, speeds and bloom — gd-exposure.js; a look prepared without the loader: tests)
+    else { BAKED.uGrade.value = 0; BAKED.uLutOn.value = 0; BAKED.uLut.value = null; } }
   // (CS2's sky, graded as the map: arena-scene.js lays it on its sky dome)
   if (light?.skyTex) { textures.add(light.skyTex); root.userData.sky = { tex: light.skyTex, yaw: light.sky?.yaw || 0, horizon: light.sky?.horizon || null }; }
   // (GD 1.1: the map's own fog, when its look.json has it — else none; arena-scene.js turns the scene's haze off on a baked look)
-  root.userData.fog = light ? mapFog(light.fog, ARENA_MAPS[id]?.hammer, light.skyTex ? light.sky?.horizon : null) : (fogLast = null, BAKED.uFogOn.value = 0, null);   /* (b12 maps/atmo: Map atmosphere — mapFog) */
+  root.userData.fog = light ? fogUniforms(light.fog, ARENA_MAPS[id]?.hammer, light.skyTex ? light.sky?.horizon : null) : (BAKED.uFogOn.value = 0, null);   // (1.9.5: the map's own CS2 fog, always)
   // Movers the look has no node for (import-cs2-map.mjs: look 'bounds' — Nuke's vent grille on A, a prop CS2 opens and
   // breaks): theirs are the meshes wholly in the mover's box (game units, as placeRender puts the look's metres).
   const Mp = ARENA_MAPS[id], Hm = Mp?.hammer, claims = Hm ? (Mp.movers || []).filter(m => m.lookBounds && !m.pane).map(m => ({ e: m.e, b: m.box, pad: 8 * Hm.U })) : [];
