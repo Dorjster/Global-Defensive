@@ -111,7 +111,7 @@ export function createGunFx(scene) {
   // live particles (structure of arrays: no objects): age, life, fade, base alpha, velocity along/out/up, drawn once
   const age = new Float32Array(FLASH_MAX), life = new Float32Array(FLASH_MAX), fade = new Float32Array(FLASH_MAX), a0 = new Float32Array(FLASH_MAX), V = new Float32Array(FLASH_MAX * 3), drawn = new Uint8Array(FLASH_MAX);
   let n = 0;   // particles in use (0 … n−1, packed)
-  const R = (r, k = Math.random()) => r ? r[0] + (r[1] - r[0]) * k : 0, F = new Float64Array(4);   // (F: the flash's scratch numbers)
+  const F = new Float64Array(4);   // (F: the flash's scratch numbers)
   const WHITE = [255, 255, 255], RAD5 = [5, 5], ONE = [1, 1], ROLL = [0, 360], LIFE = [.02, .02];   // (CS2's defaults, made once: no array per particle)
   const D = new THREE.Vector3(), RT = new THREE.Vector3(), UP = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Q = new THREE.Vector3();
   const frame = dir => { D.copy(dir).normalize(); RT.crossVectors(D, Y); if (RT.lengthSq() < 1e-6) RT.set(1, 0, 0); RT.normalize(); UP.crossVectors(RT, D).normalize(); };
@@ -144,19 +144,24 @@ export function createGunFx(scene) {
   const casings = [], casingIdx = new Map(), sKind = new Int8Array(SHELL_MAX).fill(-1), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const shells = new THREE.InstancedMesh(sGeo, sMat, SHELL_MAX); shells.count = 0; shells.frustumCulled = false; shells.userData.gd = true; shells.userData.noPool = true; shells.instanceMatrix.setUsage(THREE.DynamicDrawUsage); shells.visible = false; scene?.add(shells);
   const sp = new Float32Array(SHELL_MAX * 3), sv = new Float32Array(SHELL_MAX * 3), sr = new Float32Array(SHELL_MAX * 4), sAge = new Float32Array(SHELL_MAX), sLife = new Float32Array(SHELL_MAX), sLen = new Float32Array(SHELL_MAX), sFloor = new Float32Array(SHELL_MAX), sG = new Float32Array(SHELL_MAX);
+  const PORT_OUT = .6 * HU_UNITS, SHELL_SPEED = [200, 0, 60], SHELL_LIFE = [2, 2];   // (the port's reach to the right; a shell's speed and life when its effect names none — made once: no array per shot)
   let sn = 0, sNext = 0; const M = new THREE.Matrix4(), QQ = new THREE.Quaternion(), EE = new THREE.Euler(), PP = new THREE.Vector3(), SC = new THREE.Vector3();
   // A case from the port of gun `id` firing from `at` along `dir`; floorY: the floor under the shooter (game units),
   // used when api.floorAt (x, z, y → the ground under the port, or null) has no answer.
   function eject(at, dir, id, floorY = -Infinity) {
     const o = fxOf(id), s = o.shell; if (!s) return false; frame(dir); const i = sn < SHELL_MAX ? sn++ : (sNext = (sNext + 1) % SHELL_MAX);
-    const back = (PORT_BACK[o.family] ?? 10) * HU_UNITS; PP.copy(at).addScaledVector(D, -back).addScaledVector(RT, .6 * HU_UNITS);
+    // (each number goes straight into PP and the typed arrays, as flash's: no double is handed to or returned by a call.
+    // Before, the port went through addScaledVector(D, −back) and the life through R(): whenever V8 had not inlined one
+    // of them into eject (it decides by timing: under load, about 1 run in 8), that double was boxed — 16 bytes a shot,
+    // the 78–81 KB tests/gd-gun-feel.mjs counted now and then)
+    const back = (PORT_BACK[o.family] ?? 10) * HU_UNITS; PP.x = at.x - D.x * back + RT.x * PORT_OUT; PP.y = at.y - D.y * back + RT.y * PORT_OUT; PP.z = at.z - D.z * back + RT.z * PORT_OUT;
     const gr = api.floorAt ? api.floorAt(PP.x, PP.z, PP.y) : null; if (Number.isFinite(gr)) floorY = gr;   // (final review: the map's ground under the port, not a guess from the muzzle)
-    sp[i * 3] = PP.x; sp[i * 3 + 1] = PP.y; sp[i * 3 + 2] = PP.z; const mn = s.speedMin || [200, 0, 60], mx = s.speedMax || mn, k = Math.random();
+    sp[i * 3] = PP.x; sp[i * 3 + 1] = PP.y; sp[i * 3 + 2] = PP.z; const mn = s.speedMin || SHELL_SPEED, mx = s.speedMax || mn, k = Math.random(), lf = s.life || SHELL_LIFE;
     const out = (mn[0] + (mx[0] - mn[0]) * k) * HU_UNITS, fw = (mn[1] + (mx[1] - mn[1]) * Math.random()) * HU_UNITS, up = (mn[2] + (mx[2] - mn[2]) * Math.random()) * HU_UNITS;
     sv[i * 3] = RT.x * out + D.x * fw + UP.x * up; sv[i * 3 + 1] = RT.y * out + D.y * fw + UP.y * up; sv[i * 3 + 2] = RT.z * out + D.z * fw + UP.z * up;
     sr[i * 4] = Math.random() * 6.3; sr[i * 4 + 1] = Math.random() * 6.3; sr[i * 4 + 2] = 8 + Math.random() * 10; sr[i * 4 + 3] = 4 + Math.random() * 6;   // (tumble: our own, CS2's C_OP_SpinUpdate on its model)
     sKind[i] = s.model && casingIdx.has(s.model) ? casingIdx.get(s.model) : -1;   // (CS2's casing model when imported, else the box)
-    sAge[i] = 0; sLife[i] = R(s.life || [2, 2]); sLen[i] = (s.len || 1) * HU_UNITS; sFloor[i] = floorY; sG[i] = (s.gravity ? s.gravity[2] : -600) * HU_UNITS;
+    sAge[i] = 0; sLife[i] = lf[0] + (lf[1] - lf[0]) * Math.random(); sLen[i] = (s.len || 1) * HU_UNITS; sFloor[i] = floorY; sG[i] = (s.gravity ? s.gravity[2] : -600) * HU_UNITS;
     shells.count = sn; shells.visible = true; for (let k = 0; k < casings.length; k++) casings[k].count = sn; return true; }
   const DT = new Float64Array(1);   // (the frame's step, kept in a typed slot: no number boxed across kill())
   function update(dt) {

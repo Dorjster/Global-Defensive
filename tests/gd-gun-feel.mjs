@@ -7,7 +7,7 @@
 //   node tests/gd-gun-feel.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
-import v8 from 'node:v8'; import vm from 'node:vm'; import inspector from 'node:inspector';
+import v8 from 'node:v8'; import vm from 'node:vm'; import inspector from 'node:inspector'; import { spawnSync } from 'node:child_process';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d !== '' ? ' · ' + d : '')); console.log('PASS ' + name + (d !== '' ? ' · ' + d : '')); };
 const src = f => readFileSync(new URL('../dist/' + f, import.meta.url), 'utf8');
 // (node stand-ins for the page: pictures are not drawn here)
@@ -43,6 +43,14 @@ const D = await import('../dist/weapons-data.js'), THREE = await import('../dist
   ok('m_bHideViewModelWhenZoomed: the view model hides scoped only for a gun that says so (the AWP, SSG 08)', /if \(scope && view && current\?\.hideZoomed\) view\.visible = false/.test(wsrc)); }
 
 // ── 3. Muzzle flash and shells: capped pools, nothing allocated per shot or frame ──
+// (child mode, see "inlining off" below: only the shots, counted)
+if (process.argv[2] === '--shots-only') { const X = await import('../dist/gd-gunfx.js'), fx = X.createGunFx(null), at = new THREE.Vector3(0, 10, 0), dir = new THREE.Vector3(0, 0, -1), fams = ['ak', 'negev', 'xm1014', 'pistol', 'mac10', 'm4s', 'sniper'];
+  const shotN = i => { const id = fams[i % fams.length]; fx.flash(at, dir, id, (i & 8) === 0); fx.eject(at, dir, id, 0); }; for (let i = 0; i < 20000; i++) shotN(i);
+  const ses = new inspector.Session(); ses.connect(); const post = (m, q = {}) => new Promise((res, rej) => ses.post(m, q, (e, r) => e ? rej(e) : res(r)));
+  await post('HeapProfiler.enable'); await post('HeapProfiler.startSampling', { samplingInterval: 64, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+  for (let i = 0; i < 5000; i++) shotN(i);
+  const { profile } = await post('HeapProfiler.stopSampling'), BY = {}; const walk = q => { if (/gd-gunfx\.js/.test(q.callFrame.url)) BY[q.callFrame.functionName] = (BY[q.callFrame.functionName] || 0) + q.selfSize; q.children.forEach(walk); }; walk(profile.head); ses.disconnect();
+  console.log('SHOTS ' + JSON.stringify(BY)); process.exit(0); }
 { const X = await import('../dist/gd-gunfx.js'), fx = X.createGunFx(null), at = new THREE.Vector3(0, 10, 0), dir = new THREE.Vector3(0, 0, -1);
   const ak = X.fxOf('ak').flash, main = ak.find(c => /glow_04/.test(c.texture)), vent = ak.find(c => /muzzleflashx/.test(c.texture));
   ok('the AK\'s flash is CS2\'s weapon_muzzle_flash_assaultrifle_fp: the vent (1 muzzleflashx, 28–30 ms) and the main flash (6 particle_glow_04, 1–2 ms, radius 2–7 HU, 1–12 HU along, alpha 0.71–0.78, [93,78,63]…[51,28,13] × 4)',
@@ -76,6 +84,14 @@ const D = await import('../dist/weapons-data.js'), THREE = await import('../dist
   for (let i = 0; i < 30000; i++) frame2(i);
   const { profile } = await post('HeapProfiler.stopSampling'); let mine = 0; const BY = {}; const walk = q => { if (/gd-gunfx\.js/.test(q.callFrame.url)) { mine += q.selfSize; const k = q.callFrame.functionName + ":" + q.callFrame.lineNumber; BY[k] = (BY[k] || 0) + q.selfSize; } q.children.forEach(walk); }; if (process.env.GF_DEBUG) setTimeout(() => console.log(BY)); walk(profile.head); ses.disconnect(); if (process.env.GF_DEBUG) console.log(BY);
   ok(`…counted: ${mine} bytes allocated in gd-gunfx.js over 30 000 frames and 5 000 shots of every family (before the final review ≈ 400 KB: a colour array, a RegExp match and boxed numbers per particle; the few KB left are V8's own, now and then)`, mine < 64 * 1024, mine);
+  // (1.9.4) the same count on the shots alone (flash + eject, no update) in a second Node with V8's inlining off
+  // (--no-turbo-inlining): a double handed to or returned by a call is boxed there EVERY time, not only when V8 happens
+  // not to inline that call. The count above caught eject's two (the port through Vector3.addScaledVector, the life
+  // through R()) only when V8 left one of them out of line — 78–81 KB, about 1 run in 8 under load; here they are
+  // 161 744 bytes on every run without the fix, 0 with it. (update() is not in this count: it poses each case through
+  // three.js's own setters and relies on V8 inlining them — counted above, as it runs in the game.)
+  { const r = spawnSync(process.execPath, ['--no-turbo-inlining', fileURLToPath(import.meta.url), '--shots-only'], { encoding: 'utf8' }), m = /SHOTS (\{.*\})/.exec(r.stdout || ''), by = m ? JSON.parse(m[1]) : null, sum = by ? Object.values(by).reduce((a, b) => a + b, 0) : NaN;
+    ok(`…and with V8's inlining off (every boxed number counted, every run): ${sum} bytes allocated in flash and eject over 5 000 shots of every family`, r.status === 0 && sum === 0, (r.stderr || '').slice(-300) + JSON.stringify(by)); }
   // (final review) the pools are hidden while empty — no empty draw in any mode — and drawn while something is in them
   for (let i = 0; i < 60 * 6; i++) { fx.mesh.onBeforeRender(); fx.update(1 / 60); }
   const idle = [fx.mesh.visible, fx.shells.visible]; fx.flash(at, dir, 'ak'); fx.eject(at, dir, 'ak', 0); const busy = [fx.mesh.visible, fx.shells.visible];

@@ -120,6 +120,13 @@ export function animBetween(a, b, k, mva, mvb, out) {
 // crouch bit, as before).
 export const EYE_STAND = 64.0626 * HU, EYE_DUCK = 46.045 * HU;
 export const duckOf = ey => Number.isFinite(ey) ? Math.max(0, Math.min(1, (EYE_STAND - ey) / (EYE_STAND - EYE_DUCK))) : NaN;
+// The feet of a pose as every page draws its body (multiplayer.js) — and so where the shooter's own hit capsules stand
+// (lab.js shootTargets): the feet it names (fy: a player's own, from its mover), else its eye less its own eye height
+// (ey: a bot's pose has no fy — the host's rule for it, combat-logic poseFeet), else the old guess (the hall's eye, 9.7 /
+// 5.9 crouched). Before, a pose without fy took the guess even with ey: bots (eye 64.0626 HU = 9.86) were drawn, and
+// traced by the shooter, 1.05 HU above where the host has their feet — a bullet at a capsule's edge was one hit group on
+// the shooter's page and another on the host (a play run on 1.9.4: 1 hit in 10 judged differently; measured 8 of 137).
+export const drawnFeet = q => Number.isFinite(q.fy) ? q.fy : Math.max(0, q.y - (Number.isFinite(q.ey) ? q.ey : q.crouched ? 5.9 : 9.7));
 // A reload's start, from the pose stream both the host (lag-comp.js record) and every page (multiplayer.js) read: the
 // first pose whose reload-start number (shot.rs; bots and older clients: shot.r) differs from the one before starts a
 // reload of the item then in hand, at that pose's own moment; another item in hand (a switch breaks a reload off, as

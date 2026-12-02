@@ -84,4 +84,34 @@ assert.throws(() => shot(hist(-1), { seen: 900 }), /wall/); n++;    // behind th
   const stairs = run(s => ({ x: 0, y: Math.floor(s / 200) * 18 * HUu + E, z: 0, yaw: 0, ey: E, mv: G })), tuck = run(s => { const t = (s % 900) / 1000, y = Math.max(0, 301.99 * t - 400 * t * t) * HUu, dk = t > .2 && y > 0; return { x: 0, y: y + (dk ? 18 * HUu : 0) + (dk ? D : E), z: 0, yaw: 0, ey: dk ? D : E, mv: y > 0 ? 0 : G }; });
   ok('the host\'s eye check gives way only where the view really eases: nothing standing, ducking on the ground, running on the flat, jumping (was 9.5 HU at the take-off) or walking off a ledge (was 2.1 HU); an 18 HU stair or a duck\'s tuck in the air their own size, never over STEP_EASE',
     stand === 0 && duck === 0 && flat === 0 && jump === 0 && ledge === 0 && stairs > 15 && stairs < 19.5 && tuck > 15 && tuck < 19.5, `HU: standing ${stand}, ducking ${duck}, flat ${flat}, jump ${jump.toFixed(1)}, ledge ${ledge.toFixed(1)}, stairs ${stairs.toFixed(1)}, air tuck ${tuck.toFixed(1)}`); }
+
+// ── (1.9.4) A bot stands, on the shooter's page, where the host has it ──
+// A bot's pose names its eye (y) and its eye's height (ey), no feet (fy). The host's feet: y − ey (combat-logic poseFeet).
+// The page drew — and traced — every pose without fy at y − 9.7 (the hall's eye): a bot 1.05 HU above the host's body, so
+// a bullet at a capsule's edge was one hit group on the page and another on the host (Deathmatch on Yard, 7 bots: 8 of 137
+// hits traced differently, the page's "chest" the host's "head"; 0 of 324 with the page's feet the host's and the drawn
+// moment named unrounded). One rule now for what multiplayer.js draws: gd-agent-anim drawnFeet.
+{ const { botRoster } = await import('../dist/arena-logic.js'), { drawnFeet, EYE_STAND, EYE_DUCK } = await import('../dist/gd-agent-anim.js'), { poseFeet } = await import('../dist/combat-logic.js'), { rayHit } = await import('../dist/gd-hitboxes.js');
+  const HUu = 2.54 / 16.5, g = { levels: {} }, t0 = 1e9; startArena(g, { map: 'yard', bots: 3 }, t0); g.arena.bots[1].y = 37 * HUu;   // (one bot on a raised floor)
+  const R0 = botRoster(g); ok('a bot\'s pose has its eye and its eye\'s height, no feet', R0.length === 3 && R0.every(b => Number.isFinite(b.pose.y) && Math.abs(b.pose.ey - EYE_STAND) < 1e-3 && b.pose.fy === undefined));
+  const off = R0.map(b => (drawnFeet(b.pose) - poseFeet(b.pose)) / HUu);
+  ok('the page draws each bot\'s feet where the host judges them (y − ey; before: y − 9.7, 1.05 HU above)', off.every(v => Math.abs(v) < 1e-6) && Math.abs(drawnFeet(R0[1].pose) - 37 * HUu) < 1e-3, off.map(v => v.toFixed(3)).join(' / ') + ' HU; the old guess: ' + ((R0[0].pose.y - 9.7 - poseFeet(R0[0].pose)) / HUu).toFixed(3) + ' HU');
+  // a planting bot goes down (its eye to 46 HU): its feet stay on its floor (the old guess sank them 17 HU, or to height 0)
+  { const b1 = g.arena.bots[1], k = String(b1.name).trim().toLowerCase().slice(0, 40), was = g.combat; g.arena.botAt = t0 + 1000; g.combat = { ...(was || {}), d: { ...(was?.d || {}), round: { plant: { by: k, start: t0 } } } };
+    const q = botRoster(g).find(x => x.id === b1.id).pose; g.combat = was;
+    ok('a planting bot (eye down to 46 HU): its drawn feet stay on its floor, as the host\'s', Math.abs(q.ey - EYE_DUCK) < 1e-3 && Math.abs(drawnFeet(q) - 37 * HUu) < 1e-3 && Math.abs(drawnFeet(q) - poseFeet(q)) < 1e-9, [q.ey, drawnFeet(q) / HUu, (q.y - 9.7) / HUu].map(v => v.toFixed(2)).join(' / ')); }
+  ok('a player\'s own feet (fy) are taken as sent; a pose with neither (the hall) keeps the old eye heights (9.7, 5.9 crouched)', drawnFeet({ y: 30, ey: 9.86, fy: 12.5 }) === 12.5 && Math.abs(drawnFeet({ y: 30 }) - 20.3) < 1e-9 && Math.abs(drawnFeet({ y: 30, crouched: true }) - 24.1) < 1e-9 && drawnFeet({ y: 3 }) === 0);
+  // the same bullet on the page's body and on the host's: a ray just over the bot's head (the highest height the host's
+  // body is hit at, plus 0.5 HU) — a hit on the page's old body, a miss on the host's; now the same on both
+  { const q = R0[0].pose, hostF = poseFeet(q), Z = { zone: null, group: 0, box: -1 }, at = (feet, h) => rayHit(q.x - 40, hostF + h, q.z, 1, 0, 0, q.x, feet, q.z, q.yaw, false, 0, Z, q.weapon, 'ct', 0, null);
+    let top = 0; for (let h = 8; h < 13; h += .005) if (at(hostF, h) > 0) top = h; const h = top + .5 * HUu;
+    ok('a bullet 0.5 HU over a bot\'s head: a miss on the host\'s body and on the page\'s (the old page body, 1.05 HU higher, was hit)', top > 9 && !(at(hostF, h) > 0) && !(at(drawnFeet(q), h) > 0) && at(q.y - 9.7, h) > 0, 'top ' + (top / HUu).toFixed(1) + ' HU'); }
+  const mp = readFileSync(new URL('../dist/multiplayer.js', import.meta.url), 'utf8');
+  ok('multiplayer.js places every body by drawnFeet (no eye-height guess of its own)', /model\.target\.set\(p\.pose\.x,drawnFeet\(p\.pose\),p\.pose\.z\)/.test(mp) && !/crouched\?5\.9:9\.7/.test(mp));
+  // the moment a body is drawn at is named to the host as it is, not rounded to a whole ms: the host places the body at
+  // the moment named — half a ms of a run is 0.12 HU (measured: up to 0.14 HU between the page's body and the host's)
+  ok('multiplayer.js names the moment drawn unrounded (m.seen: the very moment the body is placed at)', /m\.seen=a\.t\+\(b\.t-a\.t\)\*k;/.test(mp) && !/m\.seen=Math\.round/.test(mp));
+  { const h = createPoseHistory(), v = 250 * HUu / 1000; for (let s = 0; s <= 400; s += 50) h.record('b', 1000 + s, { x: v * s, y: 9.86, ey: 9.86, z: 0, yaw: 0 });
+    const k = .329, seen = 1100 + 50 * k, drawnX = v * 100 + (v * 150 - v * 100) * k;   // (the page: between the poses at 1100 and 1150, as multiplayer.js place)
+    ok('the host places a running body at a moment named with its fraction exactly where the page drew it; at the whole ms it would be off', Math.abs(h.at('b', seen).x - drawnX) / HUu < 1e-9 && Math.abs(h.at('b', Math.round(seen)).x - drawnX) / HUu > .05, [(h.at('b', seen).x - drawnX) / HUu, (h.at('b', Math.round(seen)).x - drawnX) / HUu].map(x => x.toFixed(4)).join(' / ') + ' HU'); } }
 console.log('PASS: lag compensation · ' + n + ' checks (history, limit, clock restart; in a match: hit where seen, too old and always hidden refused; the crouch then, the trigger moment, the shooter\'s speed)');

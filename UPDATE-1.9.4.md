@@ -466,6 +466,10 @@ host, and the broken poses are gone.
 - **The host agrees with your screen.** A hit names the moment you saw the target's place, the moment its limbs were last
   drawn, and the moment its flinch was drawn. The host poses the same body from its own records and judges the shot
   there. It trusts none of the shooter's numbers: it only picks moments out of its own history.
+- **Bots stand where the host has them.** Every bot was drawn, and hit on your screen, 1 HU above the place the host
+  judged it at, so a bullet at the edge of a hit box could be a chest hit on your screen and a head shot on the host
+  (8 of 137 hits on bots in a test match). Bots are now drawn with their feet on the host's floor, and the moment you
+  saw a target is sent to the host exactly, not rounded to a millisecond: 0 of 324 hits differed afterwards.
 - **The host's check on where a shot starts** allows only what the view really eases over: a stair just climbed or a
   duck in the air. An earlier 1.9.4 build let every shot start up to 19.5 HU higher or lower than the shooter's eye;
   that is gone, and so is the 9.5 HU a jump's take-off still got.
