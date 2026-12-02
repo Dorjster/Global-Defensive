@@ -1,0 +1,33 @@
+# Global Defensive 1.9.5
+
+Created by **Darja**.
+
+1.9.5 is about how the maps are lit, and about walking and guns as CS2 has them.
+
+What is in it:
+
+- **The sun stays out of rooms.** On every CS2 map the sun now lights only what it can see. Before, rooms under a roof
+  were lit by the sun as if they had no roof: Nuke's B site under the vents, its A site hall and lobby, tunnels and
+  rooms on the other maps looked like out of doors. The game now works out once, while the map loads, where each
+  map's own roofs and walls keep the sun out. It costs nothing while you play. Loading a map takes up to one second
+  longer on Low and up to two on Medium (measured on an Apple M3).
+- **Nuke's sun** is taken from CS2's own map data instead of a fit (the fit was the poorest of the eight maps).
+- **Pools in rooms** (Nuke's B site) no longer mirror the open sky and the sun.
+- **"Rich (Ancient's look on every map)" is gone.** Every map is drawn with its own CS2 fog, colours, exposure and
+  bloom — there is no Map atmosphere setting any more. If you had Rich saved, nothing breaks: you get the map's own look.
+  Dust II, Mirage, Inferno, Nuke, Overpass, Anubis and Cache lose Ancient's haze and look clearer and more like CS2.
+- **Guns in daylight:** every gun's finish takes the daylight look approved on the AWP (finishes other than the AWP's
+  looked faded outside). Knives keep theirs.
+- **Walking:** Inferno's balcony room and shut doorways are open, as in CS2, and invisible sheets no longer stand in
+  front of walls on any map.
+
+What is not as CS2 yet (said plainly):
+
+- The sun's direction on seven maps is a fit to CS2's baked shadows, not a number read from CS2 (Nuke's is read from
+  CS2). To be safe with that, the game only takes the sun away where no direction within 32° of it can see the place:
+  deep inside a room it is right; near a door or a window the patch of sun on the floor can be bigger than in CS2.
+- Players, guns on the ground and props that move are still lit by a simple sun of their own, not the map's.
+- Nuke's B site floor gratings look more like panes than like CS2's dark metal grating.
+
+For the people who build it: `dist/sun-reach.js` (the sun's reach), `tests/gd-sun-reach.mjs`, `tests/gd-map-atmo.mjs`;
+`tools/gd-benchmark.mjs` has two new options, `mult=<n>` and `path=tour`.
