@@ -99,6 +99,16 @@ class Layout:
 MASK_STYLES = (1, 2, 3, 4, 5)   # hydrographic, spray, anodized, anodized multicolour, anodized airbrush
 
 
+def lens_mask():
+    """(RES, RES) 0/1 or None: the scope's glass — the lookup's flagged discs plus the job's lens_discs ([u, v, r] at 1024²)"""
+    if 'lens' not in _cache:
+        m = lut.lens() if lut is not None else np.zeros((RES, RES), np.float32)
+        yy, xx = np.mgrid[0:RES, 0:RES]; k = RES / 1024.0
+        for u, v, r in job.get('lens_discs') or []: m = np.maximum(m, (np.hypot(xx + 0.5 - u * k, yy + 0.5 - v * k) <= r * k).astype(np.float32))
+        _cache['lens'] = m if m.any() else None
+    return _cache['lens']
+
+
 def paint_mask(L, f):
     """-> (H, W) 1 where this finish's paint lies, 0 where CS2 keeps the gun's own base; None = no mask for this finish.
     CS2 (as CS:GO's customweapon shader) blends the paint out by the alpha of the model's composite AO texture: the
@@ -372,7 +382,7 @@ for f in job['finishes']:
             if 'sub' not in _cache:
                 mt = tex(job['composite']['metal'], RES)   # (R roughness, G metalness, as the knives' base maps)
                 _cache['sub'] = (srgb2lin(rgb(tex(job['composite']['color'], RES))), chan(mt, 1, 0.0), chan(mt, 0, 0.5))
-            under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32), lut.lens() if lut is not None else None)
+            under = _cache['sub'] + (keep if keep is not None else np.ones((RES, RES), np.float32), lens_mask())
         elif keep is not None: layers[..., 6] *= keep   # (scope lenses, the SSG 08's scope: CS2's base)
         r = finalize(layers, hd.island, pp, pm, under)
         # the finish's relief (first person: dist/skin-render.js): <kit>_nrm.jpg in the HD layout, x y z as 0..1.

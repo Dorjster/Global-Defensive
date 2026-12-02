@@ -43,7 +43,7 @@ const MASKED = new Set([2, 3, 4, 5, 6]);   // items_game paint styles CS2's pain
 const mr = (img, [x, y]) => { const X = Math.floor((x + 0.5) * img.w / 1024), Y = Math.floor((y + 0.5) * img.h / 1024), i = (Y * img.w + X) * img.ch; return [img.px[i], img.px[i + 1]]; }, sub = {};
 const ART = new Set([5, 7, 9]);   // items_game paint styles: anodized multicolour, custom, gunsmith
 const P = {
-  sniper: { plain: [[212, 77]], lens: [[244, 193], [265, 198], [268, 210], [241, 214], [262, 195], [262, 203], [246, 27]],   // the lens rim; the scope lenses (1.9.4: dark dull glass in every finish)
+  sniper: { plain: [[212, 77]], lens: [[244, 193], [265, 198], [268, 210], [241, 214], [262, 195], [262, 203], [246, 27], [246, 38], [246, 52], [233, 40], [259, 44]],   // the lens rim; the scope lenses (1.9.4: dark dull glass in every finish)
             body: [[232, 459], [411, 539], [192, 545], [579, 951], [312, 539], [674, 948]],                             // the stock (1.9.4: was points all over the gun — the barrel and scope are not the body of a pattern-style AWP)
             scope: [[668, 650], [622, 666], [636, 675], [582, 747], [575, 666], [786, 745]],                           // the scope's tube
             barrel: [[188, 821], [407, 827], [324, 831], [48, 871], [354, 827], [172, 870]] },
