@@ -16,9 +16,9 @@
   "iou": 0.607
  },
  "nuke": {
-  "yaw": 300,
-  "elev": 40,
-  "iou": 0.53
+  "yaw": 334,
+  "elev": 30,
+  "note": "1.9.5: the light_environment's up axis (angles 60 26 0), not a fit: the fit (yaw 300, 40 up, iou 0.53) put half the open ground in live shadow"
  },
  "cache": {
   "yaw": 230,

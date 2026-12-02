@@ -4,7 +4,7 @@
 // model. The collision stays the map file's (cs2-map.js); this is only what is drawn in place of its plain columns.
 // Loaded on the loading screen, textures uploaded there; one map's look is kept at a time.
 import * as THREE from './three.module.js';
-import { gltfLoader } from './gltf-loader.js';
+import { gltfLoader } from './gltf-loader.js'; import { bakeSunReach } from './sun-reach.js';
 import { userAssets, userAssetURL } from './user-assets.js';
 import { borrowDoorMaps, tintDoor, doorStages, lightUnbaked } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
 import { mapFileOf, ARENA_MAPS } from './arena-maps.js'; import { modeOffHit } from './bsp-map.js'; import { islandsOf, sizeOf, dupCut, modeCut, doorTurn, seeThroughName } from './look-cuts.js';
@@ -349,9 +349,9 @@ function waterFrame(r, scene) { WATER_U.uTime.value = (performance.now() - WATER
 const ZEN = new THREE.Color(.8, .88, 1);
 export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
   const m = new THREE.ShaderMaterial({ name, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
-    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl }, uK: { value: W.k || 1 }, uShade: { value: W.shade || 0 } },
+    uniforms: { ...WATER_U, uSunDir: BAKED.uSunDir, uSun: BAKED.uSun, uFreeze: BAKED.uFreeze, uFog: { value: lin(W.fog) }, uDecay: { value: lin(W.decay) }, uR0: { value: W.r0 }, uSpec: { value: W.spec }, uAlpha: { value: W.alpha }, uWave: { value: W.wave }, uRefl: { value: W.refl }, uK: { value: W.k || 1 }, uShade: { value: W.shade || 0 }, uOpen: { value: 1 } },   // (uOpen, 1.9.5: the share of the sheet under the open sky — sun-reach.js; a pool in a room mirrors no sky and no sun)
     vertexShader: 'varying vec3 vW;\nvoid main() { vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform float uK; uniform float uShade; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
+    fragmentShader: FREEZE_PARS + 'uniform float uTime; uniform float uDetail; uniform vec3 uSkyH; uniform vec3 uSkyZ; uniform vec3 uSunDir; uniform vec3 uSun; uniform vec3 uFog; uniform vec3 uDecay; uniform float uR0; uniform float uSpec; uniform float uAlpha; uniform float uWave; uniform float uRefl; uniform float uK; uniform float uShade; uniform float uOpen; uniform sampler2D uRefr; uniform float uRefrOn; uniform vec2 uRes; varying vec3 vW;\n'
       + 'float h2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }\n'
       + 'vec2 ng( vec2 p ) { vec2 i = floor( p ), f = fract( p ), u = f * f * ( 3.0 - 2.0 * f ), du = 6.0 * f * ( 1.0 - f ); float a = h2( i ), b = h2( i + vec2( 1.0, 0.0 ) ), c = h2( i + vec2( 0.0, 1.0 ) ), d = h2( i + vec2( 1.0, 1.0 ) );\n'
       + '  return du * vec2( ( b - a ) + ( a - b - c + d ) * u.y, ( c - a ) + ( a - b - c + d ) * u.x ); }\n'
@@ -374,7 +374,7 @@ export function cs2WaterMaterial(name) { const W = waterLook(name), lin = c => n
       // bed; where the Fresnel sky can't show them, a steep look down into the fountain is never a still sheet. 0: the rest)
       + '  body *= 1.0 + uShade * dot( N.xz, normalize( uSunDir.xz + vec2( 1e-4 ) ) );\n'
       + '  float sp = pow( max( dot( R, normalize( uSunDir ) ), 0.0 ), uSpec ) * 4.0;\n'
-      + '  vec3 col = mix( body, sky * 0.85, F * uRefl ) + uSun * sp * 0.25 * uRefl; float a = clamp( mix( uAlpha, 1.0, F * uRefl ) + sp * 0.2, 0.0, 1.0 );\n'
+      + '  vec3 col = mix( body, sky * 0.85 * mix( 0.12, 1.0, uOpen ), F * uRefl ) + uSun * sp * 0.25 * uRefl * uOpen; float a = clamp( mix( uAlpha, 1.0, F * uRefl ) + sp * 0.2, 0.0, 1.0 );\n'
       // (High: refraction — the scene behind, bent by the ripples (less far off), seen through the water's own colour at
       // most of its opacity; the result is opaque: it already holds what lies behind)
       + '  if ( uRefrOn > 0.5 ) { vec2 suv = gl_FragCoord.xy / uRes, off = N.xz * ( 0.05 / ( 1.0 + length( cameraPosition - vW ) * 0.08 ) );\n'
@@ -471,6 +471,12 @@ export function tileSpan(T) {
   return m;
 }
 export const __prepareLook = (id, gltf, light) => prepare(id, gltf, light);   // (tests: a look prepared from a made-up scene, no renderer)
+// 1.9.5: Nuke's sun. An import's sun direction is a fit to CS2's baked shadows (tools/maps/cs2-look/sun_fit.json); Nuke's
+// fit was the poorest (34° from its light_environment's own axis: half the open ground stood in live shadow CS2's bake
+// calls lit, and the sun patch CS2 bakes in the gap between Outside's containers could not come from it). Its entity's
+// up axis (angles 60 26 0 → 30° up toward Hammer 26°), which the other maps' fits come near, is used for looks already
+// imported (game axes: x = Hammer x, y up, z = −Hammer y); sun_fit.json holds the same for a new import.
+export const SUN_OWN = { nuke: [0.778378, 0.5, -0.379641] };
 function prepare(id, gltf, light, key = '') {
   if (kept) dispose(kept); const textures = new Set(), meshes = [], still = [], root = new THREE.Group(), r = globalThis.__infra?.renderer, an = anisotropy();
   gltf.scene.updateMatrixWorld(true); const movers = new Map(), spare = new Set();   // (doors and breakables, by their entity: convert_world.py names them mover_e<entity>)
@@ -478,7 +484,7 @@ function prepare(id, gltf, light, key = '') {
   let nmN = 0; if (light && nmPreset()) gltf.scene.traverse(o => { if (o.isMesh && o.material?.normalMap?.isTexture) nmN++; }); const nmOn = nmN > 0;
   const moverOf = o => { for (let q = o; q; q = q.parent) { const m = /^mover_e(\d+)/.exec(q.name || ''); if (m) return +m[1]; } return -1; };
   const props = new Map(), propOf = o => { for (let q = o; q; q = q.parent) { const m = /^prop_p(\d+)/.exec(q.name || ''); if (m) return +m[1]; } return -1; };   // (physics props: prop_p<i> — arena-physprops.js moves them)
-  if (light) { const d = light.sun || [0, 1, 0], c = light.color || [1, 1, 1], k = light.brightness ?? 2.5; BAKED.uSunDir.value.set(d[0], d[1], d[2]).normalize(); BAKED.uSun.value.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace).multiplyScalar(k);   /* (the colour is sRGB; its brightness scales the linear light) */ BAKED.uLScale.value = light.scale || 4; textures.add(light.tex); BAKED.uSunMask.value = light.mask || null; BAKED.uHasMask.value = light.mask ? 1 : 0; if (light.mask) textures.add(light.mask);
+  if (light) { const d = SUN_OWN[id] || light.sun || [0, 1, 0], c = light.color || [1, 1, 1], k = light.brightness ?? 2.5; BAKED.uSunDir.value.set(d[0], d[1], d[2]).normalize(); BAKED.uSun.value.setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace).multiplyScalar(k);   /* (the colour is sRGB; its brightness scales the linear light) */ BAKED.uLScale.value = light.scale || 4; textures.add(light.tex); BAKED.uSunMask.value = light.mask || null; BAKED.uHasMask.value = light.mask ? 1 : 0; if (light.mask) textures.add(light.mask);
     /* (GD 1.1 Phase 2: the directional light map, its decode's knobs from the manifest — 1 / none unless the by-eye check moved them) */ BAKED.uLmDir.value = nmOn && light.dirTex || null; BAKED.uDirOn.value = BAKED.uLmDir.value ? 1 : 0; if (BAKED.uLmDir.value) textures.add(light.dirTex); else light.dirTex?.image?.close?.();
     BAKED.uNmY.value = light.nmY === -1 ? -1 : 1; BAKED.uDirFlip.value.set(light.dirFlip?.[0] === -1 ? -1 : 1, light.dirFlip?.[1] === -1 ? -1 : 1); BAKED.uDirK.value = Number.isFinite(+light.dirK) ? Math.max(0, Math.min(1, +light.dirK)) : 1; BAKED.uSpecK.value = Number.isFinite(+light.specK) ? Math.max(0, Math.min(2, +light.specK)) : 1; }
   // (CS2's grading: the map's exposure — as fitted to CS2's footage, else its auto exposure's range at EXPOSURE_AT — curve and table)
@@ -665,9 +671,13 @@ function prepare(id, gltf, light, key = '') {
     root.userData.merged.tiles = [tiled, tileN];
   }
   root.userData.nm = { on: nmOn, maps: nmN, dir: !!BAKED.uLmDir.value && nmOn };   // (GD 1.1 Phase 2: tests, the F9 overlay)
+  // 1.9.5: where the sun reaches, from the map's own roofs and walls (sun-reach.js) — CS2's baked mask calls most rooms
+  // "lit" (CS2 draws its live sun shadows over it); the mask the shader reads is replaced by mask × what the sun can see.
+  if (r && light?.mask && globalThis.__gdSunReach !== false) { const d = BAKED.uSunDir.value, sr = bakeSunReach(r, root, new THREE.Vector3(-d.z, d.y, d.x), light.mask, { size: gdPresetNow().mapLow ? 1024 : 2048, count: !!globalThis.__gdSunReachCount });   // (the sun in the look's own metres: placeRender's turn undone)
+    if (sr) { textures.delete(light.mask); light.mask.dispose(); BAKED.uSunMask.value = sr.texture; root.userData.sunReach = sr; } }
   root.userData.keep = false; root.userData.cs2Render = id; root.userData.baked = !!light; root.userData.graded = !!light && BAKED.uGrade.value > 0;
   if (r) { for (const t of textures) r.initTexture(t); const sc = globalThis.__infra?.scene, cam = globalThis.__infra?.camera; const hid = []; for (const G of props.values()) if (!G.visible) { G.visible = true; hid.push(G); }   /* v53 PROPS: the batched props' own look (drawn alone once the host knocks one) warmed here too — compile() walks visible objects only */ if (sc && cam && r.compileAsync) { const all = cam.clone(); all.layers.enableAll(); r.compileAsync(root.userData.casters || root, all, sc).catch(() => {}); } if (sc && cam && r.compileAsync) r.compileAsync(root, cam, sc).catch(() => {}); for (const G of hid) G.visible = false; }   // textures uploaded and shaders built now, on the loading screen
   root.userData.worldCasters = () => { if (!root.userData.casters) { const cr = buildCasters(still); root.add(cr); root.userData.casters = cr; } return root.userData.casters; };   // (tests: the sun's fit)
   root.userData.movers = movers; root.userData.props = props; kept = { id, root, textures, meshes, key }; return root;
 }
-function dispose(k) { k.root.userData.casters?.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); for (const m of k.meshes) { m.geometry.dispose(); m.material.dispose(); m.removeFromParent(); } for (const t of k.textures) t.dispose(); for (const G of k.root.userData.movers.values()) G.removeFromParent(); for (const G of k.root.userData.props?.values() || []) G.removeFromParent(); k.root.removeFromParent(); }   // (a door's group may hang from its hinge, outside the root)
+function dispose(k) { k.root.userData.sunReach?.rt?.dispose(); k.root.userData.casters?.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); for (const m of k.meshes) { m.geometry.dispose(); m.material.dispose(); m.removeFromParent(); } for (const t of k.textures) t.dispose(); for (const G of k.root.userData.movers.values()) G.removeFromParent(); for (const G of k.root.userData.props?.values() || []) G.removeFromParent(); k.root.removeFromParent(); }   // (a door's group may hang from its hinge, outside the root)
