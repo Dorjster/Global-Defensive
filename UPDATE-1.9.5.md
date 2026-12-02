@@ -18,6 +18,7 @@ What is in it:
   Dust II, Mirage, Inferno, Nuke, Overpass, Anubis and Cache lose Ancient's haze and look clearer and more like CS2.
 - **Guns in daylight:** every gun's finish takes the daylight look approved on the AWP (finishes other than the AWP's
   looked faded outside). Knives keep theirs.
+- **One assets zip:** the asset pack import takes packs up to 16 GB (it refused anything over 3.5 GB; the full pack with CS2's finishes and gloves is 4.7 GB).
 - **Walking:** Inferno's balcony room and shut doorways are open, as in CS2, and invisible sheets no longer stand in
   front of walls on any map.
 

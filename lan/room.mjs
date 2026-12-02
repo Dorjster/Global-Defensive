@@ -209,13 +209,13 @@ const handler=async(req,res)=>{try{
  if(url.pathname==='/api/user-maps'&&req.method==='GET'){json(res,200,{maps:[...userMaps.values()]});return;}
  if(url.pathname==='/api/user-assets/pack'&&req.method==='POST'){const p=players.get(req.headers['x-player-token']);if(!(p?.isHost||(!p&&loopback(req)))){json(res,403,{error:'Only the host adds models and maps'});return;}
    /* (53.0.1, Global Defensive's asset packs: the upload streams to a temporary file — never one Buffer: the desktop app's V8
-      cannot allocate 2.3 GB — removed whatever happens; one pack at a time. 3.5 GB at most: a plain zip addresses 4 GB, the
+      cannot allocate 2.3 GB — removed whatever happens; one pack at a time. 16 GB at most (1.9.5: was 3.5 GB — the full pack with CS2's finishes and gloves is 4.7 GB and was refused; the reader is zip64 and streams entry by entry, lan/zip.mjs). Before: a plain zip addresses 4 GB, the
       v53.0.0 folder zipped is 2.3 GB.) */
-   const gdPackMax=3584*1048576;if(Number(req.headers['content-length'])>gdPackMax){json(res,413,{error:'Asset pack too large (3.5 GB at most)'});return;}
+   const gdPackMax=16384*1048576;if(Number(req.headers['content-length'])>gdPackMax){json(res,413,{error:'Asset pack too large (16 GB at most)'});return;}
    if(gdPackBusy){json(res,409,{error:'Another asset pack is being installed'});return;}gdPackBusy=true;let gdUp=null,gdReply=null;   /* (the reply sent once the temporary file is gone) */
    try{gdUp=await mkdtemp(path.join(os.tmpdir(),'gd-pack-upload-'));const file=path.join(gdUp,'pack.zip'),ws=createWriteStream(file);let n=0,over=false,werr=null;ws.on('error',e=>{werr=e;});
      try{for await(const c of req){n+=c.length;if(n>gdPackMax){over=true;break;}if(werr)break;if(!ws.write(c))await gdOnce(ws,'drain').catch(()=>{});}}finally{await new Promise(ok=>{if(ws.destroyed)ok();else{ws.once('close',ok);ws.end();}});}
-     if(over)gdReply=[413,{error:'Asset pack too large (3.5 GB at most)'}];else if(werr)gdReply=[500,{error:'The asset pack could not be saved on this computer: '+werr.message+' (Global Defensive needs twice its size free)'}];
+     if(over)gdReply=[413,{error:'Asset pack too large (16 GB at most)'}];else if(werr)gdReply=[500,{error:'The asset pack could not be saved on this computer: '+werr.message+' (Global Defensive needs twice its size free)'}];
    else try{const r=await installPack(file);broadcast('user-maps',{maps:[...userMaps.values()]});loadHitboxes().catch(()=>{});/* (v53 AGENTS: a pack may bring CS2's hit boxes for Global Defensive's host hit test) */broadcast('user-assets',{});log('Asset pack installed: '+r.files+' model files, '+r.maps+' maps'+(r.skinsNote?', CS2 finishes '+r.skinsNote:'')+(r.glovesNote?', CS2 gloves '+r.glovesNote:''));gdReply=[200,r];}catch(e){gdReply=[400,{error:'Not a usable asset pack: '+e.message}];}}finally{if(gdUp)await rm(gdUp,{recursive:true,force:true}).catch(()=>{});gdPackBusy=false;}if(gdReply)json(res,...gdReply);return;}
  /* v53 S2 — Global Defensive practice lineups saved on this computer (gd-lineups.js): GET /api/lineups/<map> → { map, lineups };
     POST { add: lineup } / { remove: id } (the host's page or this computer only — the file is on the host's disk), the
