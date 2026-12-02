@@ -25,6 +25,11 @@
 //   shots=<dir> (a screenshot per station: check the path looks right)   census=1 (one frame's objects, render calls, matrix walk)
 //   gpuload=<n> (weak-GPU emulation: after every frame a full-screen pass of n loop iterations a pixel that adds nothing to
 //     the picture — its cost grows with the pixels drawn, so the dynamic resolution can answer it as on a weak GPU; 0 = off)
+//   mult=<n> (every frame drawn n times: the whole frame's cost × n, CPU and GPU — where a strong computer sits at the display's
+//     refresh on every map (an M3 holds Low at 120 fps on all eight), this is what shows which map is dearer to draw; with unlimited=1)
+//   path=tour (instead of turning at four stations: the camera FLIES the map at eye height, station to station and back to the
+//     first, looking where it goes, a slow glance left and right on the way — everything a walk through the map brings into
+//     view for the first time is in the measure: the hitches of a round, not of a turn on the spot)
 //   init=<file.js> (a script run in the page before the game starts: A/B switches)
 //   eval=<file.js> (an expression evaluated in the page after the warm-up, printed: your own probe)
 import { spawn, execFileSync } from 'node:child_process';
@@ -34,6 +39,7 @@ const SELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const O = Object.fromEntries(process.argv.slice(2).map(a => { const i = a.indexOf('='); return i > 0 ? [a.slice(0, i), a.slice(i + 1)] : [a, '1']; }));
 const ROOT = O.game ? path.resolve(O.game) : SELF;   // (game=<another checkout>: measure that version's game with this tool — before / after)
 const MAPS = (O.maps || 'dust2,mirage,inferno').split(',').filter(Boolean), PRESET = O.preset || 'Medium', SECS = Math.max(8, +(O.secs || 48)), WARM = Math.max(2, +(O.warm || 8));
+const MULT = Math.max(1, Math.min(16, Math.round(+(O.mult || 1)))), TOUR = O.path === 'tour';
 const BOTS = Math.max(0, Math.min(11, +(O.bots ?? 10))), THROTTLE = Math.max(1, +(O.throttle || 1)), UNLIMITED = O.unlimited === '1', PROFILE = O.profile === '1';
 const [, VW, VH, VS] = (/^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(O.view || '1920x1080@1') || [0, 1920, 1080, 1]).map(Number);
 const OUT = path.resolve(O.out || `gd-benchmark-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`);
@@ -71,7 +77,7 @@ async function main() {
   const data = appDataDir(), assets = O.assets || process.env.GD_ASSETS_DIR || path.join(data, 'assets'), mapsDir = O.mapsdir || process.env.GD_MAPS_DIR || path.join(data, 'maps');
   const sh = (c, a) => { try { return execFileSync(c, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
   const machine = { os: `${os.type()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model || '', cores: os.cpus().length, memGB: +(os.totalmem() / 2 ** 30).toFixed(1), power: process.platform === 'darwin' ? sh('pmset', ['-g', 'batt']).split('\n')[1]?.trim() || '' : '', browser: exe, node: process.version, when: new Date().toISOString() };
-  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, gpuload: +O.gpuload || 0, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
+  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, mult: MULT, path: TOUR ? 'tour' : 'stations', gpuload: +O.gpuload || 0, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
   console.log('machine', JSON.stringify(machine)); console.log('settings', JSON.stringify(settings));
   if (!existsSync(mapsDir)) console.log('WARNING: no imported maps folder (' + mapsDir + '): the built-in maps are measured, not the CS2 ones');
 
@@ -134,17 +140,20 @@ async function runMap(b, base, map) {
     const cdp = await p.context().newCDPSession(p); if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
     const per = SECS / info.stations.length;
     // the meter + the camera path, in the page: the path is applied after the game's update, right before its render
-    await p.evaluate(([stations, per]) => {
+    await p.evaluate(([stations, per, mult, tour]) => {
       const I = __infra, L = I.lab, r = I.renderer, cam = I.camera, B = globalThis.__B = { on: false, path: false, t0: 0, ms: [], upd: [], rend: [], calls: [], tris: [], ratio: [], station: -1, events: [], stations };
       const pathAt = (t) => { const n = stations.length, i = Math.floor(t / per) % n, f = (t % per) / per; return { i, yaw: stations[i].yaw0 + f * Math.PI * 2 }; };
       for (const s of stations) { L.look(s.x, s.z, s.x, 0, s.z + 50); s.y = cam.position.y; }   // (each station's eye: on its floor — lab.look)
       const before = L.beforeRender;
-      L.beforeRender = function () { if (B.path) { const t = (performance.now() - B.p0) / 1000, { i, yaw } = pathAt(t), s = stations[i]; if (i !== B.station) { B.station = i; B.events.push([Math.round(performance.now() - B.p0), i]); L.look(s.x, s.z, s.x, 0, s.z + 50); } cam.position.set(s.x, s.y, s.z); cam.lookAt(s.x + Math.sin(yaw) * 50, s.y - 4, s.z + Math.cos(yaw) * 50); }   /* (you are moved to the station once — lab.look — then only the camera turns: lab.look every frame would ask for the pointer lock every frame) */ return before?.apply(this, arguments); };
+      L.beforeRender = function () { if (B.path && tour) { const n = stations.length, u = ((performance.now() - B.p0) / 1000 / per) % n, i = Math.floor(u), f = u - i, a = stations[i], b = stations[(i + 1) % n];   // (path=tour: flown from station to station, looking ahead with a slow glance to each side)
+          if (i !== B.station) { B.station = i; B.events.push([Math.round(performance.now() - B.p0), i]); L.look(a.x, a.z, b.x, 0, b.z); }
+          const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, z = a.z + (b.z - a.z) * f, yaw = Math.atan2(b.x - a.x, b.z - a.z) + .8 * Math.sin(u * per * 1.1); cam.position.set(x, y, z); cam.lookAt(x + Math.sin(yaw) * 50, y - 3, z + Math.cos(yaw) * 50); }
+        else if (B.path) { const t = (performance.now() - B.p0) / 1000, { i, yaw } = pathAt(t), s = stations[i]; if (i !== B.station) { B.station = i; B.events.push([Math.round(performance.now() - B.p0), i]); L.look(s.x, s.z, s.x, 0, s.z + 50); } cam.position.set(s.x, s.y, s.z); cam.lookAt(s.x + Math.sin(yaw) * 50, s.y - 4, s.z + Math.cos(yaw) * 50); }   /* (you are moved to the station once — lab.look — then only the camera turns: lab.look every frame would ask for the pointer lock every frame) */ return before?.apply(this, arguments); };
       const upd = L.update; let tu = 0; L.update = function () { const t = performance.now(); try { return upd.apply(this, arguments); } finally { tu = performance.now() - t; } };
       const g = I.gfx, f = g.render; let last = 0;
-      g.render = function () { const t = performance.now(); f.apply(this, arguments); const te = performance.now(); if (!B.on) { last = 0; return; } const now = document.timeline.currentTime ?? t; if (last) { B.ms.push(now - last); B.upd.push(tu); B.rend.push(te - t); B.calls.push(r.info.render.calls); B.tris.push(r.info.render.triangles); B.ratio.push(r.getPixelRatio()); } last = now; };
+      g.render = function () { const t = performance.now(); f.apply(this, arguments); for (let k = 1; k < mult; k++) f.apply(this, arguments);   /* (mult=<n>: the frame drawn n times — its cost × n) */ const te = performance.now(); if (!B.on) { last = 0; return; } const now = document.timeline.currentTime ?? t; if (last) { B.ms.push(now - last); B.upd.push(tu); B.rend.push(te - t); B.calls.push(r.info.render.calls); B.tris.push(r.info.render.triangles); B.ratio.push(r.getPixelRatio()); } last = now; };
       B.start = () => { B.ms = []; B.upd = []; B.rend = []; B.calls = []; B.tris = []; B.ratio = []; B.on = true; B.t0 = performance.now(); };
-    }, [info.stations, per]);
+    }, [info.stations, per, MULT, TOUR]);
     const throwAt = i => p.evaluate(async ([s, i]) => { const L = __infra.lab, cam = __infra.camera, out = [];
       const act = a => Promise.resolve(L.lan.act({ type: 'arena', action: a })).then(r => r?.error || 'ok').catch(e => String(e));
       for (const [kind, off, str] of [['smoke', .5, 'long'], ['smoke', 2.6, 'short'], ['molotov', 4.4, 'short']]) { const a = s.yaw0 + off; out.push(kind + ':' + await act({ type: 'throw', kind, x: s.x, y: cam.position.y, z: s.z, dx: Math.sin(a) * .9, dy: .25, dz: Math.cos(a) * .9, strength: str })); }
