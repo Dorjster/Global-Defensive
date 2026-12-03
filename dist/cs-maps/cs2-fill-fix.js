@@ -1,0 +1,8 @@
+// Written by tools/maps/fill-fix.mjs (do not edit by hand). For each CS2 map: b — the players' stretches the importer's
+// "floors over nothing" fill stood over a rail or low wall CS2's hull gets over (Inferno's balcony, Nuke's rafters), packed
+// (tools/maps/slant-rule.mjs packLines; cs2-map.js sheetLines reads it when that map loads); g — the file it fits (grid
+// x0, y0, cols, rows and players' stretch count); n — its lines. Numbers only, as cs2-sheet-fix.js.
+export default {"dust2":{"g":[-3228,-2516,748,861,2163200],"n":2,"b":"qZIaAf6DBL8CzO8BAf6DBIEF"},
+"inferno":{"g":[-3276,-1316,918,726,2693518],"n":31,"b":"+ugHAYaJBLkCAQGGiQS5AgEBhokEuQIBAYaJBLkCAQGGiQS5AgEBhokEuQIBAYaJBLkCAQGGiQS5Ao8HAYaJBLkClgcBhokEuQKWBwGGiQS5ApYHAYaJBLkClgcBhokEuQKWBwGGiQS5ApYHAYaJBLkClgcBhokEuQLsBQH+hgS9A6oBAYaJBLkClgcBhokEuQLsBQH+hgS9A6oBAYaJBLkClgcBhokEuQLsBQH+hgS9A6oBAYaJBLkClgcBhokEuQLsBQH+hgS9A6oBAYaJBLkClgcBhokEuQLsBQH+hgS9A6oBAYaJBLkChjgB/oYEvQM="},
+"nuke":{"g":[-3860,-3716,1016,677,2370006],"n":51,"b":"/fwWAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnA/gHAeL5A6cD+AcB4vkDpwP4BwHi+QOnAw=="},
+"overpass":{"g":[-4100,-5052,621,948,1799724],"n":3,"b":"98gUAbiCBKQV7QQBuIIEpBXaCQG6ggSjFQ=="}};

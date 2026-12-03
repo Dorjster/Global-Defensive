@@ -4,7 +4,7 @@
 // sampled every 8 units, at the very points the builder's rays fall on. Grenades get their own (CS2's grenade clips
 // in, its player clips out). Pure: the room host, the clients and the tests share it.
 import { windowPanes } from './nade-mesh.js';   // (v53 LINEUPS: CS2's window panes — below)
-import SLANT_FIX from './cs-maps/cs2-slant-fix.js'; import SHEET_FIX from './cs-maps/cs2-sheet-fix.js'; import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
+import SLANT_FIX from './cs-maps/cs2-slant-fix.js'; import SHEET_FIX from './cs-maps/cs2-sheet-fix.js'; import FILL_FIX from './cs-maps/cs2-fill-fix.js'; import PANE_RECTS from './cs-maps/cs2-pane-rects.js'; import EXTRA_PANES from './cs-maps/cs2-extra-panes.js'; import PANE_CLIPS from './cs-maps/cs2-pane-clips.js';
 export const isCs2Map = buf => { const u = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, buf.byteOffset || 0, 4); return u[0] === 67 && u[1] === 83 && u[2] === 50 && u[3] === 77; };   // "CS2M"
 export function parseCs2Map(buf) {
   const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), dv = new DataView(ab), hl = dv.getUint32(8, true);
@@ -49,6 +49,13 @@ export function parseCs2Map(buf) {
   { const sf = SHEET_FIX[H.id], fits = g => !!g && g[0] === G.x0 && g[1] === G.y0 && g[2] === G.cols && g[3] === G.rows && g[4] === P.offs[n - 1];
     if (sf && !H.thinRule) { if (fits(H.thinBack ? sf.g6 : sf.g)) P.fix = slantFix(slantOffBreaks(sheetLines(sf.b, G), breakBoxes(H)), G, P, at, P.fix);
       else console.warn(`[GD] ${H.id}: this map file was imported before 1.9.5 and is not the one cs2-sheet-fix.js was made for — walls of one-face sheets stand proud and may shut a doorway (Inferno's balcony room): re-import it (tools/maps/import-cs2-map.mjs)`); } }
+  // Rails you jump over (1.9.5 fixes: Inferno's balcony rail, Nuke's rafters, Dust II, Overpass): the importer's "floors
+  // over nothing" fill took the top of a rail or low wall for a floor over nothing and made the line solid from it up to
+  // the next thing above (the roof) — a slab over the rail, where CS2's hull gets over. Those fills, listed by
+  // tools/maps/fill-fix.mjs (cs-maps/cs2-fill-fix.js: only where the fill's top is no face and CS2's own reach has a
+  // standing place beside it at its height), go — after the sheet table's, beside a breakable none, and only on the very
+  // file the table was made for (g); any other file keeps its lines (no word: a re-import is not wrong, only unlisted).
+  { const ff = FILL_FIX[H.id]; if (ff && ff.g[0] === G.x0 && ff.g[1] === G.y0 && ff.g[2] === G.cols && ff.g[3] === G.rows && ff.g[4] === P.offs[n - 1]) P.fix = slantFix(slantOffBreaks(sheetLines(ff.b, G), breakBoxes(H)), G, P, at, P.fix); }
   // Solid stretches [bottom, top] (Hammer units) on the line through (x, y), clipped to [z0, z1].
   const spans = (g, x, y, z0, z1) => { const i = at(g, x, y), out = []; if (i < 0) return out; const f = g.fix?.get(i);
     if (f) { for (let k = 0; k < f.length; k += 2) { const b = f[k] / 2, t = f[k + 1] / 2; if (t > z0 && b < z1) out.push([Math.max(b, z0), Math.min(t, z1)]); } return out; }
