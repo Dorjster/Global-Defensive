@@ -84,7 +84,7 @@ export function createNightView({ scene, camera, game, players = () => [], model
     const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value; let s = 0;
     for (let k = 0; k < FLASH.slots; k++) { const i = k * 4, R = P[i + 3]; if (!(R > 0)) continue; const dx = x - P[i], dy = y - P[i + 1], dz = z - P[i + 2], r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2) || 1e-3; if (r >= R) continue;
       const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; if (c <= FLASH.cosOuter) continue; const t = Math.min(1, (c - FLASH.cosOuter) / (FLASH.cosInner - FLASH.cosOuter)), w = 1 - (r / R) ** 4;
-      s += POW * t * t * (3 - 2 * t) * w * w / (r2 + 9); }
+      s += POW * t * t * (3 - 2 * t) * w * w / (r2 + FLASH.near); }
     return s; }
   function beams(dt, G) {
     camera.getWorldPosition(cam); camera.getWorldDirection(fwd); right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion);

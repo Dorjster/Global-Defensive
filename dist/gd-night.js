@@ -21,7 +21,7 @@ export const isNight = game => !!(game && game.mode === 'arena' && game.arena &&
 const HU = 2.54 / 16.5;   // (game units per Hammer unit: cs-mapbuild.js U)
 // The flashlight (OURS, CS-like scale: CS:GO's player flashlight reached ~1000 HU in a ~30° cone): range and cone in
 // game units / cosines, its strength in the baked shader's units (irradiance × r² at the cone's middle).
-export const FLASH = Object.freeze({ range: 1000 * HU, cosOuter: Math.cos(27 * Math.PI / 180), cosInner: Math.cos(11 * Math.PI / 180), power: 260, slots: 4, color: Object.freeze([1, .93, .82]) });
+export const FLASH = Object.freeze({ range: 1000 * HU, cosOuter: Math.cos(27 * Math.PI / 180), cosInner: Math.cos(11 * Math.PI / 180), power: 520, near: 16, slots: 4, color: Object.freeze([1, .93, .82]) });
 // Bots at night (OURS): darkHU — how far a bot makes out an unlit foe; beamHU — how far its own flashlight shows one in
 // its cone (cosBeam); shotMs — a muzzle flash gives the shooter away this long.
 export const NIGHT_SIGHT = Object.freeze({ darkHU: 420, beamHU: 1000, cosBeam: Math.cos(30 * Math.PI / 180), shotMs: 1200 });
@@ -44,17 +44,21 @@ export function kelvinRGB(K) {
 // The map's lamps (gd-night-lamps.js: [hx, hy, hz, r, g, b, rangeHU, k] per lamp, Hammer units) in the map's own game
 // units (x, y up, z — as cs2-render.js placeRender lays the look and bsp-map.js the columns, before the arena's centre
 // is added): stride 8 — x, y, z, r, g, b, range, k.
+// A pool's widest reach (Hammer units): CS2's attenuation ranges run to 1500 HU — at night that floods whole streets with
+// light; a street lamp's pool reads as one at a few hundred units.
+export const LAMP_POOL_MAX = 420;
 export function lampsFor(flat, H) {
   if (!flat?.length || !H) return new Float32Array(0); const U = H.U || HU, n = Math.floor(flat.length / 8), out = new Float32Array(n * 8);
   for (let i = 0; i < n; i++) { const s = i * 8;
     out[s] = U * (flat[s] - H.x0) - H.W / 2; out[s + 1] = U * (flat[s + 2] - H.zLow); out[s + 2] = U * (H.y1 - flat[s + 1]) - H.D / 2;
-    out[s + 3] = flat[s + 3]; out[s + 4] = flat[s + 4]; out[s + 5] = flat[s + 5]; out[s + 6] = Math.max(1, flat[s + 6] * U); out[s + 7] = flat[s + 7]; }
+    out[s + 3] = flat[s + 3]; out[s + 4] = flat[s + 4]; out[s + 5] = flat[s + 5]; out[s + 6] = Math.max(1, Math.min(LAMP_POOL_MAX * (U / HU), flat[s + 6] * U)); out[s + 7] = flat[s + 7]; }
   return out;
 }
 // The lamp mask: N × N texels over the map's square (local game units: x0, z0 its corner, w, d its size), RGBA bytes —
 // RGB the lamps' colour × strength there ÷ LAMP_RGB_MAX (so up to 2), A the strongest lamp's height over y0 in ys.
 // Each lamp: k · (1 − (r / range)²)² over its range, flat (its direction left out: barn and rect lights mostly point down).
 export const LAMP_RGB_MAX = 2;
+const sat = x => x / (1 + .5 * x);   // (overlapping pools: a soft shoulder toward LAMP_RGB_MAX, never a flat flood)
 export function lampMask(lamps, { x0, z0, w, d }, N = 256) {
   const n = Math.floor((lamps?.length || 0) / 8), data = new Uint8Array(N * N * 4), sum = new Float32Array(N * N * 3), best = new Float32Array(N * N), hy = new Float32Array(N * N);
   let y0 = Infinity, y1 = -Infinity; for (let i = 0; i < n; i++) { y0 = Math.min(y0, lamps[i * 8 + 1]); y1 = Math.max(y1, lamps[i * 8 + 1]); }
@@ -63,7 +67,7 @@ export function lampMask(lamps, { x0, z0, w, d }, N = 256) {
     const c0 = Math.max(0, Math.floor((lx - R - x0) * sx)), c1 = Math.min(N - 1, Math.ceil((lx + R - x0) * sx)), r0 = Math.max(0, Math.floor((lz - R - z0) * sz)), r1 = Math.min(N - 1, Math.ceil((lz + R - z0) * sz));
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const px = x0 + (c + .5) / sx, pz = z0 + (r + .5) / sz, q = ((px - lx) ** 2 + (pz - lz) ** 2) / (R * R); if (q >= 1) continue;
       const f = k * (1 - q) * (1 - q), j = r * N + c; sum[j * 3] += lamps[L + 3] * f; sum[j * 3 + 1] += lamps[L + 4] * f; sum[j * 3 + 2] += lamps[L + 5] * f; if (f > best[j]) { best[j] = f; hy[j] = lamps[L + 1]; } } }
-  for (let j = 0; j < N * N; j++) { const o = j * 4; data[o] = Math.min(255, Math.round(sum[j * 3] / LAMP_RGB_MAX * 255)); data[o + 1] = Math.min(255, Math.round(sum[j * 3 + 1] / LAMP_RGB_MAX * 255)); data[o + 2] = Math.min(255, Math.round(sum[j * 3 + 2] / LAMP_RGB_MAX * 255)); data[o + 3] = best[j] > 0 ? Math.round((hy[j] - y0) / ys * 255) : 0; }
+  for (let j = 0; j < N * N; j++) { const o = j * 4; data[o] = Math.min(255, Math.round(sat(sum[j * 3]) / LAMP_RGB_MAX * 255)); data[o + 1] = Math.min(255, Math.round(sat(sum[j * 3 + 1]) / LAMP_RGB_MAX * 255)); data[o + 2] = Math.min(255, Math.round(sat(sum[j * 3 + 2]) / LAMP_RGB_MAX * 255)); data[o + 3] = best[j] > 0 ? Math.round((hy[j] - y0) / ys * 255) : 0; }
   return { data, N, x0, z0, w, d, y0, ys };
 }
 // The vertical reach of a lamp's pool (game units): from LAMP_DOWN below the lamp (its floor) to LAMP_UP above it — a
@@ -81,7 +85,7 @@ export function lampAt(M, x, y, z) {
 export const maskBox = H => ({ x0: -H.W / 2, z0: -H.D / 2, w: H.W, d: H.D });
 // What the map's light (bsp-map.js lightAt: 1 ≈ a sunlit floor) is at night (NIGHT_LOOK below): the moonlit share and
 // the lamps' pool over it.
-export const NIGHT_LOOK = Object.freeze({ amb: .07, lampK: .55, moon: .06, spotK: .6 });
+export const NIGHT_LOOK = Object.freeze({ amb: .07, lampK: .42, moon: .06, spotK: .6 });
 export const nightLightOf = (l, lamp) => (Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5;
 // The page's night state (render side only; the host's rules read game.arena.night): on, the lamp mask of the map drawn.
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
