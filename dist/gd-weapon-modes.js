@@ -86,5 +86,10 @@ export const fxBase = id => typeof id === 'string' && id.endsWith('_off') && isS
 // for mode 0, so the silencer off kicks with CS2's 29 / 25 and the Glock's bursts with its 30 [CS2]. Nothing to scale here.
 // The mode a pose shows for the gun in its hands (shot.wm, the host's word: lan/room.mjs → combat-logic poseMode), the
 // gun's default when it carries none (a bot's, an older pose).
+// The shots another player's pose counter stands for since the last one drawn (multiplayer.js): a step forward of 1…500
+// (numbers run mod 1e9: lan/room.mjs). Anything else is no shot — a counter that starts again (a map change builds the
+// bots anew with shotN 0: arena-logic startArena / addBot; a page that joined again numbers from another random start:
+// weapons.js) used to read as a huge step forward and three shots were drawn and heard with nobody firing.
+export const shotsSince = (was, n) => { if (!Number.isInteger(was) || !Number.isInteger(n)) return 0; const d = ((n - was) % 1e9 + 1e9) % 1e9; return d >= 1 && d <= 500 ? d : 0; };
 export const poseModeOf = (pose) => { const id = pose?.weapon; return modeOf(id) ? cleanMode(id, pose?.shot?.wm) : 0; };
 export const gunName = id => weaponById(id)?.name || id;

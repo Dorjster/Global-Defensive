@@ -205,4 +205,13 @@ const tryHit = (g, P, h, t) => { if (g.combat?.hp) g.combat.hp.bo = 100; if (g.c
   ok('replay: on (sc 1) → detach → a shot after WPN_SILENCER_DETACH judged off (sc 0) → attach → judged on; the click during the switch never fired; no hit refused', verdicts.length === 3 && verdicts[0].sc === 1 && verdicts[1].sc === 0 && verdicts[2].sc === 1 && verdicts.every(v => !v.err), sc);
   ok('…and the host\'s mode equals the shooter\'s at the end', weaponMode(g, 'Ann', 'm4s') === P.weaponMode); }
 
+// b17: the shots a pose's counter stands for (multiplayer.js draws and plays them) — only a step forward.
+{ const S = M.shotsSince;
+  ok('shotsSince: the next number is one shot, three on are three, the same number none', S(1000000, 1000001) === 1 && S(1000000, 1000003) === 3 && S(1000000, 1000000) === 0);
+  ok('shotsSince: a counter that starts again is no shot (a bot built anew on a map change: 57 → 0; a page that joined again: another random start, lower or far higher)', S(57, 0) === 0 && S(300000123, 1000007) === 0 && S(1000007, 300000123) === 0, [S(57, 0), S(300000123, 1000007), S(1000007, 300000123)]);
+  ok('shotsSince: one number back and forward again (an older pose drawn late) draws one shot, not three and one', S(1000005, 1000004) === 0 && S(1000004, 1000005) === 1);
+  ok('shotsSince: the numbers wrap at 1e9 (lan/room.mjs), the first one seen draws nothing', S(999999999, 1) === 2 && S(undefined, 1000000) === 0 && S(1000000, undefined) === 0);
+  const src = (await import('node:fs')).readFileSync(new URL('../dist/multiplayer.js', import.meta.url), 'utf8');
+  ok('multiplayer.js draws another player\'s shots by shotsSince only (no "any other number is a shot")', src.includes('shotsSince(model.shotN,sh.n)') && !src.includes('sh.n!==model.shotN')); }
+
 console.log(`gd-weapon-modes: ${n} checks passed`);

@@ -17,7 +17,7 @@ import { weaponModel, VIEW, VIEW_ROT, knifeFor } from './weapon-models.js';
 import { DRAW_MS, VIEWMODEL } from './weapons.js';
 import { weaponById } from './weapons-data.js';
 import { applySkin } from './skin-render.js';
-import { live } from './live-settings.js';
+import { live } from './live-settings.js'; import { shotsSince } from './gd-weapon-modes.js';
 import { modulesFor, refreshModules } from './gd-vm-modules.js';   // (ITEM 9: the borrowed set shows the watched player's StatTrak / name tag, not yours)
 
 const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
@@ -64,7 +64,7 @@ export function createSpectateView({ camera, scene }) {
       if (!set && !plain) { shotN = t.shotN; reloadN = t.reloadN; return; }
       const w = weaponById(weapon), T = now();
       // Their shot (the newest shot number moved on, fired from this gun): the set's own fire clip — the kick.
-      if (t.shotN !== shotN) { if (shotN !== null && set && (!t.shotW || t.shotW === weapon) && GUN_KINDS.has(w?.kind)) { if (T >= reloadUntil) set.fire?.(); else { set.stopReload?.(); set.fire?.(); reloadUntil = 0; } fires++; } shotN = t.shotN; }
+      if (t.shotN !== shotN) { if (shotsSince(shotN, t.shotN) > 0 /* (b17: only a step forward is a shot — gd-weapon-modes.js) */ && set && (!t.shotW || t.shotW === weapon) && GUN_KINDS.has(w?.kind)) { if (T >= reloadUntil) set.fire?.(); else { set.stopReload?.(); set.fire?.(); reloadUntil = 0; } fires++; } shotN = t.shotN; }
       // Their reload (the reload number moved on for this gun; a shotgun numbers every shell: one reload is one reload).
       if (t.reloadN !== reloadN) { if (reloadN !== null && set && (!t.reloadW || t.reloadW === weapon) && GUN_KINDS.has(w?.kind) && T >= reloadUntil) { const ms = (w.shellMs ? w.reloadMs : w.reloadClipMs || w.reloadMs) || 2000; set.reload?.(ms);   /* (v53 RELOAD: CS2's clip at its own length) */ reloadUntil = T + ms; reloads++; } reloadN = t.reloadN; }
       // Their grenade throw (multiplayer.js marks the thrower's model): the set's own throw clip.
