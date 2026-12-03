@@ -606,7 +606,8 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   if (a.type === 'use' || a.type === 'break') { const m = ARENA_MAPS[A.map]?.movers?.[+a.id], id = +a.id, p = poseOf(players, name); if (!m) throw Error('Nothing to use there');
     const st = mapStateOf(game);
     if (a.type === 'use') { if (m.kind === 'break') throw Error('Nothing to use there'); if (isDown(game, name, now)) throw Error('You are dead'); if (st.broken[id]) throw Error('The door is broken');
-      if (p && boxDist(m.box, p.x - ARENA.cx, p.z - ARENA.cz) > 7) throw Error('Too far from the door'); const d = st.doors[id];
+      const d = st.doors[id];   /* (1.9.5: CS's use reach ≈ 80 HU = 12, from the shut box; an open leaf has swung up to its width away, so that is added) */
+      if (p && boxDist(m.box, p.x - ARENA.cx, p.z - ARENA.cz) > 12 + (d?.open ? Math.max(m.box[1] - m.box[0], m.box[3] - m.box[2]) : 0) + 2) throw Error('Too far from the door');
       if (d && now - (d.at || 0) < 300) return d.open ? 'Door open' : 'Door shut';   // (a double press)
       // Shut onto someone in the doorway, or swung open into someone: it won't (the other way round if that side is free).
       let side = 1; if (d?.open) { if (bodyIn(game, m.box, players, now)) throw Error('Something is in the way'); }

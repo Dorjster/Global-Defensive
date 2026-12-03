@@ -242,7 +242,8 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
           shM.compose(shT.set(shP[i * 3], shP[i * 3 + 1], shP[i * 3 + 2]), shQ.setFromEuler(shE.set(shL[i] * 7, i, shL[i] * 5)), shS); shards.setMatrixAt(i, shM); }
         shards.instanceMatrix.needsUpdate = true; shAlive = alive; if (!alive) shards.visible = false; } },
     // The doors you could use from (x, y, z) (eye), nearest first within `reach`: { id, dist }.
-    doorNear(x, y, z, reach = 4.5) { let best = null; for (const b of boxes.movers || []) { if (b.off || movers.length === 0) continue; const M = movers.find(q => q.id === b.mover); if (!M || M.m.kind === 'break') continue;
+    // (1.9.5: reach 12 ≈ 80 HU, CS's use reach — was 4.5 ≈ 29 HU, "too far from the door" at arm's length)
+    doorNear(x, y, z, reach = 12) { let best = null; for (const b of boxes.movers || []) { if (b.off || movers.length === 0) continue; const M = movers.find(q => q.id === b.mover); if (!M || M.m.kind === 'break') continue;
         const dx = Math.max(b.minX - x, 0, x - b.maxX), dz = Math.max(b.minZ - z, 0, z - b.maxZ), dy = Math.max(b.y0 - y, 0, y - b.y1 - 2), d = Math.hypot(dx, dy, dz); if (d < reach && (!best || d < best.dist)) best = { id: b.mover, dist: d }; } return best; },
     // A breakable's id if this box is one (shots: weapons.js), else null.
     breakableOf: b => b && b.mover !== null && b.mover !== undefined && ((b.role === 'shut' && movers.some(q => q.id === b.mover && q.m.kind === 'break')) || (b.stg && ARENA_MAPS[current]?.movers?.[b.mover]?.breaks)) ? b.mover : null,   // (1.9.4: and a breakable door's parts — open or shut)
