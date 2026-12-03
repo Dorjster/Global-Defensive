@@ -46,13 +46,14 @@ const park = p => p.evaluate(() => { const L = __infra.lab, k = L.lan.selfName?.
 async function synced(k, P, ms = 15000) { const t0 = Date.now(); for (;;) { const c = await P.evaluate(() => __infra.camera.position.toArray()), q = await host.evaluate(k => { const q = (globalThis.__roster || []).find?.(q => q.name?.toLowerCase() === k); return q?.pose ? [q.pose.x, q.pose.z] : null; }, k);
   if (q && Math.hypot(q[0] - c[0], q[1] - c[2]) < 1) { if (Date.now() - t0 > 2000) console.log('  (NOTE the host saw ' + k + '\'s spot only after ' + (Date.now() - t0) + ' ms)'); return true; }
   if (Date.now() - t0 > ms) { console.log('  (NOTE the host never saw ' + k + '\'s spot in ' + ms + ' ms: ' + JSON.stringify([q, c]) + ')'); return false; } await P.waitForTimeout(150); } }
+const T0 = Date.now(), prog = what => console.log('  (' + Math.round((Date.now() - T0) / 1000) + ' s: ' + what + ')');   // (b17: a run cut by its runner's clock showed nothing — 720 s, b16 merge3)
 const host = await open('Host'), dee = await open('Dee'), cee = await open('Cee'), eve = await open('Eve'), pages = { host, dee, cee, eve };   // (Eve: a second CT — two T need two CT, the side rule)
 await host.evaluate(() => document.querySelector('[data-start=arena]').click()); await host.waitForTimeout(400); await host.selectOption('#ss-ar-kind', 'defuse'); await host.selectOption('#ss-ar-map', ORDER[0]); await host.selectOption('#ss-ar-bots', '0');
 await host.evaluate(() => document.getElementById('ss-ar-host').click());
 await host.waitForFunction(() => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.host, null, { timeout: 300000 });
-const code = await host.evaluate(() => __infra.lab.lan.roomCode);
+const code = await host.evaluate(() => __infra.lab.lan.roomCode); prog('the host is in ' + ORDER[0]);
 for (const [p, nm] of [[dee, 'Dee'], [cee, 'Cee'], [eve, 'Eve']]) { await p.evaluate(() => document.querySelector('[data-start=join]').click()); await p.waitForSelector('#ss-code'); await p.fill('#ss-jname', nm); await p.fill('#ss-code', code); await p.evaluate(() => document.getElementById('ss-join').click());
-  await p.waitForFunction(k => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.[k] !== undefined && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), nm.toLowerCase(), { timeout: 300000 }).catch(() => {}); }
+  await p.waitForFunction(k => document.getElementById('ar-load')?.hidden !== false && __infra.lab.world.operations.game.combat?.d?.teams?.[k] !== undefined && __infra.lab.arenaScene?.inArena(__infra.camera.position.z), nm.toLowerCase(), { timeout: 300000 }).catch(() => {}); prog(nm + ' is in'); }
 // sides in the lobby (applied at once there; with freeze 0 a pick after the start waits for the next round)
 for (const [p, k, side] of [[host, 'host', 't'], [cee, 'cee', 'ct'], [eve, 'eve', 'ct'], [dee, 'dee', 't']]) for (let i = 0; i < 20 && (await G(host))?.teams?.[k] !== side; i++) { const r = await act(p, { type: 'team', team: side }); if (i === 19) console.log('  (team ' + k + ': ' + JSON.stringify(r) + ')'); await host.waitForTimeout(700); }
 await act(host, { type: 'settings', freeze: 0 });
@@ -75,7 +76,7 @@ for (const [mi, id] of ORDER.entries()) {
     if (!up) { const ph = await Promise.all(Object.values(pages).map(q => q.evaluate(() => { const g = __infra.lab.world.operations.game; return g.arena.map + ':' + g.combat?.d?.round?.phase + ':' + !!g.arena.lobby?.started; }))); console.log('  (rounds after the map change: ' + ph.join(' ') + ')');   // (b13: a slow page / the warmup after a change — start the match again)
       if (await host.evaluate(() => __infra.lab.world.operations.game.combat.d.round.phase === 'warmup')) await act(host, { type: 'start-match' });
       await p.waitForFunction(() => ['live', 'freeze'].includes(__infra.lab.world.operations.game.combat.d.round.phase), null, { timeout: 60000 }); } }
-  await closeMenus();
+  await closeMenus(); prog(id + ': the round is up on every page');
   for (const [p, k, side] of [[host, 'host', 't'], [cee, 'cee', 'ct'], [eve, 'eve', 'ct'], [dee, 'dee', 't']]) for (let i = 0; i < 5 && (await G(host)).teams[k] !== side; i++) { const r = await act(p, { type: 'team', team: side }); if (i === 4) console.log('  (team ' + k + ': ' + JSON.stringify(r) + ')'); await host.waitForTimeout(800); await closeMenus(); }
   await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.phase === 'live' && __infra.lab.world.operations.game.combat.d.bomb.carrier, null, { timeout: 30000 }).catch(() => {});
   const names = await Promise.all(Object.entries(pages).map(async ([k, p]) => [k, await p.evaluate(() => (document.getElementById('lan-name')?.value || '').trim().toLowerCase())]));

@@ -52,22 +52,32 @@ const siteA = await host.evaluate(async () => { const { ARENA } = await import('
 await host.evaluate(s => { __infra.lab.look(s.x, s.z, s.x + 10, s.y - 4, s.z, s.y); __infra.lab.enter(); }, siteA); await host.waitForTimeout(1200);
 await guest.evaluate(([s, d]) => { __infra.lab.look(s.x - d, s.z, s.x, s.y, s.z, s.y); __infra.lab.enter(); }, [siteA, LISTEN_HU * HU]); await guest.waitForTimeout(1200);
 await host.keyboard.press('Digit5'); await host.waitForTimeout(800); if (await host.evaluate(() => __infra.lab.pistol.current?.id !== 'c4')) { await host.evaluate(() => __infra.lab.pistol.equip('c4')); await host.waitForTimeout(900); }
+// (b17: the plant can really start before the button goes down — the host stands on the site, the C4 out, no menu or
+// loading card over the view. A round's spawn (beginMatch's new startedAt: arena-ui.js enterNow → goSpawn, and its
+// team-menu timer) can land after the teleport above on a loaded computer: the plant then never starts and every later
+// check fails with nothing heard — b12 integrate bt3.log, b16 merge3. Asked of the page itself, the teleport made
+// again when the spawn undid it; what was wrong is printed.)
+let can = null; for (let i = 0; i < 40; i++) { can = await host.evaluate(() => { const L = __infra.lab; return { site: !!L.arenaUI.canPlantHere?.(), c4: L.pistol.current?.id === 'c4', menu: !!L.arenaUI.open, card: document.getElementById('ar-load')?.hidden === false }; });
+  if (can.site && can.c4 && !can.menu && !can.card) break; if (i % 4 === 3) console.log('  (NOTE the host cannot plant yet: ' + JSON.stringify(can) + ')');
+  if (can.menu) await host.evaluate(() => __infra.lab.arenaUI.teamMenu?.(false)); if (!can.card && !can.site) await host.evaluate(s => { __infra.lab.look(s.x, s.z, s.x + 10, s.y - 4, s.z, s.y); __infra.lab.enter(); }, siteA); if (!can.card && !can.c4) await host.evaluate(() => __infra.lab.pistol.equip('c4')); await host.waitForTimeout(500); }
+check('the host can plant: on site A, the C4 in hand, no menu or loading card', !!can && can.site && can.c4 && !can.menu && !can.card, JSON.stringify(can));
 await take(host); await take(guest);
-// 1) The fake plant: held 1.2 s, let go.
-await host.mouse.move(500, 320); await host.mouse.down(); await host.waitForTimeout(1200); const midPlant = await R(guest); await host.mouse.up(); await host.waitForTimeout(2200);
+// 1) The fake plant: held 1.2 s at least (until the guest has seen it, 2.4 s at most: a plant takes 3.2 s), let go.
+await host.mouse.move(500, 320); await host.mouse.down(); const tDown = Date.now(); await guest.waitForFunction(() => !!__infra.lab.world.operations.game.combat.d.round.plant, null, { timeout: 2400, polling: 50 }).catch(() => {}); const midPlant = await R(guest); await host.waitForTimeout(Math.max(0, 1200 - (Date.now() - tDown))); await host.mouse.up(); await host.waitForTimeout(2200);
 s = await R(host); const gFake = await take(guest), hFake = await take(host);
 check('a plant started and let go: the round shows the plant, then none (still live)', !!midPlant.plant && !s.plant && s.phase === 'live', JSON.stringify({ mid: midPlant.plant, now: s.plant, phase: s.phase }));
 check('REMOTE (guest, CT, ' + LISTEN_HU + ' HU away) hears the plant START: CS2\'s c4.initiate placed at the planter, at its level', sum(gFake, /^c4\.initiate$/).some(e => e.gain > .02), JSON.stringify(gFake));
 check('…and the let-go plant stays heard (one-shot, never cut: the fake), no keypad of the planter\'s view model for him', !sum(gFake, /^c4\.key$/).length, JSON.stringify(gFake.map(e => e.id)));
 check('the planter (host) hears his own view model: c4.initiate + c4.keypressquiet, not a second copy placed in the world', hFake.filter(e => e.id === 'c4.initiate').length === 1 && sum(hFake, /^c4\.key$/).length >= 1 && hFake.filter(e => e.id === 'c4.initiate')[0].hu === 0, JSON.stringify(hFake));
 // 2) The real plant.
-await host.waitForTimeout(600); await host.mouse.down(); await host.waitForTimeout(3800); await host.mouse.up(); await host.waitForTimeout(900);
+await host.waitForTimeout(600); await host.mouse.down(); await host.waitForFunction(() => __infra.lab.world.operations.game.combat.d.round.phase !== 'live', null, { timeout: 9000, polling: 50 }).catch(() => {}); /* (held until the host says planted — 3.2 s plus the way there and back, not a fixed 3.8 s) */ await host.mouse.up(); await host.waitForTimeout(900);
 s = await R(host); const gPlant = await take(guest), hPlant = await take(host);
 check('the host planted on A', s.phase === 'planted', s.phase);
 check('REMOTE hears the plant start again (c4.initiate)', sum(gPlant, /^c4\.initiate$/).length >= 1, JSON.stringify(gPlant));
 check('everyone hears the bomb land: c4.plantquiet (host; the guest at ' + LISTEN_HU + ' HU is past its 299 HU reach: culled, as CS2)', sum(hPlant, /^c4\.plantquiet$/).length === 1 && sum(gPlant, /^c4\.plantquiet$/).length <= 1, JSON.stringify({ host: sum(hPlant, /plantquiet/), guest: sum(gPlant, /plantquiet/) }));
 // 3) The defuse: the host steps LISTEN_HU away; the guest at the bomb starts a defuse and lets go (the fake), then defuses.
 const bomb = s.planted;
+if (!bomb) { check('the bomb lies planted (the defuse steps need it)', false, JSON.stringify(s)); console.log(ok + '/' + n); for (const bw of browsers) await bw.close().catch(() => {}); server.kill(); process.exit(1); }   // (b17: was a TypeError on b.y — the run ended without its count)
 await host.evaluate(([b, d]) => { const y = (Number.isFinite(b.y) ? b.y : __infra.camera.position.y - 9.7) + 9.7; __infra.lab.look(b.x - d, b.z, b.x, y, b.z, y); }, [bomb, LISTEN_HU * HU]); await host.waitForTimeout(500);
 await guest.evaluate(b => { const y = (Number.isFinite(b.y) ? b.y : __infra.camera.position.y - 9.7) + 9.7; __infra.lab.look(b.x + 2, b.z, b.x, y - 9, b.z, y); __infra.lab.enter(); }, bomb); await guest.waitForTimeout(1000);
 await take(host); await take(guest);
