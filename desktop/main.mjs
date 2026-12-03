@@ -235,7 +235,7 @@ function startBeacon() {
 }
 // What the Join list shows for a hosted game: the match kind, or nothing between matches.
 const MODE_NAMES = { dm: 'Deathmatch', defuse: 'Defuse', practice: 'Practice' };
-function matchMode(g) { return g?.mode === 'arena' ? MODE_NAMES[g.arena?.kind] || 'Global Defensive' : ''; }
+function matchMode(g) { return g?.mode === 'arena' ? (g.arena?.night && g.arena.kind === 'defuse' ? 'Night Defuse' : MODE_NAMES[g.arena?.kind] || 'Global Defensive') : ''; }
 function stopBeacon() { if (!beacon) return; clearInterval(beacon.timer); try { beacon.sock.close(); } catch {} beacon = null; }
 // Fallback when broadcasts are blocked (Windows firewall on UDP, Wi-Fi that drops broadcasts): ask every
 // address on this computer's /24 networks for a game on port 8090 (the same TCP port joining uses anyway);

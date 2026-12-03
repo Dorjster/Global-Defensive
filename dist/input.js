@@ -42,6 +42,10 @@ export const ACTIONS = [
   { id: 'a-use', label: 'Pick up / swap weapon', legacy: 'ause', def: ['KeyE'], ctx: ['arena'] },
   { id: 'a-reload', label: 'Reload', legacy: 'reload', def: ['KeyR'], ctx: ['arena'] },
   { id: 'a-inspect', label: 'Inspect weapon', legacy: 'inspect', def: ['KeyF'], ctx: ['arena'] },
+  // GD 1.9.6 Night Defuse (gd-night.js): the flashlight on every gun (CS's impulse 100 — F there; F is Inspect here, so L)
+  // and the night vision goggles (bought: B → Gear; V — N is the radar). Both only do something in a Night Defuse match.
+  { id: 'a-flashlight', label: 'Flashlight on / off (Night Defuse)', legacy: 'flashlight', def: ['KeyL'], ctx: ['arena'] },
+  { id: 'a-nightvision', label: 'Night vision goggles on / off (Night Defuse, once bought)', legacy: 'nightvision', def: ['KeyV'], ctx: ['arena'] },
   { id: 'a-scores', label: 'Scoreboard (hold)', legacy: 'scores', def: ['Tab'], ctx: ['arena'], hold: true },
   { id: 'a-buy', label: 'Buy menu', legacy: 'buy', def: ['KeyB'], ctx: ['arena'] },
   // (b12 AGENTS: no first / third person toggle — CS2 has none in a match; P is free. Spectating keeps its own third-person view.)
@@ -73,7 +77,8 @@ const SHARED = [['reload', 'remove']];
 //    shows it so); every other new action gets its default key.
 //  · v3 added the chat wheel (X), by the same rule.
 //  · v4 (b15 ITEM 8) added the last weapon (Q), the previous / next weapon (wheel up / unbound) and the Zeus slot (unbound), by the same rule.
-const VERSION = 4, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 3: ['a-chatwheel'], 4: ['a-zeus', 'a-lastinv', 'a-invprev', 'a-invnext'] };   // (v3: CS2's chat wheel — X, unless the player already gave X to another action)
+//  · v5 (1.9.6 Night Defuse) added the flashlight (L) and the night vision goggles (V), by the same rule.
+const VERSION = 5, ADDED = { 2: ['a-he', 'a-flash', 'a-smoke', 'a-decoy', 'a-molotov'], 3: ['a-chatwheel'], 4: ['a-zeus', 'a-lastinv', 'a-invprev', 'a-invnext'], 5: ['a-flashlight', 'a-nightvision'] };   // (v3: CS2's chat wheel — X, unless the player already gave X to another action)
 const versionOf = v => Number.isInteger(v) && v > 0 ? v : 1;
 function migrate(map, from) {
   for (let v = from + 1; v <= VERSION; v++) for (const id of ADDED[v] || []) { const a = ACTIONS.find(x => x.id === id);

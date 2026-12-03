@@ -74,7 +74,7 @@ export function cleanPractice(p = {}) { const god = {}; if (p.god && typeof p.go
   return out; }
 // A practice round from `now`: still until free (the freeze time), its clock running out at ends.
 export function practiceRound(P, now, n = (P.round?.n || 0) + 1) { if (!(P.roundtime > 0)) { delete P.round; return null; } const free = now + P.freezetime * 1000; return P.round = { start: now, free, ends: free + P.roundtime * 60000, n }; }
-export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs = 0, difficulty = 'normal', freezeS = 15, warmupS = null, rules = null, practice = null, reserve = null, teamSelect = false } = {}, now = Date.now()) {
+export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs = 0, difficulty = 'normal', freezeS = 15, warmupS = null, rules = null, practice = null, reserve = null, teamSelect = false, night = false } = {}, now = Date.now()) {
   if (!ARENA_MAPS[map] || ARENA_MAPS[map].stub) throw Error(ARENA_MAPS[map]?.stub ? ARENA_MAPS[map].name + ': the room has no map file for it' : 'Unknown arena map');   // (a file-only map's stand-in: arena-maps.js)
   if (practice) kind = 'dm';
   else if (ARENA_MAPS[map].kind !== kind) throw Error(ARENA_MAPS[map].name + ' is not a ' + (kind === 'defuse' ? 'Defuse' : 'Deathmatch') + ' map');
@@ -87,6 +87,7 @@ export function startArena(game, { map = 'yard', kind = 'dm', bots = 0, lobbyMs 
   // teamSelect (Defuse, the start screen's matches — gd-menu.js): CS2's team select — a person entering is on no side and
   // watches until they pick one (arena-defuse.js unassigned; the M menu opens by itself). Without it (headless callers:
   // tests, tools — no menu to pick in) a newcomer is put on the smaller side as before (assignTeam). Kept by rematch.
+  if (night && kind === 'defuse') game.arena.night = true;   // (GD 1.9.6 Night Defuse — gd-night.js: Defuse's rules, drawn at night on every page; kept by rematch)
   if (teamSelect) game.arena.teamSelect = true;   // (a Deathmatch map in the rotation keeps it for the next Defuse one)
   if (botTeams) game.arena.botTeams = botTeams;   // (the host's 'Bot teams: Manual' stays from match to match — before the bots and startDefuse read it)
   if (slots) game.arena.slots = slots;   // (v53 GUNS8: the players' CS2 loadouts stay theirs from match to match — a rematch's pistol round is set up before any client sends them again)
@@ -688,7 +689,7 @@ function freshMatch(game) { const A = game.arena, C = game.combat, keep = { grou
 // (map: the host's change-map / restart choice; else the scheduled next map, else this one.)
 export function rematch(game, players = [], now = Date.now(), map = null) {
   const A = game.arena, C = game.combat, manual = manualBots(game), id = map || (A.nextMap && ARENA_MAPS[A.nextMap] && !ARENA_MAPS[A.nextMap].stub ? A.nextMap : A.map), m = ARENA_MAPS[id], teams = C.d?.teams ? sidesNext(C.d) : null;   // (b13: with the moves waiting for the next round — a spectator's mid-round pick survives a restart / map change)
-  startArena(game, { map: id, kind: m.kind, bots: A.bots.length, difficulty: A.difficulty, freezeS: (A.freezeNext ?? A.freezeMs ?? 15000) / 1000, rules: A.rulesNext || A.rules, practice: A.practice || null, teamSelect: !!A.teamSelect }, now);
+  startArena(game, { map: id, kind: m.kind, bots: A.bots.length, difficulty: A.difficulty, freezeS: (A.freezeNext ?? A.freezeMs ?? 15000) / 1000, rules: A.rulesNext || A.rules, practice: A.practice || null, teamSelect: !!A.teamSelect, night: !!A.night }, now);
   if (teams && game.combat.d) { for (const [k, t] of Object.entries(teams)) if (!/^bot /.test(k) || manual && game.combat.d.teams[k]) game.combat.d.teams[k] = t; balanceBots(game, players); game.arena.restarting = true; newRound(game, players, now); }   // (Manual bot teams: the bots keep the host's sides too — same names, same order; balanceBots is off)
   return game.arena; }
 // A request made in a match or round that has since ended (it crossed the change on the network) — a hit, a throw, a buy,
@@ -699,7 +700,7 @@ export function epochError(game, a) { if (!a || !EPOCH_BOUND.has(a.type) || game
   if (a.round !== undefined && rid && a.round !== rid) return 'That round has ended'; return null; }
 // What changes the clients' arena (map, a new match, the lobby, the end, the host's settings): the room sends the arena
 // (arenaView) whenever this key changes — also for changes made by the host's tick, not only by requests.
-export const arenaEpochKey = game => { const A = game?.mode === 'arena' && game.arena; if (!A) return ''; return A.map + '|' + A.match + '|' + A.startedAt + '|' + (A.over ? A.over.at : 0) + '|' + (A.lobby ? (A.lobby.started ? 1 : 0) + ':' + A.lobby.until + ':' + A.lobby.note : '') + '|' + A.freezeMs + '|' + A.bots.length + '|' + A.nextMap + '|' + A.difficulty + '|' + (game.combat?.d?.match || '') + '|' + (A.reserveMode || '') + (A.reserveModeNext || ''); };   // (reserveMode: v53 RESERVE — a model change made by newRound reaches every computer)
+export const arenaEpochKey = game => { const A = game?.mode === 'arena' && game.arena; if (!A) return ''; return A.map + '|' + A.match + '|' + A.startedAt + '|' + (A.over ? A.over.at : 0) + '|' + (A.lobby ? (A.lobby.started ? 1 : 0) + ':' + A.lobby.until + ':' + A.lobby.note : '') + '|' + A.freezeMs + '|' + A.bots.length + '|' + A.nextMap + '|' + A.difficulty + '|' + (game.combat?.d?.match || '') + '|' + (A.reserveMode || '') + (A.reserveModeNext || '') + (A.night ? '|n' : ''); };   // (reserveMode: v53 RESERVE — a model change made by newRound reaches every computer)
 // The arena as clients need it: no host-only bot brains (routes, targets, cover) and no host bookkeeping.
 const BOT_VIEW = ['id', 'name', 'weapon', 'x', 'y', 'z', 'yaw', 'dead', 'skill'];
 // Skins are not in it (skins.js; lan/room.mjs 'skins' message, by srev): every gun's skin for 10 players reached 28–140 KB
