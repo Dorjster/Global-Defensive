@@ -23,6 +23,7 @@
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js';
 import { userAssets, userAssetURL } from './user-assets.js';
+import { composePaint, paintEntry } from './gd-door-paint.js';   // (1.9.5: the doors' baked paint)
 
 const base = n => String(n || '').replace(/__nolm$/, '').replace(/\.\d+$/, '');
 // The pictures of the look's fixed materials by name, for the doors that came without theirs. meshes: the look's
@@ -34,6 +35,33 @@ export function borrowDoorMaps(scene, moverOf) { const maps = new Map(); scene.t
 const C = new THREE.Color();
 export function tintDoor(G, rgb) { if (!G || !rgb) return 0; let n = 0; C.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
   G.traverse(o => { if (!o.isMesh || o.userData.glass || o.userData.doorStage) return; const M = o.material, k = M.userData.litK || 1; M.color.copy(C).multiplyScalar(k); n++; }); return n; }
+// PAINT (1.9.5) — the owner: "doors look like they have blurred shield fix that to normal door looking". The tint above
+// lies on the whole material (kick plates, hinges, the keypad all one colour) over a crushed colour picture; CS2 tints
+// through a tint mask, and its door's look is its normal map and AO (gd-door-paint.js). With the import's paint
+// (tools/import-cs2-doors.mjs: models.doors[model].paint[material] = { map, mask }) a door's material takes, in place of
+// its picture, the paint in the door's own tint — composed once per (picture, tint) on a canvas, kept for the page —
+// and a white colour (× its own scale). The damage meshes share the material: they take it too. Without the import (an
+// install from before it), or for a material with no paint (Cache's door: a wall trim's material, its picture borrowed
+// from the look), nothing changes: tintDoor's look stays. Once per door at build; a Promise of the materials painted.
+// read(url, W, H) → Promise of { w, h, data: RGBA } (W, H: drawn at that size — the mask at the paint's);
+// make(rgba, w, h, an) → the texture (tests: no canvas).
+const PAINTS = new Map();   // (picture | tint | anisotropy → Promise of its texture)
+const canvasOf = (w, h) => typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+async function readPicture(url, W = 0, H = 0) { const r = await fetch(url); if (!r.ok) throw Error(url + ': ' + r.status); const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  try { const w = W || bmp.width, h = H || bmp.height, cx = canvasOf(w, h).getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, w, h); return { w, h, data: cx.getImageData(0, 0, w, h).data }; } finally { bmp.close(); } }
+function paintTexture(rgba, w, h, an) { const cv = canvasOf(w, h); cv.getContext('2d').putImageData(new ImageData(rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length), w, h), 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = an; t.userData.doorPaint = true; t.needsUpdate = true; return t; }
+export async function paintDoor(G, rgb, ua = null, { an = 1, read = readPicture, make = paintTexture, url = userAssetURL } = {}) { if (!G) return 0; ua ??= await userAssets(); const doors = ua?.models?.doors; if (!doors) return 0;
+  const jobs = new Map(); G.traverse(o => { if (!o.isMesh || o.userData.glass || o.userData.doorStage) return; const e = paintEntry(doors, o.material?.name); if (e) jobs.set(o.material, e); });
+  const tint = rgb ? rgb.slice(0, 3).map(v => Math.round(+v) || 0) : null; let n = 0;
+  for (const [M, e] of jobs) { const key = e.map + '|' + (tint ? tint.join(',') : '') + '|' + an; let p = PAINTS.get(key);
+    if (!p) { p = (async () => { const P = await read(url(ua, e.map)), K = e.mask && tint ? await read(url(ua, e.mask), P.w, P.h) : null; return make(composePaint(P.data, K ? K.data : null, tint, new Uint8ClampedArray(P.data.length)), P.w, P.h, an); })(); PAINTS.set(key, p); p.catch(() => PAINTS.delete(key)); }
+    let t = null; try { t = await p; } catch (err) { console.warn('[GD] door paint', e.map, err?.message); }
+    if (!t) continue;   // (its paint did not load: the whole tint stays)
+    const old = M.map; if (old && old !== t) { t.channel = old.channel; t.wrapS = old.wrapS; t.wrapT = old.wrapT; }
+    M.map = t; M.color.setScalar(M.userData.litK || 1); if (!old) M.needsUpdate = true; n++; }
+  return n; }
+export const __forgetPaints = () => PAINTS.clear();   // (tests)
 // LIGHT — the owner's "cache blue door looks white" was its light too: Cache's door came out of the export with its baked
 // vertex light all 1.0 (every corner, every channel — the export baked nothing for it), so the baked shader drew it at full
 // light in the dim Squeaky hall, blue or not, brighter than the wall round it. CS2 lights a door from the light probes
