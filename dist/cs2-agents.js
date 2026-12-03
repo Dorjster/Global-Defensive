@@ -17,6 +17,7 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { weaponModel, knifeFor, MUZZLE, loadRealWeapons, onModelRegistered, gunMode } from './weapon-models.js';
 import { weaponById } from './weapons-data.js';
 import { addRim, rimFor } from './rim-light.js';
+import { NIGHT_RT } from './gd-night.js'; const NIGHT_SHADE = Object.freeze({ k: 3.4, floor: .15, max: 3.6, rim: .02 });   // (GD 1.9.6 Night Defuse: an agent's tint from the night's light — × the scene's night lights, about a quarter of the day's)
 // v53 LOOK (spec 4.1 readability, CS2's "Boost Player Contrast" — csgo_english.txt SFUI_Settings_PlayerContrast: "Improves
 // the legibility of players in low contrast situations"; its exact shading is in CS2's binary, not its files): on top of
 // rim-light.js's rim, a slight saturation lift of the agent's lit colour (× SAT_LIFT about its luminance) so a CT or T
@@ -227,7 +228,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
   let deadT = 0, fallNew = true, wasDead = false, lifeAt;   // (lifeAt: the life last drawn standing — multiplayer.js numbers them, s.life)   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
-    if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * .5; for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? rimFor(shade) : 0; } }
+    if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = NIGHT_RT.on ? Math.min(NIGHT_SHADE.max, Math.max(NIGHT_SHADE.floor, NIGHT_SHADE.k * l)) : Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * (NIGHT_RT.on ? .7 : .5); for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? (NIGHT_RT.on ? NIGHT_SHADE.rim : rimFor(shade)) : 0; } }   // (GD 1.9.6 Night Defuse: the night's light there — moon, lamps, flashlights: gd-night.js — over three.js's dimmed night lights, so a shade past 1; no rim of light to give them away in the dark)
     const k = Math.min(1, dt * 10); st.speed += ((s.speed || 0) - st.speed) * Math.min(1, dt * 8); st.crouch += ((s.crouch ? 1 : 0) - st.crouch) * k; st.gun += ((s.aim && !s.dead ? 1 : 0) - st.gun) * k;
     st.reload += ((s.act === 'reload' ? 1 : 0) - st.reload) * Math.min(1, dt * 9); st.throwA += ((s.act === 'throw' ? 1 : 0) - st.throwA) * Math.min(1, dt * 14);
     // Death: toppled about the feet as a body falls (phys-smooth.js deathFall: slow to start, fastest as it lands, ~0.5 s,

@@ -81,12 +81,14 @@ export function lampAt(M, x, y, z) {
 export const maskBox = H => ({ x0: -H.W / 2, z0: -H.D / 2, w: H.W, d: H.D });
 // What the map's light (bsp-map.js lightAt: 1 ≈ a sunlit floor) is at night (NIGHT_LOOK below): the moonlit share and
 // the lamps' pool over it.
-export const NIGHT_LOOK = Object.freeze({ amb: .07, lampK: .55, moon: .06 });
+export const NIGHT_LOOK = Object.freeze({ amb: .07, lampK: .55, moon: .06, spotK: .6 });
 export const nightLightOf = (l, lamp) => (Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5;
 // The page's night state (render side only; the host's rules read game.arena.night): on, the lamp mask of the map drawn.
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
-export const NIGHT_RT = { on: false, mask: null, fpAdd: 0 };
-export const nightLightAt = (l, x, zz, feet) => nightLightOf(l, lampAt(NIGHT_RT.mask, x, feet, zz));
+// spotAt(wx, wy, wz): the flashlights' light at a world spot (gd-night-view.js; the arena's centre cx / cz turns the map's
+// local spot into the world's); fpAdd: your own beam's spill on your gun.
+export const NIGHT_RT = { on: false, mask: null, fpAdd: 0, spotAt: null, cx: 0, cz: 0 };
+export const nightLightAt = (l, x, zz, feet) => nightLightOf(l, lampAt(NIGHT_RT.mask, x, feet, zz)) + (NIGHT_RT.spotAt ? NIGHT_RT.spotAt(x + NIGHT_RT.cx, feet + 6, zz + NIGHT_RT.cz) * NIGHT_LOOK.spotK : 0);
 // The flashlights drawn this frame (fixed FLASH.slots; constant shader cost): own first, then the others by how much
 // they matter on screen — near and in front of the camera, a beam pointed at you counted up. cands: [{ x, y, z, dx, dy,
 // dz }] (world), cam / fwd: the camera's spot and look. Returns the chosen indices (into cands), at most n.

@@ -14,7 +14,7 @@ import { SH_PARS, SH_UNIFORMS, shStep } from './gd-vm-probes.js';   // (3b C: yo
 import * as THREE from './three.module.js';
 import { FINISHES, PATTERNS, STICKERS, STICKER_IDS } from './skins.js';
 import { texEntry, acquire, release, want, unwant, onSkinReady, onSkinManifest, loadSkinManifest, skinManifest, fbOf, readyAlt } from './skin-textures.js';
-import { GRADE_U, GRADE_PARS, BAKED } from './cs2-render.js';
+import { GRADE_U, GRADE_PARS, BAKED } from './cs2-render.js'; import { NIGHT_RT } from './gd-night.js';
 
 let atlas = null;   // stickers: one row of 128-px cells, each a glyph on its badge (drawn once, on first use)
 function stickerAtlas() {
@@ -295,10 +295,10 @@ export const setFPSunAt = fn => { sunAtFn = fn; if (!fn) { sunReach = skyOpen = 
 export const fpSunReach = () => sunReach, fpSkyOpen = () => skyOpen;
 const ease = (v, to) => { v += ((Number.isFinite(to) ? Math.min(1, Math.max(0, to)) : 0) - v) * .5; return v < .002 ? 0 : v; };   // (eased toward a ray's answer: no pop in a doorway)
 export function fpLightTick(dt, obj) { if (!obj || !(lightAtFn || sunAtFn)) return; lightT -= dt; if (lightT > 0) return; lightT = .15; obj.getWorldPosition(lightV);
-  const on = !!sunAtFn && GRADE_U.uGrade.value > .5; sunOut[0] = sunOut[1] = 0; if (on) sunAtFn(lightV.x, lightV.y, lightV.z, BAKED.uSunDir.value, sunOut);
+  const on = !!sunAtFn && GRADE_U.uGrade.value > .5 && !NIGHT_RT.on; sunOut[0] = sunOut[1] = 0;   // (GD 1.9.6 Night Defuse: no daylight on your gun at night — the sky above is dark) if (on) sunAtFn(lightV.x, lightV.y, lightV.z, BAKED.uSunDir.value, sunOut);
   sunReach = ease(sunReach, sunOut[0]); skyOpen = ease(skyOpen, sunOut[1]);
   const day = 1 + (FP_DAY.value - 1) * skyOpen;
-  if (lightAtFn) { const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (Number.isFinite(l)) FP_LIGHT.value += (Math.min(1.1, Math.max(.35, .3 + .75 * l)) - FP_LIGHT.value) * .5; }
+  if (lightAtFn) { const l = lightAtFn(lightV.x, lightV.y, lightV.z); if (Number.isFinite(l)) FP_LIGHT.value += ((NIGHT_RT.on ? Math.min(1.1, Math.max(.1, .1 + 1.1 * l) + NIGHT_RT.fpAdd) : Math.min(1.1, Math.max(.35, .3 + .75 * l))) - FP_LIGHT.value) * .5; }   // (GD 1.9.6 Night Defuse: darker in the dark, your own beam's spill on it — gd-night.js)
   FP_SUN_U.uFpDay.value = day; FP_SUN_U.uFpVivid.value = 1 + (FP_VIVID.value - 1) * skyOpen; FP_SUN_U.uFpVividM.value = 1 + (FP_VIVID_M.value - 1) * skyOpen; FP_SUN_U.uFpOpen.value = (FP_DAY_REFL.value - 1) * skyOpen;
   { const L = FP_LOOK, o = skyOpen; FP_SUN_U.uFpReflT.value.set(1 + (L.reflT.x - 1) * o, 1 + (L.reflT.y - 1) * o, 1 + (L.reflT.z - 1) * o); FP_SUN_U.uFpReflG.value.set(1 + (L.reflG.x - 1) * o, 1 + (L.reflG.y - 1) * o, 1 + (L.reflG.z - 1) * o); FP_SUN_U.uFpMetPow.value = 1 + (L.metPow - 1) * o; FP_SUN_U.uFpDayN.value = L.dayN * o; FP_SUN_U.uFpDayT.value.set(1 + (L.dayT.x - 1) * o, 1 + (L.dayT.y - 1) * o, 1 + (L.dayT.z - 1) * o); FP_SUN_U.uFpAnoDay.value = 1 + (L.anoDay - 1) * o; FP_SUN_U.uFpVividC.value = 1 + (L.vividC - 1) * o; FP_SUN_U.uFpWarmPow.value = 1 + (L.warmPow - 1) * o; FP_SUN_U.uFpDayCap.value = L.dayCap; }
   FP_SUN_U.uFpSun.value.copy(BAKED.uSun.value).multiplyScalar(Math.PI * FP_SUN_K.value * BAKED.uSunK.value * sunReach); }

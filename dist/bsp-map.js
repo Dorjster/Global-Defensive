@@ -11,6 +11,7 @@ import { solidSpans, solidAt, hullSolid, hullSpans, vec, modelOf } from './bsp30
 import { CELL, MAXF, NONE, SITE, STEP } from './cs-columns.js';
 import { finishMap, mergeSegs, U } from './cs-mapbuild.js';
 import { floorLight, floorSurface, SURFACES, UNKNOWN } from './map-light.js';
+import { NIGHT_RT, nightLightAt } from './gd-night.js';
 import { createNadeMesh } from './nade-mesh.js';
 import MODE_PROPS, { SPAWN_PRIORITY } from './cs-maps/cs2-mode-props.js';
 
@@ -303,7 +304,7 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
   const light = floorLight(bsp, G, { x0, y1 }), surface = floorSurface(bsp, G, { x0, y1 }), cw = CELL * U;
   const floorIndex = (x, zz, feet) => { const c = Math.floor((x + W / 2) / cw), r = Math.floor((zz + D / 2) / cw); if (c < 0 || r < 0 || c >= cols || r >= rows) return -1; const i = r * cols + c, h = feet / U + zLow;
     let best = -1, bd = Infinity; for (let k = 0; k < n[i]; k++) { const dz = h - z[i * MAXF + k]; if (dz > -STEP && Math.abs(dz) < bd) { bd = Math.abs(dz); best = k; } } return best >= 0 ? i * MAXF + best : -1; };
-  map.lightAt = (x, zz, feet) => { if (!light) return 1; const j = floorIndex(x, zz, feet); return j >= 0 ? light[j] : 1; };
+  map.lightAt = (x, zz, feet) => { const j = light ? floorIndex(x, zz, feet) : -1, l = j >= 0 ? light[j] : 1; return NIGHT_RT.on ? nightLightAt(l, x, zz, feet) : l; };   // (GD 1.9.6 Night Defuse: the moonlit share, the lamps' pools and the flashlights there — gd-night.js; by day as before)
   map.surfaceAt = (x, zz, feet) => { if (!surface) return null; const j = floorIndex(x, zz, feet), v = j >= 0 ? surface[j] : UNKNOWN; return v === UNKNOWN ? null : SURFACES[v]; };
   return map;
 }

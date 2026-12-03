@@ -163,7 +163,10 @@ export function createSmokePass({ renderer, scene, camera, quality = () => 'Medi
     for (let i = 0; i < all.length; i++) if (all[i].isLight) FXK.push(all[i]); for (let i = 0; i < NESTED.length; i++) if (drawn(NESTED[i], all)) FXK.push(NESTED[i]); for (let i = 0; i < HID.length; i++) { HID[i].visible = true; FXK.push(HID[i]); }
     const bg = scene.background, ac = renderer.autoClear, su = renderer.shadowMap.autoUpdate, mu = scene.matrixWorldAutoUpdate; scene.background = null; renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; scene.matrixWorldAutoUpdate = false; scene.children = FXK;
     try { renderer.setRenderTarget(target); renderer.render(scene, camera); } finally { scene.children = all; scene.background = bg; renderer.autoClear = ac; renderer.shadowMap.autoUpdate = su; scene.matrixWorldAutoUpdate = mu; } }
+  const SMOKE_DAY = { l: U.uLight.value.clone(), d: U.uDark.value.clone() }; let smokeK = 1;
   const api = {
+    // GD 1.9.6 Night Defuse (gd-night-view.js): the clouds' light × k (1: as by day).
+    nightK(k) { if (k === smokeK) return; smokeK = k; U.uLight.value.copy(SMOKE_DAY.l).multiplyScalar(k); U.uDark.value.copy(SMOKE_DAY.d).multiplyScalar(k); },
     get used() { return used; },
     active: () => count > 0 && performance.now() - frameAt < 1500 && inView(),   // (clouds pushed lately — a view that stopped updating altogether (the start screen) draws none, a long hitch never drops them — and one in view: clouds behind you cost nothing)
     // The scene's draw without the effects (they come after the smoke); the post-processing's buffers given depth textures.
