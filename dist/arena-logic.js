@@ -606,8 +606,9 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   if (a.type === 'use' || a.type === 'break') { const m = ARENA_MAPS[A.map]?.movers?.[+a.id], id = +a.id, p = poseOf(players, name); if (!m) throw Error('Nothing to use there');
     const st = mapStateOf(game);
     if (a.type === 'use') { if (m.kind === 'break') throw Error('Nothing to use there'); if (isDown(game, name, now)) throw Error('You are dead'); if (st.broken[id]) throw Error('The door is broken');
-      const d = st.doors[id];   /* (1.9.5: CS's use reach ≈ 80 HU = 12, from the shut box; an open leaf has swung up to its width away, so that is added) */
-      if (p && boxDist(m.box, p.x - ARENA.cx, p.z - ARENA.cz) > 12 + (d?.open ? Math.max(m.box[1] - m.box[0], m.box[3] - m.box[2]) : 0) + 2) throw Error('Too far from the door');
+      const d = st.doors[id];   /* (1.9.5: CS's use reach ≈ 80 HU = 12 (+2 for lag), measured from where the door IS — the shut leaf, or the open one where it swung to (the host's boxes, door state applied) — not from the doorway) */
+      if (p) { syncMapState(game, now); let far = Infinity; for (const b of G(game).boxes?.movers || NO_BOXES_USE) if (b.mover === id && !b.off) far = Math.min(far, Math.hypot(Math.max(b.minX - p.x, 0, p.x - b.maxX), Math.max(b.minZ - p.z, 0, p.z - b.maxZ)));
+        if (far === Infinity) far = boxDist(m.box, p.x - ARENA.cx, p.z - ARENA.cz); if (far > 14) throw Error('Too far from the door'); }
       if (d && now - (d.at || 0) < 300) return d.open ? 'Door open' : 'Door shut';   // (a double press)
       // Shut onto someone in the doorway, or swung open into someone: it won't (the other way round if that side is free).
       let side = 1; if (d?.open) { if (bodyIn(game, m.box, players, now)) throw Error('Something is in the way'); }
@@ -825,7 +826,7 @@ function bodyIn(game, b, players, now) { const r = 1.3, H = 72 * 2.54 / 16.5, in
   for (const p of players) { const q = p.pose; if (!q || isDown(game, p.name, now) || stillLoading(game, p)) continue; if (inside(q.x - ARENA.cx, q.z - ARENA.cz, poseFeet(q))) return true; }   /* (feet: the pose's own eye height, ey / 46 HU crouched — combat-logic poseFeet) */   // (still loading: their pose is of the last map)
   for (const bot of game.arena?.bots || []) if (!isDown(game, bot.name, now) && inside(bot.x - ARENA.cx, bot.z - ARENA.cz, botFloor(game, bot))) return true;
   return false; }
-const boxDist = (b, x, z) => Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[2] - z, 0, z - b[3]));
+const NO_BOXES_USE = []; const boxDist = (b, x, z) => Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[2] - z, 0, z - b[3]));
 // An HE blast at (x, y, z) (map-relative): each door and breakable within its radius takes its damage (falling off as a
 // player's does); glass and grates break at their own health. 1.9.4: a breakable door (CS2's, gd-doors.js) takes it × 1.5
 // (Door.Standard's dmg.explosive) off its 1000 and breaks at 0; Cache's door and a classic map's never.
