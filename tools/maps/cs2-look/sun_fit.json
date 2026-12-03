@@ -30,10 +30,9 @@
   "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 300, 24 up, iou 0.79)"
  },
  "ancient": {
-  "yaw": 220,
-  "elev": 30,
-  "iou": 0.455,
-  "note": "22 spots"
+  "yaw": 317,
+  "elev": 40,
+  "note": "1.9.5: the light_environment's up axis, not a fit (it equals Dust II's: maybe a default): the fit (yaw 220, 30 up, iou 0.455, 22 spots)"
  },
  "overpass": {
   "yaw": 290,

@@ -487,7 +487,8 @@ export const __prepareLook = (id, gltf, light) => prepare(id, gltf, light);   //
 // The other maps the same (1.9.5 fixes): each light_environment's up axis in place of the shadow fit (Inferno's fit stood
 // 33° off it, Cache's 21° too low, Mirage's 17° round).
 export const SUN_OWN = { nuke: [0.778378, 0.5, -0.379641], anubis: [0.226368, 0.484810, -0.844818], cache: [-0.309974, 0.707107, -0.635544],
-  dust2: [0.560249, 0.642788, -0.522441], inferno: [-0.702123, 0.453991, 0.548558], mirage: [0.643582, 0.5, 0.579484], overpass: [0.269516, 0.615662, -0.740488] };
+  dust2: [0.560249, 0.642788, -0.522441], inferno: [-0.702123, 0.453991, 0.548558], mirage: [0.643582, 0.5, 0.579484], overpass: [0.269516, 0.615662, -0.740488],
+  ancient: [0.560250, 0.642788, -0.522441] };   // (Ancient's entity reads as Dust II's to the sixth figure: maybe a default left in — its fit was the poorest, iou 0.46)
 function prepare(id, gltf, light, key = '') {
   if (kept) dispose(kept); const textures = new Set(), meshes = [], still = [], root = new THREE.Group(), r = globalThis.__infra?.renderer, an = anisotropy();
   gltf.scene.updateMatrixWorld(true); const movers = new Map(), spare = new Set();   // (doors and breakables, by their entity: convert_world.py names them mover_e<entity>)
