@@ -32,14 +32,22 @@
 //     view for the first time is in the measure: the hitches of a round, not of a turn on the spot)
 //   init=<file.js> (a script run in the page before the game starts: A/B switches)
 //   eval=<file.js> (an expression evaluated in the page after the warm-up, printed: your own probe)
+//   trace=1 (1.9.5 perf: WHERE a long frame's time went when the main thread was idle — a Chrome trace of the measured part
+//     (the page's main thread, its compositor, the GPU process, V8's garbage collector); for every frame over 33 ms the slices
+//     of 8 ms and more that overlap it, by process and thread, are printed and saved (hitchCauses); and every change of the render
+//     scale, of the count of shader programs (a new one = a compile) and of textures on the GPU is listed with its time (changes))
+//   app=<path to the desktop app's binary> (measure IN THE DESKTOP APP, not Chrome: the app is started muted on a temporary user
+//     folder that links your imported maps and assets, with GD_INFRA_IMPORT=skip; the game it runs is the one its Resources/app
+//     points at — a dev copy of the installed app whose Resources/app links to this checkout's desktop/ measures this checkout)
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { mkdtempSync, writeFileSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const SELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const O = Object.fromEntries(process.argv.slice(2).map(a => { const i = a.indexOf('='); return i > 0 ? [a.slice(0, i), a.slice(i + 1)] : [a, '1']; }));
 const ROOT = O.game ? path.resolve(O.game) : SELF;   // (game=<another checkout>: measure that version's game with this tool — before / after)
 const MAPS = (O.maps || 'dust2,mirage,inferno').split(',').filter(Boolean), PRESET = O.preset || 'Medium', SECS = Math.max(8, +(O.secs || 48)), WARM = Math.max(2, +(O.warm || 8));
 const MULT = Math.max(1, Math.min(16, Math.round(+(O.mult || 1)))), TOUR = O.path === 'tour';
+const TRACE = O.trace === '1', APP = O.app ? path.resolve(O.app) : '';
 const BOTS = Math.max(0, Math.min(11, +(O.bots ?? 10))), THROTTLE = Math.max(1, +(O.throttle || 1)), UNLIMITED = O.unlimited === '1', PROFILE = O.profile === '1';
 const [, VW, VH, VS] = (/^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(O.view || '1920x1080@1') || [0, 1920, 1080, 1]).map(Number);
 const OUT = path.resolve(O.out || `gd-benchmark-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`);
@@ -77,20 +85,37 @@ async function main() {
   const data = appDataDir(), assets = O.assets || process.env.GD_ASSETS_DIR || path.join(data, 'assets'), mapsDir = O.mapsdir || process.env.GD_MAPS_DIR || path.join(data, 'maps');
   const sh = (c, a) => { try { return execFileSync(c, a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
   const machine = { os: `${os.type()} ${os.release()} ${os.arch()}`, cpu: os.cpus()[0]?.model || '', cores: os.cpus().length, memGB: +(os.totalmem() / 2 ** 30).toFixed(1), power: process.platform === 'darwin' ? sh('pmset', ['-g', 'batt']).split('\n')[1]?.trim() || '' : '', browser: exe, node: process.version, when: new Date().toISOString() };
-  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, mult: MULT, path: TOUR ? 'tour' : 'stations', gpuload: +O.gpuload || 0, unlimited: UNLIMITED, dynres: O.dynres || 'default', assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
+  const settings = { game: ROOT, maps: MAPS, preset: PRESET, view: `${VW}x${VH}@${VS}`, secs: SECS, warm: WARM, bots: BOTS, throttle: THROTTLE, mult: MULT, path: TOUR ? 'tour' : 'stations', gpuload: +O.gpuload || 0, unlimited: UNLIMITED, dynres: O.dynres || 'default', where: APP ? 'desktop app' : 'browser', ...(APP ? { app: APP } : {}), trace: TRACE, assets: existsSync(assets) ? assets : null, mapsDir: existsSync(mapsDir) ? mapsDir : null };
   console.log('machine', JSON.stringify(machine)); console.log('settings', JSON.stringify(settings));
   if (!existsSync(mapsDir)) console.log('WARNING: no imported maps folder (' + mapsDir + '): the built-in maps are measured, not the CS2 ones');
 
+  let b, base, kill = () => {}, appPage = null;
+  if (APP) {   // (app=<binary>: the desktop app itself — its own server, its own window; a temporary user folder linking the imported maps and assets)
+    const udir = path.join(mkdtempSync(path.join(os.tmpdir(), 'gdb-app-')), 'Global Defensive'); mkdirSync(udir);
+    if (existsSync(mapsDir)) symlinkSync(mapsDir, path.join(udir, 'maps')); if (existsSync(assets)) symlinkSync(assets, path.join(udir, 'assets'));
+    writeFileSync(path.join(udir, 'video.json'), JSON.stringify({ vsync: !UNLIMITED }));   // (unlimited=1: the app's own VSync off — desktop/main.mjs reads it at start)
+    const port = 9400 + Math.floor(Math.random() * 400), aenv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE')), GD_INFRA_IMPORT: 'skip' };
+    const app = spawn(APP, ['--mute-audio', '--remote-debugging-port=' + port, '--user-data-dir=' + udir], { stdio: 'ignore', env: aenv });
+    kill = () => { try { app.kill('SIGKILL'); } catch {} }; process.on('exit', kill);
+    const { chromium } = await import('playwright-core');
+    for (let i = 0; i < 120 && !b; i++) { try { b = await chromium.connectOverCDP('http://127.0.0.1:' + port); } catch { await new Promise(r => setTimeout(r, 500)); } }
+    if (!b) { kill(); throw new Error('the desktop app did not start: ' + APP); }
+    for (let i = 0; !appPage && i < 120; i++) { appPage = b.contexts()[0]?.pages().find(q => /^https?:/.test(q.url())) || null; if (!appPage) await new Promise(r => setTimeout(r, 500)); }
+    if (!appPage) { kill(); throw new Error('the desktop app opened no game window'); }
+    await appPage.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); base = new URL(appPage.url()).origin;
+    const ai = await appPage.evaluate(() => globalThis.infraDesktop?.info?.()).catch(() => null); console.log('desktop app', JSON.stringify({ version: ai?.version, dataDir: ai?.dataDir, base }));
+  } else {
   const env = { ...process.env, PORT: '0', BIND: '127.0.0.1', ROOM_CODE: 'BENCH1', HOST_KEY: 'k', CAMPAIGN_SAVE: path.join(mkdtempSync(path.join(os.tmpdir(), 'gdb-')), 's.json'), ...(existsSync(assets) ? { GD_ASSETS_DIR: assets } : {}), ...(existsSync(mapsDir) ? { GD_MAPS_DIR: mapsDir } : {}) };
   const server = spawn(process.execPath, ['lan/server.mjs'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] }); let slog = '';
   server.stdout.on('data', d => { slog = (slog + d).slice(-20000); }); server.stderr.on('data', d => { slog = (slog + d).slice(-20000); });
-  const kill = () => { try { server.kill(); } catch {} }; process.on('exit', kill);
-  const base = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('server did not start:\n' + slog)), 60000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); res('http://127.0.0.1:' + m[1]); } }); });
+  kill = () => { try { server.kill(); } catch {} }; process.on('exit', kill);
+  base = await new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('server did not start:\n' + slog)), 60000); server.stdout.on('data', d => { const m = /localhost:(\d+)/.exec(String(d)); if (m) { clearTimeout(t); res('http://127.0.0.1:' + m[1]); } }); });
   const angle = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
   const { chromium } = await import('playwright-core');   // (loaded when a run starts: tests import this module where no packages are installed)
-  const b = await chromium.launch({ executablePath: exe, headless: O.headless === '1', args: ['--mute-audio', ...angle, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', ...(UNLIMITED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
+  b = await chromium.launch({ executablePath: exe, headless: O.headless === '1', args: ['--mute-audio', ...angle, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', ...(UNLIMITED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
+  }
   const results = [];
-  try { for (const map of MAPS) results.push(await runMap(b, base, map)); }
+  try { for (const map of MAPS) results.push(await runMap(b, base, map, appPage)); }
   finally { await b.close().catch(() => {}); kill(); }
   const report = { tool: 'gd-benchmark', target: TARGET, machine, settings, results, pass: results.length > 0 && results.every(r => r.ok && passes(r.stats)) };
   writeFileSync(OUT, JSON.stringify(report, null, 1));
@@ -100,12 +125,13 @@ async function main() {
   process.exitCode = report.pass ? 0 : 1;
 }
 
-async function runMap(b, base, map) {
-  const p = await b.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: VS }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+let appInit = false;
+async function runMap(b, base, map, appPage = null) {
+  const p = appPage || await b.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: VS }); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   try {
-    await p.addInitScript(([preset, dynres, unl]) => { try { localStorage.setItem('infra-name', 'Bench'); localStorage.setItem('infra-face-name', 'Bench'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: preset === 'Very Low' ? 'Low' : preset, gdPreset: preset, ...(dynres ? { dynRes: dynres } : {}), ...(unl ? { fpsCap: 0 } : {}) })); } catch {} }, [PRESET, O.dynres || null, UNLIMITED]);
-    if (O.init) await p.addInitScript({ content: readFileSync(path.resolve(O.init), 'utf8') });   // (init=<file.js>: run in the page before the game — A/B switches)
-    await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1000);
+    if (!appPage || !appInit) await p.addInitScript(([preset, dynres, unl]) => { try { localStorage.setItem('infra-name', 'Bench'); localStorage.setItem('infra-face-name', 'Bench'); localStorage.setItem('infra-face', 'smile'); localStorage.setItem('infra-player-preferences', JSON.stringify({ graphics: preset === 'Very Low' ? 'Low' : preset, gdPreset: preset, ...(dynres ? { dynRes: dynres } : {}), ...(unl ? { fpsCap: 0 } : {}) })); } catch {} }, [PRESET, O.dynres || null, UNLIMITED]);
+    if (O.init && (!appPage || !appInit)) await p.addInitScript({ content: readFileSync(path.resolve(O.init), 'utf8') });   // (init=<file.js>: run in the page before the game — A/B switches)
+    appInit = true; await p.goto(base + '/'); await p.waitForFunction(() => globalThis.__infra?.lab, null, { timeout: 120000 }); await p.waitForTimeout(1000);
     await p.evaluate(() => document.querySelector('[data-start=arena]').click()); await p.waitForTimeout(400);
     await p.selectOption('#ss-ar-kind', 'practice'); await p.waitForTimeout(300);
     const options = await p.evaluate(() => [...document.querySelectorAll('#ss-ar-map option')].map(o => o.value));
@@ -129,10 +155,10 @@ async function runMap(b, base, map) {
       const all = raw.map(x => x[1]), c = mid(all) || [0, 0];
       const st = raw.map(([name, [x, z]]) => ({ name, x: A.cx + x, z: A.cz + z, yaw0: Math.atan2(c[0] - x, c[1] - z) }));
       const gl = I.renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info');
-      return { stations: st, siteKeys: keys, siteSample: JSON.stringify(sites[keys[0]] ?? null).slice(0, 120), cs2: !!L.arenaScene?.boxes?.nadeMesh, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), ratio: I.renderer.getPixelRatio(), preset: I.gdPreset?.label || null };
+      return { view: [innerWidth, innerHeight, devicePixelRatio, I.renderer.domElement.width, I.renderer.domElement.height], stations: st, siteKeys: keys, siteSample: JSON.stringify(sites[keys[0]] ?? null).slice(0, 120), cs2: !!L.arenaScene?.boxes?.nadeMesh, gpu: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), ratio: I.renderer.getPixelRatio(), preset: I.gdPreset?.label || null };
     });
     if (info.stations.length < 2) throw new Error('no camera path for ' + map + ' (spawns/sites missing): ' + JSON.stringify(info).slice(0, 300));
-    console.log(`\n${map}: loaded in ${(loadMs / 1000).toFixed(1)} s · CS2 map file ${info.cs2} · GPU ${info.gpu} · stations ${info.stations.map(s => s.name).join(' → ')} · site sample ${info.siteSample}`);
+    console.log(`\n${map}: loaded in ${(loadMs / 1000).toFixed(1)} s · CS2 map file ${info.cs2} · GPU ${info.gpu} · window ${info.view[0]}×${info.view[1]} @${info.view[2]} drawn ${info.view[3]}×${info.view[4]} · stations ${info.stations.map(s => s.name).join(' → ')} · site sample ${info.siteSample}`);
     if (+O.gpuload > 0) await p.evaluate(async n => { const T = await import('/three.module.js'), I = __infra, r = I.renderer, g = I.gfx;   // (gpuload=<n>: the weak-GPU pass — tests/browser/gd-soak-e2e.mjs)
       const mat = new T.ShaderMaterial({ uniforms: { uN: { value: n }, uZ: { value: 0 } }, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform float uN;uniform float uZ;void main(){vec2 p=gl_FragCoord.xy*.001;float a=0.;for(int i=0;i<4096;i++){if(float(i)>=uN)break;a+=sin(p.x*float(i)+a)*cos(p.y+a*1.3);}gl_FragColor=vec4(vec3(a*uZ),0.);}', blending: T.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true });
       const q = new T.Mesh(new T.PlaneGeometry(2, 2), mat); q.frustumCulled = false; const sc = new T.Scene(); sc.add(q); const cam = new T.OrthographicCamera(); const f = g.render;
@@ -141,7 +167,7 @@ async function runMap(b, base, map) {
     const per = SECS / info.stations.length;
     // the meter + the camera path, in the page: the path is applied after the game's update, right before its render
     await p.evaluate(([stations, per, mult, tour]) => {
-      const I = __infra, L = I.lab, r = I.renderer, cam = I.camera, B = globalThis.__B = { on: false, path: false, t0: 0, ms: [], upd: [], rend: [], calls: [], tris: [], ratio: [], station: -1, events: [], stations };
+      const I = __infra, L = I.lab, r = I.renderer, cam = I.camera, B = globalThis.__B = { on: false, path: false, t0: 0, ms: [], upd: [], rend: [], calls: [], tris: [], ratio: [], prog: [], tex: [], why: [], station: -1, events: [], stations };
       const pathAt = (t) => { const n = stations.length, i = Math.floor(t / per) % n, f = (t % per) / per; return { i, yaw: stations[i].yaw0 + f * Math.PI * 2 }; };
       for (const s of stations) { L.look(s.x, s.z, s.x, 0, s.z + 50); s.y = cam.position.y; }   // (each station's eye: on its floor — lab.look)
       const before = L.beforeRender;
@@ -151,8 +177,8 @@ async function runMap(b, base, map) {
         else if (B.path) { const t = (performance.now() - B.p0) / 1000, { i, yaw } = pathAt(t), s = stations[i]; if (i !== B.station) { B.station = i; B.events.push([Math.round(performance.now() - B.p0), i]); L.look(s.x, s.z, s.x, 0, s.z + 50); } cam.position.set(s.x, s.y, s.z); cam.lookAt(s.x + Math.sin(yaw) * 50, s.y - 4, s.z + Math.cos(yaw) * 50); }   /* (you are moved to the station once — lab.look — then only the camera turns: lab.look every frame would ask for the pointer lock every frame) */ return before?.apply(this, arguments); };
       const upd = L.update; let tu = 0; L.update = function () { const t = performance.now(); try { return upd.apply(this, arguments); } finally { tu = performance.now() - t; } };
       const g = I.gfx, f = g.render; let last = 0;
-      g.render = function () { const t = performance.now(); f.apply(this, arguments); for (let k = 1; k < mult; k++) f.apply(this, arguments);   /* (mult=<n>: the frame drawn n times — its cost × n) */ const te = performance.now(); if (!B.on) { last = 0; return; } const now = document.timeline.currentTime ?? t; if (last) { B.ms.push(now - last); B.upd.push(tu); B.rend.push(te - t); B.calls.push(r.info.render.calls); B.tris.push(r.info.render.triangles); B.ratio.push(r.getPixelRatio()); } last = now; };
-      B.start = () => { B.ms = []; B.upd = []; B.rend = []; B.calls = []; B.tris = []; B.ratio = []; B.on = true; B.t0 = performance.now(); };
+      g.render = function () { const t = performance.now(); f.apply(this, arguments); for (let k = 1; k < mult; k++) f.apply(this, arguments);   /* (mult=<n>: the frame drawn n times — its cost × n) */ const te = performance.now(); if (!B.on) { last = 0; return; } const now = document.timeline.currentTime ?? t; if (last) { B.ms.push(now - last); B.upd.push(tu); B.rend.push(te - t); B.calls.push(r.info.render.calls); B.tris.push(r.info.render.triangles); B.ratio.push(r.getPixelRatio()); B.prog.push(r.info.programs.length); B.tex.push(r.info.memory.textures); { const n = B.ratio.length; if (n > 1 && B.ratio[n - 1] !== B.ratio[n - 2]) { const X = I.gdPerf?.scaleIn || {}, f = v => typeof v === 'number' ? +v.toFixed(2) : v; B.why.push({ t: Math.round(performance.now() - B.t0), from: f(B.ratio[n - 2]), to: f(B.ratio[n - 1]), median: f(X.median), mean: f(X.mean), late: X.late, lateOver: f(X.th?.late), slowOver: f(X.th?.slow), meanOver: f(X.th?.mean), interval: f(X.interval), gpu: f(X.gpu), budget: f(X.budget), cap: X.cap, cpu: f(X.cpu), cpuRaw: f(X.cpuRaw), hold: X.hold }); } } if (now - last > 33.4) performance.mark('gdH:' + (B.ms.length - 1)); } last = now; };
+      B.start = () => { B.ms = []; B.upd = []; B.rend = []; B.calls = []; B.tris = []; B.ratio = []; B.prog = []; B.tex = []; B.why = []; B.on = true; B.t0 = performance.now(); };
     }, [info.stations, per, MULT, TOUR]);
     const throwAt = i => p.evaluate(async ([s, i]) => { const L = __infra.lab, cam = __infra.camera, out = [];
       const act = a => Promise.resolve(L.lan.act({ type: 'arena', action: a })).then(r => r?.error || 'ok').catch(e => String(e));
@@ -163,22 +189,27 @@ async function runMap(b, base, map) {
     console.log('  throws ' + await throwAt(0)); await p.waitForTimeout(WARM * 1000);
     if (O.eval) console.log('  eval ' + JSON.stringify(await p.evaluate(readFileSync(path.resolve(O.eval), 'utf8')).catch(e => 'ERR ' + e.message)));   // (eval=<file.js>: an expression evaluated in the page after the warm-up — a probe of your own)
     if (O.census === '1') console.log('  census ' + JSON.stringify(await census(p), null, 0));
-    if (PROFILE) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
+    if (PROFILE || TRACE) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
+    const tr = TRACE ? await traceStart(b).catch(e => { console.log('  trace: not started (' + e.message.split('\n')[0] + ')'); return null; }) : null;
     await p.evaluate(() => { const B = __B; B.p0 = performance.now(); B.station = 0; B.events = [[0, 0]]; B.start();   /* (already at the first station since the warm-up: not moved there again — a lab.look in the first measured frame) */ });
     const shots = O.shots ? path.resolve(O.shots) : null; if (shots) mkdirSync(shots, { recursive: true });
     for (let i = 0; i < info.stations.length; i++) { const tStart = Date.now(); if (i) console.log('  throws ' + await throwAt(i)); if (shots) { await p.waitForTimeout(per * 250); await p.screenshot({ path: path.join(shots, `${map}-${i}.jpg`), type: 'jpeg', quality: 60 }); } await p.waitForTimeout(Math.max(0, per * 1000 - (Date.now() - tStart))); }
-    let profile = null; if (PROFILE) { const { profile: pr } = await cdp.send('Profiler.stop'); profile = topFunctions(pr); }
-    const B = await p.evaluate(() => { const B = __B; B.on = false; B.path = false; return { ms: B.ms, upd: B.upd, rend: B.rend, calls: B.calls, tris: B.tris, ratio: B.ratio, events: B.events, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null, nades: (__infra.lab.world.operations.game.combat?.nades || []).length }; });
+    let profile = null, rawProfile = null; if (PROFILE || TRACE) { const { profile: pr } = await cdp.send('Profiler.stop'); rawProfile = pr; if (PROFILE) profile = topFunctions(pr); }
+    const B = await p.evaluate(() => { const B = __B; B.on = false; B.path = false; return { ms: B.ms, upd: B.upd, rend: B.rend, calls: B.calls, tris: B.tris, ratio: B.ratio, prog: B.prog, tex: B.tex, why: B.why, events: B.events, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null, extra: globalThis.__gdBenchExtra || null, nades: (__infra.lab.world.operations.game.combat?.nades || []).length }; });
     if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2) : null, med = a => a.length ? +Float64Array.from(a).sort()[a.length >> 1].toFixed(2) : null;
-    const stats = benchStats(B.ms);
-    const r = { map, ok: true, cs2: info.cs2, gpu: info.gpu, loadMs, stations: info.stations.map(s => s.name), stats, pass: passes(stats), draws: { avg: Math.round(avg(B.calls) || 0), max: Math.max(0, ...B.calls) }, tris: { avg: Math.round(avg(B.tris) || 0) }, ratio: { start: info.ratio, min: B.ratio.length ? +Math.min(...B.ratio).toFixed(2) : null, avg: avg(B.ratio) }, mainMs: { update: med(B.upd), render: med(B.rend), updateAvg: avg(B.upd), renderAvg: avg(B.rend) }, hitches: hitchList(B), heapMB: B.heapMB, nadesLive: B.nades, errors: errs.slice(0, 5), ...(profile ? { profile } : {}) };
+    const stats = benchStats(B.ms); const traceEv = tr ? await traceStop(tr).catch(e => { console.log('  trace: not read (' + e.message.split('\n')[0] + ')'); return null; }) : null, causes = traceEv ? hitchCauses(traceEv, B.ms, { upd: B.upd, rend: B.rend, profile: rawProfile }) : null, changes = changeList(B);
+    const r = { map, ok: true, cs2: info.cs2, gpu: info.gpu, loadMs, stations: info.stations.map(s => s.name), stats, pass: passes(stats), draws: { avg: Math.round(avg(B.calls) || 0), max: Math.max(0, ...B.calls) }, tris: { avg: Math.round(avg(B.tris) || 0) }, ratio: { start: info.ratio, min: B.ratio.length ? +Math.min(...B.ratio).toFixed(2) : null, avg: avg(B.ratio) }, mainMs: { update: med(B.upd), render: med(B.rend), updateAvg: avg(B.upd), renderAvg: avg(B.rend) }, hitches: hitchList(B), changes, scaleWhy: B.why, ...(causes ? { hitchCauses: causes } : {}), view: info.view, heapMB: B.heapMB, nadesLive: B.nades, errors: errs.slice(0, 5), ...(profile ? { profile } : {}) };
     console.log(`  ${map}: ${stats.avgFps} fps avg · 1% low ${stats.low1} · 0.1% low ${stats.low01} · p50 ${stats.p50} / p99 ${stats.p99} ms · >33 ms ${stats.over33} · draws ${r.draws.avg} · tris ${r.tris.avg} · scale ${r.ratio.min}–${info.ratio} · main thread update ${r.mainMs.update} / render ${r.mainMs.render} ms`);
     if (r.hitches.length) console.log(`    frames over 33 ms [t ms, frame ms, update, render, scale, station]: ${JSON.stringify(r.hitches.slice(0, 12))}`);
+    if (B.extra) console.log('    extra ' + JSON.stringify(B.extra).slice(0, 6000));   // (globalThis.__gdBenchExtra: whatever a probe of yours left there)
+    for (const w of B.why || []) console.log('    scale step ' + JSON.stringify(w));
+    if (changes.length) console.log(`    changes [t ms, what, from, to]: ${JSON.stringify(changes.slice(0, 30))}`);
+    if (causes) for (const c of causes.slice(0, 40)) console.log(`    long frame ${c.ms} ms at ${c.t} ms (update ${c.update} / render ${c.render}): ${c.slices.length ? c.slices.map(x => `${x.where} ${x.name} ${x.ms} ms`).join(' · ') : 'no slice of 8 ms or more in any traced thread'}${c.js?.length ? ' · JS: ' + c.js.map(x => `${x.fn} ${x.ms}`).join(', ') : ''}${c.chain ? ' · called from: ' + c.chain : ''}`);
     if (profile) for (const f of profile.slice(0, 25)) console.log(`    ${String(f.pct).padStart(5)} %  ${f.ms.toFixed(0).padStart(6)} ms  ${f.fn}  ${f.src}`);
     return r;
   } catch (e) { console.log(`  ${map}: ERROR ${e.message.split('\n')[0]}`); return { map, ok: false, error: e.message.split('\n')[0], stats: benchStats([]), errors: errs.slice(0, 5) }; }
-  finally { await p.close().catch(() => {}); }
+  finally { if (!appPage) await p.close().catch(() => {}); }
 }
 // census=1: one frame's objects — per top-level group (all / visible / meshes / skinned / matrixAutoUpdate), the render calls
 // of a frame (scene, camera, ms) and the updateMatrixWorld calls by group (where three.js's per-frame walk goes).
@@ -200,6 +231,38 @@ async function census(p) {
 export function hitchList(B, over = 33.4) { const out = []; let t = 0, ev = 0, st = -1; const E = B.events || [];
   for (let i = 0; i < B.ms.length; i++) { t += B.ms[i]; while (ev < E.length && E[ev][0] <= t) st = E[ev++][1]; if (B.ms[i] > over) out.push([Math.round(t), +B.ms[i].toFixed(1), +(B.upd?.[i] ?? 0).toFixed(1), +(B.rend?.[i] ?? 0).toFixed(1), +(B.ratio?.[i] ?? 0).toFixed(2), st]); }
   return out.slice(0, 200); }
+// Every change of the render scale, of the number of shader programs (a new one is a compile) and of the textures on the GPU
+// during the measured part: [ms since the path started, 'scale' | 'programs' | 'textures', from, to].
+export function changeList(B) { const out = []; let t = 0; const K = [['scale', B.ratio], ['programs', B.prog], ['textures', B.tex]];
+  for (let i = 0; i < B.ms.length; i++) { t += B.ms[i]; if (i) for (const [k, a] of K) if (a && a[i] !== a[i - 1] && a[i] !== undefined && a[i - 1] !== undefined) out.push([Math.round(t), k, +(+a[i - 1]).toFixed(2), +(+a[i]).toFixed(2)]); }
+  return out.slice(0, 400); }
+// trace=1: a Chrome trace of the measured part, read back whole (every process: the page, the GPU process, the browser).
+const TRACE_CATS = ['toplevel', 'v8', 'devtools.timeline', 'gpu', 'viz', 'blink.user_timing', 'disabled-by-default-v8.gc'];
+async function traceStart(b) { const s = await b.newBrowserCDPSession(); await s.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { recordMode: 'recordUntilFull', includedCategories: TRACE_CATS } }); return s; }
+async function traceStop(s) { const done = new Promise(res => s.once('Tracing.tracingComplete', res)); await s.send('Tracing.end'); const { stream } = await done, chunks = [];
+  for (;;) { const r = await s.send('IO.read', { handle: stream, size: 1 << 20 }); chunks.push(r.base64Encoded ? Buffer.from(r.data, 'base64') : Buffer.from(r.data)); if (r.eof) break; }
+  await s.send('IO.close', { handle: stream }).catch(() => {}); const j = JSON.parse(Buffer.concat(chunks).toString('utf8')); return Array.isArray(j) ? j : j.traceEvents || []; }
+// Where each long frame's time went (pure; tests/gd-benchmark.mjs): `events` a Chrome trace's events, `ms` the measured frames'
+// intervals. The page marks every frame over 33 ms as it ends (performance.mark 'gdH:<frame index>'); the slices of `minMs` and
+// more that overlap the frame's interval, in any process and thread, are its causes: { i, t (ms since the start), ms, slices:
+// [{ where: 'process/thread', name, ms }] } — the longest first, one per thread and name, six at most. A frame with none had its
+// time outside every traced thread (the display's own wait, another program).
+export function hitchCauses(events, ms, { minMs = 8, upd = null, rend = null, profile = null } = {}) {
+  const pn = new Map(), tn = new Map(), marks = [], slices = [];
+  for (const e of events) { if (e.ph === 'M') { if (e.name === 'process_name') pn.set(e.pid, e.args?.name || ''); else if (e.name === 'thread_name') tn.set(e.pid + ':' + e.tid, e.args?.name || ''); }
+    else if (typeof e.name === 'string' && e.name.startsWith('gdH:')) marks.push([+e.name.slice(4), e.ts]); else if (e.ph === 'X' && e.dur >= minMs * 1000) slices.push(e); }
+  const tAt = []; let t = 0; for (let i = 0; i < ms.length; i++) { t += ms[i]; tAt.push(t); }
+  // (profile: the page's CPU profile over the same time — its samples inside the frame's interval, by function: what the main thread ran)
+  const P = profile && profile.samples ? (() => { const byId = new Map(profile.nodes.map(n => [n.id, n])), up = new Map(), at = new Float64Array(profile.samples.length); for (const n of profile.nodes) for (const c of n.children || []) up.set(c, n.id); let q = profile.startTime; for (let k = 0; k < at.length; k++) { q += profile.timeDeltas[k] || 0; at[k] = q; } return { byId, at, up }; })() : null;
+  const nm = n => (n.callFrame.functionName || '(anon)') + ' ' + String(n.callFrame.url || '').replace(/^.*\//, '').replace(/\?.*$/, '') + ':' + (n.callFrame.lineNumber + 1);
+  const chainOf = (a, b) => { if (!P) return ''; const m = new Map(); for (let k = 0; k < P.at.length; k++) { const q = P.at[k]; if (q < a || q > b) continue; const id = profile.samples[k]; m.set(id, (m.get(id) || 0) + (profile.timeDeltas[k] || 0)); } let best = 0, bv = 0; for (const [id, v] of m) { const n = P.byId.get(id); if (n && !/^\((idle|program|garbage collector)\)$/.test(n.callFrame.functionName) && v > bv) { bv = v; best = id; } } if (bv < 5000) return ''; const out = []; for (let id = best, d = 0; id && d < 14; id = P.up.get(id), d++) { const n = P.byId.get(id); if (!n || n.callFrame.functionName === '(root)') break; out.push(nm(n)); } return out.join(' < '); };
+  const jsOf = (a, b) => { if (!P) return []; const m = new Map(); for (let k = 0; k < P.at.length; k++) { const q = P.at[k]; if (q < a || q > b) continue; const n = P.byId.get(profile.samples[k]); if (!n) continue; const c = n.callFrame, key = (c.functionName || '(anon)') + ' ' + String(c.url || '').replace(/^.*\//, '').replace(/\?.*$/, '') + ':' + (c.lineNumber + 1); m.set(key, (m.get(key) || 0) + (profile.timeDeltas[k] || 0) / 1000); }
+    return [...m].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([fn, v]) => ({ fn, ms: +v.toFixed(1) })).filter(x => x.ms >= 1); };
+  const out = [], seenI = new Set();
+  for (const [i, ts] of marks.sort((a, b) => a[0] - b[0])) { if (seenI.has(i) || !(ms[i] > 0)) continue; seenI.add(i); const a = ts - ms[i] * 1000 - 2000, seen = new Set(), list = [];
+    for (const s of slices) { if (s.ts > ts || s.ts + s.dur < a) continue; const over = Math.min(ts, s.ts + s.dur) - Math.max(a, s.ts); if (over < minMs * 500) continue; const where = (pn.get(s.pid) || 'pid ' + s.pid) + '/' + (tn.get(s.pid + ':' + s.tid) || 'tid ' + s.tid), k = where + '|' + s.name; if (seen.has(k)) continue; seen.add(k); list.push({ where, name: s.name, ms: +(s.dur / 1000).toFixed(1) }); }
+    list.sort((x, y) => y.ms - x.ms); out.push({ i, t: Math.round(tAt[i]), ms: +ms[i].toFixed(1), update: +(upd?.[i] ?? 0).toFixed(1), render: +(rend?.[i] ?? 0).toFixed(1), slices: list.slice(0, 6), js: jsOf(ts - ms[i] * 1000, ts), chain: chainOf(ts - ms[i] * 1000, ts) }); }
+  return out; }
 // A CPU profile's functions by self time (ms, % of the profile).
 export function topFunctions(pr) {
   const self = new Map(), byId = new Map(pr.nodes.map(n => [n.id, n])), dt = pr.timeDeltas || [], total = dt.reduce((a, b) => a + b, 0) / 1000;

@@ -250,4 +250,23 @@ for (const cap of [144, 240]) { const r = chromeFree(cap, 2); check(`VSync off (
   check('ahead() hysteresis: busy over 0.8 of the slot → 0 until it is back under 0.6 (fps_max 120: 6.7 / 5 ms)', a > 6 && b === 0 && c === 0 && d > 6 && e > 6, [a, b, c, d, e].map(x => x.toFixed(2)).join(' ')); }
 { const g = createFrameGate(); g.due(0, 120); g.due(16.7, 120); const h = createFrameGate(); h.setFree(true); check('ahead(): 0 with VSync on, with no cap and with an Infinity cap', g.ahead(16.7, 120) === 0 && h.ahead(0, 0) === 0 && h.ahead(0, Infinity) === 0); }
 { const r = chromeFree(120, t => t < 5000 ? 12 : 3); const late = r.drawn.filter(x => x > 6000).length / 4; check('VSync off: GPU-bound (12 ms) then light (3 ms) frames — back to the timer and 120 fps once frames are quick', Math.abs(late - 120) <= 2, late.toFixed(1) + ' fps after the change'); }
+// 1.9.5 perf — the desktop app on a 60 Hz MacBook Air (measured: rAF gaps 14.6–18.7 ms at a steady 60 fps, cap Auto = 120). The
+// shortest gap (14.7) was taken for the refresh, 16.67 ms frames read as slower than the slot × 1.1, and the dynamic resolution
+// walked to its floor on every map with no frame late. With the display's refresh known, jitter below its period is not a refresh.
+{ const play = (g, secs = 20) => { let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, gaps = []; let t = 0, last = 0, e0 = 0;
+    for (let i = 0; i < secs * 60; i++) { const e = (rnd() - .5) * 4; t += 1000 / 60 + e - e0; e0 = e;   /* (each timestamp ±2 ms off its refresh: gaps 12.7–20.7, their mean 16.67) */ if (g.due(t, 120)) { if (last) gaps.push(t - last); last = t; } } return gaps; };
+  const walk = (g, gaps) => { const sc = createScaler(), steps = [1.25, 1.1, .9, .75, .75]; let cur = 1.25, n = 0;
+    for (let i = 40, now = 7000; i <= gaps.length; i += 30, now += 500) { const w = gaps.slice(i - 40, i), th = frameThresholds(g.interval(120), g.vsync, undefined, 120), mean = w.reduce((a, b) => a + b, 0) / 40, median = [...w].sort((a, b) => a - b)[20], late = w.filter(x => x > th.late).length;
+      const next = sc.decide({ now, gd: true, median, mean, late, th, interval: g.interval(120), gpu: null, budget: gpuBudget(120, g.interval(120)), cap: 120, current: cur, ceiling: 1.25, steps, hold: false, cpu: 5, cpuRaw: 5 }); if (Math.abs(next - cur) > .01) { cur = next; sc.applied(now); n++; } }
+    return { cur, n }; };
+  const known = createFrameGate(); known.display(60); const gk = play(known), rk = walk(known, gk), thK = frameThresholds(known.interval(120), known.vsync, undefined, 120);
+  check('60 Hz display known, jittery rAF timestamps (±2 ms): the refresh stays 16.67 ms, not the shortest gap', Math.abs(known.vsync - 1000 / 60) < 1e-9 && Math.abs(known.interval(120) - 1000 / 60) < 1e-9, 'vsync ' + known.vsync.toFixed(2) + ' ms · ' + gk.length + ' frames, shortest gap ' + Math.min(...gk).toFixed(1));
+  check('… a steady 60 fps is not "under its slot": the mean threshold is above 16.67 ms', thK.mean > 17.5, JSON.stringify(thK));
+  check('… and the dynamic resolution takes NO step in 20 s of it (it walked 1.25 → 0.75)', rk.n === 0 && rk.cur === 1.25, JSON.stringify(rk));
+  const drop = createFrameGate(); drop.display(60); let t = 0; for (let i = 0; i < 300; i++) { t += i % 2 ? 1000 / 30 : 1000 / 60; drop.due(t, 120); }
+  check('a display known as 60 Hz: refreshes really missed still show (gaps 16.7 / 33.3 → refresh 16.67)', Math.abs(drop.vsync - 1000 / 60) < .01, drop.vsync.toFixed(2));
+  const moved = createFrameGate(); moved.display(60); t = 0; for (let i = 0; i < 200; i++) { t += 1000 / 144; moved.due(t, 240); }
+  check('a display known as 60 Hz that ticks at 144 Hz (moved to another screen before the app says so): the ticks win (under ¾ of the period: not jitter)', moved.free || Math.abs(moved.vsync - 1000 / 144) < .1 || moved.looksFree, 'vsync ' + moved.vsync.toFixed(2) + ' free ' + moved.free);
+  const fast75 = createFrameGate(); fast75.display(75); t = 0; let s2 = 5; for (let i = 0; i < 300; i++) { s2 = s2 * 16807 % 2147483647; t += 1000 / 75 + (s2 / 2147483647 - .5) * .1; fast75.due(t, 240); }
+  check('a 75 Hz display, known: 13.33 ms', Math.abs(fast75.vsync - 1000 / 75) < .06, fast75.vsync.toFixed(2)); }
 console.log(ok + '/' + n); process.exit(ok === n ? 0 : 1);

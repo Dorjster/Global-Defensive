@@ -39,7 +39,9 @@ export function windowPanes({ o, s, tri, sight }) {
     if (!out) out = tri.slice(); for (const t of g) out.fill(0, t * 9, t * 9 + 9); }   // (a triangle at the mesh's own corner, under and outside the map: never touched or crossed)
   return out ? { tri: out, boxes } : null; }
 const TIE = 1e-3;   // (first(): faces this close along the line, in the mesh's units — Hammer units — are at one point; over the bullets' step past a face, arena-maps.js FINE_EPS ≈ 6.5e-4)
-export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
+export const WIDE_R = 16;   // (1.9.5 perf: a ball asked about is "wide" over this many of the mesh's units — Hammer units; contactAt)
+export function createNadeMesh({ o, s, tri, box, links, sight = null, wide = true }) {
+  const wideOn = wide !== false; let wideTested = 0;   // (wide: false — every ball walked once at its full radius, as before 1.9.5: the tests' reference; wideTested: triangles a wide ball put through closest())
   const ox = o[0], oy = o[1], oz = o[2], sx = s[0], sy = s[1], sz = s[2], stack = new Int32Array(96); let lastT = -1;   // (lastT: the triangle the last contact touched)
   // (v53 DEATH, allocation: the point asked about and the closest point found live in two small typed arrays, not in
   // arguments and closure variables — V8 boxes a number passed to, or stored by, a function it does not inline: a
@@ -136,12 +138,37 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
       if (bt < 0) return false;
       const d = Math.sqrt(best); if (d > 1e-4) { out[0] = (px - bx) / d; out[1] = (py - by) / d; out[2] = (pz - bz) / d; } else faceNormal(bt, out);
       out[3] = r - d; lastT = bt; return true; }
+      // 1.9.5 perf — a WIDE ball (r over WIDE_R of the mesh's units). A ragdoll's first step asks for the nearest surface within
+      // its samples' radius + what its fastest part can move in the step: a kill's spin on a hand puts that at 60–80 Hammer units,
+      // for all its 39 samples (twice: the second surface) — measured in the desktop app (Medium, Cache / Inferno, 10 bots): one
+      // such step 15–177 ms, every triangle of every leaf the ball's box touches through closest(); the frames of 50–330 ms when
+      // somebody died. The SAME answer for less: (1) the ball is asked at r/8, r/4, r/2, then r — the nearest surface within a
+      // smaller ball is the nearest within r, found in the same order (the tree is walked the same way; only branches no nearer
+      // triangle can be in are left out), so the first radius that finds one ends it; (2) once a triangle is found the box
+      // asked about shrinks to its distance (a branch or a triangle wholly outside it is farther than the best so far — it
+      // could not have replaced it: the test is "nearer", never "as near"); (3) a triangle's own box is looked at before
+      // closest(). A small ball (grenades, a body at rest) is walked exactly as before, once. [GD] (tests/nade-mesh.mjs)
+      let best = r * r, bt = -1, bx = 0, by = 0, bz = 0;
+      if (wideOn && r > WIDE_R) {
+        for (let k = 3; ; k--) { const rq = k ? r / (1 << k) : r; best = rq * rq; let sp = 0; stack[sp++] = 0;
+          let lx = px - rq, hx = px + rq, ly = py - rq, hy = py + rq, lz = pz - rq, hz = pz + rq, x0 = Math.floor((lx - ox) / sx), x1 = Math.ceil((hx - ox) / sx), y0 = Math.floor((ly - oy) / sy), y1 = Math.ceil((hy - oy) / sy), z0 = Math.floor((lz - oz) / sz), z1 = Math.ceil((hz - oz) / sz);
+          while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
+            const a = links[n * 2], c = links[n * 2 + 1];
+            if (c) { for (let t = a; t < a + c; t++) { if (sight && sight[t] === 2) continue; const j = t * 9, ax = tri[j], ay = tri[j + 1], az = tri[j + 2], ex = tri[j + 3], ey = tri[j + 4], ez = tri[j + 5], fx = tri[j + 6], fy = tri[j + 7], fz = tri[j + 8];   // (its corners in the grid's own whole numbers against the box in the same)
+                if ((ax > x1 && ex > x1 && fx > x1) || (ax < x0 && ex < x0 && fx < x0) || (ay > y1 && ey > y1 && fy > y1) || (ay < y0 && ey < y0 && fy < y0) || (az > z1 && ez > z1 && fz > z1) || (az < z0 && ez < z0 && fz < z0)) continue;
+                wideTested++; closest(t); const qx = QC[0], qy = QC[1], qz = QC[2], dx = px - qx, dy = py - qy, dz = pz - qz, d = dx * dx + dy * dy + dz * dz;
+                if (d < best) { best = d; bt = t; bx = qx; by = qy; bz = qz; const q = Math.sqrt(d) * 1.000001 + 1e-9;   // (a hair wider than the distance: rounding never leaves out a triangle that is nearer)
+                  x0 = Math.floor((px - q - ox) / sx); x1 = Math.ceil((px + q - ox) / sx); y0 = Math.floor((py - q - oy) / sy); y1 = Math.ceil((py + q - oy) / sy); z0 = Math.floor((pz - q - oz) / sz); z1 = Math.ceil((pz + q - oz) / sz); } } }
+            else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
+          if (bt >= 0 || k === 0) break; }
+      } else {
       const x0 = Math.floor((px - r - ox) / sx), x1 = Math.ceil((px + r - ox) / sx), y0 = Math.floor((py - r - oy) / sy), y1 = Math.ceil((py + r - oy) / sy), z0 = Math.floor((pz - r - oz) / sz), z1 = Math.ceil((pz + r - oz) / sz);
-      let best = r * r, bt = -1, bx = 0, by = 0, bz = 0, sp = 0; stack[sp++] = 0;
+      let sp = 0; stack[sp++] = 0;
       while (sp > 0) { const n = stack[--sp], b = n * 6; if (box[b] > x1 || box[b + 3] < x0 || box[b + 1] > y1 || box[b + 4] < y0 || box[b + 2] > z1 || box[b + 5] < z0) continue;
         const a = links[n * 2], c = links[n * 2 + 1];
         if (c) { for (let t = a; t < a + c; t++) { if (sight && sight[t] === 2) continue; closest(t); const qx = QC[0], qy = QC[1], qz = QC[2], dx = px - qx, dy = py - qy, dz = pz - qz, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; bt = t; bx = qx; by = qy; bz = qz; } } }
         else if (sp < 94) { stack[sp++] = a; stack[sp++] = n + 1; } }
+      }
       if (bt < 0) return false;
       const d = Math.sqrt(best); if (d > 1e-4) { out[0] = (px - bx) / d; out[1] = (py - by) / d; out[2] = (pz - bz) / d; } else faceNormal(bt, out);
       out[3] = r - d; lastT = bt; return true; }   // (lastT: v53 LINEUPS — faceOf)
@@ -164,6 +191,7 @@ export function createNadeMesh({ o, s, tri, box, links, sight = null }) {
       return false; }
   return {
     tris: tri.length / 9,
+    get wideTested() { return wideTested; },
     region: regionAt,   // (b13 GUN DROP review: see regionAt)
     // (v53 LINEUPS) the touched triangle's own face normal (its winding's side: the caller turns it towards the ball) of
     // the last contact that touched something, into out; false before any. Separate from contact() so a caller that

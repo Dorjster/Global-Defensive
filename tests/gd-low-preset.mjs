@@ -197,7 +197,12 @@ ok(!/gdBench|benchmark\(|Graphics set to/.test(app) && /resolveGdPreset\(prefere
 { const L = PRESET_NAMES.map(k => GD_PRESETS[k].lightCap || 8192);   // (0: as imported, CS2's 8192)
   ok(L.every((v, i) => i === 0 || v <= L[i - 1]) && GD_PRESETS.Low.lightCap === 4096 && GD_PRESETS['Very Low'].lightCap === 2048 && GD_PRESETS.Medium.lightCap === 8192 && !GD_PRESETS.High.lightCap && !GD_PRESETS.Ultra.lightCap, 'lightCap: never higher on a lower preset (Ultra / High as imported, Medium 8192, Low 4096, Very Low 2048)', L.join(' '));
   ok(GD_PRESETS.Low.mapLow && GD_PRESETS['Very Low'].mapLow && !GD_PRESETS.Medium.mapLow && !GD_PRESETS.High.mapLow && !GD_PRESETS.Ultra.mapLow, 'the light map geometry (models.maps.<id>.low) on Low and Very Low only');
-  ok(GD_PRESETS.Low.tiles === 0 && GD_PRESETS['Very Low'].tiles === 0 && ['Medium', 'High', 'Ultra'].every(k => GD_PRESETS[k].tiles === 9), 'world tiles: none on Low / Very Low (its draw-call budget), at most 9 a mesh on Medium and up'); }
+  // 1.9.5 perf: Low and Very Low take the tiles too. They were kept off for Low's draw-call budget when each tile was its own
+  // draw; since b15 the tiles of a mesh are ONE draw whose range is the tiles in view (cs2-render.js tileSpan), so the budget
+  // is untouched and the whole map's triangles are no longer sent every frame whichever way you look (Inferno's light
+  // geometry is 2.65 M triangles, Dust II's 1.47 M — measured, Low, tools/gd-benchmark.mjs: see UPDATE-1.9.5.md).
+  ok(PRESET_NAMES.every(k => GD_PRESETS[k].tiles === 9), 'world tiles: at most 9 a mesh on every preset (one draw a mesh: tileSpan)');
+  ok(/if \(!globalThis\.GD_PERF_AB\?\.noTileSpan\) T = \[tileSpan\(T\)\];/.test(src('cs2-render.js')) && GD_PRESETS.Low.draws === 400 && GD_PRESETS['Very Low'].draws === 400, 'cs2-render.js: a tiled mesh is drawn as one draw (tileSpan) — Low\'s draw-call budget (< 400) is as it was'); }
 { const { lookFile } = await import('../dist/cs2-render.js'), v = { file: 'maps/dust2.glb', low: { file: 'maps/dust2_low.glb' } };
   ok(PRESET_NAMES.every(k => lookFile(v, GD_PRESETS[k]) === (GD_PRESETS[k].mapLow ? 'maps/dust2_low.glb' : 'maps/dust2.glb')) && lookFile({ file: 'maps/x.glb' }, GD_PRESETS.Low) === 'maps/x.glb' && lookFile({ file: 'a.glb', low: 'b.glb' }, GD_PRESETS['Very Low']) === 'b.glb', 'the manifest\'s low look picked on Low and Very Low only; without one, the full look everywhere'); }
 ok(/await fitTextures\(\[\.\.\.set\.textures\], gdTexSize\(1 << 15\)\);/.test(src('fp-view.js')), 'fp-view.js: the first-person gun\'s own 2048 pictures under the cap (Low 1024, Very Low 512; none on Medium and up)');

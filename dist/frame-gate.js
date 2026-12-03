@@ -47,6 +47,14 @@ export function createFrameGate(size = 32) {
     if (last) { const d = now - last, sh = d >= 0 && d < FREE_GAP ? 1 : 0; shortN += sh - short[sAt]; short[sAt] = sh; const fs = dispKnown && d >= 0 && d < disp * .75 ? 1 : 0; fastN += fs - fast[sAt]; fast[sAt] = fs; sAt = (sAt + 1) % size; if (shortN >= FREE_SEEN) free = true;
       if (!free && d > 2 && d < 100) { gaps[at] = d; at = (at + 1) % size; if (n < size) n++; } }   // (a hidden tab's or a stall's gap is no refresh)
     last = now; if (free) { vsync = disp; return; } if (!n) return; let v = Infinity; for (let i = 0; i < n; i++) if (gaps[i] < v) v = gaps[i];
+    // (1.9.5 perf) rAF timestamps are NOT exactly a refresh apart: on a 60 Hz MacBook Air the desktop app's gaps run 14.6–18.7 ms
+    // (measured: the shortest of 32 is 14.6–14.7), and that shortest gap was taken for the refresh — a "68 Hz display" no standard
+    // rate stands in for (frameThresholds' nominal: 16.67 is more than 12 % above 14.7), so a full 60 fps (16.67 ms a frame) read as
+    // 2 % under its slot × 1.1 and the dynamic resolution stepped down every ~6.6 s to its floor on every map and stayed there
+    // (Medium 1.27 → 0.75 of the screen's pixels, Low 0.8 → 0.6) with not one frame late. A vsync-locked rAF never ticks faster than
+    // its display: when the display's refresh is known (display(hz): the desktop app asks the system, the browser measures the mean
+    // gap), a shortest gap between ¾ of its period and the period is jitter, and the period stands. (Under ¾: VSync off — `fast` above.)
+    if (dispKnown && v < disp && v > disp * .75) v = disp;
     if (!seeded || v <= vsync) { vsync = v; seeded = true; return; }
     const r = v / vsync, k = Math.round(r); if (k < 2 || Math.abs(r - k) > .12) vsync = v;   // (×1.0–1.5: drift / jitter, taken; ≈×2, ×3: missed refreshes, kept)
   }

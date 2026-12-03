@@ -9,11 +9,11 @@ import { stepNade, GRAVITY, BOUNCE, NADE_H } from '../dist/arena-nades.js';
 let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info !== '' ? ' · ' + info : '')); };
 const near = (a, b, e) => Math.abs(a - b) <= e;
 // Quads (two triangles each) → a mesh as the game reads it from a map file (the same arrays, the same views).
-function meshOf(quads) {
+function meshOf(quads, opt = {}) {
   const T = [], see = []; for (const { p: [a, b, c, d], sight = 1 } of quads) { T.push(...a, ...b, ...c, ...a, ...c, ...d); see.push(sight, sight); }
   const { info, buf } = buildNadeMesh(new Float32Array(T), Uint8Array.from(see)), ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), p4 = n => n + (4 - n % 4) % 4;
   let o = 0; const tri = new Uint16Array(ab, o, info.tris * 9); o += p4(info.tris * 18); const box = new Uint16Array(ab, o, info.nodes * 6); o += p4(info.nodes * 12); const links = new Uint32Array(ab, o, info.nodes * 2); o += info.nodes * 8;
-  return createNadeMesh({ o: info.o, s: info.s, tri, box, links, sight: new Uint8Array(ab, o, info.tris) });
+  return createNadeMesh({ o: info.o, s: info.s, tri, box, links, sight: new Uint8Array(ab, o, info.tris), ...opt });
 }
 // Here the mesh's units are the game's (x, y up, z): the floor y = 0 over x, z in −500…500; a wall at x = 100 (1 unit
 // thin: two faces 1 apart); a 45° slope; a fence (stops grenades, not sight) at z = −100.
@@ -90,4 +90,37 @@ const fly = (g, s, dt = 1 / 64) => { for (let i = 0; i < s && !g.rest; i++) step
 // The arc: the same throw stepped at 1/64 s and at 1/20 s lands at the same height after 1 s (exact gravity).
 { const a = fly({ x: -400, y: 200, z: 0, vx: 30, vy: 20, vz: 0, still: 0 }, 64, 1 / 64), b = fly({ x: -400, y: 200, z: 0, vx: 30, vy: 20, vz: 0, still: 0 }, 20, 1 / 20), want = 200 + 20 - GRAVITY / 2;
   check('the arc is the exact parabola, whatever the step', near(a.y, want, 1e-6) && near(b.y, want, 1e-6), [a.y.toFixed(4), b.y.toFixed(4), want.toFixed(4)].join(' / ')); }
+// 1.9.5 perf — a wide ball (a ragdoll's first step: its samples' radius + what a kill's spin can move in a step, 60–80 Hammer
+// units) is asked at r/8, r/4, r/2, r with a shrinking box (dist/nade-mesh.js contactAt). The SAME answer, bit for bit, as the
+// one walk at the full radius (wide: false — the code before 1.9.5), for far fewer triangles.
+{ let seed = 12345; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, Q = [];
+  // a cluttered room: a floor, and 600 small quads at every angle within 400 units (a market's stalls, pots and crates)
+  Q.push({ p: [[-F, 0, -F], [F, 0, -F], [F, 0, F], [-F, 0, F]] });
+  for (let i = 0; i < 600; i++) { const c = [rnd() * 800 - 400, rnd() * 160, rnd() * 800 - 400], u = [rnd() * 30 - 15, rnd() * 30 - 15, rnd() * 30 - 15], v = [rnd() * 30 - 15, rnd() * 30 - 15, rnd() * 30 - 15];
+    Q.push({ p: [[c[0], c[1], c[2]], [c[0] + u[0], c[1] + u[1], c[2] + u[2]], [c[0] + u[0] + v[0], c[1] + u[1] + v[1], c[2] + u[2] + v[2]], [c[0] + v[0], c[1] + v[1], c[2] + v[2]]], sight: i % 7 ? 1 : 2 }); }
+  const A = meshOf(Q), B = meshOf(Q, { wide: false }), oa = new Float64Array(4), ob = new Float64Array(4), fa = [0, 0, 0], fb = [0, 0, 0]; let same = 0, hits = 0, n = 0, bad = '';
+  for (let i = 0; i < 6000; i++) { const x = rnd() * 760 - 380, y = rnd() * 200 + .01, z = rnd() * 760 - 380, r = i % 5 === 0 ? 2 + rnd() * 14 : 17 + rnd() * 70;   // (a fifth of them small balls: the path that did not change)
+    oa.fill(0); ob.fill(0); const ha = A.contact(x, y, z, r, oa), hb = B.contact(x, y, z, r, ob); n++; if (ha) hits++;
+    const fA = ha && A.faceOf(fa), fB = hb && B.faceOf(fb);
+    if (ha === hb && oa[0] === ob[0] && oa[1] === ob[1] && oa[2] === ob[2] && oa[3] === ob[3] && fA === fB && fa[0] === fb[0] && fa[1] === fb[1] && fa[2] === fb[2]) same++; else if (!bad) bad = JSON.stringify([x, y, z, r, ha, hb, [...oa], [...ob]]); }
+  check('wide balls: the answer is the one walk\'s, bit for bit — normal, depth and the face touched (6000 balls of 2–87 units in a cluttered room)', same === n && hits > n * .5, same + ' / ' + n + ' the same, ' + hits + ' touch' + (bad ? ' · first difference ' + bad : ''));
+  // the vector form the ragdolls use, and a ball that touches nothing
+  { const P = Float64Array.of(10, 500, 10, 80); oa.fill(0); ob.fill(0); const ha = A.contactV(P, oa), hb = B.contactV(P, ob); check('wide balls: one that reaches nothing says so (all four radii asked)', ha === false && hb === false); }
+  { const P = Float64Array.of(123.4, 60, -77.7, 80); const ha = A.contactV(P, oa), hb = B.contactV(P, ob); check('wide balls: contactV (the ragdolls\' call) the same', ha === hb && [0, 1, 2, 3].every(k => oa[k] === ob[k]), [...oa].map(v => v.toFixed(4)).join(' ')); }
+  // the work: a body's 39 samples a hand's breadth over the floor, their radius 80 units (a headshot's spin) — how many triangles go through closest()
+  const before = A.wideTested; for (let i = 0; i < 39; i++) A.contact(rnd() * 600 - 300, 1 + rnd() * 3, rnd() * 600 - 300, 80, oa); const per = (A.wideTested - before) / 39;
+  check('wide balls near a surface: a few triangles each, not every triangle within 80 units (hundreds)', per < 40, per.toFixed(1) + ' triangles a ball'); }
+// … and on the imported CS2 maps (GD_MAPS_DIR; skipped without them): the same answers on the real triangles, and the time.
+{ const dir = process.env.GD_MAPS_DIR, fs = await import('node:fs'), path = await import('node:path'), ids = dir ? ['inferno', 'cache', 'dust2'].filter(id => fs.existsSync(path.join(dir, id + '.bsp'))) : [];
+  if (!ids.length) console.log('SKIP wide balls on the imported CS2 maps (no GD_MAPS_DIR)');
+  else { const { parseCs2Map } = await import('../dist/cs2-map.js');
+    for (const id of ids) { const buf = fs.readFileSync(path.join(dir, id + '.bsp')), M2 = parseCs2Map(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length)), NM = M2.nadeMesh; if (!NM) { console.log('SKIP ' + id + ': no grenade triangles in this file'); continue; }
+      const A = createNadeMesh(NM), B = createNadeMesh({ ...NM, wide: false }), oa = new Float64Array(4), ob = new Float64Array(4), T = NM.tri, nt = T.length / 9; let seed = 99; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, P = [];
+      // balls where bodies fall: 0–70 units off a random triangle, radius 60–90 (the first step after a kill)
+      for (let i = 0; i < 4000; i++) { const t = Math.floor(rnd() * nt) * 9; if (!T[t] && !T[t + 1] && !T[t + 2]) { i--; continue; } P.push(NM.o[0] + T[t] * NM.s[0] + rnd() * 40 - 20, NM.o[1] + T[t + 1] * NM.s[1] + rnd() * 40 - 20, NM.o[2] + T[t + 2] * NM.s[2] + rnd() * 70, 60 + rnd() * 30); }
+      let same = 0; const n = P.length / 4; for (let i = 0; i < n; i++) { oa.fill(0); ob.fill(0); const ha = A.contact(P[i * 4], P[i * 4 + 1], P[i * 4 + 2], P[i * 4 + 3], oa), hb = B.contact(P[i * 4], P[i * 4 + 1], P[i * 4 + 2], P[i * 4 + 3], ob); if (ha === hb && oa[0] === ob[0] && oa[1] === ob[1] && oa[2] === ob[2] && oa[3] === ob[3]) same++; }
+      const time = M3 => { const t0 = performance.now(); for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) M3.contact(P[i * 4], P[i * 4 + 1], P[i * 4 + 2], P[i * 4 + 3], oa); return (performance.now() - t0) / (2 * n) * 1000; };
+      time(A); time(B); const ta = time(A), tb = time(B);
+      check(id + ' (' + nt + ' triangles): ' + n + ' wide balls, every answer the same bit for bit', same === n, same + ' / ' + n);
+      check(id + ': a wide ball costs under half of what it did', ta < tb * .5, ta.toFixed(1) + ' µs against ' + tb.toFixed(1) + ' µs (a body\'s first step asks ~78: ' + (ta * 78 / 1000).toFixed(2) + ' ms against ' + (tb * 78 / 1000).toFixed(2) + ' ms)'); } } }
 console.log((fail ? 'FAIL' : 'PASS') + ': grenades on CS2\'s triangles · ' + pass + '/' + (pass + fail)); if (fail) process.exitCode = 1;
