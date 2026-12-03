@@ -30,10 +30,27 @@ What is in it:
 - **Low draws less of the map.** Low sent the whole map to the graphics card every frame. It now leaves out the parts
   behind you, as Medium does (Inferno: 2.5 → 1.6 million triangles a frame). Nothing looks different.
 
+Fixes after the first test:
+
+- **No way out of the map.** Spots where you could fall through the ground or walk off the map (Overpass's banks, Mirage's
+  palace ladder) are closed.
+- **Fences and railings** keep their wires when you look at them from far away (they no longer break up into dots).
+- **No phantom shots.** Another player's gun no longer seems to fire when they did not shoot, and a held trigger is let
+  go when the game loses the mouse or the keyboard (no gun that keeps firing on its own).
+- **Medium is sharper and steadier.** Its picture size changes only between rounds, never under the window's size.
+- **Rails you jump over.** Inferno's balcony rail, Nuke's rafters and a few spots on Dust II and Overpass had an
+  invisible slab from the rail up to the roof: you can jump over them again, as in CS2.
+- **Doorways.** Doorways a player fits through in CS2 no longer stop you at their edges (vents keep CS2's exact fit).
+- **The sun's direction** on Anubis, Cache, Dust II, Inferno, Mirage, Overpass and Ancient is now read from CS2's own
+  map data, as Nuke's already was.
+- **Inferno on Low**: the tools that make the light version of a map got their own settings, so Inferno's Low can be
+  made lighter (the map itself is made again with the next import).
+- Tests for the bomb and defuse over LAN made steadier.
+
 What is not as CS2 yet (said plainly):
 
-- The sun's direction on seven maps is a fit to CS2's baked shadows, not a number read from CS2 (Nuke's is read from
-  CS2). To be safe with that, the game only takes the sun away where no direction within 32° of it can see the place:
+- The sun's direction is read from CS2 on every map now; Ancient's reads the same as Dust II's, which may be a
+  default rather than Ancient's own. To be safe, the game only takes the sun away where no direction within 32° of it can see the place:
   deep inside a room it is right; near a door or a window the patch of sun on the floor can be bigger than in CS2.
 - Players, guns on the ground and props that move are still lit by a simple sun of their own, not the map's.
 - Nuke's B site floor gratings look more like panes than like CS2's dark metal grating.
