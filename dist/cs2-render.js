@@ -6,7 +6,7 @@
 import * as THREE from './three.module.js';
 import { gltfLoader } from './gltf-loader.js'; import { bakeSunReach } from './sun-reach.js';
 import { userAssets, userAssetURL } from './user-assets.js';
-import { borrowDoorMaps, tintDoor, doorStages, lightUnbaked } from './gd-door-look.js';   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
+import { borrowDoorMaps, tintDoor, paintDoor, doorStages, lightUnbaked } from './gd-door-look.js'; import { lightFlat, gpuTexelReader } from './flat-light.js';   // (1.9.5: corner-lit meshes baked without light)   // (1.9.4: doors' tints and pictures, breakable doors' damage models)
 import { mapFileOf, ARENA_MAPS } from './arena-maps.js'; import { modeOffHit } from './bsp-map.js'; import { islandsOf, sizeOf, dupCut, modeCut, doorTurn, seeThroughName } from './look-cuts.js';
 import { anisotropy } from './texture-quality.js'; import { EXPOSURE_U, BAKED_LIGHTS_U, BAKED_LIGHT_N, setLook } from './gd-exposure.js'; /* (v53 LOOK: CS2's auto exposure and bloom per map — gd-exposure.js) */ import { gdPresetNow } from './gd-preset.js'; /* (v53 stage 6: Very Low's 512 px texture cap on the map's own pictures too) */ import { loadPreferences } from './player-preferences.js'; import { walkFixed } from './render-optimizer.js'; import { noteProgress } from './load-progress.js';
 
@@ -590,7 +590,7 @@ function prepare(id, gltf, light, key = '') {
     root.userData.duplicates = cut; }
   // 1.9.4: each door in CS2's own tint (its entity's rendercolor — gd-doors.js doorTint), after the copies above lent
   // theirs; a breakable door's damage models (gd-door-look.js).
-  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); lightUnbaked(G, still, { lm: light?.tex?.image, mask: light?.mask?.image }).catch(() => 0); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
+  if (Hm) for (const m of Mp.movers || []) { if (m.kind !== 'rotdoor') continue; const G = movers.get(m.e); if (!G) continue; if (m.tint) tintDoor(G, m.tint); paintDoor(G, m.tint || null, null, { an }).catch(() => 0); /* (1.9.5: its baked paint in its tint through CS2's tint mask, once the import has it — else the whole tint stays: gd-door-look.js) */ lightUnbaked(G, still, { lm: light?.tex?.image, mask: light?.mask?.image }).catch(() => 0); if (m.breaks) doorStages(G, m.model); }   // (lightUnbaked: a door the export baked no light for — Cache's — lit as the props round it)
   // v53 PROPS final: a physics prop's own model a second time as fixed scenery. The export's world holds a copy of each
   // prop_physics model where the map put it (Mirage: a node per model — its seven cinder blocks, pots, cans, bottles —
   // Overpass and Inferno inside the merged world), so a prop the host knocked left its copy standing where it stood, lit
@@ -646,6 +646,10 @@ function prepare(id, gltf, light, key = '') {
       G.userData.glassTris = () => { let n = 0; for (const q of parts) { const a = q.I.array; for (const t of q.tris) if (a[t] !== a[t + 1] || a[t + 1] !== a[t + 2]) n++; } return n; };   // (v53 DETAILS final, tests: the pane's glass triangles still drawn — 0 once broken)
       movers.set(m.e, G); root.add(G); }
     root.userData.panes = [panes.length, own.size]; }
+  // 1.9.5: the corner-lit meshes the export baked no light for (flat 1.0: trees, lamps, pipes, fences, ivy glowing in
+  // shade) take the light map's light round each of their pieces (flat-light.js), before the merge copies their corners.
+  if (light?.tex && !globalThis.__noFlatLight) { const vl = []; for (const m of still) if (m.material.onBeforeCompile === bakedVL) vl.push(m); for (const G of props.values()) G.traverse(o => { if (o.isMesh && o.material.onBeforeCompile === bakedVL) vl.push(o); });
+    const read = globalThis.__gdFlatRead || gpuTexelReader(r); if (vl.length && read) { const st = lightFlat(vl, still, { lm: light.tex, mask: light.mask || null, read }); root.userData.flatLight = st; if (st.meshes) console.log(`[GD] flat light ${id}: ${st.meshes} meshes, ${st.pieces} pieces, ${st.corners} corners from ${st.samples} texels in ${st.ms.toFixed(0)} ms`); } }
   // Fewer draws (the main thread's cost a frame is mostly per draw: 950 meshes on Inferno and 450 props). The map's fixed,
   // opaque surfaces merged into one mesh per material over the whole map (a camera sees most of a map's meshes at once
   // anyway, and Apple's GPUs drop hidden pixels whatever the order), each one's tint kept per vertex. The physics props,
