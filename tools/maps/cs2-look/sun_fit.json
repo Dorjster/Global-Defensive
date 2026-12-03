@@ -1,19 +1,18 @@
 {
  "mirage": {
-  "yaw": 25,
-  "elev": 33,
-  "iou": 0.769,
-  "note": "game axes (x = Hammer x, z = -Hammer y): yaw from +x toward +z; fitted to CS2's baked sun mask on floors (sunfit.mjs / sungrid.mjs)"
+  "yaw": 42,
+  "elev": 30,
+  "note": "game axes (x = Hammer x, z = -Hammer y): yaw from +x toward +z. 1.9.5: the light_environment's up axis, not a fit: the fit (yaw 25, 33 up, iou 0.769)"
  },
  "dust2": {
-  "yaw": 330,
-  "elev": 43,
-  "iou": 0.667
+  "yaw": 317,
+  "elev": 40,
+  "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 330, 43 up, iou 0.667)"
  },
  "inferno": {
-  "yaw": 175,
-  "elev": 34,
-  "iou": 0.607
+  "yaw": 142,
+  "elev": 27,
+  "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 175, 34 up, iou 0.607)"
  },
  "nuke": {
   "yaw": 334,
@@ -21,14 +20,14 @@
   "note": "1.9.5: the light_environment's up axis (angles 60 26 0), not a fit: the fit (yaw 300, 40 up, iou 0.53) put half the open ground in live shadow"
  },
  "cache": {
-  "yaw": 230,
-  "elev": 24,
-  "iou": 0.778
+  "yaw": 244,
+  "elev": 45,
+  "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 230, 24 up, iou 0.778)"
  },
  "anubis": {
-  "yaw": 300,
-  "elev": 24,
-  "iou": 0.79
+  "yaw": 285,
+  "elev": 29,
+  "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 300, 24 up, iou 0.79)"
  },
  "ancient": {
   "yaw": 220,
@@ -37,9 +36,8 @@
   "note": "22 spots"
  },
  "overpass": {
-  "yaw": 300,
-  "elev": 30,
-  "iou": 0.46,
-  "note": "17 spots: yaw 260-330 equally good at 30 deg up; the middle"
+  "yaw": 290,
+  "elev": 38,
+  "note": "1.9.5: the light_environment's up axis, not a fit: the fit (yaw 300, 30 up, iou 0.46)"
  }
 }
