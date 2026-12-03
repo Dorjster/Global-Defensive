@@ -2,8 +2,15 @@
 // rematch, never on Deathmatch or plain Defuse), the controls' keys.
 import assert from 'node:assert/strict';
 import { createGdWorld } from '../dist/gd-world.js';
-import { startArena, rematch } from '../dist/arena-logic.js';
-import { isNight } from '../dist/gd-night.js';
+import { startArena, rematch, arenaApply, arenaTick, botRoster } from '../dist/arena-logic.js';
+import { DEFUSE } from '../dist/arena-defuse.js';
+import { applyHit, isDown } from '../dist/combat-logic.js';
+import { weaponById } from '../dist/weapons-data.js';
+import { ARENA_MAPS } from '../dist/arena-maps.js';
+import { ARENA } from '../dist/facility-layout.js';
+import { isNight, NV_PRICE, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
+const HU = 2.54 / 16.5;
+import { NIGHT_LAMPS } from '../dist/gd-night-lamps.js';
 import { legacyKey } from '../dist/input.js';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' + d : '')); };
 
@@ -18,4 +25,33 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   const d = {}; startArena(d, { map: 'mirage', kind: 'defuse', night: true, bots: 1 }); rematch(d, [], Date.now() + 1000); ok('a rematch keeps night', d.arena.night === true && isNight(d)); }
 // ── Keys: L the flashlight, V the goggles (both free by default) ──
 ok('L: flashlight', legacyKey('arena', 'KeyL') === 'flashlight'); ok('V: night vision', legacyKey('arena', 'KeyV') === 'nightvision');
-console.log(`PASS: gd-night · ${n} checks (mode flag in the match state, rematch, keys)`);
+// ── The goggles: $1250, Night only, one pair, kept across rounds while alive, lost on death, refundable in buy time ──
+{ let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const M = ARENA_MAPS.dust2, at = ([x, z]) => ({ x: ARENA.cx + x, y: 9.7 + (M.nav ? M.nav.floorAt(x, z) || 0 : 0), z: ARENA.cz + z, yaw: 0 });
+  let t = 7e9; const g = { levels: {} }; startArena(g, { map: 'dust2', kind: 'defuse', night: true, bots: 0 }, t); const d = g.combat.d;
+  const P = [{ name: 'Ann', pose: at(M.t[0]) }, { name: 'Cy', pose: at(M.ct[0]) }], tick = ms => { for (let i = 0; i < ms / 50; i++) { t += 50; arenaTick(g, P, .05, t); } };
+  tick(50); P[0].pose = at(M.t[0]); P[1].pose = at(M.ct[0]); d.money.ann = d.money.cy = 5000;
+  ok('NV: bought', /night vision/i.test(arenaApply(g, { type: 'buy-nv' }, 'Cy', P, t)) && d.nv.cy === true && d.money.cy === 5000 - NV_PRICE, d.money.cy);
+  assert.throws(() => arenaApply(g, { type: 'buy-nv' }, 'Cy', P, t), /have night vision/); n++;
+  ok('NV: refunded', /Refunded Night vision/.test(arenaApply(g, { type: 'refund', item: 'nvg' }, 'Cy', P, t)) && !d.nv.cy && d.money.cy === 5000);
+  arenaApply(g, { type: 'buy-nv' }, 'Cy', P, t); arenaApply(g, { type: 'buy-nv' }, 'Ann', P, t); ok('NV: both bought', d.nv.ann && d.nv.cy);
+  tick(DEFUSE.freezeMs); for (let i = 0; i < 12 && !isDown(g, 'Cy', t); i++) { applyHit(g, 'Ann', 'Cy', weaponById('deagle'), 'head', 20, 1, t); t += 300; tick(50); }
+  ok('NV: lost on death', isDown(g, 'Cy', t) && !d.nv.cy); ok('NV: the killer keeps them', d.nv.ann === true);
+  for (let i = 0; i < 400 && d.n < 2; i++) tick(250); ok('NV: kept across rounds while alive', d.n === 2 && d.nv.ann === true && !d.nv.cy, d.n);
+  const day = { levels: {} }; startArena(day, { map: 'dust2', kind: 'defuse', bots: 0 }, t); const DP = [{ name: 'Ann', pose: at(M.t[0]) }]; arenaTick(day, DP, .05, t + 50); DP[0].pose = at(M.t[0]);
+  assert.throws(() => arenaApply(day, { type: 'buy-nv' }, 'Ann', DP, t + 50), /Night Defuse only/); n++; }
+// ── Bots carry their flashlights on at night (the pose bit every client draws), never by day ──
+{ const g = {}; startArena(g, { map: 'dust2', kind: 'defuse', night: true, bots: 2 }); const r = botRoster(g); ok('bots: flashlight bit at night', r.length > 0 && r.every(b => b.pose?.fl === 1), JSON.stringify(r[0]?.pose));
+  const h = {}; startArena(h, { map: 'dust2', kind: 'defuse', bots: 2 }); ok('bots: none by day', botRoster(h).every(b => b.pose?.fl === undefined)); }
+// ── Bot sight at night: close always; far only when lit (lamp/firing) or inside a beam ──
+ok('sight: close', botSeesAtNight(NIGHT_SIGHT.darkHU * HU * .9, false)); ok('sight: far in the dark: no', !botSeesAtNight(NIGHT_SIGHT.darkHU * HU * 1.5, false));
+ok('sight: far but lit', botSeesAtNight(NIGHT_SIGHT.darkHU * HU * 3, true)); ok('sight: in my beam', botSeesAtNight(NIGHT_SIGHT.beamHU * HU * .9, false, 1));
+ok('sight: beam pointed away', !botSeesAtNight(NIGHT_SIGHT.beamHU * HU * .9, false, 0));
+// ── Lamp mask: a lamp lights its own floor, not the floor far below; dark away from it ──
+{ const M = lampMask(new Float32Array([0, 5, 0, 1, .8, .6, 10, 1]), { x0: -50, z0: -50, w: 100, d: 100 }, 64);
+  ok('mask: lit under the lamp', lampAt(M, 0, 3, 0) > .1, lampAt(M, 0, 3, 0)); ok('mask: dark far away', lampAt(M, 40, 3, 40) < .01); ok('mask: not two floors down', lampAt(M, 0, 5 - 400 * HU, 0) < .01);
+  ok('mask: every map has lamps', ['ancient', 'anubis', 'cache', 'dust2', 'inferno', 'mirage', 'nuke', 'overpass'].every(k => NIGHT_LAMPS[k]?.length / 8 >= 8)); }
+// ── Spot slots (your own takes slot 0 in gd-night-view.js): the others nearest in view fill the rest, never more ──
+{ const c = [...Array.from({ length: 9 }, (_, i) => ({ x: 0, y: 0, z: -(9 - i) * 3, dx: 1, dy: 0, dz: 0 }))];
+  const p = pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }); ok('spots: capped', p.length === FLASH.slots, p.length); ok('spots: nearest first', c[p[0]].z === -3, p); ok('spots: room left after your own', pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, FLASH.slots - 1).length === FLASH.slots - 1); }
+console.log(`PASS: gd-night · ${n} checks (mode flag, rematch, keys, goggles, bots, night sight, lamp mask, spot slots)`);
