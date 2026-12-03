@@ -121,7 +121,7 @@ export function lightFlat(meshes, still, { lm, mask = null, read, reach = LIGHT_
 export function gpuTexelReader(renderer) { if (!renderer?.readRenderTargetPixels) return null;
   const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { map: { value: null } }, blending: THREE.NoBlending, depthTest: false, depthWrite: false,
     vertexShader: 'in vec2 texel; flat out ivec2 vT; void main() { vT = ivec2(texel); gl_Position = vec4(position.xy, 0.0, 1.0); gl_PointSize = 1.0; }',
-    fragmentShader: 'precision highp float; uniform sampler2D map; flat in ivec2 vT; void main() { gl_FragColor = texelFetch(map, vT, 0); }' });
+    fragmentShader: 'precision highp float; uniform sampler2D map; flat in ivec2 vT; out vec4 gdTexel; void main() { gdTexel = texelFetch(map, vT, 0); }' });   // (GLSL3: three.js declares no gl_FragColor — its own output)
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   return (tex, uvs, n) => { const img = tex?.image, W = img?.width | 0, H = img?.height | 0; if (!W || !H || !n) return null;
     const TW = Math.min(n, 2048), TH = Math.ceil(n / TW), pos = new Float32Array(n * 3), tx = new Float32Array(n * 2);

@@ -1,4 +1,4 @@
-# Global Defensive 1.9.4
+# Global Defensive 1.9.5
 
 A CS2-style tactical shooter for the Mac, Windows and the browser: 5 vs 5 Defuse, Deathmatch and Practice, with bots or
 with friends on your local network (up to 12 players in a room).
