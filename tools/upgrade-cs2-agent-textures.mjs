@@ -20,6 +20,7 @@
 // <assets>/agents.bak-<stamp>/.
 //
 //   node tools/upgrade-cs2-agent-textures.mjs --assets "<app>/assets" [--export ~/CS2-extract/export/agents] [--dry]
+// Next in the agent chain: tools/bake-cs2-agent-eyes.mjs (iris + pupil painted into the T head's colour map).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import os from 'node:os';
