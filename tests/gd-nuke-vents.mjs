@@ -4,7 +4,8 @@
 //   runs along it at full pace, stops 16 HU from its walls (CS2's hull half-width, not the columns' 8.45), is eased
 //   out of them while it moves (never stuck, never moved standing still), bonks its head on the duct's roof, stays down
 //   where a standing hull has no room, can't walk up a 32-unit lip but jumps onto it and stands on its edge as CS2's hull
-//   does; the hull's ground skips a railing's lattice; outside a zone nothing changes.
+//   does; the hull's ground skips a railing's lattice; outside a zone nothing changes; in a doorway's zone (not a vent's)
+//   the hull reaches 16 HU, forgiving the lines' 4-HU overhang (1.9.5).
 //  Part 2 (the imported CS2 Nuke, skipped loudly without it): every vent route — A's grille → the shaft drop → the
 //   ducts → both mouths → the tunnels → B, both mouths to each other and to the shaft — run, walked, crouch-run and
 //   crouch-walked (W held, a player steering along the route; also on lanes 6 HU either side), never stuck, never in
@@ -24,13 +25,13 @@ let pass = 0, fail = 0; const check = (name, ok, info = '') => { ok ? pass++ : f
 // Hammer frame: x0 0, y1 1024, 1024 × 1024 units; the duct runs along x between walls whose lines are solid at y ≤ 476
 // and ≥ 532 (faces 480 / 528: 48 wide, as a vent), its roof `roof` units up; from x 600 on (lines x ≥ 604) its floor is
 // a `lip`-unit step. Every line also has the floor under it (−8 … floor). `extra(lx, ly)`: more spans on a line.
-function duct({ roof = 86, lip = 0, extra = null, lo = -24, hi = 104, floorAt = null, half = 28 } = {}) {
+function duct({ roof = 86, lip = 0, extra = null, lo = -24, hi = 104, floorAt = null, half = 28, strict = true } = {}) {
   const U = HU, x0 = 0, y1 = 1024, W = 1024 * U, D = 1024 * U, cols = 64, LC = 2 * cols + 8, lines = new Map(), vals = [];
   for (let iy = -2; iy < 130; iy++) for (let ix = -2; ix < 130; ix++) { const lx = x0 + 4 + 8 * ix, ly = y1 - 4 - 8 * iy, fl = floorAt ? floorAt(lx) : lx >= 604 ? lip : 0, wall = Math.abs(ly - 504) >= (typeof half === 'function' ? half(lx) : half), sp = [];
     if (wall) sp.push([-8, 300]); else { sp.push([-8, fl]); if (extra) sp.push(...extra(lx, ly)); sp.push([fl + roof, 300]); }
     sp.sort((a, b) => a[0] - b[0]); lines.set((iy + 4) * LC + ix + 4, vals.length); vals.push(sp.length); for (const [b, t] of sp) vals.push(b * U, t * U); }
   const cells = new Map(); for (let r = 28; r <= 36; r++) for (let c = 0; c < cols; c++) cells.set(r * cols + c, Float32Array.from([lo * U, hi * U]));
-  const Z = { x0, y1, W, D, U, cols, LC, cells, lines, vals: new Float32Array(vals) }, boxes = []; boxes.hull = AM.hullOf(Z, 0, 0);
+  const Z = { x0, y1, W, D, U, cols, LC, cells, ...(strict ? { vcells: cells } : {}), lines, vals: new Float32Array(vals) }, boxes = []; boxes.hull = AM.hullOf(Z, 0, 0);   // (strict: a vent's cells — the full 20-HU reach; else a doorway's zone, reach 16: arena-maps.js HULL_REACH_DOOR)
   return { boxes, world: { boxes, bounds: null, ladders: [], others: [] }, G: (hx, hy) => [(hx - x0) * U - W / 2, (y1 - hy) * U - D / 2], H: (x, z) => [(x + W / 2) / U + x0, y1 - (z + D / 2) / U] };
 }
 const body = (G, hx, hy, feet = 0, duck = false) => { const [x, z] = G(hx, hy), s = MV.createMoveState(feet * HU); s.x = x; s.z = z; s.y = feet * HU; if (duck) { s.ducked = true; s.duck = 1; s.duckHeld = true; } return s; };
@@ -70,6 +71,10 @@ const run = (s, world, wish, ticks, extra = {}) => { for (let t = 0; t < ticks; 
   // pocket's middle every step makes it worse — no easing step helps, the hull lets go
   const { world, G, H } = duct({ half: lx => lx >= 196 && lx <= 212 ? 20 : 12 }); const s = run(body(G, 204, 504), world, [1, 0], 128), [sx] = H(s.x, s.z);
   check('U9 a body somehow in a pocket narrower than the hull every way is never trapped there: no easing step frees it, so the hull lets go and it walks on', sx - 204 > 150, `${(sx - 204).toFixed(1)} HU in 1 s`); }
+{ // 1.9.5: a doorway's zone (no vent, no breakable near) reaches 16 HU, not 20 — the sampled lines' 4-HU overhang is
+  // forgiven, so the body stops 12 HU from the wall's face (CS2's hull at the solid's true face) and fits doorways CS2's does
+  const { world, G, H } = duct({ strict: false }); const w = run(body(G, 200, 504), world, [0, -1], 128), [, wy] = H(w.x, w.z), d = 528 - wy;
+  check('U10 in a doorway\'s zone the hull reaches 16 HU: into the wall it stops 12 HU from the lines\' face (their 4-HU overhang forgiven)', Math.abs(d - 12) < .6, `${d.toFixed(2)} HU`); }
 
 // ── Part 2: the imported CS2 Nuke ──
 const nuke = mapFile('nuke');

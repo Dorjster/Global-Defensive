@@ -329,25 +329,27 @@ const HULL_TIGHT = 96, HULL_MIN = 56, HULL_DOWN = 24, VENT = /vent/i;
 // game; a test turns it off to measure. tests/gd-sheet-walls.mjs.)
 export const HULL_SCOPE = { mode: '', mouth: true };
 function hullZonesOf(G, bsp, { x0, y1, W, D, zLow, U, cols, rows }) {
-  if (!bsp.solidAny) return null; const { n, z, place, places } = G, ceil = G.ceil, vent = places.map(p => VENT.test(p || '')), any = bsp.solidAny, own = new Map(), narrow = new Map();
+  if (!bsp.solidAny) return null; const { n, z, place, places } = G, ceil = G.ceil, vent = places.map(p => VENT.test(p || '')), any = bsp.solidAny, own = new Map(), ownV = new Map(), narrow = new Map();
   const add = (m, i, lo, hi) => { let a = m.get(i); if (!a) m.set(i, a = []); for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) { a[k] = Math.min(a[k], lo); a[k + 1] = Math.max(a[k + 1], hi); return; } a.push(lo, hi); };
   // (the distance from (hx, hy) along (dx, dy) to the first pair of lines — both of the column's, across — solid in the
   // band; 0: none within `max`, or only one of the pair (a wall not square to the axis))
   const wallAt = (hx, hy, dx, dy, z0, z1, max) => { for (let d = 4; d <= max; d += 8) { const px = hx + dx * d, py = hy + dy * d, a = any(px + dy * 4, py + dx * 4, z0, z1), b = any(px - dy * 4, py - dx * 4, z0, z1); if (a && b) return d; if (a || b) return 0; } return 0; };
   let nv = 0, nt = 0;
   for (let i = 0; i < cols * rows; i++) for (let k = 0; k < n[i]; k++) { const v = i * MAXF + k, f = z[v], room = (ceil ? ceil[v] : Infinity) - f; if (!(room >= 54)) continue;
-    if (vent[place[v]]) { add(own, i, f - HULL_DOWN, Math.max(f + 72, Math.min(room, 400) + f - 54)); nv++; continue; }
+    if (vent[place[v]]) { add(own, i, f - HULL_DOWN, Math.max(f + 72, Math.min(room, 400) + f - 54)); add(ownV, i, f - HULL_DOWN, Math.max(f + 72, Math.min(room, 400) + f - 54)); nv++; continue; }
     const hx = x0 + (i % cols) * CELL + CELL / 2, hy = y1 - ((i / cols) | 0) * CELL - CELL / 2, z0 = f + 19, z1 = f + Math.min(53, room - 1); let narrowest = Infinity;
     for (const [dx, dy] of [[1, 0], [0, 1]]) { const e = wallAt(hx, hy, dx, dy, z0, z1, HULL_TIGHT); if (!e) continue; const w = wallAt(hx, hy, -dx, -dy, z0, z1, HULL_TIGHT + 8 - e); if (w) narrowest = Math.min(narrowest, e + w - 8); }
     if (narrowest < HULL_MIN && HULL_SCOPE.mode !== 'every') add(narrow, i, f - HULL_DOWN, f + 72); else if (narrowest < HULL_TIGHT || HULL_SCOPE.mode) { add(own, i, f - HULL_DOWN, f + 72); nt++; } }
   if (!own.size) return null;
   const cells = new Map(), clash1 = (j, lo, hi) => { const a = narrow.get(j); if (a) for (let k = 0; k < a.length; k += 2) if (lo <= a[k + 1] && hi >= a[k]) return true; return false; }, clash = (j, lo, hi) => { if (!HULL_SCOPE.mouth) return clash1(j, lo, hi); const c = j % cols, r = (j / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc >= 0 && rr >= 0 && cc < cols && rr < rows && clash1(rr * cols + cc, lo, hi)) return true; } return false; };
   for (const [i, a] of own) { const c = i % cols, r = (i / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue; const j = rr * cols + cc; for (let k = 0; k < a.length; k += 2) if (!clash(j, a[k], a[k + 1])) add(cells, j, a[k], a[k + 1]); } }
+  const vcells = new Map(); for (const [i, a] of ownV) { const c = i % cols, r = (i / cols) | 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue; const j = rr * cols + cc; for (let k = 0; k < a.length; k += 2) add(vcells, j, a[k], a[k + 1]); } } { const PADB = 32; for (const e of bsp.entities || []) { if (e.classname !== 'func_breakable' || !e.model) continue; const m = bsp.models[+e.model.slice(1)]; if (!m) continue; for (let c = Math.max(0, Math.floor((m.mins[0] - PADB - x0) / CELL)); c <= Math.min(cols - 1, Math.floor((m.maxs[0] + PADB - x0) / CELL)); c++) for (let r = Math.max(0, Math.floor((y1 - m.maxs[1] - PADB) / CELL)); r <= Math.min(rows - 1, Math.floor((y1 - m.mins[1] + PADB) / CELL)); r++) add(vcells, r * cols + c, m.mins[2] - PADB - 72, m.maxs[2] + PADB); } }   // (beside a breakable, 32 HU round its box: strict too — a window or vent grate that breaks)
+ for (const [j, a] of vcells) vcells.set(j, Float32Array.from(a, h => (h - zLow) * U));   // vcells: the vents' own cells and the breakables' — arena-maps.js hullOf keeps the full reach there
   const LC = 2 * cols + 8, lines = new Map(), vals = [];
   for (const [j, a] of cells) { const c = j % cols, r = (j / cols) | 0; cells.set(j, Float32Array.from(a, h => (h - zLow) * U));
     for (let my = -2; my <= 3; my++) for (let mx = -2; mx <= 3; mx++) { const ix = 2 * c + mx, iy = 2 * r + my, key = (iy + 4) * LC + ix + 4; if (lines.has(key)) continue; lines.set(key, vals.length);
       const sp = bsp.solidSpans(0, x0 + 4 + 8 * ix, y1 - 4 - 8 * iy, -1e5, 1e5); vals.push(sp.length); for (const [b, t] of sp) vals.push((b - zLow) * U, (t - zLow) * U); } }
-  return { x0, y1, W, D, U, cols, LC, cells, lines, vals: new Float32Array(vals), vents: nv, tight: nt }; }
+  return { x0, y1, W, D, U, cols, LC, cells, vcells, lines, vals: new Float32Array(vals), vents: nv, tight: nt }; }
 // A brush model's bounds, moved by an entity origin.
 function bounds(m, off) { return { mins: m.mins.map((v, j) => v + off[j]), maxs: m.maxs.map((v, j) => v + off[j]) }; }
 // Least-squares 2D similarity src → dst (Umeyama), heights by the same scale plus a shift; err: mean distance (units).

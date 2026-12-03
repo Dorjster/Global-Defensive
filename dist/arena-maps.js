@@ -112,13 +112,14 @@ const BOX_CACHE = new Map();
 // the vents, doorways and narrow ways): how deep a body at (x, z) — 16 HU each side, heights lo…hi (game units) — is in
 // the sampled lines there (each line's solid stands 4 HU each side of it, so the lines within 20 HU of the centre on both
 // axes count; each adds how far it is inside, HU). 0: clear, or no zone at (x, z) for these feet (arena-move.js blocked).
-const HULL_REACH = 20, ROOM = 54 * 2.54 / 16.5, EDGE = .5 * 2.54 / 16.5;   // (EDGE: a zone's heights held half a unit wider — a floor right at its edge is in it or out of it for good, not by a rounding)
+const HULL_REACH = 20, HULL_REACH_DOOR = 16, ROOM = 54 * 2.54 / 16.5, EDGE = .5 * 2.54 / 16.5;   // (EDGE: a zone's heights held half a unit wider — a floor right at its edge is in it or out of it for good, not by a rounding)
 export function hullOf(Z, cx, cz) { const { x0, y1, W, D, U, cols, LC, cells, lines, vals: V } = Z;
   const hull = (x, z, feet, lo, hi) => { const hx = x0 + (x - cx + W / 2) / U, hy = y1 - (z - cz + D / 2) / U, a = cells.get(Math.floor((y1 - hy) / 16) * cols + Math.floor((hx - x0) / 16)); if (!a) return 0;
     let on = false; for (let k = 0; k < a.length; k += 2) if (feet >= a[k] - EDGE && feet <= a[k + 1] + EDGE) { on = true; break; } if (!on) return 0;
-    const i0 = Math.floor((hx - HULL_REACH - x0 - 4) / 8) + 1, i1 = Math.ceil((hx + HULL_REACH - x0 - 4) / 8) - 1, j0 = Math.floor((y1 - 4 - hy - HULL_REACH) / 8) + 1, j1 = Math.ceil((y1 - 4 - hy + HULL_REACH) / 8) - 1; let pen = 0;
+    let R = HULL_REACH_DOOR; { const v = Z.vcells?.get(Math.floor((y1 - hy) / 16) * cols + Math.floor((hx - x0) / 16)); if (v) for (let k = 0; k < v.length; k += 2) if (feet >= v[k] - EDGE && feet <= v[k + 1] + EDGE) { R = HULL_REACH; break; } }   // (1.9.5: a doorway's zone tolerates 4 HU of the sampled lines' overhang — CS2's hull gets through the doorways a body fits; in a vent's cells and beside a breakable (vcells) the full 20 HU reach stays)
+    const i0 = Math.floor((hx - R - x0 - 4) / 8) + 1, i1 = Math.ceil((hx + R - x0 - 4) / 8) - 1, j0 = Math.floor((y1 - 4 - hy - R) / 8) + 1, j1 = Math.ceil((y1 - 4 - hy + R) / 8) - 1; let pen = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const s = lines.get((j + 4) * LC + i + 4); if (s === undefined) continue;
-      for (let k = s + 1, e = s + 1 + 2 * V[s]; k < e; k += 2) if (V[k + 1] > lo && V[k] < hi) { pen += Math.min(HULL_REACH - Math.abs(x0 + 4 + 8 * i - hx), HULL_REACH - Math.abs(y1 - 4 - 8 * j - hy)); break; } }
+      for (let k = s + 1, e = s + 1 + 2 * V[s]; k < e; k += 2) if (V[k + 1] > lo && V[k] < hi) { pen += Math.min(R - Math.abs(x0 + 4 + 8 * i - hx), R - Math.abs(y1 - 4 - 8 * j - hy)); break; } }
     return pen; };
   // …and the highest top of those lines at most `top` (game units) with a crouched body's room over it on its line (a
   // floor, not a gap in a railing's lattice) — what CS2's hull stands on there (a vent's lip under its front edge, the
