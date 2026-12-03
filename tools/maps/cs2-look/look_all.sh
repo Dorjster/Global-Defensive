@@ -56,12 +56,14 @@ const b=require('fs').readFileSync(process.env.MAPFILE),hl=b.readUInt32LE(8),H=J
 const lo=[0,1].map(k=>Math.min(...P.map(p=>p[k]))),hi=[0,1].map(k=>Math.max(...P.map(p=>p[k])));console.log([lo[0]-1500,hi[0]+1500,lo[1]-1500,hi[1]+1500].map(Math.round).join(','))")
   echo "== $id box $BOX"
   F="dropped|kept|placed|merged|split along|simplified|simplifier|seam|weld|released|textures|vertex light|decals|borders|two-layer|WROTE|rror|Traceback"
-  rm -f ${OUT:-$H/render}/$id.glb ${OUT:-$H/render}/${id}_low.glb   # (a failed conversion leaves no file, never an old one the install would take for new)
+  [ "${FULL:-1}" != 0 ] && rm -f ${OUT:-$H/render}/$id.glb; rm -f ${OUT:-$H/render}/${id}_low.glb   # (a failed conversion leaves no file, never an old one the install would take for new; FULL=0 — only the light look made again — keeps the full look that is there)
   echo "-- $id full: $TEX px, triangles $TRIS (0: all, as exported), normal maps $KEEP_MAPS, simplifier $SIMP"
   [ "${FULL:-1}" != 0 ] && BIG_N=${BIG_N:-128} BIG_SHARE=${BIG_SHARE:-.75} IMG_Q=${IMG_Q:-88} $B -b --factory-startup -P $HERE/convert_world.py -- $O/world.glb ${OUT:-$H/render}/$id.glb $BOX $TRIS $TEX $H/export/$id $KEEP_MAPS 2>&1 | grep -E "$F"
   if [ "$LOW" != 0 ]; then
     echo "-- $id low: $LOW_TEX px, $LOW_TRIS triangles, simplifier $SIMP_LOW"
-    SIMP=$SIMP_LOW BIG_N=64 BIG_SHARE=.5 IMG_Q=80 $B -b --factory-startup -P $HERE/convert_world.py -- $O/world.glb ${OUT:-$H/render}/${id}_low.glb $BOX $LOW_TRIS $LOW_TEX $H/export/$id 0 2>&1 | grep -E "$F"
+    # (1.9.5: the light look's own seam knobs — LOW_SEAM_EMAX (m, .05), LOW_SEAM_THIN_K (.35), LOW_SEAM_PRUNE (m, .03: pieces smaller
+    #  than this left out, smallest first, only while the look is over its triangles) — the full look keeps SEAM_*'s; unset: as before)
+    SEAM_EMAX=${LOW_SEAM_EMAX:-$SEAM_EMAX} SEAM_THIN_K=${LOW_SEAM_THIN_K:-$SEAM_THIN_K} SEAM_PRUNE=${LOW_SEAM_PRUNE:-$SEAM_PRUNE} SIMP=$SIMP_LOW BIG_N=64 BIG_SHARE=.5 IMG_Q=80 $B -b --factory-startup -P $HERE/convert_world.py -- $O/world.glb ${OUT:-$H/render}/${id}_low.glb $BOX $LOW_TRIS $LOW_TEX $H/export/$id 0 2>&1 | grep -E "$F"
     rm -f ${OUT:-$H/render}/${id}_low_sun.json   # (the sun is the full look's: render/<id>_sun.json)
   else rm -f ${OUT:-$H/render}/${id}_low.glb; fi
 done
