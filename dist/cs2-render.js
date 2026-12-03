@@ -65,7 +65,12 @@ const BAKED_PARS = 'uniform vec3 uSunDir; uniform vec3 uSun; uniform float uSunK
   + 'uniform sampler2D uPSh; uniform mat4 uPShMat; uniform float uPShOn; uniform float uPShSpan; uniform float uPShDebug; varying vec3 vBakedW; vec4 shDbg = vec4( 0.0 );\n'
   + 'float sunReach( float baked, vec3 n ) { if ( uPShOn < 0.5 ) return baked; vec4 c = uPShMat * vec4( vBakedW + n * 0.12, 1.0 ); vec3 p = c.xyz / c.w * 0.5 + 0.5;\n'
   + '  float e = max( abs( p.x - 0.5 ), abs( p.y - 0.5 ) ) * 2.0; if ( e >= 1.0 || p.z >= 1.0 || p.z <= 0.0 ) return baked; float t = 1.0 / uPShSpan, z = p.z - 0.0006;\n'
-  + '  float s = step( z, texture2D( uPSh, p.xy ).r ) * 2.0 + step( z, texture2D( uPSh, p.xy + vec2( t, t ) ).r ) + step( z, texture2D( uPSh, p.xy + vec2( - t, t ) ).r ) + step( z, texture2D( uPSh, p.xy + vec2( t, - t ) ).r ) + step( z, texture2D( uPSh, p.xy + vec2( - t, - t ) ).r );\n'
+  // (1.9.5) Only what moves is drawn into it in play, not the map's floors: a caster more than a storey (15 units ≈ 2.5 m)
+  // above the spot along the sun's ray is on another floor — its shadow would show through the floor between — so it
+  // casts nothing there. (The map's own casters, drawn only for the sun-fit tests, uPShDebug, keep every shadow.)
+  + '  float gap = uPShDebug > 0.5 ? 1e9 : 15.0 / ( 699.0 * max( uSunDir.y, 0.05 ) );\n'
+  + '  #define GD_SHT( o ) ( z <= texture2D( uPSh, p.xy + o ).r || z - texture2D( uPSh, p.xy + o ).r > gap ? 1.0 : 0.0 )\n'
+  + '  float s = GD_SHT( vec2( 0.0 ) ) * 2.0 + GD_SHT( vec2( t, t ) ) + GD_SHT( vec2( - t, t ) ) + GD_SHT( vec2( t, - t ) ) + GD_SHT( vec2( - t, - t ) );\n'
   + '  if ( uPShDebug > 0.5 && uPShDebug < 1.5 && n.y > 0.8 ) { float l = s / 6.0; shDbg = vec4( baked < 0.5 && l > 0.5 ? 1.0 : 0.0, l < 0.5 && baked > 0.5 ? 1.0 : 0.0, l < 0.5 && baked < 0.5 ? 1.0 : 0.0, 1.0 ); }\n'
   + '  return uPShDebug > 0.5 && uPShDebug < 1.5 ? mix( baked, s / 6.0, 1.0 - smoothstep( 0.8, 0.97, e ) ) : baked * mix( 1.0, s / 6.0, 1.0 - smoothstep( 0.8, 0.97, e ) ); }\n'
   // v53 LOOK (look-dynamic-lights-on-baked): the baked materials are MeshBasicMaterials (no three.js light loop), so the
