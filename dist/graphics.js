@@ -50,7 +50,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   // The Global Defensive smoke's slot in the post-processing (right after the scene, before the glow): disabled — skipped —
   // unless a smoke is up (draw()); it hands the frame to scene.userData.gdSmoke (arena-smoke-pass.js).
   const smokeHook = { enabled: false, needsSwap: true, clear: false, renderToScreen: false, setSize() {}, dispose() {}, render: (r, writeBuffer, readBuffer) => scene.userData.gdSmoke?.composite(r, writeBuffer, readBuffer) };
-  let composer = null, bloom = null, mode = '', frame = 0, fxOn = false; const hemi = scene.children.find(o => o.isHemisphereLight), base = { sun: sun.intensity, hemi: hemi?.intensity, sunColor: sun.color.clone(), sky: hemi?.color.clone(), ground: hemi?.groundColor.clone() };
+  let composer = null, bloom = null, mode = '', frame = 0, fxOn = false; const SIZE2 = new THREE.Vector2(); const hemi = scene.children.find(o => o.isHemisphereLight), base = { sun: sun.intensity, hemi: hemi?.intensity, sunColor: sun.color.clone(), sky: hemi?.color.clone(), ground: hemi?.groundColor.clone() };
   // scene.userData.outdoor (Global Defensive maps): { sun, sunK, sky, ground, hemiK } — that map's sunlight and sky light, and the sun
   // far enough out for buildings to cast their shadows; the hall's lighting comes back when it is cleared.
   let lastOutdoor = null, G = resolveGraphics({}), shadowOn = false, filtering = 0;
@@ -90,11 +90,14 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     sun.shadow.mapSize.setScalar(shadowSize(!!scene.userData.outdoor)); sun.shadow.map?.dispose(); sun.shadow.map = null; lastOutdoor = undefined;   // (outdoor shadow settings re-applied on the next frame)
     if (shadowOn) flagShadows();   // first time at once; the job keeps it current
     // The HDR buffer: for the glow, or for anti-aliasing (its MSAA). Made again when either changes.
-    const needPost = G.glow || G.aa > 0 || gdSharp || gdBloom || gdSsao;
     // (v53 LOOK review fix, GD only: a composer that exists only for the map's CS2 look — Medium: no glow, no sharpen, no
     // MSAA asked — lost the 4× MSAA its canvas gave it before. A 4× MSAA half-float buffer halved Medium's fps at real size,
-    // so its output pass smooths the edges instead (gd-fxaa.js, a post-process AA as CS2's CMAA2 choice). Elsewhere as before.)
-    const gdFx = gdL && !gdSharp && !G.glow && !G.aa && !!renderer.getContextAttributes?.()?.antialias;
+    // so its output pass smooths the edges instead (gd-fxaa.js, a post-process AA as CS2's CMAA2 choice). Elsewhere as before.
+    // 1.9.5: asked for by name — scene.userData.gdSmooth (app.js: a GPU, not a phone) — not read off the canvas, which has
+    // no MSAA of its own any more; and in every GD match, a map without the CS2 look too (it drew straight to the canvas's
+    // MSAA before: now through this pass). An embedder that sets no flag: the canvas's attribute, as before.)
+    const gdFx = !!gdLast && !software && !gdSharp && !G.aa /* (1.9.5: with the glow too — High had the glow's plain output pass and no smoothing at all) */ && (scene.userData.gdSmooth ?? !!renderer.getContextAttributes?.()?.antialias) && (gdL || scene.userData.gdSmooth === true);
+    const needPost = G.glow || G.aa > 0 || gdSharp || gdBloom || gdSsao || gdFx;
     if (composer && (!needPost || composer.renderTarget1.samples !== G.aa || gdFxOn !== gdFx || gdSharpOn !== gdSharp || (G.glow && !bloom) || gdLookOn !== gdKey)) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom?.dispose(); gdExpPass?.dispose(); gdSsaoPass?.dispose(); composer = null; bloom = null; gdExpPass = gdSsaoPass = null; }   // (v53 LOOK: and its GD passes)
     if (needPost && !composer) {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -241,7 +244,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     get settings() { return G; },
     get passes() { return composer?.passes || []; },
     get drawOrder() { return gdOrder; },   // (b11 PERF: tests, the perf harness)
-    setSize(w, h) { if (composer) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); composer.setSize(w, h); composer.setPixelRatio?.(renderer.getPixelRatio()); bloom?.resolution.set(s.x / 2, s.y / 2); } },
+    setSize(w, h) { if (composer) { composer._width = w; composer._height = h; composer.setPixelRatio(renderer.getPixelRatio()); /* (1.9.5: one remake of the buffers, not two — setSize at the old ratio, then setPixelRatio) */ bloom?.resolution.set(composer.renderTarget1.width / 2, composer.renderTarget1.height / 2); } },
     // scene.userData.renderOnly(o): draw only the top-level objects it keeps (Global Defensive hides the Infra world this
     // way: the children list is swapped for the frame's draw and put back, so no module ever sees a change).
     render() {
@@ -269,7 +272,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
       const sm = scene.userData.gdSmoke, smoke = !!sm?.active(); if (composer && sm?.armed) sm.wire(composer);   // (armed: in a match — its buffers' depth textures made at the start, not at the first smoke)
       if (gdLast && !composer) HUD_BLUR.ready = false;   // (v53 PERF4X, GD only: no composer — the page's CSS blur draws the badge)
       if (composer) {
-        const pr = renderer.getPixelRatio(); if (composer._pixelRatio !== pr) { composer.setPixelRatio(pr); const z = renderer.getSize(new THREE.Vector2()); composer.setSize(z.x, z.y); const d = renderer.getDrawingBufferSize(new THREE.Vector2()); bloom?./* (GD Low: no glow pass) */resolution.set(d.x / 2, d.y / 2); }
+        const pr = renderer.getPixelRatio(); if (composer._pixelRatio !== pr) { const z = renderer.getSize(SIZE2); composer._width = z.x; composer._height = z.y; composer.setPixelRatio(pr); /* (1.9.5: the size first, then the ratio — the buffers remade once: setPixelRatio + setSize made them twice, the first time at the old size × the new ratio) */ bloom?./* (GD Low: no glow pass) */resolution.set(composer.renderTarget1.width / 2, composer.renderTarget1.height / 2); }
         HUD_BLUR.ready = !!gdOutPass && !!gdLast?.hudBlur; if (gdOutPass) { if (HUD_BLUR.ready) hudBlurFrame(gdOutPass, renderer.domElement, composer.renderTarget1.width, composer.renderTarget1.height); else gdOutPass.uniforms.uHBk.value = 0; }   // (v53 PERF4X, GD only: the badge's disc; the page's CSS blur takes over whenever ready is false)
         gdDeathPass?.sync(!!gdLast); /* (v53 DETAILS: on only while the death cam shows it) */ gdWavePass?.sync(!!gdLast); /* (b9: on only while a C4 wave shows) */ smokeHook.enabled = smoke; if (smoke) sm.begin(composer); try { composer.render(); } finally { if (smoke) sm.end(); }
       } else if (smoke) sm.renderDirect(); else renderer.render(scene, camera);

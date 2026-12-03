@@ -81,12 +81,48 @@ export const GD_PRESETS = Object.freeze({
 // than Medium's own pixel-ratio ceiling (app.js graphicsCeiling: 1.5) — in a small window on a 2× screen the 1080p cap
 // alone let Low (2 × .8 = 1.6) draw more pixels than Medium (1.5) (review).
 export const LOW_PIXEL_CAP = 1920 * 1080, MEDIUM_RATIO = 1.5;
-// (b11 PERF) Medium's pixel budget through its composer (app.js graphicsCeiling): a 1080p screen's pixels (was v52's 2.8 M,
+// (b11 PERF; 1.9.5 sizing: 1.6 M now — see MEDIUM_STEPS below) Medium's pixel budget through its composer (app.js graphicsCeiling): was a 1080p screen's pixels (v52's 2.8 M,
 // High's). Measured (gd-plans/b11/graphics/perf.md, the reference M3 MacBook Air at 1470×956 @ 2, a 10-player fight on
 // the CS2 maps): at 2.8 M px (ratio 1.41) the GPU had no headroom once the laptop was warm — the dynamic resolution fell to
 // ratio 1.0 – 0.75 in fights with frames over 33 ms; at 1080p's pixels (ratio 1.21 there: 1786×1161, still more than a
 // 1080p screen's height) it holds 60. A 1920×1080 screen at 1× is unchanged (ratio 1); High and Ultra keep theirs.
-export const MEDIUM_PIXEL_BUDGET = 1920 * 1080;
+export const MEDIUM_PIXEL_BUDGET = 1.6e6;
+// (1.9.5 sizing — the owner: "good details on medium with 60 fps"; soft as CS2 is fine, blocky is not) The budget is 1.6 M
+// pixels (was a 1080p screen's 2.07 M), the dynamic resolution has three sizes — the ceiling, 90 % and 80 % of it
+// (MEDIUM_STEPS, of the pixel ratio) — and none is ever under ONE buffer pixel per CSS pixel of the picture's box on either
+// axis (the floor): below that the browser's upscale shows blocks. Where the budget is under the floor, the floor wins
+// (a 1920×1080 screen at 1×: 2.07 M, one size, no dynamic resolution). The sizes change only at a round's boundary
+// (frame-gate.js createRoundScaler, app.js scaleResolution).
+export const MEDIUM_STEPS = Object.freeze([1, .9, .8]);
+const up4 = v => Math.ceil(v * 1e4 - 1e-6) / 1e4, down4 = v => Math.floor(v * 1e4 + 1e-6) / 1e4;   // (a ratio to 4 places: the floor up, the ceiling down — three.js sizes the buffer floor(size × ratio), and 2048 × (1470 / 2048) is 1469.99…)
+// GD Medium's picture sizes, pure (tests/gd-medium-sizing.mjs). In: cssW × cssH — the picture's box in CSS pixels (the
+// window; with black bars the box inside them: gd-display.js layout w × h); dpr — the display's device pixel ratio;
+// resW × resH — the chosen Resolution (Settings → Video; 0 / null: Auto, the box itself); budget (pixels); steps (of the
+// ceiling, largest first); step (index into the sizes that are left); resScale (the Resolution scale setting: under 1 the
+// player asked for fewer pixels — ceiling and floor both go with it; over 1 the ceiling alone).
+//  · Auto resolution: three.js draws box × ratio. Ceiling ratio = min(dpr, MEDIUM_RATIO, √(budget / box pixels)); floor
+//    ratio = min(1, dpr) — 1 CSS px.
+//  · A chosen resolution: three.js draws resolution × ratio and the page scales it over the box (app.js resize: the canvas
+//    is 100 % of the box, stretched or not). Ceiling ratio = min(1, √(budget / resolution pixels)) — the same budget; floor
+//    ratio = min(1, max(cssW / resW, cssH / resH)): the box's CSS pixels on the axis that needs most (stretched 4:3 on a
+//    wider screen: across), but never more than the chosen resolution's own pixels (a resolution under the box is the
+//    player's choice: its 1 : 1 is the floor and the ceiling).
+// Out (the same object each call when `out` is given; nothing made per call then): chosen, baseW / baseH (what the ratio
+// multiplies), ceil / floor (ratios), ratios (the sizes left after the floor, largest first, no doubles: ratios[0] is the
+// ceiling exactly), step, pixelRatio (ratios[step] — renderer.setPixelRatio), scale (pixelRatio / ceil), ceilW / ceilH,
+// floorW / floorH, bufW / bufH (drawing buffer pixels at the step), mpx (bufW × bufH / 1e6), perCssX / perCssY (buffer
+// pixels per CSS pixel of the box on each axis: ≥ 1 unless a chosen resolution is under the box), underFloor (the budget's
+// ceiling was under the floor: the floor is the only size).
+export function mediumSizing({ cssW, cssH, dpr = 1, resW = 0, resH = 0, budget = MEDIUM_PIXEL_BUDGET, steps = MEDIUM_STEPS, step = 0, resScale = 1 } = {}, out = {}) {
+  cssW = Math.max(1, +cssW || 1); cssH = Math.max(1, +cssH || 1); dpr = +dpr > 0 ? +dpr : 1; const k = +resScale > 0 ? +resScale : 1;
+  const chosen = resW > 0 && resH > 0, bw = chosen ? resW : cssW, bh = chosen ? resH : cssH, fit = Math.sqrt(budget / (bw * bh));
+  const ceil0 = down4((chosen ? Math.min(1, fit) : Math.min(dpr, MEDIUM_RATIO, fit)) * k), floor = up4((chosen ? Math.min(1, Math.max(cssW / bw, cssH / bh)) : Math.min(1, dpr)) * Math.min(1, k)), ceil = Math.max(floor, ceil0);
+  const R = out.ratios || (out.ratios = []); R.length = 0; for (let i = 0; i < steps.length; i++) { const r = i === 0 || steps[i] >= 1 ? ceil : Math.max(floor, ceil * steps[i]); if (!R.length || r < R[R.length - 1] - 1e-6) R.push(r); }
+  if (!R.length) R.push(ceil); const st = Math.max(0, Math.min(R.length - 1, step | 0)), pr = R[st], px = v => Math.floor(v + 1e-6);
+  out.chosen = chosen; out.baseW = bw; out.baseH = bh; out.ceil = ceil; out.floor = floor; out.step = st; out.pixelRatio = pr; out.scale = pr / ceil;
+  out.ceilW = px(bw * ceil); out.ceilH = px(bh * ceil); out.floorW = px(bw * floor); out.floorH = px(bh * floor); out.bufW = px(bw * pr); out.bufH = px(bh * pr);
+  out.mpx = out.bufW * out.bufH / 1e6; out.perCssX = out.bufW / cssW; out.perCssY = out.bufH / cssH; out.underFloor = ceil0 < floor - 1e-6; return out;
+}
 // What the software tier changes on top of its preset: the dynamic resolution's 30 fps target (not a frame rate cap — the
 // frame rate limit stays the player's, 60 minimum), no post-processing at all (no sharpen).
 export const SOFTWARE = Object.freeze({ fps: 30, sharpen: false });

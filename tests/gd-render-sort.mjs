@@ -59,13 +59,13 @@ ok('graphics.js turns it on only while a GD match is drawn (gdLast)', /gdLast = 
 ok('graphics.js moves its frame on before the map lights are written', /if \(gdLast\) gdOrder\.frame\(\); updatePool\(performance\.now\(\)\); if \(gdLast && scene\.userData\.baked\) gdLights\(\);/.test(G));
 const S = readFileSync(new URL('../dist/gd-render-sort.js', import.meta.url), 'utf8');
 ok('transparent draws keep three.js\'s back-to-front order (only setOpaqueSort is used)', !/setTransparentSort/.test(S));
-// ── Medium's pixel budget (b11 PERF, app.js graphicsCeiling): a 1080p screen's pixels for GD Medium; High keeps 2.8 M ──
-{ const { MEDIUM_PIXEL_BUDGET } = await import('../dist/gd-preset.js'); const A = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
-  ok('gd-preset.js: Medium\'s budget is a 1080p screen\'s pixels', MEDIUM_PIXEL_BUDGET === 1920 * 1080);
-  ok('app.js: GD Medium uses it, Ultra 4 M, everything else (High, other modes) 2.8 M as before', /budget=gdG==='Ultra'\?4e6:gdRowNow&&gdG==='Medium'\?MEDIUM_PIXEL_BUDGET\/\*[^*]*\*\/:2\.8e6;/.test(A));
-  const ratio = (w, h, dpr) => Math.min(dpr, 1.5, Math.sqrt(MEDIUM_PIXEL_BUDGET / (w * h)));
-  ok('the reference MacBook Air (1470×956 @ 2): ratio 1.21 (about 1786×1161 — above 1080p)', Math.abs(ratio(1470, 956, 2) - 1.2147) < .001 && Math.round(956 * ratio(1470, 956, 2)) > 1080);
-  ok('a 1920×1080 screen at 1×: unchanged (ratio 1)', ratio(1920, 1080, 1) === 1); }
+// ── Medium's pixel budget (b11 PERF; 1.9.5 sizing: 1.6 M through gd-preset.js mediumSizing — tests/gd-medium-sizing.mjs); High keeps 2.8 M ──
+{ const { MEDIUM_PIXEL_BUDGET, mediumSizing } = await import('../dist/gd-preset.js'); const A = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
+  ok('gd-preset.js: Medium\'s budget is 1.6 M pixels', MEDIUM_PIXEL_BUDGET === 1.6e6);
+  ok('app.js: GD Medium\'s ceiling is mediumSizing\'s; Ultra 4 M, everything else (High, other modes) 2.8 M as before', /if\(gdRowNow&&gdG==='Medium'\)return mediumNow\(p\)\.ceil;/.test(A) && /budget=gdG==='Ultra'\?4e6:gdRowNow&&gdG==='Medium'\?MEDIUM_PIXEL_BUDGET\/\*[^*]*\*\/:2\.8e6;/.test(A));
+  const M = mediumSizing({ cssW: 1470, cssH: 956, dpr: 2 });
+  ok('the reference MacBook Air (1470×956 @ 2): ratio 1.067 (1568×1020), never under 1470×956', Math.abs(M.ceil - 1.067) < .001 && M.ceilW === 1568 && M.floorW === 1470);
+  ok('a 1920×1080 screen at 1×: unchanged (ratio 1)', mediumSizing({ cssW: 1920, cssH: 1080, dpr: 1 }).ceil === 1); }
 // ── review (b11 graphics perf): what the once-per-program skip relies on ──
 { const R = readFileSync(new URL('../dist/cs2-render.js', import.meta.url), 'utf8'), Ap = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
   // the skip is keyed on the shared uniform objects: a map material holding a copy would get no skip (fine) — but a copy

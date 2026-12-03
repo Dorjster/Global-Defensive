@@ -206,6 +206,41 @@ export function createScaler(opt = {}) {
     }
   };
 }
+// (1.9.5 sizing — the owner: Medium "steps mid-fight") GD Medium's dynamic resolution: the picture's size changes ONLY at a
+// round's boundary (app.js scaleResolution: the phase's edge into freeze time or warmup — everyone respawns, the map
+// resets: a buffer remake's 50–130 ms is not seen there; with no rounds — Practice, the benchmark — at most once every
+// ROUND.idle at a quiet moment). No "severe" step in a fight, no heat step in a fight: a fight's overload is only
+// remembered. note(x) on every 0.5 s check while playing (x as createScaler's: median / mean / late of the last 40 frames,
+// th, interval, gpu / budget, cpu); edge(now, current, steps) at a boundary → the ratio to draw the next stretch at.
+//  · DOWN: the stretch had `slowRun` slow checks in a row (2 s — a one-second burst is no reason) that were not the
+//    processor's (main thread over 97 % of the slot: a smaller picture cannot help) → one step; two when the overload
+//    was over 1.6× (stepFor).
+//  · UP: `up` stretches in a row of at least `min` checks (10 s) each with no slow check → one step. A step up that the next
+//    stretch takes back doubles the stretches asked for (up to `upMax`); one that holds halves it again.
+//  · a stretch shorter than `min` checks with no overload is no evidence: its counts carry into the next one.
+export const ROUND = Object.freeze({ slowRun: 4, min: 20, up: 2, upMax: 16, idle: 30000, long: 4 });
+export function createRoundScaler() {
+  let n = 0, slowN = 0, run = 0, over = false, loadSum = 0, loadN = 0, clean = 0, need = ROUND.up, upFrom = 0, edgeAt = 0, changes = 0;
+  const reset = () => { n = slowN = run = loadSum = loadN = 0; over = false; };
+  return {
+    get edgeAt() { return edgeAt; },
+    get debug() { return { n, slowN, run, over, clean, need, upFrom, edgeAt, changes }; },
+    reset(now = 0) { reset(); clean = 0; edgeAt = now; },   // (a new match: nothing remembered from the last map's frames)
+    note(x) {
+      const { median, mean, late, th, interval, gpu, budget } = x, meanSlow = mean > th.mean, hardCpu = gpu === null && x.cpu > interval * HEAT.cpu;
+      const slow = !hardCpu && (gpu === null || gpu === undefined ? median > th.slow || late >= 4 || meanSlow : (median > th.slow || meanSlow) && gpu > budget * 1.15);
+      n++; if (slow) { slowN++; run++; loadSum += gpu !== null && gpu !== undefined ? gpu / budget : mean / interval; loadN++; if (run >= ROUND.slowRun) over = true; } else run = 0;
+      return slow;
+    },
+    edge(now, current, steps) {
+      edgeAt = now; let i = steps.length - 1; for (let k = 0; k < steps.length; k++) if (steps[k] <= current + .005) { i = k; break; }
+      let next = steps[i];   // (a ratio between two sizes — the ceiling moved: a resize, a setting — lands on the size at or under it)
+      if (over) { if (i < steps.length - 1) { const load = loadN ? loadSum / loadN : 1; next = steps[Math.max(i + 1, stepFor(steps, i, load, load > 1.6 ? 2 : 1))]; } if (upFrom && current > upFrom + .005) need = Math.min(ROUND.upMax, need * 2); upFrom = 0; clean = 0; reset(); }
+      else if (n >= ROUND.min) { if (slowN === 0) { clean++; if (upFrom) { upFrom = 0; need = Math.max(ROUND.up, need >> 1); } if (i > 0 && clean >= need) { next = steps[i - 1]; upFrom = steps[i]; clean = 0; } } else clean = 0; reset(); }
+      if (Math.abs(next - current) > .005) changes++; return next;
+    }
+  };
+}
 // The GPU's share of a frame (app.js scaleResolution's `budget`: GPU ms over it ×1.15 is overload, under ×.6 room to step up):
 // 85 % of the interval actually aimed at (`interval`: frameGate.interval(cap) — the cap's slot, or the refresh when that is
 // slower), at most 14 ms (a 60 fps frame's share). Not of the cap's slot: under the 120 cap on a 60 Hz display that was
