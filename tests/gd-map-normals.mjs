@@ -32,8 +32,9 @@ const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const sh = () => ({ uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: '#define USE_MAP\n' + THREE.ShaderLib.basic.fragmentShader });
 const nmA = { n: new THREE.Texture(), ns: new THREE.Vector2(1, -1), rough: 1 }, nmB = { n: null, ns: new THREE.Vector2(1, -1), rough: .5 };
 { const plain = sh(), plain0 = sh(); C.bakedShader(plain, false); C.bakedShader(plain0, false, null); const lm = sh(), vl = sh(), vl0 = sh(), lm2 = sh(); C.bakedShader(lm, false, nmA); C.bakedShader(vl, true, nmA); C.bakedShader(vl0, true); C.bakedShader(lm2, false, nmB);
+  const noCut = t => t.replace(/#ifdef USE_ALPHATEST[\s\S]*?#endif\n#endif/, '');   // (1.9.5: the cut-outs' own UV step, only in programs with a cut — cs2-render.js CUT_K)
   const NMW = ['cs2MapN', 'cs2Perturb', 'cs2Spec', 'uNormalMap', 'dirDecode', 'uLmDir', 'dFdx'];
-  ok(plain.fragmentShader === plain0.fragmentShader && NMW.every(w => !plain.fragmentShader.includes(w) && !vl0.fragmentShader.includes(w)), 'without CS2_NM (Low, Very Low, an import without normal maps): none of the pass in the program — as before');
+  ok(plain.fragmentShader === plain0.fragmentShader && NMW.every(w => !noCut(plain.fragmentShader).includes(w) && !noCut(vl0.fragmentShader).includes(w)), 'without CS2_NM (Low, Very Low, an import without normal maps): none of the pass in the program — as before');
   const f = lm.fragmentShader, g = vl.fragmentShader;
   ok(f.includes('vec3 cs2Perturb( vec3 N, vec3 t )') && /dFdx\( vBakedW \)/.test(f) && /dFdx\( vMapUv \)/.test(f) && !/attribute vec4 tangent/.test(lm.vertexShader), 'the tangent frame from screen derivatives of the world position and the albedo\'s UVs (no tangent attribute)');
   ok(/vec4 c = texture2D\( uNormalMap, vMapUv \); cs2R = c\.a;/.test(f) && !/uRoughMap|roughnessMap/.test(f) && f.split('texture2D( uNormalMap').length === 2, 'roughness from the normal map\'s alpha (CS2\'s g_tNormal), in its one texture read — glTF\'s metallicRoughness unused');

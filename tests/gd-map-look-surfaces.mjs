@@ -21,6 +21,9 @@ const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 // ── 1. CS2_L2 in the program text ──
 const sh = () => ({ uniforms: {}, vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: '#define USE_MAP\n' + THREE.ShaderLib.basic.fragmentShader });
+// 1.9.5 cut-outs far away: the cut reads the texture copy sampled (CUT_K per mip level) — in every baked program, lit by light map or by corner
+{ for (const vl of [false, true]) { const a = sh(); C.bakedShader(a, vl); const t = a.fragmentShader; ok(!t.includes('#include <alphatest_fragment>') && /cutLod = 0\.5 \* log2/.test(t) && t.includes('diffuseColor.a * ( 1.0 + max( 0.0, cutLod ) * ' + C.CUT_K.toFixed(3) + ' ) < alphaTest') && /#else\s+if \( diffuseColor\.a < alphaTest \) discard;/.test(t), 'a cut-out keeps its wires far away: alpha raised by the mip level before the cut (' + (vl ? 'corner-lit' : 'light-mapped') + ')'); }
+  ok(C.CUT_K > 0 && C.CUT_K <= .5, 'CUT_K in the measured range (0.25: Nuke\'s chain link keeps 0.19 → 0.23–0.31 of its area at mips 4–5)'); }
 { const a = sh(), b = sh(), l2 = { map: new THREE.Texture(), soft: .1 }, c = sh(), d = sh(); C.bakedShader(a, false); C.bakedShader(b, false, null, null); C.bakedShader(c, false, null, l2); C.bakedShader(d, true, { n: null, ns: new THREE.Vector2(1, -1), rough: 1 }, l2);
   ok(a.fragmentShader === b.fragmentShader && a.vertexShader === b.vertexShader && !/uMap2|vL2/.test(a.fragmentShader + a.vertexShader), 'without a second layer the program is as before, byte for byte');
   ok(/#ifndef USE_UV2\nattribute vec2 uv2;\n#endif\nvarying float vL2;/.test(c.vertexShader) && /vL2 = uv2\.x;/.test(c.vertexShader), 'the vertex\'s blend weight (the third UV set\'s x, TEXCOORD_2) handed to the fragment');
