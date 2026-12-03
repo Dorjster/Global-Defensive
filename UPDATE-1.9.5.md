@@ -45,6 +45,16 @@ Fixes after the first test:
   map data, as Nuke's already was.
 - **Inferno on Low**: the tools that make the light version of a map got their own settings, so Inferno's Low can be
   made lighter (the map itself is made again with the next import).
+- **Doors** open and shut from CS2's use distance (about 80 units) instead of arm's length. An open door is used from
+  near the door itself, where it swung to, not from the empty doorway.
+- **Shadows through floors.** A player on an upper floor no longer throws a shadow through the floor onto the level below.
+- **Nothing glows in the shade.** Trees, palms, lamps, pipes, fences and trims that CS2's light bake left out (most of
+  all on Cache, Mirage and Anubis) were drawn as if in full light even in shade or indoors. They now take the light of
+  the place they stand in.
+- **Eyes.** The Terrorist agent's eyes have their iris and pupil (CS2 paints them while drawing; they are now baked into
+  the face). New tool: `node tools/bake-cs2-agent-eyes.mjs` (run once after importing agents).
+- **Doors look like doors** once the doors are imported again (`node tools/import-cs2-doors.mjs`): the paint only where
+  CS2 paints it, steel plates and hinges kept, and the panels' relief. Without the new import doors look as before.
 - Tests for the bomb and defuse over LAN made steadier.
 
 What is not as CS2 yet (said plainly):
@@ -54,10 +64,11 @@ What is not as CS2 yet (said plainly):
   deep inside a room it is right; near a door or a window the patch of sun on the floor can be bigger than in CS2.
 - Players, guns on the ground and props that move are still lit by a simple sun of their own, not the map's.
 - Nuke's B site floor gratings look more like panes than like CS2's dark metal grating.
-- Speed, said plainly (measured on an Apple M3 laptop only — no low-end PC was at hand): on Medium the picture is now
-  as sharp as the setting says, and a hot laptop cannot always draw Cache that sharp at 60 fps when smokes are out; the
-  game then makes the picture smaller, and each such change is still a short stutter (about a tenth of a second).
-  Inferno still costs about a fifth more to draw than Dust II (more separate pieces, and its Low geometry is heavier).
+- Speed, said plainly (measured on an Apple M3 laptop only — no low-end PC was at hand): Medium now draws at one
+  moderate size and changes it only between rounds, so a hot laptop can still drop frames inside a round until the next
+  round starts. Inferno still costs about a fifth more to draw than Dust II (more separate pieces, and its Low geometry
+  is heavier). The fps of 1.9.5's Medium size was not measured again after the change.
+- Cache's doors use one of the map's wall materials in CS2, so the new door paint does not reach them.
 
 For the people who build it: `dist/sun-reach.js` (the sun's reach), `tests/gd-sun-reach.mjs`, `tests/gd-map-atmo.mjs`;
 `tools/gd-benchmark.mjs` has new options: `mult=<n>`, `path=tour`, `app=<the desktop app>` (measure in the app itself)
