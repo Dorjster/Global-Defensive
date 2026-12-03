@@ -192,7 +192,18 @@ function ladderBackFix(H, G, P, at, fix) {
     const line = (av, bv) => a === 0 ? at(P, av, bv) : at(P, bv, av), ln = v => g0[a] + Math.round((v - g0[a]) / S) * S;
     const bA = g0[b] + Math.ceil((L.mins[b] - 2 - g0[b]) / S) * S, bB = g0[b] + Math.floor((L.maxs[b] + 2 - g0[b]) / S) * S, ends = [bA - S, bB + S];
     const wall = sg => [12, 20].every(d => ends.every(bv => cover(runs(line(ln(p0 + sg * d), bv)), z0, z1) >= .8 * (z1 - z0)));
-    const wp = wall(1), wn = wall(-1), sg = wp === wn ? 0 : wp ? 1 : -1;
+    const wp = wall(1), wn = wall(-1); let sg = wp === wn ? 0 : wp ? 1 : -1;
+    // (1.9.5 way out: and a wall of ONE line with a void behind it — a one-face sheet's column, the wall hollow: Mirage's
+    // ladder under the palace, whose wall stands in the ladder's own 16-unit column, which the clearing always takes, two
+    // lines wider than the ladder — the body walked through the ladder into the hollow, fell to the map's bottom plane and
+    // walked on under the map. Asked of the first lines outside the clearing's own width (whole 16-unit columns), on any
+    // line 6 to 26 units behind the face, with nothing at all on the two lines behind that from 120 units under the
+    // ladder's foot to its top (no floor: no room — a ladder with a room behind keeps its lines, Nuke's); the rebuild
+    // below then runs between those.)
+    if (!sg) { const e0 = g0[b] + Math.ceil((Math.floor((L.mins[b] - 2) / 16) * 16 - g0[b]) / S) * S - S, e1 = g0[b] + Math.floor((Math.ceil((L.maxs[b] + 2) / 16) * 16 - g0[b]) / S) * S + S, em = ln((e0 + e1) / 2);
+      const wall1 = s => { for (let av = ln(p0 + s * 6); s * (av - p0) <= 26; av += s * S) if (s * (av - p0) >= 6 && [e0, e1].every(bv => cover(runs(line(av, bv)), z0, z1) >= .8 * (z1 - z0)))
+        return [1, 2].every(k => [e0, em, e1].every(bv => { const R = runs(line(av + s * k * S, bv)); return !!R && cover(R, z0 - 240, z1) === 0; })); return false; };
+      const p1 = wall1(1), n1 = wall1(-1); if (p1 !== n1) { sg = p1 ? 1 : -1; ends[0] = e0; ends[1] = e1; } }
     // Where another piece of the same ladder goes on from its top (CS2's ladder surfaces come in pieces: Nuke's Lobby
     // ladder is two, joined at its mezzanine), the clearing left a sliver between its two cuts (a unit thick, at the join):
     // a climber coming down stood on it, short of the lower piece. On the ladder's own lines and its climbing side's (up
@@ -207,7 +218,7 @@ function ladderBackFix(H, G, P, at, fix) {
       const n1 = runs(line(av, ends[0])), n2 = runs(line(av, ends[1])); if (!n1 || !n2) continue; const both = [];
       for (let p = 0; p < n1.length; p += 2) for (let q = 0; q < n2.length; q += 2) { const lo = Math.max(n1[p], n2[q], z0 - 48), hi = Math.min(n1[p + 1], n2[q + 1], z1 + 48); if (hi - lo >= 16) both.push(lo, hi); }
       if (!both.length) continue;
-      for (let bv = bA; bv <= bB; bv += S) { const i = line(av, bv), R = runs(i); if (!R) continue; const all = [];
+      for (let bv = ends[0] + S; bv <= ends[1] - S; bv += S) { const i = line(av, bv), R = runs(i); if (!R) continue; const all = [];
         for (let k = 0; k < R.length; k += 2) all.push([R[k], R[k + 1]]); for (let k = 0; k < both.length; k += 2) all.push([both[k], both[k + 1]]);
         all.sort((p, q) => p[0] - q[0]); const out = []; for (const [b0, t0] of all) { const n = out.length; if (n && b0 <= out[n - 1]) { if (t0 > out[n - 1]) out[n - 1] = t0; } else out.push(b0, t0); }
         if (out.length !== R.length || out.some((v, k) => v !== R[k])) (fix ??= new Map()).set(i, out); } } }

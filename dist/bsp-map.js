@@ -64,6 +64,11 @@ export function modeOffHit(L, h) { const E = 1.5;
 // with the side of the column they can lose (cs-mapbuild.js mergeSegs: 1 −x, 2 +x, 3 −z, 4 +z in game axes; Hammer +y
 // is the game's −z); [[bottom, top, side 0–4], …] or null when no piece loses anything. Pieces under 2Q stay whole.
 const TRIM = new Int8Array(16), ZS = [], PCS = []; TRIM[10] = 1; TRIM[5] = 2; TRIM[3] = 3; TRIM[12] = 4; const PAIR = [0, 10, 5, 3, 12];   // (PAIR[side]: the rays solid in a stretch that loses that side)
+// The solid under a column (Counter-Strike 2 maps, buildBspMap): [zA, top] — each ray's lowest stretch taken down to the
+// bottom, solid where two or more rays are, no higher than `first` (the column's own lowest stretch's bottom) — or null
+// (no ray has a stretch but one, or it would be under a unit thick).
+function underOf(R, zA, first, Q) { let t1 = -Infinity, t2 = -Infinity; for (let j = 0; j < 4; j++) { const L = R[j]; if (!L.length) continue; let lo = 0; for (let q = 1; q < L.length; q++) if (L[q][0] < L[lo][0]) lo = q; const t = L[lo][1]; if (t > t1) { t2 = t1; t1 = t; } else if (t > t2) t2 = t; }
+  const top = Math.min(Math.round(t2 / Q) * Q, first); return top - zA >= 1 ? [zA, top] : null; }
 function trimOf(R, lo, hi) { let full = 0; for (let j = 0; j < 4; j++) { let cov = 0; const L = R[j]; for (let i = 0; i < L.length; i++) { const o = Math.min(hi, L[i][1]) - Math.max(lo, L[i][0]); if (o > 0) cov += o; } if (cov >= hi - lo - 2 * Q) full++; }
   if (full > 2) return null;   // (three rays or more all along, but for less than a piece: no piece is one side's pair — most columns, sloped floors)
   ZS.length = 0; ZS.push(lo, hi); for (let j = 0; j < 4; j++) for (const s of R[j]) for (let e = 0; e < 2; e++) { const v = s[e]; if (v > lo + Q / 2 && v < hi - Q / 2) ZS.push(Math.round(v / Q) * Q); }
@@ -116,7 +121,17 @@ export function buildBspMap(id, bsp, { T, nav = null } = {}) {
       for (const [b, t] of ray) { ev.push(b, 1, t, -1); } }
     const ord = []; for (let i = 0; i < ev.length; i += 2) ord.push(i); ord.sort((a, b) => ev[a] - ev[b] || ev[b + 1] - ev[a + 1]);
     const out = []; let k = 0, start = null; for (const i of ord) { const was = k; k += ev[i + 1]; if (was < 2 && k >= 2) start = ev[i]; else if (was >= 2 && k < 2 && start !== null) { const lo = Math.floor(start / Q) * Q, hi = Math.round(ev[i] / Q) * Q, last = out[out.length - 1]; if (last && lo - last[1] < 4) last[1] = hi; else if (hi > lo) out.push([lo, hi]); start = null; } }
+    // (1.9.5 way out — Counter-Strike 2 maps: the ground has no underside. Under the lowest solid of a line there is no
+    // floor on it, so no room of the map. CS2's rock banks and hollow walls are one-face sheets, 4 units thick on each
+    // line: steeper than 4 in 8, their stretches on a column's four rays share no height and the column had no solid at
+    // all — a jump went through Overpass's banks, a body in Mirage's hollow wall fell, onto the map's bottom plane, and
+    // walked on under the map. So: with each ray's lowest stretch taken down to the bottom, the column is solid up to the
+    // second highest of those — added from the bottom up to there, or to the column's own lowest stretch if that comes
+    // first (the stretches above stay exactly as they were: their tops, their trims). None of CS2's own standing places
+    // is under a line's lowest solid on any of the eight maps.)
+    const under = bsp.cs2 ? underOf(rayP, zA, out[0]?.[0] ?? Infinity, Q) : null;
     spans[r * cols + c] = out; if (trimOn && !sameRays(rayP)) for (const s of out) { const pc = trimOf(rayP, s[0], s[1]); if (pc) s.pieces = pc; }
+    if (under) out.unshift(under);
     if (bspans) { evB.length = 0; mB.length = 0;
       for (const [dx, dy] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) for (const [b, t, m] of bsp.bulletSpans(cx + dx, cy + dy, zA, zB)) { evB.push(b, 1, t, -1); mB.push(b, t, m); }
       const ordB = []; for (let i = 0; i < evB.length; i += 2) ordB.push(i); ordB.sort((a, b) => evB[a] - evB[b] || evB[b + 1] - evB[a + 1]);
