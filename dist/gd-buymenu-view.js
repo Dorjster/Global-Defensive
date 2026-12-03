@@ -18,7 +18,7 @@ export const BUY_STRINGS = {
   pickup: 'Pick up', swap: 'Swap for',
 };
 // Gear and the grenades CS2 describes in its own words (SFUI_BuyMenu_InfoDescription_*); the rest: GD's own text.
-export const GEAR_DESC = { kevlar: 'Body protection against projectiles and explosives.', helmet: 'Body and head protection against projectiles and explosives.', zeus: 'A close range, one shot weapon that delivers a lethal dose of electricity to the target.', decoy: 'A diversionary device that can be used to simulate weapons discharge.' };
+export const GEAR_DESC = { nvg: 'Night vision goggles: the little light there is, amplified — see in the dark (V). Night Defuse only; kept while you live, lost when you die.', kevlar: 'Body protection against projectiles and explosives.', helmet: 'Body and head protection against projectiles and explosives.', zeus: 'A close range, one shot weapon that delivers a lethal dose of electricity to the target.', decoy: 'A diversionary device that can be used to simulate weapons discharge.' };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const money = n => '$' + Math.max(0, Math.round(+n || 0));   // (CS2's buy menu: '$2700', no thousands separator — same as the rolling money)
 // (CS2's Stratum2 when tools/import-cs2-buymenu.mjs brought it in — gd-cs2-ui.js; else GD's own Barlow 'GD UI', gd.css. Digits:
@@ -35,6 +35,7 @@ export const OWN_GEAR = {
   helmet: ['0 0 58 40', 'M2 24C2 12 10 5 20 5s18 7 18 19v2h-6l-1-3H9l-1 3H2zM8 27h24l-2 4H10zM37 9h4l2 4 2-4h4l1 5 4 2v19c0 1.7-1.3 3-3 3H37c-1.7 0-3-1.3-3-3V16l3-2zM38 20v3h14v-3zM38 26v3h14v-3z'],
   zeus: ['0 0 41.5 32', 'M1 7h27l3-3h6l3 3v2l1.5 1v3L40 14v2H22l-1 3h-5l-2 11H6l3-14H3l-2-3zM31 1h2v3h-2zM36 1h2v3h-2z'],
   kit: ['0 0 36 32', 'M3 3c3-2 7-1 9 2l6 9 6-9c2-3 6-4 9-2l-9 13 5 8c1 2 1 5-1 6s-5 1-6-1l-4-7-4 7c-1 2-4 2-6 1s-2-4-1-6l5-8z'],
+  nvg: ['0 0 48 30', 'M10 1h9v8h-9zM29 1h9v8h-9zM5 9h38c2.8 0 5 2.2 5 5v8c0 2.8-2.2 5-5 5H31l-3-5h-8l-3 5H5c-2.8 0-5-2.2-5-5v-8c0-2.8 2.2-5 5-5z'],   // (GD 1.9.6 Night Defuse: night vision goggles — ours)
 };
 export const ownGearMask = id => OWN_GEAR[id] ? `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='${OWN_GEAR[id][0]}'><path fill='#fff' d='${OWN_GEAR[id][1]}'/></svg>`)}")` : null;
 

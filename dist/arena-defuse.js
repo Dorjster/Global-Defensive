@@ -10,6 +10,7 @@
 //    dies; only Terrorists can pick it up.
 //  · Win: eliminate the other team, the bomb explodes (T), it's defused or the clock runs out unplanted (CT).
 import { ARENA } from './facility-layout.js';
+import { NV_PRICE, isNight } from './gd-night.js';   // (GD 1.9.6 Night Defuse: the night vision goggles)
 import { ARENA_MAPS, spawnSlots, inBuyZone } from './arena-maps.js';
 import { weaponById, EYE, MAX_HP, defaultPistol, reserveFor, isFirearm } from './weapons-data.js';
 import { setOwner } from './skins.js';   // (bot takeover: whose skin the bot's gun shows in your hands — none, as in its own)
@@ -108,7 +109,7 @@ export function cleanRules(r = {}) { const n = (v, [lo, hi], d) => Number.isFini
   out.start = Math.min(out.start, out.max); return out; }
 export const rulesOf = game => game.combat?.d?.rules || game.arena?.rules || DEFAULT_RULES;
 // Prices come from the weapon table (weapons-data.js); grenades and the kit here.
-export const PRICE = new Proxy({ he: 300, flash: 200, smoke: 300, decoy: 50, molotov: 400, incendiary: 500, kit: 400 }, { get: (o, id) => o[id] ?? weaponById(id)?.price });   // (grenades: weapons.vdata m_nPrice; the Molotov T-only, the Incendiary CT-only — arena-logic buy-nade)
+export const PRICE = new Proxy({ he: 300, flash: 200, smoke: 300, decoy: 50, molotov: 400, incendiary: 500, kit: 400, nvg: NV_PRICE }, { get: (o, id) => o[id] ?? weaponById(id)?.price });   // (grenades: weapons.vdata m_nPrice; the Molotov T-only, the Incendiary CT-only — arena-logic buy-nade)
 // Team cash, CS2's gamemode_competitive.cfg [WEB: Valve's depot file, SteamDatabase/GameTracking-CS2, 2026-10-14]:
 // cash_team_elimination_bomb_map 3250, _win_by_time_running_out_bomb 3250, _terrorist_win_bomb 3500, _win_by_defusing_bomb 3500;
 // the loss bonus cash_team_loser_bonus 1400 + cash_team_loser_bonus_consecutive_rounds 500 per step, mp_consecutive_loss_max 4
@@ -271,9 +272,9 @@ export function newRound(game, players, now) {
   releaseAll(game, players, now);   // (bot takeover: control ends with the round — before the halftime swap, the dead's reset and the spawns)
   if (C.mapState) C.mapState = { map: A.map, v: (C.mapState.v || 0) + 1, doors: {}, broken: {}, hp: {} };   // doors shut and glass whole again (CS)
   const RU = d.rules || DEFAULT_RULES, half = RU.win - 1, reg = 2 * half, ot = RU.ot === 'mr3' && d.n >= reg ? d.n - reg : -1;   // ot: rounds played into overtime
-  if (ot >= 0 && ot % 6 === 0) { for (const k of Object.keys(d.teams)) { d.money[k] = otMoney(RU); delete A.loadout[k]; } d.loss = startLoss(); C.armor = {}; d.kits = {}; }   // an overtime block: $10,000 each, fresh gear
+  if (ot >= 0 && ot % 6 === 0) { for (const k of Object.keys(d.teams)) { d.money[k] = otMoney(RU); delete A.loadout[k]; } d.loss = startLoss(); C.armor = {}; d.kits = {}; if (d.nv) d.nv = {}; }   // an overtime block: $10,000 each, fresh gear
   if (d.n === half || (ot > 0 && ot % 6 === 3)) { // halftime (and overtime halves): swap sides (spectators — the unassigned too — stay spectators), money and gear back to the start
-    for (const k of Object.keys(d.teams)) { if (d.teams[k] === 't' || d.teams[k] === 'ct') d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? otMoney(RU) : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = startLoss(); d.kits = {}; C.armor = {};
+    for (const k of Object.keys(d.teams)) { if (d.teams[k] === 't' || d.teams[k] === 'ct') d.teams[k] = other(d.teams[k]); d.money[k] = ot > 0 ? otMoney(RU) : RU.start; delete A.loadout[k]; } d.score = { t: d.score.ct, ct: d.score.t }; d.loss = startLoss(); d.kits = {}; if (d.nv) d.nv = {}; C.armor = {};
     for (const b of A.bots) b.weapon = null;
   }
   // Team changes asked for during the last round take effect now.
@@ -284,7 +285,7 @@ export function newRound(game, players, now) {
   applyReserveNext(game);   // (v53 RESERVE: the host's reserve-ammo model chosen during the match — from this round on; every gun is refilled below in it)
   if (!warmup(game) && !A.restarting) d.n++; A.restarting = false; const firstOfHalf = d.n <= 1 || d.n === half + 1;
   // The dead lose everything (gun, grenades, armor, kit) and start again with their team's pistol.
-  for (const k of Object.keys(C.down || {})) { delete (C.armor ??= {})[k]; if (!A.bots.some(b => key(b.name) === k)) { A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] };   /* (v53 GUNS8: the CT's loadout slot s0) */ delete d.kits[k]; } else { const b = A.bots.find(b => key(b.name) === k); b.weapon = null; } }
+  for (const k of Object.keys(C.down || {})) { delete (C.armor ??= {})[k]; if (d.nv) delete d.nv[k]; /* (1.9.6: the goggles too) */ if (!A.bots.some(b => key(b.name) === k)) { A.loadout[k] = { primary: null, secondary: defaultPistol(d.teams[k], A.slots?.[k]), nades: [] };   /* (v53 GUNS8: the CT's loadout slot s0) */ delete d.kits[k]; } else { const b = A.bots.find(b => key(b.name) === k); b.weapon = null; } }
   C.down = {}; C.hp = {}; C.nades = []; C.ground = []; C.spawnTo ??= {}; d.bought = {}; C.dmg = {};   // (dmg: who hurt whom this round — an assist is earned within one round, CS2; HP is new, so is the tally)
   for (const [k, t] of Object.entries(d.teams)) if (t === 'spec') C.down[k] = { until: 4e15, by: '', weapon: 'spectating' };   // spectators watch
   for (const mem of members(game, players)) { if (!d.teams[mem.k]) { if (mem.bot || !A.teamSelect) assignTeam(game, mem.name, players); else unassigned(game, mem.k); } if (firstOfHalf) d.money[mem.k] ??= RU.start; }
@@ -356,6 +357,9 @@ export function defuseApply(game, a, name, pose, now, hostPose = null, opts = nu
   const d = game.combat.d, r = d.round, k = key(name), t = d.teams[k]; if (!r) throw Error('No round'); if (d.paused && !['buy', 'loadout', 'buy-nade', 'buy-armor'].includes(a.type)) throw Error('The match is paused');
   if ((game.combat.down || {})[k]) throw Error('You are dead');
   if (a.type === 'buy-kit') { const e = buyError(game, name, pose, now); if (e) throw Error(e); if (t !== 'ct') throw Error('Only CTs use a defuse kit'); if (d.kits[k]) throw Error('You have a kit'); pay(game, name, 'kit'); d.kits[k] = true; ((d.bought ??= {})[k] ??= []).push({ kind: 'kit', item: 'kit', price: PRICE.kit }); return 'Bought a defuse kit'; }
+  // GD 1.9.6 Night Defuse: the night vision goggles (gd-night.js) — Night matches only, either side, one pair; kept from round
+  // to round while you live, lost when you die (arena-logic.js) — d.nv[key].
+  if (a.type === 'buy-nv') { if (!isNight(game)) throw Error('Night vision goggles are sold in Night Defuse only'); const e = buyError(game, name, pose, now); if (e) throw Error(e); if (t !== 't' && t !== 'ct') throw Error('Pick a side first'); if ((d.nv ??= {})[k]) throw Error('You have night vision goggles'); pay(game, name, 'nvg'); d.nv[k] = true; ((d.bought ??= {})[k] ??= []).push({ kind: 'nv', item: 'nvg', price: PRICE.nvg }); return 'Bought night vision goggles'; }
   if (a.type === 'plant') {
     if (!a.hold) { if (r.plant?.by === k) stopPlant(r, now); return 'Stopped planting'; }
     if (r.phase !== 'live') throw Error('Not now'); if (d.bomb.carrier !== k) throw Error('You don’t have the bomb');

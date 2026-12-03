@@ -20,6 +20,7 @@ import { SharpenOutputPass } from './gd-sharpen.js';
 import { HUD_BLUR, hudBlurPatch, hudBlurFrame } from './gd-hud-blur.js';   // (v53 PERF4X, GD only: the kill tally badge's world blur drawn in the composer's last pass)
 import { ExposurePass, GD_LOOK, BAKED_LIGHTS_U, BAKED_LIGHT_N, setBakedLight /* (v53 PERF4X) */ } from './gd-exposure.js'; import { createGdDrawOrder } from './gd-render-sort.js'; /* (b11 PERF: a GD match's opaque draws by program, the map lights' arrays once per program) */ import { SSAOPass } from './gd-ssao.js'; import { C4WavePass } from './gd-c4-wave-pass.js' /* (b9: the C4's explosion wave, GD only) */; import { DeathContrastPass } from './gd-deathcam-post.js' /* (v53 DETAILS: the death cam's local contrast, GD only) */; import { FxaaOutputPass } from './gd-fxaa.js';   // (v53 LOOK: GD only — CS2's auto exposure and bloom per map, SSAO on High / Ultra, lights on the baked map)   // (v53 stage 6: Global Defensive's Low / Very Low presets only — scene.userData.gdPreset)
 import { AVATAR_SHADOW } from './avatar.js';
+import { NightVisionPass } from './gd-nv-pass.js';   // (GD 1.9.6 Night Defuse: the night vision goggles — off unless they're on)
 import { colorPatch, setColor, colorOf, COLOR_STATE } from './gd-color.js';   // (b15 colour: Settings → Video → Colour — Gamma, Contrast, Saturation, Colour temperature in the composer's last pass)
 import { anisotropy, applyFiltering } from './texture-quality.js';
 
@@ -61,7 +62,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
   const TONE = { off: THREE.LinearToneMapping, filmic: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping };
   renderer.toneMapping = THREE.LinearToneMapping;
   // Worked out again only when a setting changes (no garbage per frame).
-  let dirty = true, lastPreset = null, lastBaked = 0, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, gdWavePass = null /* (b9) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
+  let dirty = true, lastPreset = null, lastBaked = 0, gdLast = null, gdSharpOn = false, gdFxOn = false, gdLookOn = '', gdExpPass = null, gdSsaoPass = null, gdDeathPass = null /* (v53 DETAILS) */, gdWavePass = null /* (b9) */, gdNvPass = null /* (1.9.6 night vision) */, bloomVer = -2, bloomBase = null; addEventListener?.('infra-preferences', () => { dirty = true; });
   const gdOrder = createGdDrawOrder(renderer, [BAKED_LIGHTS_U.uBPLp, BAKED_LIGHTS_U.uBPLc]);   // (b11 PERF, GD only — gd-render-sort.js)
   let gdOutPass = null, canvasFilter = '';   // (canvasFilter, b15 colour: the canvas's CSS filter now — the colour with no composer)   // (v53 PERF4X, GD only: the composer's last pass, patched to draw the kill tally badge's world blur — gd-hud-blur.js)
   function apply() {
@@ -109,7 +110,8 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
       // The composer sizes every pass to the full buffer; the glow is a blur, so its mips start at a quarter of
       // the screen, not half (a third of High's cost on a Retina screen, the same look).
       if (bloom /* (GD: none on a sharpen-only composer) */) { const fullSize = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => fullSize(w / 2, h / 2); composer.addPass(bloom); }   // (GD Low's sharpen-only composer: no glow buffers at all)
-      if (gdLast) composer.addPass(gdDeathPass ??= new DeathContrastPass());   // (v53 DETAILS, GD only: death_cam_phase1.vpost's local contrast — one pass kept across composers, off unless the death cam shows it)
+      if (gdLast) composer.addPass(gdDeathPass ??= new DeathContrastPass());
+      if (gdLast) composer.addPass(gdNvPass ??= new NightVisionPass());   // (1.9.6 Night Defuse, GD only: the goggles — after the glow, so what blooms blooms harder through them; disabled, so skipped, unless they're on)   // (v53 DETAILS, GD only: death_cam_phase1.vpost's local contrast — one pass kept across composers, off unless the death cam shows it)
       { const outPass = gdSharp ? new SharpenOutputPass() : gdFx ? new FxaaOutputPass() /* (v53 LOOK: GD Medium's edges) */ : new OutputPass();
         gdOutPass = gdLast && !software ? hudBlurPatch(outPass) : null;   // (v53 PERF4X, GD only: the kill tally badge's world blur in this pass — gd-hud-blur.js)
         colorPatch(outPass);   // (b15 colour, every mode: the player's colour as the pass's very last step — after the badge's blur; skipped at the defaults)
@@ -120,7 +122,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
       if (bloom && gdBloom) { const hp = bloom.materialHighPassFilter; hp.fragmentShader = hp.fragmentShader.replace('gl_FragColor = mix( outputColor, texel, alpha );', 'gl_FragColor = mix( outputColor, min( texel, vec4( 1.0 ) ), alpha );'); hp.needsUpdate = true; }
       gdLookOn = gdKey; bloomVer = -2; bloomBase = bloom ? { f: bloom.compositeMaterial.uniforms.bloomFactors.value, t: bloom.compositeMaterial.uniforms.bloomTintColors.value } : null;
       gdExpPass?.warm(renderer); gdSsaoPass?.warm(renderer, composer.renderTarget2);   // (v53 LOOK: their programs now, behind the loading card — never in a round)
-      if (gdLast) gdDeathPass?.warm(renderer, composer.renderTarget2); if (gdLast) gdWavePass?.warm(renderer, composer.renderTarget2);   // (v53 DETAILS: the death cam's pass too)
+      if (gdLast) gdDeathPass?.warm(renderer, composer.renderTarget2); if (gdLast) gdWavePass?.warm(renderer, composer.renderTarget2); if (gdLast) gdNvPass?.warm(renderer, composer.renderTarget2);   // (v53 DETAILS: the death cam's pass too)
     }
     if (bloom) bloom.enabled = G.glow; bloomVer = -2;   // (v53 LOOK: gdBloomSync() sets it again for a GD map)
     if (matsToo) scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });   // shadow / no-shadow, soft / sharp, tone-mapping shaders
@@ -274,7 +276,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
       if (composer) {
         const pr = renderer.getPixelRatio(); if (composer._pixelRatio !== pr) { const z = renderer.getSize(SIZE2); composer._width = z.x; composer._height = z.y; composer.setPixelRatio(pr); /* (1.9.5: the size first, then the ratio — the buffers remade once: setPixelRatio + setSize made them twice, the first time at the old size × the new ratio) */ bloom?./* (GD Low: no glow pass) */resolution.set(composer.renderTarget1.width / 2, composer.renderTarget1.height / 2); }
         HUD_BLUR.ready = !!gdOutPass && !!gdLast?.hudBlur; if (gdOutPass) { if (HUD_BLUR.ready) hudBlurFrame(gdOutPass, renderer.domElement, composer.renderTarget1.width, composer.renderTarget1.height); else gdOutPass.uniforms.uHBk.value = 0; }   // (v53 PERF4X, GD only: the badge's disc; the page's CSS blur takes over whenever ready is false)
-        gdDeathPass?.sync(!!gdLast); /* (v53 DETAILS: on only while the death cam shows it) */ gdWavePass?.sync(!!gdLast); /* (b9: on only while a C4 wave shows) */ smokeHook.enabled = smoke; if (smoke) sm.begin(composer); try { composer.render(); } finally { if (smoke) sm.end(); }
+        gdDeathPass?.sync(!!gdLast); /* (v53 DETAILS: on only while the death cam shows it) */ gdWavePass?.sync(!!gdLast); /* (b9: on only while a C4 wave shows) */ gdNvPass?.sync(!!gdLast); /* (1.9.6: on only while the goggles are) */ smokeHook.enabled = smoke; if (smoke) sm.begin(composer); try { composer.render(); } finally { if (smoke) sm.end(); }
       } else if (smoke) sm.renderDirect(); else renderer.render(scene, camera);
       scene.userData.gdFlash?.draw();   // (b10: the flashbang's burn-in and white over the finished frame, under the page's HUD — gd-flash-view.js; nothing when not flashed)
       { const f = composer ? '' : COLOR_STATE.css; if (f !== canvasFilter) { canvasFilter = f; renderer.domElement.style.filter = f; } }   // (b15 colour: no composer — a software renderer, a mode drawn straight to the canvas — the same maths as an SVG filter on the canvas only, and only while a slider is moved)
