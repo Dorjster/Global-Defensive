@@ -17,6 +17,13 @@
 //    flashlight on, in a lamp's pool, or fired within NIGHT_SIGHT.shotMs — or in the bot's own beam (botSeesAtNight).
 
 export const NV_PRICE = 1250;
+// The Tactical Flashlight (owner, 1.9.6: "add a strong flashlight to the buy menu"; OURS — CS never sold one): bought in
+// Night Defuse only (Gear column), kept while you live, lost on death, as the goggles — game.combat.d.sfl[key]. Every
+// page reads that table, so the others see your stronger beam too. STRONG: × the flashlight's power and range.
+export const SFL_PRICE = 500;
+export const STRONG = Object.freeze({ power: 2.6, range: 1.6 });
+export const nameKey = n => String(n || "").trim().toLowerCase().slice(0, 40);
+export const hasStrong = (game, name) => !!game?.combat?.d?.sfl?.[nameKey(name)];
 export const isNight = game => !!(game && game.mode === 'arena' && game.arena && game.arena.night === true && game.arena.kind === 'defuse');
 const HU = 2.54 / 16.5;   // (game units per Hammer unit: cs-mapbuild.js U)
 // The flashlight (OURS, CS-like scale: CS:GO's player flashlight reached ~1000 HU in a ~30° cone): range and cone in
@@ -85,7 +92,7 @@ export function lampAt(M, x, y, z) {
 export const maskBox = H => ({ x0: -H.W / 2, z0: -H.D / 2, w: H.W, d: H.D });
 // What the map's light (bsp-map.js lightAt: 1 ≈ a sunlit floor) is at night (NIGHT_LOOK below): the moonlit share and
 // the lamps' pool over it.
-export const NIGHT_LOOK = Object.freeze({ amb: .009, lampK: .18, moon: .006, spotK: .6 })   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
+export const NIGHT_LOOK = Object.freeze({ amb: .009, lampK: .18, moon: .0015, spotK: .6 })   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
 export const nightLightOf = (l, lamp) => (Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5;
 // The page's night state (render side only; the host's rules read game.arena.night): on, the lamp mask of the map drawn.
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
@@ -98,7 +105,7 @@ export const nightLightAt = (l, x, zz, feet) => nightLightOf(l, lampAt(NIGHT_RT.
 // dz }] (world), cam / fwd: the camera's spot and look. Returns the chosen indices (into cands), at most n.
 export function pickSpots(cands, cam, fwd, n = FLASH.slots) {
   const sc = []; for (let i = 0; i < cands.length; i++) { const c = cands[i], vx = c.x - cam.x, vy = c.y - cam.y, vz = c.z - cam.z, d = Math.hypot(vx, vy, vz) || 1e-3;
-    if (d > FLASH.range * 2.2) continue; const front = (vx * fwd.x + vy * fwd.y + vz * fwd.z) / d, at = -(vx * c.dx + vy * c.dy + vz * c.dz) / d;
+    if (d > FLASH.range * 2.2 * (c.rg || 1)) continue; const front = (vx * fwd.x + vy * fwd.y + vz * fwd.z) / d, at = -(vx * c.dx + vy * c.dy + vz * c.dz) / d;
     sc.push([i, (1 + Math.max(0, front) + Math.max(0, at)) / (1 + d / 30)]); }
   sc.sort((a, b) => b[1] - a[1]); return sc.slice(0, n).map(s => s[0]);
 }

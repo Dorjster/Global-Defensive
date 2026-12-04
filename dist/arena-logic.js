@@ -393,7 +393,7 @@ export const loadoutOf = (game, name) => game.arena.loadout[key(name)] ??= { pri
 // A live Defuse round (fighting, bomb down, round end): a skin chosen now waits for the next freeze (arena.skinsNext) —
 // skin textures load in freeze time, never mid-fight. Freeze, warmup, the lobby and Deathmatch take it at once.
 export const skinsLive = game => { const r = game.combat?.d?.round; return !!r && (r.phase === 'live' || r.phase === 'planted' || r.phase === 'over'); };
-export const ROUND_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover']);   // (v53 GUNS8: buy-zeus; bot takeover: one asked for in a round that has ended does nothing)
+export const ROUND_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-sfl', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover']);   // (v53 GUNS8: buy-zeus; bot takeover: one asked for in a round that has ended does nothing)
 export function arenaApply(game, a, name, players = [], now = Date.now(), perm = { isHost: true }) {
   if (game.mode !== 'arena' || !game.arena) throw Error('Start the arena first');
   const A = game.arena;
@@ -446,7 +446,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // every rule checked here on the host; the client only asks and is sent there). While you control one, no buying (CS2:
   // the bot's wallet is its own, yours stays yours).
   if (a.type === 'takeover') return takeover(game, name, String(a.bot || '').slice(0, 40), players, now);
-  if (['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-zeus', 'refund'].includes(a.type) && game.combat?.d?.ctl?.[key(name)]) throw Error('No buying while you control a bot');
+  if (['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-sfl', 'buy-zeus', 'refund'].includes(a.type) && game.combat?.d?.ctl?.[key(name)]) throw Error('No buying while you control a bot');
   // Host administration (the room checks the host): pause, restart the round, move someone to spectator, the next
   // match's map. Disruptive ones are confirmed in the host's menu first.
   if (['pause', 'restart-round', 'move-spec', 'next-map'].includes(a.type)) { if (!perm.isHost) throw Error('Only the host can do that'); const d = game.combat?.d;
@@ -557,7 +557,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
   // Plant / defuse: where the client says it stands (the host's copy of its position is a few frames old and a
   // CS2 stop still slides), as long as that agrees with the host's copy within a few units (8: arena-defuse.js ACT_TOL.accept).
   // The host's copy goes along as the record's second anchor, so the tick never cancels what this just accepted (ACT_TOL).
-  if (isDefuse(game) && ['buy-kit', 'buy-nv', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z, ...(a.fy !== undefined && a.fy !== null && Number.isFinite(+a.fy) ? { fy: +a.fy } : {}), crouched: a.cr === true } : null;   /* (b13 plantdefuse: fy / cr — the client's feet and crouch: CS2's planter is crouched, arena-defuse feetOfPose) */
+  if (isDefuse(game) && ['buy-kit', 'buy-nv', 'buy-sfl', 'plant', 'defuse'].includes(a.type)) { const hp = poseOf(players, name), cp = Number.isFinite(+a.x) && Number.isFinite(+a.z) ? { x: +a.x, y: Number.isFinite(+a.y) ? +a.y : hp?.y, z: +a.z, ...(a.fy !== undefined && a.fy !== null && Number.isFinite(+a.fy) ? { fy: +a.fy } : {}), crouched: a.cr === true } : null;   /* (b13 plantdefuse: fy / cr — the client's feet and crouch: CS2's planter is crouched, arena-defuse feetOfPose) */
     return defuseApply(game, a, name, cp && (!hp || Math.hypot(cp.x - hp.x, cp.z - hp.z) < 8) ? cp : hp || cp, now, hp, { los: losOf(game) }); }   // (b14 defuse: a.yaw / a.pitch — the client's look at the press — and the map's line test: CS2's start cone)
   if (['loadout', 'buy-nade', 'buy-armor'].includes(a.type) && isDown(game, name, now)) throw Error('You are dead');
   // Undo a purchase (CS2): during buy time, in your spawn, an item bought this round and not used yet goes back for
@@ -571,9 +571,10 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     else if (b.kind === 'nade') { const list = l.nades || [], j = list.lastIndexOf(b.item); if (j < 0) throw Error('Already thrown'); list.splice(j, 1); }
     else if (b.kind === 'armor') { const arm = C.armor?.[k]; if (!arm || arm.kevlar < 100) throw Error('Already damaged'); arm.kevlar = b.prev.kevlar; arm.helmet = b.prev.helmet; }
     else if (b.kind === 'kit') { if (!d.kits[k]) throw Error('You no longer have it'); delete d.kits[k]; }
-    else if (b.kind === 'nv') { if (!d.nv?.[k]) throw Error('You no longer have them'); delete d.nv[k]; }   // (GD 1.9.6 Night Defuse: the goggles)
+    else if (b.kind === 'nv') { if (!d.nv?.[k]) throw Error('You no longer have them'); delete d.nv[k]; }
+    else if (b.kind === 'sfl') { if (!d.sfl?.[k]) throw Error('You no longer have it'); delete d.sfl[k]; }   // (GD 1.9.6 Night Defuse: the goggles)
     else if (b.kind === 'zeus') { if (!l.zeus) throw Error('You no longer have it'); if (l.zeusFired || l.zeusReady) throw Error('Already used'); l.zeus = false; if (game.combat.ammo?.[k]) delete game.combat.ammo[k].zeus; }   // (v53 GUNS8: the Zeus x27, unfired — v53 ZEUS: a fired one recharges in your hands, never back for $200)
-    log.splice(i, 1); charge(game, name, -b.price); return 'Refunded ' + (b.kind === 'armor' ? (b.item === 'helmet' ? 'Kevlar + Helmet' : 'Kevlar Vest') : b.kind === 'kit' ? 'Defuse kit' : b.kind === 'nv' ? 'Night vision goggles' : itemName(b.item)) + ' · +$' + b.price; }
+    log.splice(i, 1); charge(game, name, -b.price); return 'Refunded ' + (b.kind === 'armor' ? (b.item === 'helmet' ? 'Kevlar + Helmet' : 'Kevlar Vest') : b.kind === 'kit' ? 'Defuse kit' : b.kind === 'nv' ? 'Night vision goggles' : b.kind === 'sfl' ? 'Tactical Flashlight' : itemName(b.item)) + ' · +$' + b.price; }
   if (a.type === 'loadout' || a.type === 'buy') {
     // Buying a gun: one primary and one pistol at most; the one you had drops at your feet with its rounds.
     const primary = a.primary === null ? null : PRIMARIES.includes(a.primary) ? a.primary : undefined, secondary = SECONDARIES.includes(a.secondary) ? a.secondary : undefined;
@@ -705,7 +706,7 @@ export function rematch(game, players = [], now = Date.now(), map = null) {
   return game.arena; }
 // A request made in a match or round that has since ended (it crossed the change on the network) — a hit, a throw, a buy,
 // a drop, a pickup, a door: refused (the message), else null. Requests without ids (older clients, tests) are not judged.
-export const EPOCH_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover', 'throw', 'drop', 'pickup', 'use', 'break', 'hit']);
+export const EPOCH_BOUND = new Set(['buy', 'loadout', 'buy-armor', 'buy-nade', 'buy-kit', 'buy-nv', 'buy-sfl', 'buy-zeus', 'refund', 'plant', 'defuse', 'takeover', 'throw', 'drop', 'pickup', 'use', 'break', 'hit']);
 export function epochError(game, a) { if (!a || !EPOCH_BOUND.has(a.type) || game?.mode !== 'arena') return null; const A = game.arena, rid = game.combat?.d?.round?.id;
   if (a.match !== undefined && A?.match && a.match !== A.match) return 'That match has ended';
   if (a.round !== undefined && rid && a.round !== rid) return 'That round has ended'; return null; }
@@ -917,7 +918,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
     // never v52's random 50–90 u/s fall. Several items (a gun, a grenade, the Zeus): each a little to a side (40 u/s per
     // item, alternating — OURS: CS2's bodies collide with one another; ours are points), so they don't lie in one spot.
     const fy0 = bot ? botFloor(game, bot) : Math.max(0, (at.y ?? EYE) - EYE), deathToss = (i = 0) => { const yaw = +at.yaw || 0, f = dropToss({ x: at.x, y: fy0 + EYE, z: at.z, yaw, ...(DROP_BODY ? { ahead: 0 } : {}), vx: bot ? 0 : at.vx, vy: bot ? 0 : at.vy, vz: bot ? 0 : at.vz });   /* (b13 GUN DROP: SDK cstrike15 — DropWeapons → DropWeaponSlot → CSWeaponDrop(w, false): no throw forward, the toss aimed at the body's middle (too short for VecCheckToss: none of its own); it leaves the hands with the body's motion — the ragdoll keeps the body's velocity, m_vecRagdollVelocity) */ if (i) { const s = (i % 2 ? 1 : -1) * 40 * HU_ * Math.ceil(i / 2); f.vx = +(f.vx + Math.cos(yaw) * s).toFixed(3); f.vz = +(f.vz - Math.sin(yaw) * s).toFixed(3); } return f; };
-    if (bot) { if (bot.weapon && slotOf(bot.weapon)) { dropItem(game, bot.weapon, bot.x, bot.z, botFloor(game, bot), bot.name, now, [bot.ammo, bot.reserve ?? reserveFor(weaponById(bot.weapon), bot.rm)], deathToss(), botOwn(bot)); bot.weapon = null; changed = true; } if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, bot.name, bot, botFloor(game, bot), now); changed = true; } if (C.d.nv?.[k]) delete C.d.nv[k]; continue; }   // (b11 KIT: a bot CT's kit falls too)
+    if (bot) { if (bot.weapon && slotOf(bot.weapon)) { dropItem(game, bot.weapon, bot.x, bot.z, botFloor(game, bot), bot.name, now, [bot.ammo, bot.reserve ?? reserveFor(weaponById(bot.weapon), bot.rm)], deathToss(), botOwn(bot)); bot.weapon = null; changed = true; } if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, bot.name, bot, botFloor(game, bot), now); changed = true; } if (C.d.nv?.[k]) delete C.d.nv[k]; if (C.d.sfl?.[k]) delete C.d.sfl[k]; continue; }   // (b11 KIT: a bot CT's kit falls too)
     const l = A.loadout[k] || {}, slot = l.primary ? 'primary' : l.secondary ? 'secondary' : null;
     if (slot) dropFrom(game, p.name, l[slot], at.x, at.z, fy0, now, deathToss());
     // b11 DROP: CS2's mp_death_drop_grenade 2 (the grenade in hand, else the best one — the order OURS: fire, smoke, HE,
@@ -926,7 +927,7 @@ export function arenaTick(game, players = [], dt = .05, now = Date.now()) { TICK
       if (l.zeus) { const id = dropItem(game, 'zeus', at.x, at.z, fy0, p.name, now, ammoOf(game, p.name, 'zeus') || null, deathToss(i++), ownerIn(l, 'zeus', p.name)), it = C.ground.find(x => x.id === id); if (it && l.zeusReady > now) it.zr = l.zeusReady; } }
     // Everything else is gone with them right away (pistol, grenades, armor, kit), so nothing old shows while dead or
     // at the next round: they come back with the team's starting pistol only (CS2).
-    A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.wm) delete C.wm[k];   /* (1.9.2 ITEM 10: the new pistol in its default mode — the silencer on) */ if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } if (C.d.nv?.[k]) delete C.d.nv[k]; /* (GD 1.9.6 Night Defuse: the goggles are lost with the life — CS 1.6) */ A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
+    A.loadout[k] = { primary: null, secondary: defaultPistol(C.d.teams[k], A.slots?.[k]), nades: [] }; delete (C.armor ??= {})[k]; if (C.wm) delete C.wm[k];   /* (1.9.2 ITEM 10: the new pistol in its default mode — the silencer on) */ if (C.d.kits?.[k]) { delete C.d.kits[k]; dropKit(game, p.name, at, Math.max(0, (at.y ?? EYE) - EYE), now); } if (C.d.nv?.[k]) delete C.d.nv[k]; if (C.d.sfl?.[k]) delete C.d.sfl[k]; /* (GD 1.9.6 Night Defuse: the goggles and the Tactical Flashlight are lost with the life — CS 1.6) */ A.dirty = true; changed = true; }   // (b11 KIT: the kit falls from the body — CS2 — for a living CT without one to take)
   if (C.d && bombKeep(game, players, now)) changed = true;   // (b13 BOMB: a dropped bomb no Terrorist can reach goes back to where one last held it)
   // Walking over a dropped gun with that slot empty picks it up (CS2): a rifle into an empty primary, a pistol into an
   // empty secondary; grenades while there's room; the bomb (Terrorists). An occupied slot is never replaced (E or the

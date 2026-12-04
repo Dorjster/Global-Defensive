@@ -254,7 +254,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   const loCol = (keys, team) => keys.map(k => slotGun(k, team, mySlots));
   const colsFor = (d, team) => d && loSide(team) ? [['Gear', ['kevlar', 'helmet', 'zeus', 'kit']], ['Pistols', loCol(['s0', ...LOADOUT_GROUPS.secondary], team)], ['Mid-Tier', loCol(LOADOUT_GROUPS.smg, team)], ['Rifles', loCol(LOADOUT_GROUPS.rifle, team)], ['Grenades', BUY_NADE_ORDER]] : COLS;   // (b6 UI: CS2's headers GEAR · PISTOLS · MID-TIER · RIFLES · GRENADES, its grenade0–4 order)
   // GD 1.9.6 Night Defuse (gd-night.js): the night vision goggles at the end of the Gear column, in a Night match only.
-  const nightGear = (cols, d) => d && isNight(g()) ? cols.map(([t, ids]) => [t, t === 'Gear' ? [...ids, 'nvg'] : ids]) : cols;
+  const nightGear = (cols, d) => d && isNight(g()) ? cols.map(([t, ids]) => [t, t === 'Gear' ? [...ids, 'nvg', 'sfl'] : ids]) : cols;
   const COLS = [['Gear', ['kevlar', 'helmet', 'zeus', 'kit']], ['Pistols', byOrder(ofKind('pistol'), PISTOL_ORDER)], ['Mid-Tier', ofKind('smg', 'shotgun', 'lmg')], ['Rifles', ofKind('rifle', 'sniper')], ['Grenades', BUY_NADE_ORDER]];   // (grenades in CS2's buy order: flash, smoke, HE, molotov / incendiary, decoy — gd-buymenu-view.js)
   // The info line for a slot being chosen: every gun it may hold (yours lit; one in another slot says so: it swaps).
   const slotInfo = (k, team) => `<b>Loadout · ${esc(slotName(k))}</b>${slotChoices(k, team).map(id => { const at = loSlotOf(id, team); return `<button class="lo${at === k ? ' on' : ''}" data-lo="${id}" title="${esc(at && at !== k ? 'In your ' + slotName(at) + ' now: the two swap' : weaponById(id).name)}">${esc(weaponById(id).name)}${at && at !== k ? ' ⇄' : ''}</button>`; }).join('')}<button class="lo" data-lo="">Cancel</button>`;
@@ -278,15 +278,15 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     return t === 'ct' ? ['helmet', rifle, 'kit', 'smoke', 'flash'] : ['helmet', rifle, 'smoke', 'flash']; };
   // Already have it? Grenades: as many as the list asked for so far (rebuying a smoke you kept buys nothing).
   function owns(id, want) { const l = g().arena.loadout?.[me()] || {}, arm = g().combat?.armor?.[me()] || {}, d = D();
-    return id === 'kit' ? !!d?.kits?.[me()] : id === 'nvg' ? !!d?.nv?.[me()] : id === 'kevlar' ? arm.kevlar >= 100 : id === 'helmet' ? arm.kevlar >= 100 && !!arm.helmet : isNade(id) ? (l.nades || []).filter(x => x === id).length >= want : l.primary === id || l.secondary === id; }
+    return id === 'kit' ? !!d?.kits?.[me()] : id === 'nvg' ? !!d?.nv?.[me()] : id === 'sfl' ? !!d?.sfl?.[me()] : id === 'kevlar' ? arm.kevlar >= 100 : id === 'helmet' ? arm.kevlar >= 100 && !!arm.helmet : isNade(id) ? (l.nades || []).filter(x => x === id).length >= want : l.primary === id || l.secondary === id; }
   // A fire grenade bought on the other side (rebuy after the halves swap): your side's own one instead.
   const sideNade = id => (id === 'molotov' || id === 'incendiary') && (myTeam() === 't' || myTeam() === 'ct') ? (myTeam() === 't' ? 'molotov' : 'incendiary') : id;
   async function quickBuy(list, label) { if (quickBusy || !D()) return; if (!list.length) { if (buyOpen) bmFail('Nothing to rebuy yet'); else notify('Nothing to rebuy yet'); return; } quickBusy = true; const got = [], miss = []; list = list.map(sideNade);
     const want = {}; try { for (const id of list) { want[id] = (want[id] || 0) + 1; if (owns(id, want[id])) continue; const w = weaponById(id), at = where();
-        const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : id === 'kit' ? { type: 'buy-kit' } : id === 'nvg' ? { type: 'buy-nv' } : w?.kind === 'pistol' ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
+        const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : id === 'kit' ? { type: 'buy-kit' } : id === 'nvg' ? { type: 'buy-nv' } : id === 'sfl' ? { type: 'buy-sfl' } : w?.kind === 'pistol' ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
         if (r?.error) { miss.push(r.error); if (/buy time|spawn/i.test(r.error)) break; continue; } got.push(id); if (w?.mag) { setAmmo?.(id, null); equip(id); } } }
     finally { quickBusy = false; } if (got.length) gdPlay('ui.buy'); else if (miss.length && buyOpen) { bmFail(miss[miss.length - 1]); if (buyOpen) buy(true); return; }
-    notify(label + ': ' + (got.length ? got.map(id => weaponById(id)?.name || { kevlar: 'Kevlar', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', nvg: 'Night Vision Goggles' }[id] || id).join(', ') : 'nothing bought') + (miss.length ? ' · ' + miss[miss.length - 1] : '')); if (buyOpen) buy(true); }
+    notify(label + ': ' + (got.length ? got.map(id => weaponById(id)?.name || { kevlar: 'Kevlar', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', nvg: 'Night Vision Goggles', sfl: 'Tactical Flashlight' }[id] || id).join(', ') : 'nothing bought') + (miss.length ? ' · ' + miss[miss.length - 1] : '')); if (buyOpen) buy(true); }
   addEventListener('keydown', e => { if (!buyOpen || e.repeat || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
     if (e.code === 'Escape' && (col >= 0 || slotPick)) { e.preventDefault(); e.stopImmediatePropagation(); col = -1; slotPick = null; gdPlay('ui.menu'); buy(true); return; }   // (b6 UI, CS2: Back leaves the column first; the next Esc closes the menu — lab.js)
     if (e.code === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); refund(); return; }
@@ -308,21 +308,22 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
   const bmPrice = id => id === 'kevlar' ? ARMOR.kevlar.price : id === 'helmet' ? ((g().combat?.armor?.[me()]?.kevlar || 0) >= 100 ? ARMOR.helmet.upgrade : ARMOR.helmet.price) : (PRICE[id] ?? weaponById(id)?.price ?? 0);
   // A refusal inside the menu: CS2's failure banner and its sound (outside it: the toast, as before).
   function bmFail(msg, id) { const t = cs2BuyError(msg, { price: id ? bmPrice(id) : 0, money: bmMoney(), buyS: DEFUSE.buyMs / 1000 }); if (!buyOpen) { notify(t); return; } flashBanner(bmRoot().querySelector('.bm-fail'), t); gdPlay('ui.buy.fail'); }
-  const GEAR_NAME = { kevlar: 'Kevlar Vest', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', zeus: 'Zeus x27', nvg: 'Night Vision Goggles' };
+  const GEAR_NAME = { kevlar: 'Kevlar Vest', helmet: 'Kevlar + Helmet', kit: 'Defuse Kit', zeus: 'Zeus x27', nvg: 'Night Vision Goggles', sfl: 'Tactical Flashlight' };
   const itemName = id => cs2Name(id) || GEAR_NAME[id] || (id === 'c4' ? 'C4 Explosive' : weaponById(id)?.name || NADES[id]?.name || id);
   // Teammate pips (CS2 #TeammateInventory): per item, the living team mates who carry it (state this page already has).
   const pipCount = new Map();
   function countPips() { pipCount.clear(); const d = D(), t = myTeam(), C = g().combat, A = g().arena; if (!d || !loSide(t)) return; const add = id => pipCount.set(id, (pipCount.get(id) || 0) + 1);
     for (const k in d.teams) { if (d.teams[k] !== t || k === me() || (C?.down?.[k]?.until || 0) > hostNow()) continue; const l = A.loadout?.[k] || {}; if (l.primary) add(l.primary); if (l.secondary) add(l.secondary);
-      if (l.nades) for (const n of new Set(l.nades)) add(n); if (l.zeus) add('zeus'); const a = C?.armor?.[k]; if (a?.kevlar > 0) add(a.helmet ? 'helmet' : 'kevlar'); if (d.kits?.[k]) add('kit'); if (d.nv?.[k]) add('nvg'); } }
+      if (l.nades) for (const n of new Set(l.nades)) add(n); if (l.zeus) add('zeus'); const a = C?.armor?.[k]; if (a?.kevlar > 0) add(a.helmet ? 'helmet' : 'kevlar'); if (d.kits?.[k]) add('kit'); if (d.nv?.[k]) add('nvg'); if (d.sfl?.[k]) add('sfl'); } }
   function bmModel() {
     const d = D(), team = myTeam(), l = { secondary: d && loSide(team) ? defaultPistol(team, mySlots) : undefined, ...(g().arena.loadout?.[me()] || {}) }, CL = nightGear(colsFor(d, team), d), money = bmMoney(), r = d?.round, buyErr = buyBlock(), arm = g().combat?.armor?.[me()] || { kevlar: 0, helmet: false };
     const sells = buyErr ? [] : refundable(), sellOf = id => sells.findLast(b => b.item === id); countPips();
-    const mineToo = id => id === 'kit' ? !!d && team === 'ct' : id === 'nvg' ? !!d && isNight(g()) : (!d || !team || !weaponById(id)?.team || weaponById(id).team === team);
+    const mineToo = id => id === 'kit' ? !!d && team === 'ct' : id === 'nvg' || id === 'sfl' ? !!d && isNight(g()) : (!d || !team || !weaponById(id)?.team || weaponById(id).team === team);
     const tile = (id, k) => { let name = itemName(id), owned = false, full = false, refusal = '', tip = '', cv = 0, cvKind = '', swap = '', swapTip = ''; const price = bmPrice(id);
       if (id === 'kevlar' || id === 'helmet') { full = id === 'kevlar' ? arm.kevlar >= 100 : arm.kevlar >= 100 && !!arm.helmet; if (arm.kevlar > 0) { cv = Math.round(arm.kevlar); cvKind = id; } }
       else if (id === 'kit') owned = !!d?.kits?.[me()];
-      else if (id === 'nvg') owned = !!d?.nv?.[me()];   // (GD 1.9.6 Night Defuse)
+      else if (id === 'nvg') owned = !!d?.nv?.[me()];
+      else if (id === 'sfl') owned = !!d?.sfl?.[me()];   // (1.9.6: the Tactical Flashlight)   // (GD 1.9.6 Night Defuse)
       else if (id === 'zeus') { owned = !!l.zeus; tip = weaponById('zeus').desc; }
       else if (isNade(id)) { const n = (l.nades || []).filter(x => x === id).length, G = weaponById(id), kl = labelOf('arena', NADE_ACT[id]); owned = n > 0; refusal = (d ? nadeSideRefusal(id, team) : '') || nadeRefusal(l.nades, id); tip = G.desc + ' · slot ' + G.slot + (kl === 'unbound' ? ' (no key: Settings → Controls)' : ' · key ' + kl); }
       else { owned = l.primary === id || l.secondary === id; const sk = d ? loSlotOf(id, team) : null; if (sk && buySwapEnabled() && slotChoices(sk, team).length > 1) { swap = sk; swapTip = 'Loadout: choose the gun in your ' + slotName(sk); } }
@@ -340,7 +341,7 @@ body:has(#ar-buy:not([hidden])) :is(#gd-hp,#gd-hpbar,#ar-money,#controls-hint,#a
     if (!id) { el.classList.remove('on'); return; } const w = weaponById(id);
     const cd = cs2Desc(id); el.innerHTML = cd ? descHTML(itemName(id), [cd]) : w?.mag ? descHTML(w.name, statLines(shortParts(w))) : descHTML(itemName(id), [GEAR_DESC[id] || w?.desc || '']); el.classList.add('on'); }   // (b8: CS2's own description when imported, as its #ItemDesc; else GD's stat lines)
   async function bmBuy(id) { const pistol = weaponById(id)?.kind === 'pistol', at = where();
-    const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : id === 'kit' ? { type: 'buy-kit' } : id === 'nvg' ? { type: 'buy-nv' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : pistol ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
+    const r = await send(id === 'zeus' ? { type: 'buy-zeus' } : id === 'kit' ? { type: 'buy-kit' } : id === 'nvg' ? { type: 'buy-nv' } : id === 'sfl' ? { type: 'buy-sfl' } : isNade(id) ? { type: 'buy-nade', kind: id } : id === 'kevlar' || id === 'helmet' ? { type: 'buy-armor', kind: id } : pistol ? { type: 'loadout', secondary: id, x: at?.x, y: at?.y, z: at?.z } : { type: 'loadout', primary: id, x: at?.x, y: at?.y, z: at?.z });
     if (r?.error) { bmFail(r.error, id); if (buyOpen) buy(true); return; } gdPlay('ui.buy'); bmBought = id; bmBoughtAt = performance.now(); if (weaponById(id)?.mag) { setAmmo?.(id, null); equip(id); } if (buyOpen) buy(true); }
   // Refund All (CS2 sellbackall): the existing one-item refund, repeated — LAN-safe with any host; stops at the first refusal.
   async function refundAll() { const n = refundable().length + 1; for (let i = 0; i < n && refundable().length; i++) { const r = await send({ type: 'refund' }); if (r?.error) { bmFail(r.error); break; } if (i === 0) gdPlay('ui.buy'); }

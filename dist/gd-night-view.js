@@ -19,18 +19,18 @@ import { BAKED } from './cs2-render.js';
 import { GD_LOOK } from './gd-exposure.js';
 import { NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
 import { NV_U } from './gd-nv-pass.js';
-import { isNight, NIGHT_RT, NIGHT_LOOK, FLASH, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
+import { isNight, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
 import { NIGHT_LAMPS } from './gd-night-lamps.js';
 import { ARENA_MAPS } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { labelOf } from './input.js';
 
 const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .01, SKY = new THREE.Color(.004, .0055, .012);
-const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: .025, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .022, zenith: 0x010204, horizon: 0x030406, fill: 0x8899bb });
+const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .022, zenith: 0x010204, horizon: 0x030406, fill: 0x8899bb });
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
-export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, alive = () => true, owned = () => false, notify = () => {} }) {
+export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {} }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;
-  const keep = { sun: new THREE.Color(), sunSet: false, fogG: new THREE.Color(), fogC: new THREE.Color(), fogSet: false, look: null, lookVer: -1, outdoor: null, myOut: null };
+  const keep = { fogOn: false, sun: new THREE.Color(), sunSet: false, fogG: new THREE.Color(), fogC: new THREE.Color(), fogSet: false, look: null, lookVer: -1, outdoor: null, myOut: null };
   const moonNow = new THREE.Color(), fogGNow = new THREE.Color(), fogCNow = new THREE.Color();
   // ── the glows and beams of the others' flashlights (pools made once; hidden by day) ──
   const group = new THREE.Group(); group.visible = false; group.userData.keep = true; group.userData.fx = true; group.userData.gd = true; scene.add(group);
@@ -59,7 +59,8 @@ export function createNightView({ scene, camera, game, players = () => [], model
   // Each item stashed when it holds a day value (anything but what night put there: a new map's look overwrote it) and
   // set to night; put back on leaving only if night's value is still there.
   function look() {
-    const S = BAKED.uSun.value; if (!keep.sunSet || !S.equals(moonNow)) { keep.sun.copy(S); keep.sunSet = true; const l = .2126 * S.r + .7152 * S.g + .0722 * S.b; moonNow.copy(MOON).multiplyScalar(Math.max(.05, l) * .0045); S.copy(moonNow); }
+    const S = BAKED.uSun.value; if (!keep.sunSet || !S.equals(moonNow)) { keep.sun.copy(S); keep.sunSet = true; const l = .2126 * S.r + .7152 * S.g + .0722 * S.b; moonNow.setRGB(0, 0, 0); S.copy(moonNow); }   // (owner, 1.9.6: no moonlight — its patches read as light from nowhere; MOON l unused)
+    if (BAKED.uFogOn.value > .5) { keep.fogOn = true; BAKED.uFogOn.value = 0; }   // (owner, 1.9.6: "remove fog" — a dark night, the map's own fog off)
     const G = BAKED.uFogGc.value, C = BAKED.uFogCc.value; if (!keep.fogSet || !G.equals(fogGNow) || !C.equals(fogCNow)) { keep.fogG.copy(G); keep.fogC.copy(C); keep.fogSet = true; fogGNow.copy(G).multiplyScalar(FOG_K).lerp(SKY, .5); fogCNow.copy(SKY); G.copy(fogGNow); C.copy(fogCNow); }
     if (GD_LOOK.ver !== keep.lookVer) { keep.look = { lo: GD_LOOK.lo, hi: GD_LOOK.hi, use: GD_LOOK.use, bloom: GD_LOOK.bloom }; nightLook(); }
     const O = scene.userData.outdoor; if (O && O !== keep.myOut) { keep.outdoor = O; keep.myOut = { ...O, ...NIGHT_OUT }; scene.userData.outdoor = keep.myOut; }
@@ -72,42 +73,43 @@ export function createNightView({ scene, camera, game, players = () => [], model
     GD_LOOK.ver++; keep.lookVer = GD_LOOK.ver; }
   function day() {
     if (keep.sunSet && BAKED.uSun.value.equals(moonNow)) BAKED.uSun.value.copy(keep.sun); keep.sunSet = false;
+    if (keep.fogOn && BAKED.uFogOn.value < .5) BAKED.uFogOn.value = 1; keep.fogOn = false;
     if (keep.fogSet && BAKED.uFogGc.value.equals(fogGNow) && BAKED.uFogCc.value.equals(fogCNow)) { BAKED.uFogGc.value.copy(keep.fogG); BAKED.uFogCc.value.copy(keep.fogC); } keep.fogSet = false;
     if (keep.look && GD_LOOK.ver === keep.lookVer) { Object.assign(GD_LOOK, keep.look); GD_LOOK.ver++; } keep.look = null; keep.lookVer = -1;
     if (keep.myOut && scene.userData.outdoor === keep.myOut) scene.userData.outdoor = keep.outdoor; keep.myOut = keep.outdoor = null;
     NIGHT_U.uNight.value = 0; NIGHT_WATER_U.uNWater.value = 1; NIGHT_RT.on = false; NIGHT_RT.fpAdd = 0; NIGHT_RT.spotAt = null; for (let k = 0; k < FLASH.slots; k++) spotOff(k);
     delete scene.userData.gdNight; scene.userData.gdSmoke?.nightK?.(1); group.visible = false; NV_U.on = false; nv = false; on = false; hudSync(); }
   // ── the flashlights ──
-  const cam = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), eased = new Map(), cands = [], CAND = Array.from({ length: OTHERS + 1 }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, gx: 0, gy: 0, gz: 0, own: false }));
-  const CR = FLASH.color, POW = FLASH.power;
+  const cam = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), eased = new Map(), cands = [], CAND = Array.from({ length: OTHERS + 1 }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, gx: 0, gy: 0, gz: 0, own: false, pw: 1, rg: 1 }));
+  const CR = FLASH.color, POW = FLASH.power, CL = .2126 * CR[0] + .7152 * CR[1] + .0722 * CR[2];
   function spotAt(x, y, z) {   // the flashlights' light at a world spot, as gdSpots gives a surface facing them (CPU; agents and your gun)
-    const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value; let s = 0;
+    const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value, C = NIGHT_U.uNSpC.value; let s = 0;
     for (let k = 0; k < FLASH.slots; k++) { const i = k * 4, R = P[i + 3]; if (!(R > 0)) continue; const dx = x - P[i], dy = y - P[i + 1], dz = z - P[i + 2], r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2) || 1e-3; if (r >= R) continue;
       const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; if (c <= FLASH.cosOuter) continue; const t = Math.min(1, (c - FLASH.cosOuter) / (FLASH.cosInner - FLASH.cosOuter)), w = 1 - (r / R) ** 4;
-      s += POW * t * t * (3 - 2 * t) * w * w / (r2 + FLASH.near); }
+      s += (.2126 * C[i] + .7152 * C[i + 1] + .0722 * C[i + 2]) / CL * t * t * (3 - 2 * t) * w * w / (r2 + FLASH.near); }
     return s; }
   function beams(dt, G) {
     camera.getWorldPosition(cam); camera.getWorldDirection(fwd); right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     let n = 0; const me = selfId(), mine = flash && alive();
     if (mine) { const c = CAND[n++]; c.own = true; c.x = cam.x + right.x * .55 - up.x * .7 + fwd.x * .6; c.y = cam.y + right.y * .55 - up.y * .7 + fwd.y * .6; c.z = cam.z + right.z * .55 - up.z * .7 + fwd.z * .6; c.dx = fwd.x; c.dy = fwd.y; c.dz = fwd.z; }
-    const M = models(), k = 1 - Math.exp(-dt * 14);
+    const M = models(), k = 1 - Math.exp(-dt * 14), mineS = mine && hasStrong(G, myName()); if (mine) { CAND[0].pw = mineS ? STRONG.power : 1; CAND[0].rg = mineS ? STRONG.range : 1; }
     for (const p of players() || []) { if (n >= CAND.length) break; if (!p?.pose || p.id === me || p.pose.fl !== 1 || !p.pose.active || p.pose.dn || p.loading) { eased.delete(p?.id); continue; }
       const m = M?.get?.(p.id); if (m && (m.activeVis === false || m.g?.visible === false)) continue; if (p.pose.z >= ARENA.maxZ) continue;
       const yaw = +p.pose.yaw || 0, pitch = +p.pose.shot?.pitch || 0, tx = -Math.sin(yaw) * Math.cos(pitch), ty = Math.sin(pitch), tz = -Math.cos(yaw) * Math.cos(pitch);
       let e = eased.get(p.id); if (!e) eased.set(p.id, e = { x: tx, y: ty, z: tz }); else { e.x += (tx - e.x) * k; e.y += (ty - e.y) * k; e.z += (tz - e.z) * k; const l = Math.hypot(e.x, e.y, e.z) || 1; e.x /= l; e.y /= l; e.z /= l; }
-      const c = CAND[n++]; c.own = false; c.dx = e.x; c.dy = e.y; c.dz = e.z;
+      const c = CAND[n++], st = hasStrong(G, p.name); c.own = false; c.pw = st ? STRONG.power : 1; c.rg = st ? STRONG.range : 1; c.dx = e.x; c.dy = e.y; c.dz = e.z;
       if (m?.cs?.muzzleAt?.(v)) { c.x = v.x; c.y = v.y; c.z = v.z; } else { const fx = m?.g ? m.g.position.x : p.pose.x, fz = m?.g ? m.g.position.z : p.pose.z, fy = m?.g ? m.g.position.y + (Number.isFinite(p.pose.ey) ? p.pose.ey : 9.4) : p.pose.y;
         c.x = fx + e.x * 1.4 + Math.cos(yaw) * .45; c.y = fy - 1.1 + e.y * 1.4; c.z = fz + e.z * 1.4 - Math.sin(yaw) * .45; } }
     cands.length = 0; for (let i = 0; i < n; i++) cands.push(CAND[i]);
     // The baked map's slots: yours first (always), then the others that matter most on screen.
-    let slot = 0; if (mine) { const c = cands[0]; setSpot(slot++, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW, CR[1] * POW, CR[2] * POW); }
+    let slot = 0; if (mine) { const c = cands[0]; setSpot(slot++, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg); }
     const rest = mine ? cands.slice(1) : cands, pick = pickSpots(rest, cam, fwd, FLASH.slots - slot), picked = new Set(pick);
-    for (const i of pick) { const c = rest[i]; setSpot(slot, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW, CR[1] * POW, CR[2] * POW); const cn = cones[slot - (mine ? 1 : 0)]; if (cn) { cn.visible = true; cn.position.set(c.x, c.y, c.z); cn.lookAt(c.x + c.dx, c.y + c.dy, c.z + c.dz); cn.scale.setScalar(FLASH.range * .38); } slot++; }
+    for (const i of pick) { const c = rest[i]; setSpot(slot, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg); const cn = cones[slot - (mine ? 1 : 0)]; if (cn) { cn.visible = true; cn.position.set(c.x, c.y, c.z); cn.lookAt(c.x + c.dx, c.y + c.dy, c.z + c.dz); cn.scale.setScalar(FLASH.range * .38 * c.rg); } slot++; }
     for (let j = pick.length; j < cones.length; j++) cones[j].visible = false;
     for (; slot < FLASH.slots; slot++) spotOff(slot);
     // Every other light: a glow at the gun, brighter and larger when its beam points at you (a flashlight in your eyes).
     let gi = 0; for (let i = 0; i < rest.length && gi < glows.length; i++) { const c = rest[i], s = glows[gi++], dx = cam.x - c.x, dy = cam.y - c.y, dz = cam.z - c.z, d = Math.hypot(dx, dy, dz) || 1, at = Math.max(0, (dx * c.dx + dy * c.dy + dz * c.dz) / d), face = at * at * at * at;
-      s.visible = true; s.position.set(c.x, c.y, c.z); s.scale.setScalar(.9 + 4.5 * face * Math.min(1, d / 25)); s.material.opacity = Math.min(1, .35 + 1.6 * face) * (picked.has(i) ? 1 : .8); }
+      s.visible = true; s.position.set(c.x, c.y, c.z); s.scale.setScalar(.9 + 4.5 * face * Math.min(1, d / 25)); s.material.opacity = Math.min(1, (.35 + 1.6 * face) * (c.pw > 1 ? 1.5 : 1)) * (picked.has(i) ? 1 : .8); }
     for (; gi < glows.length; gi++) glows[gi].visible = false;
     group.visible = true; NIGHT_RT.fpAdd = mine ? .22 : 0; }
   return {

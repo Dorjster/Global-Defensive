@@ -8,7 +8,7 @@ import { applyHit, isDown } from '../dist/combat-logic.js';
 import { weaponById } from '../dist/weapons-data.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
-import { isNight, NV_PRICE, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
+import { isNight, NV_PRICE, SFL_PRICE, hasStrong, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
 const HU = 2.54 / 16.5;
 import { NIGHT_LAMPS } from '../dist/gd-night-lamps.js';
 import { legacyKey } from '../dist/input.js';
@@ -35,11 +35,16 @@ ok('L: flashlight', legacyKey('arena', 'KeyL') === 'flashlight'); ok('V: night v
   assert.throws(() => arenaApply(g, { type: 'buy-nv' }, 'Cy', P, t), /have night vision/); n++;
   ok('NV: refunded', /Refunded Night vision/.test(arenaApply(g, { type: 'refund', item: 'nvg' }, 'Cy', P, t)) && !d.nv.cy && d.money.cy === 5000);
   arenaApply(g, { type: 'buy-nv' }, 'Cy', P, t); arenaApply(g, { type: 'buy-nv' }, 'Ann', P, t); ok('NV: both bought', d.nv.ann && d.nv.cy);
+  ok('Tactical Flashlight: bought', /Tactical Flashlight/.test(arenaApply(g, { type: 'buy-sfl' }, 'Cy', P, t)) && hasStrong(g, 'Cy') && d.money.cy === 5000 - NV_PRICE - SFL_PRICE, d.money.cy);
+  assert.throws(() => arenaApply(g, { type: 'buy-sfl' }, 'Cy', P, t), /have a Tactical/); n++;
+  ok('Tactical Flashlight: refunded', /Refunded Tactical Flashlight/.test(arenaApply(g, { type: 'refund', item: 'sfl' }, 'Cy', P, t)) && !hasStrong(g, 'Cy') && d.money.cy === 5000 - NV_PRICE);
+  arenaApply(g, { type: 'buy-sfl' }, 'Cy', P, t); arenaApply(g, { type: 'buy-sfl' }, 'Ann', P, t);
   tick(DEFUSE.freezeMs); for (let i = 0; i < 12 && !isDown(g, 'Cy', t); i++) { applyHit(g, 'Ann', 'Cy', weaponById('deagle'), 'head', 20, 1, t); t += 300; tick(50); }
-  ok('NV: lost on death', isDown(g, 'Cy', t) && !d.nv.cy); ok('NV: the killer keeps them', d.nv.ann === true);
+  ok('NV: lost on death', isDown(g, 'Cy', t) && !d.nv.cy); ok('Tactical Flashlight: lost on death, the killer keeps it', !hasStrong(g, 'Cy') && hasStrong(g, 'Ann')); ok('NV: the killer keeps them', d.nv.ann === true);
   for (let i = 0; i < 400 && d.n < 2; i++) tick(250); ok('NV: kept across rounds while alive', d.n === 2 && d.nv.ann === true && !d.nv.cy, d.n);
   const day = { levels: {} }; startArena(day, { map: 'dust2', kind: 'defuse', bots: 0 }, t); const DP = [{ name: 'Ann', pose: at(M.t[0]) }]; arenaTick(day, DP, .05, t + 50); DP[0].pose = at(M.t[0]);
-  assert.throws(() => arenaApply(day, { type: 'buy-nv' }, 'Ann', DP, t + 50), /Night Defuse only/); n++; }
+  assert.throws(() => arenaApply(day, { type: 'buy-nv' }, 'Ann', DP, t + 50), /Night Defuse only/); n++;
+  assert.throws(() => arenaApply(day, { type: 'buy-sfl' }, 'Ann', DP, t + 50), /Night Defuse only/); n++; }
 // ── Bots carry their flashlights on at night (the pose bit every client draws), never by day ──
 { const g = {}; startArena(g, { map: 'dust2', kind: 'defuse', night: true, bots: 2 }); const r = botRoster(g); ok('bots: flashlight bit at night', r.length > 0 && r.every(b => b.pose?.fl === 1), JSON.stringify(r[0]?.pose));
   const h = {}; startArena(h, { map: 'dust2', kind: 'defuse', bots: 2 }); ok('bots: none by day', botRoster(h).every(b => b.pose?.fl === undefined)); }
