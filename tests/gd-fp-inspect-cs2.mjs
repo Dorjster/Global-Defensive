@@ -127,9 +127,10 @@ for (const [lbl, clamp] of [['clamped 0.05 s (no 4.3c)', .05], ['real dt (lab.js
   const g = mk('he', ['idle', 'draw', 'inspect', 'inspect2'], { variants: { inspect: [2, 1], t: { inspect: { loop: [2.9, 4.7] } } } }, { ...D, inspect: 5 }); g.hold('he', { draw: false }); g.update(0); pin(.1); g.inspect('F'); let wg = -1, kg = 0; step(g, 6, 60, Infinity, q => { if (q.clipNow === 'idle' && kg++ === 6) wg = wOf(q, 'idle'); });
   ok('N16 the idle blend starts at clip time dur − 0.1 s; gun 0.3 s InOutQuad (≈ 0.5 at 0.15 s), grenade 0.2 s Linear (≈ 0.5 at 0.1 s)', Math.abs(tEnd - (5.667 - .1)) < .04 && Math.abs(wi - .5) < .08 && Math.abs(wg - .5) < .1, `${tEnd} ${wi} ${wg}`); }
 // N17: the draws by weight over many deploys
-{ Q.length = 0; const b = mk('butterfly', ['idle', 'draw', 'draw2', 'inspect'], BUTTERFLY), sk = mk('skeleton', ['idle', 'draw', 'draw2', 'inspect'], { variants: { draw: [8, 1], inspect: [1] } });
+{ pin(...Array.from({ length: 4000 }, (_, i) => (i * .6180339887498949 + .5) % 1));   // (an even spread, the same each run: 900 free rolls missed ± 5 % about 1 run in 300 — GitHub, 1.9.6)
+  const b = mk('butterfly', ['idle', 'draw', 'draw2', 'inspect'], BUTTERFLY), sk = mk('skeleton', ['idle', 'draw', 'draw2', 'inspect'], { variants: { draw: [8, 1], inspect: [1] } });
   let bd = 0, sd = 0; for (let i = 0; i < 900; i++) { if (b.drawPick() === 'draw') bd++; if (sk.drawPick() === 'draw') sd++; }
-  ok('N17 900 deploys: the Butterfly\'s draw / draw2 even (50 ± 5 %), a [8, 1] set 88.9 ± 3 %', Math.abs(bd / 900 - .5) < .05 && Math.abs(sd / 900 - 8 / 9) < .03, `${(bd / 9).toFixed(1)} % ${(sd / 9).toFixed(1)} %`); }
+  ok('N17 900 deploys: the Butterfly\'s draw / draw2 even (50 ± 5 %), a [8, 1] set 88.9 ± 3 %', Math.abs(bd / 900 - .5) < .05 && Math.abs(sd / 900 - 8 / 9) < .03, `${(bd / 9).toFixed(1)} % ${(sd / 9).toFixed(1)} %`); Q.length = 0; }
 // N18: the profiles table
 { const want = { deagle: 'gun', ak: 'gun', zeus: 'gun', revolver: 'r8', cz75: 'cz', elite: 'cz', knife: 'knife', 'knife-t': 'knife', bayonet: 'knife', flip: 'knife', m9: 'knife', skeleton: 'knife', nomad: 'knife', stiletto: 'knife', butterfly: 'butterfly', talon: 'talon', karambit: 'karambit', he: 'nade', flash: 'nade', smoke: 'nade', molotov: 'nade', incendiary: 'nade', decoy: 'nade', c4: 'c4' };
   const bad = Object.entries(want).filter(([id, p]) => F.inspectProfile(id) !== p || F.inspectProfile('cs2_' + id) !== p);
