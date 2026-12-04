@@ -21,7 +21,7 @@ export const NV_PRICE = 1250;
 // Night Defuse only (Gear column), kept while you live, lost on death, as the goggles — game.combat.d.sfl[key]. Every
 // page reads that table, so the others see your stronger beam too. STRONG: × the flashlight's power and range.
 export const SFL_PRICE = 500;
-export const STRONG = Object.freeze({ power: 2.6, range: 1.6 });
+export const STRONG = Object.freeze({ power: 6, range: 2.2 });   // (owner: "not strong enough" at 2.6 × 1.6)
 export const nameKey = n => String(n || "").trim().toLowerCase().slice(0, 40);
 export const hasStrong = (game, name) => !!game?.combat?.d?.sfl?.[nameKey(name)];
 export const isNight = game => !!(game && game.mode === 'arena' && game.arena && game.arena.night === true && game.arena.kind === 'defuse');
