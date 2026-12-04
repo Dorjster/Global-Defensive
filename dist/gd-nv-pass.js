@@ -6,7 +6,7 @@
 // frame and a round vignette. One texture read and ~30 ALU a pixel.
 import * as THREE from './three.module.js';
 import { Pass, FullScreenQuad } from './post/Pass.js';
-export const NV_GAIN = 64;   // (× the darker night: the goggles show what they showed before)
+export const NV_GAIN = 120;   // (× the darker night: the goggles show what they showed before)
 export const NV_U = { on: false, uTime: { value: 0 }, uGain: { value: NV_GAIN } };
 const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 const FS = `uniform sampler2D tDiffuse; uniform float uTime; uniform float uGain; uniform float uAspect; varying vec2 vUv;

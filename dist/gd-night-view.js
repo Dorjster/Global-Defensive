@@ -25,8 +25,8 @@ import { ARENA_MAPS } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { labelOf } from './input.js';
 
-const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .01, SKY = new THREE.Color(.004, .0055, .012);
-const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .022, zenith: 0x010204, horizon: 0x030406, fill: 0x8899bb });
+const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .01, SKY = new THREE.Color(.002, .0028, .006);
+const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .011, zenith: 0x010102, horizon: 0x020203, fill: 0x8899bb });
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
 export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {} }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;

@@ -92,7 +92,7 @@ export function lampAt(M, x, y, z) {
 export const maskBox = H => ({ x0: -H.W / 2, z0: -H.D / 2, w: H.W, d: H.D });
 // What the map's light (bsp-map.js lightAt: 1 ≈ a sunlit floor) is at night (NIGHT_LOOK below): the moonlit share and
 // the lamps' pool over it.
-export const NIGHT_LOOK = Object.freeze({ amb: .009, lampK: .18, moon: .0015, spotK: .6 })   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
+export const NIGHT_LOOK = Object.freeze({ amb: .0045, lampK: .13, moon: .0008, spotK: .6 })   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
 export const nightLightOf = (l, lamp) => (Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5;
 // The page's night state (render side only; the host's rules read game.arena.night): on, the lamp mask of the map drawn.
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
