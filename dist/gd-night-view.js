@@ -25,8 +25,8 @@ import { ARENA_MAPS } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
 import { labelOf } from './input.js';
 
-const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .05, SKY = new THREE.Color(.03, .042, .085);
-const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: .22, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .2, zenith: 0x070b16, horizon: 0x111827, fill: 0x8899bb });
+const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .02, SKY = new THREE.Color(.008, .011, .024);
+const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: .05, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .045, zenith: 0x020308, horizon: 0x05070c, fill: 0x8899bb });
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
 export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, alive = () => true, owned = () => false, notify = () => {} }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;
@@ -59,7 +59,7 @@ export function createNightView({ scene, camera, game, players = () => [], model
   // Each item stashed when it holds a day value (anything but what night put there: a new map's look overwrote it) and
   // set to night; put back on leaving only if night's value is still there.
   function look() {
-    const S = BAKED.uSun.value; if (!keep.sunSet || !S.equals(moonNow)) { keep.sun.copy(S); keep.sunSet = true; const l = .2126 * S.r + .7152 * S.g + .0722 * S.b; moonNow.copy(MOON).multiplyScalar(Math.max(.05, l) * .035); S.copy(moonNow); }
+    const S = BAKED.uSun.value; if (!keep.sunSet || !S.equals(moonNow)) { keep.sun.copy(S); keep.sunSet = true; const l = .2126 * S.r + .7152 * S.g + .0722 * S.b; moonNow.copy(MOON).multiplyScalar(Math.max(.05, l) * .009); S.copy(moonNow); }
     const G = BAKED.uFogGc.value, C = BAKED.uFogCc.value; if (!keep.fogSet || !G.equals(fogGNow) || !C.equals(fogCNow)) { keep.fogG.copy(G); keep.fogC.copy(C); keep.fogSet = true; fogGNow.copy(G).multiplyScalar(FOG_K).lerp(SKY, .5); fogCNow.copy(SKY); G.copy(fogGNow); C.copy(fogCNow); }
     if (GD_LOOK.ver !== keep.lookVer) { keep.look = { lo: GD_LOOK.lo, hi: GD_LOOK.hi, use: GD_LOOK.use, bloom: GD_LOOK.bloom }; nightLook(); }
     const O = scene.userData.outdoor; if (O && O !== keep.myOut) { keep.outdoor = O; keep.myOut = { ...O, ...NIGHT_OUT }; scene.userData.outdoor = keep.myOut; }
