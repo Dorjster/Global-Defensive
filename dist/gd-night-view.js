@@ -18,8 +18,8 @@ import * as THREE from './three.module.js';
 import { BAKED } from './cs2-render.js';
 import { GD_LOOK } from './gd-exposure.js';
 import { NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
-import { NV_U } from './gd-nv-pass.js';
-import { isNight, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
+import { NV_U, NV_GAIN } from './gd-nv-pass.js';
+import { isNight, moonOf, moonScale, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
 import { NIGHT_LAMPS } from './gd-night-lamps.js';
 import { ARENA_MAPS } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
@@ -63,8 +63,9 @@ export function createNightView({ scene, camera, game, players = () => [], model
     if (BAKED.uFogOn.value > .5) { keep.fogOn = true; BAKED.uFogOn.value = 0; }   // (owner, 1.9.6: "remove fog" — a dark night, the map's own fog off)
     const G = BAKED.uFogGc.value, C = BAKED.uFogCc.value; if (!keep.fogSet || !G.equals(fogGNow) || !C.equals(fogCNow)) { keep.fogG.copy(G); keep.fogC.copy(C); keep.fogSet = true; fogGNow.copy(G).multiplyScalar(FOG_K).lerp(SKY, .5); fogCNow.copy(SKY); G.copy(fogGNow); C.copy(fogCNow); }
     if (GD_LOOK.ver !== keep.lookVer) { keep.look = { lo: GD_LOOK.lo, hi: GD_LOOK.hi, use: GD_LOOK.use, bloom: GD_LOOK.bloom }; nightLook(); }
-    const O = scene.userData.outdoor; if (O && O !== keep.myOut) { keep.outdoor = O; keep.myOut = { ...O, ...NIGHT_OUT }; scene.userData.outdoor = keep.myOut; }
-    NIGHT_U.uNight.value = 1; NIGHT_U.uNAmb.value.copy(AMB); NIGHT_U.uNLampK.value = NIGHT_LOOK.lampK; NIGHT_WATER_U.uNWater.value = .1; NIGHT_RT.on = true;
+    const ms = moonScale(moonOf(game())), O = scene.userData.outdoor; if (O && (O !== keep.myOut || keep.ms !== ms)) { if (O !== keep.myOut) keep.outdoor = O; keep.ms = ms; keep.myOut = { ...keep.outdoor, ...NIGHT_OUT, sunK: NIGHT_OUT.sunK * ms, hemiK: NIGHT_OUT.hemiK * ms }; scene.userData.outdoor = keep.myOut; }
+    NIGHT_RT.moonK = ms; NV_U.uGain.value = NV_GAIN / Math.max(.25, ms);   // (the host's Moonlight; the goggles' gain the other way, so they show the same)
+    NIGHT_U.uNight.value = 1; NIGHT_U.uNAmb.value.copy(AMB).multiplyScalar(ms); NIGHT_U.uNLampK.value = NIGHT_LOOK.lampK; NIGHT_WATER_U.uNWater.value = .1; NIGHT_RT.on = true;
     scene.userData.gdNight = true; scene.userData.gdSmoke?.nightK?.(.14); }
   // The exposure held at the bottom of the map's range (min of lo / hi: Nuke's range is reversed), and the bloom: its
   // threshold lowered (lamps, beams, muzzle flashes glow), stronger through the goggles.
@@ -77,7 +78,7 @@ export function createNightView({ scene, camera, game, players = () => [], model
     if (keep.fogSet && BAKED.uFogGc.value.equals(fogGNow) && BAKED.uFogCc.value.equals(fogCNow)) { BAKED.uFogGc.value.copy(keep.fogG); BAKED.uFogCc.value.copy(keep.fogC); } keep.fogSet = false;
     if (keep.look && GD_LOOK.ver === keep.lookVer) { Object.assign(GD_LOOK, keep.look); GD_LOOK.ver++; } keep.look = null; keep.lookVer = -1;
     if (keep.myOut && scene.userData.outdoor === keep.myOut) scene.userData.outdoor = keep.outdoor; keep.myOut = keep.outdoor = null;
-    NIGHT_U.uNight.value = 0; NIGHT_WATER_U.uNWater.value = 1; NIGHT_RT.on = false; NIGHT_RT.fpAdd = 0; NIGHT_RT.spotAt = null; for (let k = 0; k < FLASH.slots; k++) spotOff(k);
+    NIGHT_U.uNight.value = 0; NIGHT_WATER_U.uNWater.value = 1; NIGHT_RT.on = false; NIGHT_RT.moonK = 1; NV_U.uGain.value = NV_GAIN; NIGHT_RT.fpAdd = 0; NIGHT_RT.spotAt = null; for (let k = 0; k < FLASH.slots; k++) spotOff(k);
     delete scene.userData.gdNight; scene.userData.gdSmoke?.nightK?.(1); group.visible = false; NV_U.on = false; nv = false; on = false; hudSync(); }
   // ── the flashlights ──
   const cam = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), eased = new Map(), cands = [], CAND = Array.from({ length: OTHERS + 1 }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, gx: 0, gy: 0, gz: 0, own: false, pw: 1, rg: 1 }));

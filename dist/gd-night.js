@@ -53,7 +53,7 @@ export function kelvinRGB(K) {
 // is added): stride 8 — x, y, z, r, g, b, range, k.
 // A pool's widest reach (Hammer units): CS2's attenuation ranges run to 1500 HU — at night that floods whole streets with
 // light; a street lamp's pool reads as one at a few hundred units.
-export const LAMP_POOL_MAX = 420;
+export const LAMP_POOL_MAX = 280;   // (420 lit whole house fronts: a lamp's pool, not a street)
 export function lampsFor(flat, H) {
   if (!flat?.length || !H) return new Float32Array(0); const U = H.U || HU, n = Math.floor(flat.length / 8), out = new Float32Array(n * 8);
   for (let i = 0; i < n; i++) { const s = i * 8;
@@ -79,12 +79,12 @@ export function lampMask(lamps, { x0, z0, w, d }, N = 256) {
 }
 // The vertical reach of a lamp's pool (game units): from LAMP_DOWN below the lamp (its floor) to LAMP_UP above it — a
 // lamp's light never shows on the floor above or two storeys down. (The shader uses the same numbers: gd-night-shade.js.)
-export const LAMP_DOWN = 175 * HU, LAMP_UP = 40 * HU;
-export function lampWindow(dy) { const s = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; return s(-LAMP_DOWN * 1.25, -LAMP_DOWN, dy) * (1 - s(LAMP_UP, LAMP_UP * 1.5, dy)); }
+export const LAMP_DOWN = 260 * HU, LAMP_UP = 60 * HU;   // (owner, 1.9.6: the pools lit whole walls above a flat line and left the ground under the lamp dark — now down to the ground under a high lamp, fading out above it)
+export function lampWindow(dy) { const s = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; return s(-LAMP_DOWN * 1.25, -LAMP_DOWN, dy) * (1 - s(0, LAMP_UP, dy)); }
 // The lamps' light at a spot (local game units, y: the feet or the surface): the mask's luminance there (0 … 2), 0
 // outside it or out of the strongest lamp's vertical reach. CPU side: agents, your gun, impacts — and the host's bots.
 export function lampAt(M, x, y, z) {
-  if (!M) return 0; const c = Math.floor((x - M.x0) / M.w * M.N), r = Math.floor((z - M.z0) / M.d * M.N); if (c < 0 || r < 0 || c >= M.N || r >= M.N) return 0;
+  if (!M || !(NIGHT_LOOK.lampK > 0)) return 0; const c = Math.floor((x - M.x0) / M.w * M.N), r = Math.floor((z - M.z0) / M.d * M.N); if (c < 0 || r < 0 || c >= M.N || r >= M.N) return 0;
   const o = (r * M.N + c) * 4, D = M.data, l = (.2126 * D[o] + .7152 * D[o + 1] + .0722 * D[o + 2]) / 255 * LAMP_RGB_MAX; if (l <= 0) return 0;
   return l * lampWindow(y - (M.y0 + D[o + 3] / 255 * M.ys));
 }
@@ -92,13 +92,17 @@ export function lampAt(M, x, y, z) {
 export const maskBox = H => ({ x0: -H.W / 2, z0: -H.D / 2, w: H.W, d: H.D });
 // What the map's light (bsp-map.js lightAt: 1 ≈ a sunlit floor) is at night (NIGHT_LOOK below): the moonlit share and
 // the lamps' pool over it.
-export const NIGHT_LOOK = Object.freeze({ amb: .0045, lampK: .13, moon: .0008, spotK: .6 })   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
-export const nightLightOf = (l, lamp) => (Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5;
+export const NIGHT_LOOK = Object.freeze({ amb: .0045, lampK: 0, moon: .0008, spotK: .6 })   // (lampK 0, owner 1.9.6: the lamps' pools lit walls with no light in sight — off; the moon only out of doors: gd-night-shade.js)   // (1.9.6 owner: "make it dark" — the moonlit share ~⅛ of the first cut; then "not fully black but still dark": halved again);
+export const nightLightOf = (l, lamp) => ((Number.isFinite(l) ? l : 1) * (NIGHT_LOOK.amb + NIGHT_LOOK.lampK * lamp) + NIGHT_LOOK.moon * .5) * NIGHT_RT.moonK;
+// The host's Moonlight (M → HOST, Night Defuse: game.arena.moon, 0 … 100 %, MOON_DEF by default): × the moonlit share.
+export const MOON_DEF = 25, MOON_MAX = 100;
+export const moonOf = game => { const m = +game?.arena?.moon; return Number.isFinite(m) ? Math.max(0, Math.min(MOON_MAX, m)) : MOON_DEF; };
+export const moonScale = m => Math.pow(Math.max(0, m) / MOON_DEF, 1.5);   // (0 %: black but the flashlights · 25 %: as tuned · 100 %: 8×)
 // The page's night state (render side only; the host's rules read game.arena.night): on, the lamp mask of the map drawn.
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
 // spotAt(wx, wy, wz): the flashlights' light at a world spot (gd-night-view.js; the arena's centre cx / cz turns the map's
 // local spot into the world's); fpAdd: your own beam's spill on your gun.
-export const NIGHT_RT = { on: false, mask: null, fpAdd: 0, spotAt: null, cx: 0, cz: 0 };
+export const NIGHT_RT = { on: false, moonK: 1, mask: null, fpAdd: 0, spotAt: null, cx: 0, cz: 0 };
 export const nightLightAt = (l, x, zz, feet) => nightLightOf(l, lampAt(NIGHT_RT.mask, x, feet, zz)) + (NIGHT_RT.spotAt ? NIGHT_RT.spotAt(x + NIGHT_RT.cx, feet + 6, zz + NIGHT_RT.cz) * NIGHT_LOOK.spotK : 0);
 // The flashlights drawn this frame (fixed FLASH.slots; constant shader cost): own first, then the others by how much
 // they matter on screen — near and in front of the camera, a beam pointed at you counted up. cands: [{ x, y, z, dx, dy,

@@ -466,6 +466,7 @@ export function arenaApply(game, a, name, players = [], now = Date.now(), perm =
     const b = A.bots.find(x => key(x.name) === key(a.name)); if (!b) throw Error('No such bot'); const k = key(b.name), at = d.botNext?.[k] ?? d.teams[k];
     return moveBot(game, b, a.team === 't' || a.team === 'ct' ? a.team : at === 't' ? 'ct' : 't', players); }
   if (a.type === 'settings') { if (!perm.isHost) throw Error('Only the host changes match settings');
+    if (a.moon !== undefined) { if (!A.night) throw Error('Moonlight is for Night Defuse'); const m = Math.round(+a.moon); if (!Number.isFinite(m)) throw Error('Moonlight: 0 to 100'); A.moon = Math.max(0, Math.min(100, m)); return 'Moonlight: ' + A.moon + ' %'; }   // (GD 1.9.6 Night Defuse: the host's Moonlight — gd-night.js moonOf; everyone draws it)
     if (a.botTeams !== undefined || a.botsT !== undefined || a.botsCT !== undefined) { const d = game.combat?.d;
       if (a.botTeams !== undefined) { if (a.botTeams !== 'auto' && a.botTeams !== 'manual') throw Error('Bot teams: Auto or Manual'); if (a.botTeams === 'manual') A.botTeams = 'manual'; else delete A.botTeams; if (d) { d.botTeams = a.botTeams; if (a.botTeams === 'auto') d.botNext = {}; } }
       let msg = 'Bot teams: ' + (manualBots(game) ? 'Manual' : 'Auto');

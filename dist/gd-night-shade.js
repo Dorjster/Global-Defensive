@@ -19,9 +19,9 @@ export const NIGHT_WATER_U = { uNWater: { value: 1 } };
 const f = v => (+v).toFixed(4);
 export const NIGHT_PARS = 'uniform float uNight; uniform vec3 uNAmb; uniform float uNLampK; uniform sampler2D uNLamp; uniform vec4 uNBox; uniform vec2 uNY;\n'
   + `uniform vec4 uNSpP[ ${N} ]; uniform vec4 uNSpD[ ${N} ]; uniform vec4 uNSpC[ ${N} ];\n`
-  + 'vec3 gdNightIrr( vec3 irr ) { if ( uNight < 0.5 ) return irr; vec4 L = texture2D( uNLamp, ( vBakedW.xz - uNBox.xy ) * uNBox.zw );\n'
-  + `  float dy = vBakedW.y - ( uNY.x + L.a * uNY.y ), v = smoothstep( ${f(-LAMP_DOWN * 1.25)}, ${f(-LAMP_DOWN)}, dy ) * ( 1.0 - smoothstep( ${f(LAMP_UP)}, ${f(LAMP_UP * 1.5)}, dy ) );\n`
-  + `  return irr * ( uNAmb + uNLampK * ${f(LAMP_RGB_MAX)} * L.rgb * v ); }\n`
+  + 'vec3 gdNightIrr( vec3 irr, float sky ) { if ( uNight < 0.5 ) return irr; vec4 L = texture2D( uNLamp, ( vBakedW.xz - uNBox.xy ) * uNBox.zw );\n'
+  + `  float dy = vBakedW.y - ( uNY.x + L.a * uNY.y ), v = smoothstep( ${f(-LAMP_DOWN * 1.25)}, ${f(-LAMP_DOWN)}, dy ) * ( 1.0 - smoothstep( 0.0, ${f(LAMP_UP)}, dy ) );\n`
+  + `  return irr * ( uNAmb * clamp( sky, 0.0, 1.0 ) + uNLampK * ${f(LAMP_RGB_MAX)} * L.rgb * v ); }\n`
   + `vec3 gdSpots( vec3 n ) { if ( uNight < 0.5 ) return vec3( 0.0 ); vec3 s = vec3( 0.0 ); for ( int i = 0; i < ${N}; i ++ ) { vec4 P = uNSpP[ i ]; if ( P.w <= 0.0 ) continue;\n`
   + '  vec3 d = P.xyz - vBakedW; float r2 = max( dot( d, d ), 0.25 ), r = sqrt( r2 ); vec3 l = d / r; vec4 D = uNSpD[ i ], C = uNSpC[ i ]; float cone = smoothstep( D.w, C.w, dot( - l, D.xyz ) ); if ( cone <= 0.0 ) continue;\n'
   + `  float w = clamp( 1.0 - pow( r / P.w, 4.0 ), 0.0, 1.0 ); s += C.rgb * ( cone * w * w / ( r2 + ${f(FLASH.near)} ) ) * max( dot( n, l ), 0.0 ); } return s; }\n`;

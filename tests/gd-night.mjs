@@ -8,7 +8,7 @@ import { applyHit, isDown } from '../dist/combat-logic.js';
 import { weaponById } from '../dist/weapons-data.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
-import { isNight, NV_PRICE, SFL_PRICE, hasStrong, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
+import { moonOf, moonScale, MOON_DEF, isNight, NV_PRICE, SFL_PRICE, hasStrong, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
 const HU = 2.54 / 16.5;
 import { NIGHT_LAMPS } from '../dist/gd-night-lamps.js';
 import { legacyKey } from '../dist/input.js';
@@ -54,8 +54,14 @@ ok('sight: far but lit', botSeesAtNight(NIGHT_SIGHT.darkHU * HU * 3, true)); ok(
 ok('sight: beam pointed away', !botSeesAtNight(NIGHT_SIGHT.beamHU * HU * .9, false, 0));
 // ── Lamp mask: a lamp lights its own floor, not the floor far below; dark away from it ──
 { const M = lampMask(new Float32Array([0, 5, 0, 1, .8, .6, 10, 1]), { x0: -50, z0: -50, w: 100, d: 100 }, 64);
-  ok('mask: lit under the lamp', lampAt(M, 0, 3, 0) > .1, lampAt(M, 0, 3, 0)); ok('mask: dark far away', lampAt(M, 40, 3, 40) < .01); ok('mask: not two floors down', lampAt(M, 0, 5 - 400 * HU, 0) < .01);
+  ok('lamps off (owner 1.9.6: no light without a source): nothing lit under a lamp', lampAt(M, 0, 3, 0) === 0, lampAt(M, 0, 3, 0));
   ok('mask: every map has lamps', ['ancient', 'anubis', 'cache', 'dust2', 'inferno', 'mirage', 'nuke', 'overpass'].every(k => NIGHT_LAMPS[k]?.length / 8 >= 8)); }
+// ── The host's Moonlight (M → HOST): Night only, host only, 0 … 100 %, default MOON_DEF ──
+{ const g = { levels: {} }; startArena(g, { map: 'dust2', kind: 'defuse', night: true, bots: 0 }, 7e9); ok('moon: default', moonOf(g) === MOON_DEF && moonScale(MOON_DEF) === 1 && moonScale(0) === 0);
+  ok('moon: host sets it', /Moonlight: 60/.test(arenaApply(g, { type: 'settings', moon: 60 }, 'Ann', [], 7e9)) && moonOf(g) === 60);
+  arenaApply(g, { type: 'settings', moon: 500 }, 'Ann', [], 7e9); ok('moon: kept to 100', moonOf(g) === 100);
+  assert.throws(() => arenaApply(g, { type: 'settings', moon: 10 }, 'Bo', [], 7e9, { isHost: false }), /Only the host/); n++;
+  const h = { levels: {} }; startArena(h, { map: 'dust2', kind: 'defuse', bots: 0 }, 7e9); assert.throws(() => arenaApply(h, { type: 'settings', moon: 10 }, 'Ann', [], 7e9), /Night Defuse/); n++; }
 // ── Spot slots (your own takes slot 0 in gd-night-view.js): the others nearest in view fill the rest, never more ──
 { const c = [...Array.from({ length: 9 }, (_, i) => ({ x: 0, y: 0, z: -(9 - i) * 3, dx: 1, dy: 0, dz: 0 }))];
   const p = pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }); ok('spots: capped', p.length === FLASH.slots, p.length); ok('spots: nearest first', c[p[0]].z === -3, p); ok('spots: room left after your own', pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, FLASH.slots - 1).length === FLASH.slots - 1); }
