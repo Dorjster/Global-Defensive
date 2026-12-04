@@ -81,11 +81,11 @@ export function createNightView({ scene, camera, game, players = () => [], model
     delete scene.userData.gdNight; scene.userData.gdSmoke?.nightK?.(1); group.visible = false; NV_U.on = false; nv = false; on = false; hudSync(); }
   // ── the flashlights ──
   const cam = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), v = new THREE.Vector3(), eased = new Map(), cands = [], CAND = Array.from({ length: OTHERS + 1 }, () => ({ x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, gx: 0, gy: 0, gz: 0, own: false, pw: 1, rg: 1 }));
-  const CR = FLASH.color, POW = FLASH.power, CL = .2126 * CR[0] + .7152 * CR[1] + .0722 * CR[2];
+  const WIDE = Math.tan(Math.acos(STRONG.cosOuter)) / Math.tan(Math.acos(FLASH.cosOuter)), CR = FLASH.color, POW = FLASH.power, CL = .2126 * CR[0] + .7152 * CR[1] + .0722 * CR[2];
   function spotAt(x, y, z) {   // the flashlights' light at a world spot, as gdSpots gives a surface facing them (CPU; agents and your gun)
     const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value, C = NIGHT_U.uNSpC.value; let s = 0;
     for (let k = 0; k < FLASH.slots; k++) { const i = k * 4, R = P[i + 3]; if (!(R > 0)) continue; const dx = x - P[i], dy = y - P[i + 1], dz = z - P[i + 2], r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2) || 1e-3; if (r >= R) continue;
-      const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; if (c <= FLASH.cosOuter) continue; const t = Math.min(1, (c - FLASH.cosOuter) / (FLASH.cosInner - FLASH.cosOuter)), w = 1 - (r / R) ** 4;
+      const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; const co = D[i + 3], ci = C[i + 3]; if (c <= co) continue; const t = Math.min(1, (c - co) / Math.max(1e-4, ci - co)), w = 1 - (r / R) ** 4;
       s += (.2126 * C[i] + .7152 * C[i + 1] + .0722 * C[i + 2]) / CL * t * t * (3 - 2 * t) * w * w / (r2 + FLASH.near); }
     return s; }
   function beams(dt, G) {
@@ -102,9 +102,9 @@ export function createNightView({ scene, camera, game, players = () => [], model
         c.x = fx + e.x * 1.4 + Math.cos(yaw) * .45; c.y = fy - 1.1 + e.y * 1.4; c.z = fz + e.z * 1.4 - Math.sin(yaw) * .45; } }
     cands.length = 0; for (let i = 0; i < n; i++) cands.push(CAND[i]);
     // The baked map's slots: yours first (always), then the others that matter most on screen.
-    let slot = 0; if (mine) { const c = cands[0]; setSpot(slot++, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg); }
+    let slot = 0; if (mine) { const c = cands[0]; setSpot(slot++, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg, c.pw > 1 ? STRONG.cosOuter : FLASH.cosOuter, c.pw > 1 ? STRONG.cosInner : FLASH.cosInner); }
     const rest = mine ? cands.slice(1) : cands, pick = pickSpots(rest, cam, fwd, FLASH.slots - slot), picked = new Set(pick);
-    for (const i of pick) { const c = rest[i]; setSpot(slot, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg); const cn = cones[slot - (mine ? 1 : 0)]; if (cn) { cn.visible = true; cn.position.set(c.x, c.y, c.z); cn.lookAt(c.x + c.dx, c.y + c.dy, c.z + c.dz); cn.scale.setScalar(FLASH.range * .38 * c.rg); } slot++; }
+    for (const i of pick) { const c = rest[i]; setSpot(slot, c.x, c.y, c.z, c.dx, c.dy, c.dz, CR[0] * POW * c.pw, CR[1] * POW * c.pw, CR[2] * POW * c.pw, FLASH.range * c.rg, c.pw > 1 ? STRONG.cosOuter : FLASH.cosOuter, c.pw > 1 ? STRONG.cosInner : FLASH.cosInner); const cn = cones[slot - (mine ? 1 : 0)]; if (cn) { cn.visible = true; cn.position.set(c.x, c.y, c.z); cn.lookAt(c.x + c.dx, c.y + c.dy, c.z + c.dz); { const L = FLASH.range * .38 * c.rg, w = c.pw > 1 ? WIDE : 1; cn.scale.set(L * w, L * w, L); } } slot++; }
     for (let j = pick.length; j < cones.length; j++) cones[j].visible = false;
     for (; slot < FLASH.slots; slot++) spotOff(slot);
     // Every other light: a glow at the gun, brighter and larger when its beam points at you (a flashlight in your eyes).

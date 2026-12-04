@@ -26,7 +26,7 @@ export const NIGHT_PARS = 'uniform float uNight; uniform vec3 uNAmb; uniform flo
   + '  vec3 d = P.xyz - vBakedW; float r2 = max( dot( d, d ), 0.25 ), r = sqrt( r2 ); vec3 l = d / r; vec4 D = uNSpD[ i ], C = uNSpC[ i ]; float cone = smoothstep( D.w, C.w, dot( - l, D.xyz ) ); if ( cone <= 0.0 ) continue;\n'
   + `  float w = clamp( 1.0 - pow( r / P.w, 4.0 ), 0.0, 1.0 ); s += C.rgb * ( cone * w * w / ( r2 + ${f(FLASH.near)} ) ) * max( dot( n, l ), 0.0 ); } return s; }\n`;
 // One spot slot (k < FLASH.slots): at (x, y, z) toward (dx, dy, dz) (unit), colour × power, range (0: off).
-export function setSpot(k, x, y, z, dx, dy, dz, r, g, b, range = FLASH.range) { const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value, C = NIGHT_U.uNSpC.value, i = k * 4;
-  P[i] = x; P[i + 1] = y; P[i + 2] = z; P[i + 3] = range; D[i] = dx; D[i + 1] = dy; D[i + 2] = dz; D[i + 3] = FLASH.cosOuter; C[i] = r; C[i + 1] = g; C[i + 2] = b; C[i + 3] = FLASH.cosInner; }
+export function setSpot(k, x, y, z, dx, dy, dz, r, g, b, range = FLASH.range, cosOuter = FLASH.cosOuter, cosInner = FLASH.cosInner) { const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value, C = NIGHT_U.uNSpC.value, i = k * 4;
+  P[i] = x; P[i + 1] = y; P[i + 2] = z; P[i + 3] = range; D[i] = dx; D[i + 1] = dy; D[i + 2] = dz; D[i + 3] = cosOuter; C[i] = r; C[i + 1] = g; C[i + 2] = b; C[i + 3] = cosInner; }
 export const spotOff = k => { NIGHT_U.uNSpP.value[k * 4 + 3] = 0; };
 export const spotsOn = () => { let c = 0; for (let k = 0; k < N; k++) if (NIGHT_U.uNSpP.value[k * 4 + 3] > 0) c++; return c; };
