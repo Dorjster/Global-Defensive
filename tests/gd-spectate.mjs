@@ -77,7 +77,7 @@ check('he looks down and turns: the camera follows exactly', Math.abs(Math.asin(
 // the bodies are placed AFTER update() in the frame (lab.js: lan.update → place()); follow() re-aims from where they are drawn now
 mate.iyaw = 2.2; mate.ipitch = -.4; mate.g.position.x = 13; sp.follow(); const fwF = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
 check('follow(): after this frame\'s placing, the camera shows his look and eye of THIS frame (not one frame late)', Math.abs(Math.atan2(-fwF.x, -fwF.z) - 2.2) < 1e-9 && Math.abs(Math.asin(fwF.y) + .4) < 1e-9 && Math.abs(camera.position.x - 13) < 1e-9 && sp.watched.yaw === 2.2);
-check('lab.js: follow() called right after lan.update (the remote bodies placed)', /lan\.update\([^]{0,1600}?tp:amTp(?:,ga:gm\?amGait:undefined)?\}\);if\(spectating\)spectator\.follow\(\);/.test(lab));
+check('lab.js: follow() called right after lan.update (the remote bodies placed)', /lan\.update\([^]{0,1600}?tp:amTp(?:,ga:gm\?amGait:undefined)?(?:,fl:gm\?nightView\?\.poseFl\?\.\(\):undefined(?:\/\*[^*]*\*\/)?)?\}\);if\(spectating\)spectator\.follow\(\);/.test(lab));
 { const mm = lan.models.get('m1'); lan.models.set('m1', mkModel('Mate', 0, 0)); const px = camera.position.x; sp.follow(); check('follow(): a model replaced this frame (re-dressed) is not followed until the next update', camera.position.x === px); lan.models.set('m1', mm); }
 sp.next(); sp.update(1 / 60);
 check('click: the next team mate — crouched eye, his look; the first one\'s body back', sp.watched?.name === 'Mate2' && Math.abs(camera.position.y - (1 + EYE_CROUCH)) < 1e-9 && mate.cs.g.visible && !mate2.cs.g.visible, JSON.stringify(sp.watched));
