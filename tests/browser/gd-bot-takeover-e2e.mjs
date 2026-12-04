@@ -14,6 +14,7 @@ let ok = 0, n = 0; const errs = [], check = (name, c, d = '') => { n++; if (c) o
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 try {
   const j = await (await fetch(base + '/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Host', code: CODE, hostKey: 'k' }) })).json();
+  fetch(base + '/api/events?token=' + j.token).then(async r => { const rd = r.body.getReader(); while (!(await rd.read()).done); }).catch(() => {});   // (its event stream, as a page opens one: a seat with none is let go after 10 s, lan/room.mjs)
   const H = { 'content-type': 'application/json', 'x-player-token': j.token }, act = a => fetch(base + '/api/action', { method: 'POST', headers: H, body: JSON.stringify({ revision: 0, action: a }) }).then(r => r.json());
   await act({ type: 'engineering', action: { type: 'mode', mode: 'arena', kind: 'defuse', map: 'dust2', bots: 4, difficulty: 'easy', freeze: 0 } });
   await act({ type: 'arena', action: { type: 'team', team: 'spec' } });

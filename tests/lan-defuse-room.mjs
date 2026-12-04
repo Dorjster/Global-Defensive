@@ -56,6 +56,9 @@ try {
     const gone = await until(() => !people(host).includes('Cy'), drop ? 20000 : 15000), t1 = Date.now(); if (drop) dropMs.push(t1 - t0); cy = await player('Cy'); const back = await until(() => people(host).filter(n => /^Cy/.test(n)).length === 1 && host.combat?.d?.teams?.cy, 8000), t2 = Date.now();
     T.push((drop ? 'drop ' : '') + (t1 - t0) + '+' + (t2 - t1)); if (!gone || !back || cy.error) { okAll = false; bad.push(`#${i}${drop ? ' (dropped)' : ''}: ${!gone ? 'not gone' : ''}${!back ? ' not back' : ''}${cy.error ? ' ' + cy.error : ''}`); }
     if (people(host).filter(n => /^Cy/.test(n)).length > 1) ghosts++; slowest = Math.max(slowest, Date.now() - t0); }
+  { const t0 = Date.now(), j = await (await fetch(base + '/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Di', code: CODE }) })).json();   // (gone right after joining, before its event stream opened: the CI run of 1.9.6 caught a rejoin dropped in that gap, held 30 s)
+    const seen = await until(() => people(host).includes('Di'), 3000), gone = seen && await until(() => !people(host).includes('Di'), 13000);
+    check('a player gone before its event stream opened is let go on the same 10 s rule', !!j.token && seen && gone && Date.now() - t0 < 12500, (Date.now() - t0) + ' ms'); }
   { const m = [...dropMs].sort((a, b) => a - b)[dropMs.length >> 1]; check('a dropped connection is let go on the room\'s 10 s rule (the middle of 5 drops 10–11 s)', m >= 9900 && m <= 11000, dropMs.join(', ') + ' ms'); }
   check('20 leaves and rejoins (every 4th a dropped connection): each time gone, back, once, on the same side', okAll && !ghosts && host.combat.d.teams.cy === side, `slowest ${slowest} ms · ghosts ${ghosts}${bad.length ? ' · ' + bad.join('; ') : ''} · gone+back ms: ${T.join(', ')}`);
   check('…and still 5 vs 5', (await until(() => { const c = counts(host); return c.t === 5 && c.ct === 5; })), JSON.stringify(counts(host)));
