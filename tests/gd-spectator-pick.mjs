@@ -119,7 +119,7 @@ function midPick(o) { const S = game(o); S.join('Host'); S.join('Bob'); S.tick(2
 { const { readFileSync } = await import('node:fs'); const src = readFileSync(new URL('../lan/room.mjs', import.meta.url), 'utf8');
   ok(/forgetPending\}=await import/.test(src) && /function left\(id\)\{[^\n]*leftNames\.set\([^\n]*remove\(id\);\}/.test(src), 'lan/room.mjs: left() notes who left');
   ok(/function forgetLeft\(now\)\{[^\n]*now-t>10000[^\n]*forgetPending\(world\.operations\?\.game,n\)\)combatDirty=true/.test(src) && /some\(q=>String\(q\.name\)\.trim\(\)\.toLowerCase\(\)===n\)\)\{leftNames\.delete\(n\);continue;\}/.test(src), 'forgetLeft: not back within 10 s → the pick goes (a frame); back in time (a reload) → kept');
-  ok(/'\/api\/leave'&&req\.method==='POST'\)\{left\(p\.token\)/.test(src) && /closedAt>10000\)\)left\(p\.token\);forgetLeft\(Date\.now\(\)\);/.test(src), 'left() on Leave and on gone (quiet / stream closed); the tick sweeps');
+  ok(/'\/api\/leave'&&req\.method==='POST'\)\{left\(p\.token\)/.test(src) && /closedAt>10000\)\|\|\(!p\.streamed&&Date\.now\(\)-p\.seen>10000\)\)left\(p\.token\);\/\*[^*]*\*\/forgetLeft\(Date\.now\(\)\);/.test(src), 'left() on Leave and on gone (quiet / stream closed); the tick sweeps');
   ok(/\(!q\.stream\|\|Date\.now\(\)-q\.seen>3000\)\)remove\(q\.token\)/.test(src), 'a reloaded page taking its seat back: remove() (the pick is kept)'); }
 
 console.log(fails ? `\n${fails} of ${n} checks FAILED` : `\nAll ${n} checks passed`); process.exit(fails ? 1 : 0);
