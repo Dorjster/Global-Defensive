@@ -30,7 +30,9 @@ What is not as CS2 yet (said plainly):
   walls where no lamp could be seen, so it is off for now.
 - Guns and props lying on the ground are not lit by the flashlights.
 - A flashbang is no stronger through the goggles.
-- Speed, said plainly: the fps of Night Defuse was measured on an Apple M3 laptop only (Medium).
+- Speed, said plainly: measured on one Apple M3 MacBook Air only, Medium, 1920×1080, with four flashlight beams lit at
+  once. Dust II, Mirage and Inferno hold 60 fps (1 % low 54 to 57). Without the 60 fps cap the night costs about a
+  fifth of the frame rate (Dust II 110 → 88, Inferno 91 → 68), so a slower computer feels it more than by day.
 
 For the people who build it: `dist/gd-night.js` (the rules), `dist/gd-night-view.js` (the look, the beams),
 `dist/gd-night-shade.js` (the map's shader at night), `dist/gd-nv-pass.js` (the goggles), `tests/gd-night.mjs`.
