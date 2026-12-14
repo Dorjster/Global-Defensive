@@ -2,14 +2,11 @@
 // Pure (no DOM of its own): lab.js feeds it the page's events; tests/gd-mouse.mjs runs it in node.
 //  · One count of the mouse = sensitivity × 0.022° (gd-display.js lookStep: CS2's m_yaw / m_pitch). Nothing else is in the
 //    product: no devicePixelRatio, no Windows display scaling (100 / 125 / 150 %), no frame time, no smoothing — lookTurn.
-//  · Every sample counts. Chromium sends ONE pointermove a frame for a 1000–8000 Hz mouse and keeps the samples it merged
-//    in getCoalescedEvents(): lookSamples adds them all (each one against the spike limit on its own). Before 1.9.8 the
-//    frame's whole sum was cut at ±1200 counts: at 30 fps on a slow PC a fast flick of a 1600 DPI mouse (more than 36 000
-//    counts a second) lost counts — the mouse felt slow exactly where the game was slow. The frame's sum is never cut now.
-//  · getCoalescedEvents() exists only in a secure context (the desktop app's own room, http://127.0.0.1; a room joined at
-//    http://192.168… is not one): there the event's own movementX / Y is used — Chromium already made it the sum of the
-//    samples it merged — and the spike limit grows with the time since the last event (spikeLimit), so a slow frame's
-//    real sum passes.
+//  · Every count counts. Chromium merges a 1000–8000 Hz mouse's samples into one event a frame, and that event's movementX / Y
+//    is their sum (lab.js reads it: lookSamples(e, null, …)). Before 1.9.8 a frame's sum was cut at ±1200 counts: at 30 fps on
+//    a slow PC a fast flick of a 1600 DPI mouse (more than 36 000 counts a second) lost counts — the mouse felt slow exactly
+//    where the game was slow. Now only a glitch is cut: the limit grows with the time since the last event (spikeLimit).
+//    lookSamples also takes a pointer event's getCoalescedEvents() list (each sample checked on its own) for a caller that has one.
 //  · The view turns in the event itself, never on the 128 Hz movement tick or a queued frame: Chromium delivers the
 //    frame's pointer events just before requestAnimationFrame, so the turn is in the very frame drawn next.
 //  · createMouseMeter: the perf overlay's m_rawinput-style line — counts a frame, events and samples a second, raw or not.
