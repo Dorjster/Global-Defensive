@@ -17,14 +17,16 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { weaponModel, knifeFor, MUZZLE, loadRealWeapons, onModelRegistered, gunMode } from './weapon-models.js';
 import { weaponById } from './weapons-data.js';
 import { addRim, rimFor } from './rim-light.js';
-import { NIGHT_RT } from './gd-night.js'; const NIGHT_SHADE = Object.freeze({ k: 3.4, floor: .15, max: 3.6, rim: .02 });   // (GD 1.9.6 Night Defuse: an agent's tint from the night's light — × the scene's night lights, about a quarter of the day's)
+import { NIGHT_RT } from './gd-night.js'; import { NIGHT_OBJ_U, NIGHT_OBJ_PARS } from './gd-night-shade.js'; const NIGHT_SHADE = Object.freeze({ moon: .004, tint: [.8, .9, 1.25] });   // (1.9.7, the owner: "with no lights, items and agents are not visible" — an agent at night takes the flashlights that reach it (the map's own beams, per pixel: readableShader) and the moon where the sky above it is open (its materials' emissive, × its colour); nothing from the scene's lights, no rim, no reflections. Was: a tint never below .15 over the scene's fill light)   // (GD 1.9.6 Night Defuse: an agent's tint from the night's light — × the scene's night lights, about a quarter of the day's)
 // v53 LOOK (spec 4.1 readability, CS2's "Boost Player Contrast" — csgo_english.txt SFUI_Settings_PlayerContrast: "Improves
 // the legibility of players in low contrast situations"; its exact shading is in CS2's binary, not its files): on top of
 // rim-light.js's rim, a slight saturation lift of the agent's lit colour (× SAT_LIFT about its luminance) so a CT or T
 // never greys into the wall behind; and the darkest tint an agent takes in a tunnel raised from 0.30 to SHADE_FLOOR (no
 // dark-on-dark). One shared onBeforeCompile and key for every agent material (one program, compiled at load as before).
 const SAT_LIFT = 1.12, SHADE_FLOOR = .36, RIM_COMPILE = addRim(new THREE.MeshStandardMaterial()).onBeforeCompile;
-function readableShader(shader, renderer) { RIM_COMPILE.call(this, shader, renderer);
+function readableShader(shader, renderer) { Object.assign(shader.uniforms, NIGHT_OBJ_U);
+  shader.fragmentShader = shader.fragmentShader.replace('void main() {', NIGHT_OBJ_PARS + 'void main() {').replace('#include <opaque_fragment>', '\tif ( uNight > 0.5 ) outgoingLight = diffuseColor.rgb * ( emissive + gdSpotsAt( gdObjW(), inverseTransformDirection( normal, viewMatrix ) ) );\n#include <opaque_fragment>');   // (night: before the rim and the saturation lift below)
+  RIM_COMPILE.call(this, shader, renderer);
   shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `{ float gdY = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) ); outgoingLight = max( mix( vec3( gdY ), outgoingLight, ${SAT_LIFT.toFixed(2)} ), 0.0 ); }\n#include <opaque_fragment>`); }
 const readableKey = () => 'rim-1-gdsat';
 const readable = m => { addRim(m); m.onBeforeCompile = readableShader; m.customProgramCacheKey = readableKey; return m; };
@@ -187,7 +189,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   body.traverse(o => { if (o.isMesh) o.layers.enable(CASTER); });   // (casts its shadow on a baked CS2 map: sun-shadows.js)
   const B = {}; body.traverse(o => { const n = o.name.toLowerCase(); if (o.isBone && POSED.includes(n) && !B[n]) B[n] = o; });
   const own = [], rim = { value: rimFor(1) }; if (lightAt) body.traverse(o => { if (o.isMesh) { o.material = [].concat(o.material).map(m => { const c = readable(m.clone()); c.userData = { rim }; own.push(c); return c; }); if (o.material.length === 1) o.material = o.material[0]; } });
-  let shade = 1, shadeAt = 0; const feetW = new THREE.Vector3(), FL = flinchBuf();   // (FL: this body's flinch, gd-flinch.js — filled each update while a hit is fresh)
+  let shade = 1, shadeAt = 0, moonNow = 0, moonOn = false; const feetW = new THREE.Vector3(), FL = flinchBuf();   // (FL: this body's flinch, gd-flinch.js — filled each update while a hit is fresh)
   // (CS2 gloves: see setGloves below)
   let glRec = null, glV = -1, glMat = null, glSrc = null, glTint = false; const glTintC = new THREE.Color(), glMeshes = new Map();
   const dgMesh = (() => { let d = null; body.traverse(o => { if (!d && isDefaultGloves(o)) d = o; }); return d; })(), dgTpl = (() => { let d = null; T.scene.traverse(o => { if (!d && isDefaultGloves(o)) d = o; }); return d; })();
@@ -228,7 +230,7 @@ export function makeAgent(p, team, { lightAt = null } = {}) {
   function setWeaponMode(wm) { wm = wm === 0 ? 0 : 1; if (wm === wmNow) return; wmNow = wm; if (gun) gunMode(gun, gunId, wm); }
   let deadT = 0, fallNew = true, wasDead = false, lifeAt;   // (lifeAt: the life last drawn standing — multiplayer.js numbers them, s.life)   // (the death fall: seconds since this body died; first update not yet run)
   function update(dt, s = {}) {
-    if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const l = lightAt(feetW.x, feetW.y, feetW.z), want = NIGHT_RT.on ? Math.min(NIGHT_SHADE.max, Math.max(NIGHT_SHADE.floor, NIGHT_SHADE.k * l)) : Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * (NIGHT_RT.on ? .7 : .5); for (const m of own) m.color.setScalar(shade); if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim ? (NIGHT_RT.on ? NIGHT_SHADE.rim : rimFor(shade)) : 0; } }   // (GD 1.9.6 Night Defuse: the night's light there — moon, lamps, flashlights: gd-night.js — over three.js's dimmed night lights, so a shade past 1; no rim of light to give them away in the dark)
+    if (own.length) { shadeAt -= dt; if (shadeAt <= 0) { shadeAt = .15; g.getWorldPosition(feetW); const nt = NIGHT_RT.on, l = nt ? 1 : lightAt(feetW.x, feetW.y, feetW.z), want = nt ? 1 : Math.min(1.1, Math.max(SHADE_FLOOR, .3 + .75 * l)); shade += (want - shade) * (nt ? 1 : .5); moonNow += ((nt && NIGHT_RT.skyAt ? NIGHT_RT.skyAt(feetW.x, feetW.y + 9, feetW.z) * NIGHT_SHADE.moon * NIGHT_RT.moonK : 0) - moonNow) * .5; if (moonNow < 1e-5) moonNow = 0; for (const m of own) { m.color.setScalar(shade); if (nt || moonOn) m.emissive.setRGB(moonNow * NIGHT_SHADE.tint[0], moonNow * NIGHT_SHADE.tint[1], moonNow * NIGHT_SHADE.tint[2]); } moonOn = nt || moonNow > 0; if (glTint && dgMesh) dgMesh.material.color.multiply(glTintC); rim.value = live.rim && !NIGHT_RT.on ? rimFor(shade) : 0; } }   // (GD 1.9.6 Night Defuse: the night's light there — moon, lamps, flashlights: gd-night.js — over three.js's dimmed night lights, so a shade past 1; no rim of light to give them away in the dark)
     const k = Math.min(1, dt * 10); st.speed += ((s.speed || 0) - st.speed) * Math.min(1, dt * 8); st.crouch += ((s.crouch ? 1 : 0) - st.crouch) * k; st.gun += ((s.aim && !s.dead ? 1 : 0) - st.gun) * k;
     st.reload += ((s.act === 'reload' ? 1 : 0) - st.reload) * Math.min(1, dt * 9); st.throwA += ((s.act === 'throw' ? 1 : 0) - st.throwA) * Math.min(1, dt * 14);
     // Death: toppled about the feet as a body falls (phys-smooth.js deathFall: slow to start, fastest as it lands, ~0.5 s,

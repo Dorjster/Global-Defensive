@@ -17,7 +17,7 @@
 import * as THREE from './three.module.js';
 import { BAKED } from './cs2-render.js';
 import { GD_LOOK } from './gd-exposure.js';
-import { NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
+import { coneAt, NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
 import { NV_U, NV_GAIN } from './gd-nv-pass.js';
 import { isNight, moonOf, moonScale, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
 import { NIGHT_LAMPS } from './gd-night-lamps.js';
@@ -26,7 +26,7 @@ import { ARENA } from './facility-layout.js';
 import { labelOf } from './input.js';
 
 const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .01, SKY = new THREE.Color(.002, .0028, .006);
-const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: .011, zenith: 0x010102, horizon: 0x020203, fill: 0x8899bb });
+const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: 0, zenith: 0x010102, horizon: 0x020203, fill: 0x8899bb });
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
 export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {} }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;
@@ -38,9 +38,9 @@ export function createNightView({ scene, camera, game, players = () => [], model
   const glows = Array.from({ length: OTHERS }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xfff1d8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })); s.visible = false; s.renderOrder = 5; s.userData.noShadow = true; group.add(s); return s; });
   // A beam: an open cone 1 long, apex at the origin, along +z; faint, fading along its length and at its rim.
   const coneGeo = (() => { const g = new THREE.ConeGeometry(Math.tan(Math.acos(FLASH.cosOuter)), 1, 24, 1, true); g.translate(0, -.5, 0); g.rotateX(-Math.PI / 2); return g; })();
-  const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false, uniforms: { uK: { value: .05 } },
+  const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false, uniforms: { uK: { value: .02 } },
     vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; void main() { vZ = position.z; vec4 w = modelViewMatrix * vec4( position, 1.0 ); vN = normalize( normalMatrix * normal ); vV = normalize( - w.xyz ); gl_Position = projectionMatrix * w; }',
-    fragmentShader: 'uniform float uK; varying float vZ; varying vec3 vN; varying vec3 vV; void main() { float e = abs( dot( normalize( vN ), normalize( vV ) ) ); gl_FragColor = vec4( vec3( 1.0, 0.94, 0.82 ) * uK * ( 1.0 - vZ ) * ( 1.0 - vZ ) * e, 1.0 ); }' });
+    fragmentShader: 'uniform float uK; varying float vZ; varying vec3 vN; varying vec3 vV; void main() { float e = abs( dot( normalize( vN ), normalize( vV ) ) ); gl_FragColor = vec4( vec3( 1.0, 0.94, 0.82 ) * uK * ( 1.0 - vZ ) * ( 1.0 - vZ ) * ( 1.0 - vZ ) * e * sqrt( e ), 1.0 ); }' });   // (1.9.7: softer — thin at its rim, gone by its far end; was a flat wedge)
   coneMat.userData.noGlow = true;
   const cones = Array.from({ length: FLASH.slots }, () => { const m = new THREE.Mesh(coneGeo, coneMat); m.visible = false; m.frustumCulled = false; m.renderOrder = 4; m.userData.noShadow = true; group.add(m); return m; });
   // ── the HUD: CS2 has no night mode; a small label under the round timer says the mode, the flashlight and the goggles
@@ -86,13 +86,14 @@ export function createNightView({ scene, camera, game, players = () => [], model
   function spotAt(x, y, z) {   // the flashlights' light at a world spot, as gdSpots gives a surface facing them (CPU; agents and your gun)
     const P = NIGHT_U.uNSpP.value, D = NIGHT_U.uNSpD.value, C = NIGHT_U.uNSpC.value; let s = 0;
     for (let k = 0; k < FLASH.slots; k++) { const i = k * 4, R = P[i + 3]; if (!(R > 0)) continue; const dx = x - P[i], dy = y - P[i + 1], dz = z - P[i + 2], r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2) || 1e-3; if (r >= R) continue;
-      const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; const co = D[i + 3], ci = C[i + 3]; if (c <= co) continue; const t = Math.min(1, (c - co) / Math.max(1e-4, ci - co)), w = 1 - (r / R) ** 4;
-      s += (.2126 * C[i] + .7152 * C[i + 1] + .0722 * C[i + 2]) / CL * t * t * (3 - 2 * t) * w * w / (r2 + FLASH.near); }
+      const c = (dx * D[i] + dy * D[i + 1] + dz * D[i + 2]) / r; const co = D[i + 3], ci = C[i + 3]; if (c <= co) continue; const t = Math.min(1, (c - co) / Math.max(1e-4, ci - co)), w = 1 - (r / R) ** 4, cn = coneAt(t);
+      s += (.2126 * C[i] + .7152 * C[i + 1] + .0722 * C[i + 2]) / CL * cn * w * w / (r2 + FLASH.near); }
     return s; }
+  const ownAim = { x: 0, y: 0, z: -1, set: false };
   function beams(dt, G) {
     camera.getWorldPosition(cam); camera.getWorldDirection(fwd); right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     let n = 0; const me = selfId(), mine = flash && alive();
-    if (mine) { const c = CAND[n++]; c.own = true; c.x = cam.x + right.x * .55 - up.x * .7 + fwd.x * .6; c.y = cam.y + right.y * .55 - up.y * .7 + fwd.y * .6; c.z = cam.z + right.z * .55 - up.z * .7 + fwd.z * .6; c.dx = fwd.x; c.dy = fwd.y; c.dz = fwd.z; }
+    if (mine) { const c = CAND[n++]; c.own = true; c.x = cam.x + right.x * .55 - up.x * .7 + fwd.x * .6; c.y = cam.y + right.y * .55 - up.y * .7 + fwd.y * .6; c.z = cam.z + right.z * .55 - up.z * .7 + fwd.z * .6; { const k = ownAim.set ? 1 - Math.exp(-dt * 30) : 1; ownAim.x += (fwd.x - ownAim.x) * k; ownAim.y += (fwd.y - ownAim.y) * k; ownAim.z += (fwd.z - ownAim.z) * k; const l = Math.hypot(ownAim.x, ownAim.y, ownAim.z) || 1; ownAim.x /= l; ownAim.y /= l; ownAim.z /= l; ownAim.set = true; } c.dx = ownAim.x; c.dy = ownAim.y; c.dz = ownAim.z; } else ownAim.set = false;   // (1.9.7: a light on a gun trails the turn a little — ~33 ms — as a hand does)
     const M = models(), k = 1 - Math.exp(-dt * 14), mineS = mine && hasStrong(G, myName()); if (mine) { CAND[0].pw = mineS ? STRONG.power : 1; CAND[0].rg = mineS ? STRONG.range : 1; }
     for (const p of players() || []) { if (n >= CAND.length) break; if (!p?.pose || p.id === me || p.pose.fl !== 1 || !p.pose.active || p.pose.dn || p.loading) { eased.delete(p?.id); continue; }
       const m = M?.get?.(p.id); if (m && (m.activeVis === false || m.g?.visible === false)) continue; if (p.pose.z >= ARENA.maxZ) continue;
@@ -117,6 +118,8 @@ export function createNightView({ scene, camera, game, players = () => [], model
     get on() { return on; }, get flash() { return flash; }, get nv() { return nv; }, get mask() { return mask; },
     // The pose's flashlight bit (multiplayer.js: fl): 1 while it's on in a Night match.
     poseFl: () => on && flash ? 1 : undefined,
+    // …and its night-vision bit (nv): 1 while the goggles are on — the host's radar spotting reads it (gd-radar-spot.js).
+    poseNv: () => on && nv ? 1 : undefined,
     toggleFlash() { if (!on) return false; flash = !flash; return true; },
     toggleNV() { if (!on) return false; if (!owned()) { notify('No night vision goggles · buy them: B → Gear ($1250)'); return false; } nv = !nv; NV_U.on = nv; nightLook(); return true; },
     frame() { const now = performance.now(), dt = Math.min(.1, (now - lastT) / 1000); lastT = now; const G = game(), want = isNight(G) && G.mode === 'arena';

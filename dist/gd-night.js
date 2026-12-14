@@ -102,7 +102,7 @@ export const moonScale = m => Math.pow(Math.max(0, m) / MOON_DEF, 1.5);   // (0 
 // bsp-map.js lightAt, cs2-agents.js and skin-render.js read it — set by gd-night-view.js.
 // spotAt(wx, wy, wz): the flashlights' light at a world spot (gd-night-view.js; the arena's centre cx / cz turns the map's
 // local spot into the world's); fpAdd: your own beam's spill on your gun.
-export const NIGHT_RT = { on: false, moonK: 1, mask: null, fpAdd: 0, spotAt: null, cx: 0, cz: 0 };
+export const NIGHT_RT = { on: false, moonK: 1, mask: null, fpAdd: 0, spotAt: null, skyAt: null, cx: 0, cz: 0 };   // (skyAt(wx, wy, wz) → 1 where the sky is open above a world spot, else 0: lab.js, a ray up through the map — the moon on an agent)
 export const nightLightAt = (l, x, zz, feet) => nightLightOf(l, lampAt(NIGHT_RT.mask, x, feet, zz)) + (NIGHT_RT.spotAt ? NIGHT_RT.spotAt(x + NIGHT_RT.cx, feet + 6, zz + NIGHT_RT.cz) * NIGHT_LOOK.spotK : 0);
 // The flashlights drawn this frame (fixed FLASH.slots; constant shader cost): own first, then the others by how much
 // they matter on screen — near and in front of the camera, a beam pointed at you counted up. cands: [{ x, y, z, dx, dy,

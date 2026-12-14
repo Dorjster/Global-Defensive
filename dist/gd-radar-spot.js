@@ -16,7 +16,17 @@
 // Firing: an enemy who fires an unsuppressed gun within HEAR of a living player of the other side shows for HEARD_MS
 // (OURS: v51's 90-unit "heard" rule, now judged by the host for the whole side; the suppressed M4A1-S, USP-S and MP5-SD
 // — sound-bank.js SHOT[id][2] — never reveal; the first two only with the silencer on: quietPose).
+// Night Defuse (1.9.7, the owner: "on radar without flashlight or night vision no enemy red should appear"): in the dark a
+// player spots an enemy for the radar only when he could see him — the enemy stands in his own flashlight's beam (on, in
+// its cone and range: gd-night.js FLASH, the Tactical Flashlight's STRONG) or his goggles are on (the pose's nv bit, and
+// the host's record that he owns them). The line of sight as by day. A shot heard nearby still shows (the ear's, not the eye's).
 import { isSilencerGun, poseModeOf } from './gd-weapon-modes.js';
+import { isNight, FLASH, STRONG, hasStrong } from './gd-night.js';
+// Does the eye e ({ x, y, z, yaw, pitch, fl, nv, st }) show a spot at night? (exported for tests)
+export function nightShows(e, x, y, z) {
+  if (e.nv) return true; if (!e.fl) return false; const dx = x - e.x, dy = y - e.y, dz = z - e.z, d = Math.hypot(dx, dy, dz);
+  if (d > FLASH.range * (e.st ? STRONG.range : 1)) return false; if (d < 1e-3) return true; const cp = Math.cos(e.pitch || 0);
+  return (-Math.sin(e.yaw || 0) * cp * dx + Math.sin(e.pitch || 0) * dy - Math.cos(e.yaw || 0) * cp * dz) / d >= (e.st ? STRONG.cosOuter : FLASH.cosOuter); }
 export const HU = 2.54 / 16.5;                       // game units per Hammer unit
 export const RADARVIS_DISTANCE = 1000 * HU;          // radarvisdistance 1000 HU (≈ 154 game units)
 export const RADARVIS_MAXDOT = .996;                 // radarvismaxdot
@@ -43,15 +53,16 @@ export function createSpotter(sight) {
     if (now - at < SPOT_MS && !jumped(players)) return out; at = now;   /* (sooner when someone moved more than a step since: a teleport or a spawn must never carry the old answer to the new spot) */
     const D = game?.combat?.d, T = D?.teams; out.clear(); if (game?.mode !== 'arena' || !T) return out;
     const r = D.round?.id ?? D.n ?? null; if (r !== rid) { rid = r; heardUntil.clear(); lastShot.clear(); }
-    const down = game.combat?.down || {}, dead = k => (down[k]?.until || 0) > now; let ne = 0;
+    const down = game.combat?.down || {}, dead = k => (down[k]?.until || 0) > now, night = isNight(game), NV = night ? D.nv || {} : null; let ne = 0;
     for (const p of players) { const k = key(p.name), s = T[k], o = p.pose; if ((s !== 't' && s !== 'ct') || !o || dead(k) || o.active === false && p.bot) continue;
-      const e = eyes[ne] ??= {}; ne++; e.k = k; e.s = s; e.x = o.x; e.y = Number.isFinite(o.y) ? o.y : EYE; e.z = o.z; e.yaw = o.yaw; }
+      const e = eyes[ne] ??= {}; ne++; e.k = k; e.s = s; e.x = o.x; e.y = Number.isFinite(o.y) ? o.y : EYE; e.z = o.z; e.yaw = o.yaw; if (night) { e.pitch = +o.shot?.pitch || 0; e.fl = o.fl === 1; e.nv = o.nv === 1 && !!NV[k]; e.st = hasStrong(game, p.name); } }
     for (const p of players) { const k = key(p.name), s = T[k], o = p.pose; if ((s !== 't' && s !== 'ct') || !o) continue;
       if (dead(k)) { out.set(k, 0); lastShot.delete(k); continue; }
       const oy = Number.isFinite(o.y) ? o.y : EYE, cr = !!o.crouched, fy = Number.isFinite(o.fy) ? o.fy : oy - (cr ? DUCK_EYE : EYE), chest = fy + (oy - fy) * .55;
       let seen = false, near = false;
       for (let j = 0; j < ne && !seen; j++) { const e = eyes[j]; if (e.s === s) continue; if (!near && Math.hypot(e.x - o.x, e.z - o.z) < HEAR) near = true;
         if (!spotAngleOk(e.x, e.z, e.yaw, o.x, o.z)) continue;
+        if (night && !nightShows(e, o.x, chest, o.z)) continue;   // (in the dark: only what his beam or his goggles show)
         if (sight(e.x, e.y, e.z, o.x, oy, o.z, fy, cr) || sight(e.x, e.y, e.z, o.x, chest, o.z, fy, cr)) seen = true; }
       if (!near && !seen) for (let j = 0; j < ne; j++) { const e = eyes[j]; if (e.s !== s && Math.hypot(e.x - o.x, e.z - o.z) < HEAR) { near = true; break; } }
       const n = o.shot?.n, ls = lastShot.get(k); if (ls !== undefined && n !== ls && near && !quietPose(o)) heardUntil.set(k, now + HEARD_MS); lastShot.set(k, n);

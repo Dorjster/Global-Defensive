@@ -223,7 +223,7 @@ export function createArenaScene(scene, { pickables = [] } = {}) {
     // shared world's round (the host's clock: every computer fades on the same frames; nothing in lab.js or the UI
     // drives it — this runs each frame in the arena anyway). The fallback box maps keep their colours (no grade to tint).
     mapState(state, dt) { { const g = scene.userData.baked ? globalThis.__infra?.lab?.world?.operations?.game : null; FREEZE_U.uFreeze.value = g ? freezeTint(g.combat?.d?.round, hostNow()) : 0; }
-      { const nt = !!scene.userData.gdNight; if (nt !== nightSky) { nightSky = nt; domeMat.color.setRGB(nt ? .045 : 1, nt ? .06 : 1, nt ? .12 : 1); fill.intensity = nt ? .07 : .35; } }   // (GD 1.9.6 Night Defuse — gd-night-view.js: the sky dome night blue, the fill light low; by day as before)
+      { const nt = !!scene.userData.gdNight; if (nt !== nightSky) { nightSky = nt; domeMat.color.setRGB(nt ? .045 : 1, nt ? .06 : 1, nt ? .12 : 1); fill.intensity = nt ? 0 : .35; } }   // (GD 1.9.6 Night Defuse — gd-night-view.js: the sky dome night blue, the fill light low; by day as before)
       if (COLLISION_VIEW.on) (dbg ??= createCollisionView(group, () => boxes)).update(globalThis.__infra?.camera, state?.v ?? 0); else if (dbg?.shown) dbg.hide();   // (the collision view, when asked for: nothing at all otherwise)
       if (!movers.length) return; const first = lastV < 0, v = state?.v ?? 0, t = performance.now();
       for (const M of movers) { const open = !!state?.doors?.[M.id]?.open; if (open !== M.seen) { M.seen = open; since[M.id] = first ? -Infinity : t; if (!first) doorHolesGo(boxes, M.id); } }   // (a door seen to start moving: its collision switches halfway)

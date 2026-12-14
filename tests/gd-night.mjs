@@ -9,6 +9,7 @@ import { weaponById } from '../dist/weapons-data.js';
 import { ARENA_MAPS } from '../dist/arena-maps.js';
 import { ARENA } from '../dist/facility-layout.js';
 import { moonOf, moonScale, MOON_DEF, isNight, NV_PRICE, SFL_PRICE, hasStrong, botSeesAtNight, NIGHT_SIGHT, lampMask, lampAt, pickSpots, FLASH } from '../dist/gd-night.js';
+import { createSpotter, nightShows } from '../dist/gd-radar-spot.js';
 const HU = 2.54 / 16.5;
 import { NIGHT_LAMPS } from '../dist/gd-night-lamps.js';
 import { legacyKey } from '../dist/input.js';
@@ -65,4 +66,16 @@ ok('sight: beam pointed away', !botSeesAtNight(NIGHT_SIGHT.beamHU * HU * .9, fal
 // ── Spot slots (your own takes slot 0 in gd-night-view.js): the others nearest in view fill the rest, never more ──
 { const c = [...Array.from({ length: 9 }, (_, i) => ({ x: 0, y: 0, z: -(9 - i) * 3, dx: 1, dy: 0, dz: 0 }))];
   const p = pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }); ok('spots: capped', p.length === FLASH.slots, p.length); ok('spots: nearest first', c[p[0]].z === -3, p); ok('spots: room left after your own', pickSpots(c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, FLASH.slots - 1).length === FLASH.slots - 1); }
-console.log(`PASS: gd-night · ${n} checks (mode flag, rematch, keys, goggles, bots, night sight, lamp mask, spot slots)`);
+// ── The radar at night (1.9.7, the owner: "on radar without flashlight or night vision no enemy red should appear") ──
+{ const sp = createSpotter(() => true), pl = (name, x, z, yaw = 0, extra = {}) => ({ name, pose: { x, y: 9.7, z, yaw, crouched: false, shot: { n: 0, pitch: 0 }, weapon: 'ak', ...extra } });
+  const game = night => ({ mode: 'arena', arena: { kind: 'defuse', night }, combat: { d: { teams: { ann: 't', cid: 'ct' }, round: { id: 1 }, nv: {}, sfl: {} }, down: {} } });
+  let t = 1e6; const sees = (G, L) => sp.tick(G, L, t += 1000).get('cid');   // (Ann at 0,0 looks toward −z; Cid 60 units ahead)
+  ok('radar by day: an enemy in sight is spotted (as before)', sees(game(false), [pl('Ann', 0, 0), pl('Cid', 0, -60)]) === 1);
+  ok('radar at night: flashlight off, no goggles → not spotted', sees(game(true), [pl('Ann', 0, 0), pl('Cid', 0, -60)]) === 0);
+  ok('radar at night: in the flashlight\'s beam → spotted', sees(game(true), [pl('Ann', 0, 0, 0, { fl: 1 }), pl('Cid', 0, -60)]) === 1);
+  ok('radar at night: flashlight on but the enemy beside the beam → not spotted', sees(game(true), [pl('Ann', 0, 0, 0, { fl: 1 }), pl('Cid', 60, -10)]) === 0);
+  ok('radar at night: flashlight on but the enemy past its range → not spotted', sees(game(true), [pl('Ann', 0, 0, 0, { fl: 1 }), pl('Cid', 0, -(FLASH.range + 5))]) === 0);
+  { const G = game(true); G.combat.d.sfl.ann = true; ok('radar at night: the Tactical Flashlight reaches further', sees(G, [pl('Ann', 0, 0, 0, { fl: 1 }), pl('Cid', 0, -(FLASH.range + 5))]) === 1); }
+  { const G = game(true); ok('radar at night: goggles claimed but not owned → not spotted', sees(G, [pl('Ann', 0, 0, 0, { nv: 1 }), pl('Cid', 60, -10)]) === 0); G.combat.d.nv.ann = true; ok('radar at night: goggles on (owned) → spotted, whatever way the light points', sees(G, [pl('Ann', 0, 0, 0, { nv: 1 }), pl('Cid', 60, -10)]) === 1); ok('radar at night: goggles owned but off → not spotted', sees(G, [pl('Ann', 0, 0), pl('Cid', 60, -10)]) === 0); }
+  ok('nightShows: the beam follows the pitch (looking at the sky: a foe ahead on the ground is out of it)', nightShows({ x: 0, y: 9.7, z: 0, yaw: 0, pitch: 0, fl: true }, 0, 5, -60) && !nightShows({ x: 0, y: 9.7, z: 0, yaw: 0, pitch: 1.2, fl: true }, 0, 5, -60)); }
+console.log(`PASS: gd-night · ${n} checks (mode flag, rematch, keys, goggles, bots, night sight, lamp mask, spot slots, radar at night)`);

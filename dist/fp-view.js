@@ -16,7 +16,7 @@ import { userAssets, userAssetURL } from './user-assets.js';
 import { anisotropy, fpAnisotropy, decodeImage } from './texture-quality.js';
 import { SH_PARS, SH_UNIFORMS, shStep, vmProbeTick } from './gd-vm-probes.js';   // (3b C: the view model lit by the map's probes)
 import { gdFpTexSize, gdArmsTexSize, onGdPreset } from './gd-preset.js'; import { skinGateOpen, skinFetchOpen } from './skin-textures.js';   // (3b B: first-person texture residency)
-import { FP_LIGHT, SKIN_ANO } from './skin-render.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
+import { FP_LIGHT, SKIN_ANO } from './skin-render.js'; import { NIGHT_FP_U } from './gd-night-shade.js'; import { GRADE_U, GRADE_PARS } from './cs2-render.js'; import { fitImage, textureSize } from './texture-quality.js';   // (V: the CS2 arms lit and graded as the gun, their pictures at Settings' size)
 
 const U = 1 / .165;   // metres → game units
 // Per pack: model scale (the rifle pack is in metres, the others bigger), eye (rig units: height, forward, pitch),
@@ -705,11 +705,11 @@ function loadGlove() {
 // CS2 shades it with a diffuse warp and subsurface scattering and tone-maps with a roll-off — a sunlit forearm stays
 // tan; here Lambert under linear tone mapping, bare_arm_133's light albedo clipped pale in Dust II's sun).
 export const ARM_LOOK = { glove: { env: .5, albedo: 1 }, sleeve: { env: .4, albedo: 1 }, skin: { env: .45, albedo: .78 } };
-const ARM_LIGHT = shStep('uArmLight') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight; reflectedLight.indirectSpecular *= uArmLight;';
+const ARM_LIGHT = shStep('uArmLight') + '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= uArmLight; reflectedLight.directSpecular *= uArmLight; reflectedLight.indirectDiffuse *= uArmLight; reflectedLight.indirectSpecular *= uArmLight;\n\tif (uNight > 0.5) { reflectedLight.directDiffuse = material.diffuseColor * uNFp; reflectedLight.directSpecular = vec3(0.0); reflectedLight.indirectDiffuse = vec3(0.0); reflectedLight.indirectSpecular = vec3(0.0); }';   // (1.9.7 Night Defuse: as your gun — gd-night-shade.js NIGHT_FP)
 const ARM_GRADE = '\tif (uGrade > 0.5) gl_FragColor.rgb = cs2Grade(gl_FragColor.rgb);\n#include <tonemapping_fragment>';
-export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + 'uniform float uArmLight;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
-const armsKey = () => 'cs2arms1';
+export function armsShader(sh) { Object.assign(sh.uniforms, { uArmLight: FP_LIGHT }, GRADE_U); Object.assign(sh.uniforms, SH_UNIFORMS); Object.assign(sh.uniforms, NIGHT_FP_U);   // (one function for every arm material: one program for CT and T; the uniforms are the shared objects — no per-frame upkeep)
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', GRADE_PARS + SH_PARS + 'uniform float uArmLight; uniform float uNight; uniform vec3 uNFp;\nvoid main() {').replace('#include <aomap_fragment>', ARM_LIGHT).replace('#include <tonemapping_fragment>', ARM_GRADE); }
+const armsKey = () => 'cs2arms2';
 function armsEnv(arms) { if (!arms || arms.env) return; const e = fpEnv(); if (!e) return; arms.env = e; for (const m of arms.materials) { m.envMap = e; m.needsUpdate = true; } }   // (before the first set's compile: a set's warm-up builds it with its reflections)
 // Pictures at Settings → Texture quality (low 512, medium 1024, high 2048 — CS2's 2048² gloves were 148 MB with mips at
 // any setting): made smaller once as they load, before any upload; data maps kept as they are (no premultiply, no colour conversion).

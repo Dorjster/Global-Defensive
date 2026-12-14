@@ -67,7 +67,7 @@ check('shader: an anodized highlight burns to white by its brightest channel (SK
 // 1.9.4 fix round 1: the anodized colour step ran BEFORE the map's sun and its reflection, so those lit the candy in their own
 // tint (Mirage's warm sun: Sapphire violet, Gamma Doppler Emerald yellow-green — H 62–85 for its icon's 154 — in inspect)
 { const i = s => render.indexOf(s), L = render.slice(i('const LIGHT ='), render.indexOf('\n', i('const LIGHT =')));
-  check('the anodized step runs after every light (the sun step and the map reflection come before it in LIGHT)', /fpSunStep\([^)]*\) \+ MAP_REFL \+ ANO_WHITE;/.test(L));
+  check('the anodized step runs after every light (the sun step and the map reflection come before it in LIGHT)', /fpSunStep\([^)]*\) \+ MAP_REFL \+ ANO_WHITE(?: \+ NIGHT_TP)?;/.test(L));
   check('an anodized finish\'s reflection takes its candy\'s colour (specularColor) at the light\'s brightness, the sun\'s own glint folded in', /vec3 skC = mix\(vec3\(skL\), skF \* \(skL \/ skFl\), min\(1\.0, uAnoChroma \* uAnoKit\.y\)\);[^\n]*skC \*= pow\(max\(skF\.r, max\(skF\.g, skF\.b\)\), 1\.0 - uAnoNorm \* uAnoKit\.w\);/.test(render) && SKIN_ANO.chroma.value === .65 && /reflectedLight\.directSpecular \*= 1\.0 - skW;/.test(render));
   // the rule in numbers: a cyan candy lit by a warm sun keeps the candy's hue
   const F = [.1, .8, .7], sun = [1, .8, .55], lum = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2], tinted = F.map((f, k) => f * sun[k]), Ls = lum(tinted), C = F.map(f => Ls + (f * Ls / lum(F) - Ls) * .8);
