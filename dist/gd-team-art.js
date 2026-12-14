@@ -27,13 +27,14 @@ export const portraitSource = side => hasAgent(side) ? 'agent' : 'soldier';
 // The side's portrait: resolves an object URL (cached per side and model source), or null — the caller keeps SILHOUETTE.
 export function sidePortrait(side, { renderer = globalThis.__infra?.renderer } = {}) {
   if (side !== 't' && side !== 'ct') return Promise.resolve(null);
-  if (!renderer?.readRenderTargetPixels || typeof document === 'undefined' || gdPresetNow()?.name === 'Very Low') return Promise.resolve(null);
-  return loadAgents().catch(() => null).then(() => { const k = side + ':' + portraitSource(side); let p = cache.get(k); if (!p) { p = nextFrame().then(() => render(renderer, side)).catch(e => { console.warn('team portrait', side, e?.message); return null; }); cache.set(k, p); } return p; });
+  if (!renderer?.readRenderTargetPixelsAsync || typeof document === 'undefined' || gdPresetNow()?.name === 'Very Low') return Promise.resolve(null);
+  return loadAgents().catch(() => null).then(() => { const k = side + ':' + portraitSource(side); let p = cache.get(k); if (!p) { p = (queue = queue.then(() => nextFrame()).then(() => render(renderer, side))).catch(e => { console.warn('team portrait', side, e?.message); return null; }); cache.set(k, p); } return p; });
 }
 // (in its own animation frame: the menu is drawn first, the picture lands a frame later — never inside the game's render)
+let queue = Promise.resolve();   // (1.9.8: the two portraits one after the other — together they landed in the same frame)
 const nextFrame = () => new Promise(r => typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 0));
 
-function render(renderer, side) {
+async function render(renderer, side) {
   const p = { name: 'menu-' + side, pose: {} }, a = hasAgent(side) ? makeAgent(p, side, { lightAt: () => 1 }) : makeSoldier(p, side); if (!a?.g) return null;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, W / H, .5, 500), rt = new THREE.WebGLRenderTarget(W * SS, H * SS, { depthBuffer: true });
   try {
@@ -47,10 +48,17 @@ function render(renderer, side) {
     a.g.traverse(o => { if ((o.isMesh || o.isSkinnedMesh) && !o.isSprite && shown(o)) box.expandByObject(o, true); }); if (box.isEmpty()) box.setFromObject(a.g);
     const h = Math.max(1, box.max.y - box.min.y), cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, top = box.max.y + h * .06, span = h * 1.02, cy = top - span / 2;
     const dist = span / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)); cam.position.set(cx, cy + h * .05, cz - dist); cam.lookAt(cx, cy, cz); cam.updateMatrixWorld(true);   // (the models face −z: the camera in front of them)
+    // (1.9.8: nothing in this picture blocks a frame — the gate measured 110 ms in one frame when the team menu first opened, more on a
+    // weak laptop: the agent's shaders for these lights compile in the background (compileAsync: KHR_parallel_shader_compile where the
+    // driver has it), the draw has its own frame, and the read-back waits on a fence instead of stalling (readRenderTargetPixelsAsync))
+    try { await renderer.compileAsync(scene, cam); } catch {}
+    // its textures go to the GPU one a frame (initTexture) before the draw: uploaded inside the draw they cost it 35–50 ms
+    if (renderer.initTexture) { const seen = new Set(); a.g.traverse(o => { for (const m of [].concat(o.material || [])) for (const k in m) { const v = m[k]; if (v?.isTexture && !seen.has(v)) seen.add(v); } }); for (const tx of seen) { await nextFrame(); try { renderer.initTexture(tx); } catch {} } }
+    await nextFrame();
     const was = renderer.getRenderTarget(), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), ac = renderer.autoClear;
     try { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.autoClear = true; renderer.clear(true, true, true); renderer.render(scene, cam); }
     finally { renderer.setRenderTarget(was); renderer.setClearColor(cc, ca); renderer.autoClear = ac; }
-    const buf = new Uint8Array(W * SS * H * SS * 4); renderer.readRenderTargetPixels(rt, 0, 0, W * SS, H * SS, buf);
+    const buf = new Uint8Array(W * SS * H * SS * 4); await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W * SS, H * SS, buf); await nextFrame();   /* (the pixels' conversion in a frame of its own) */
     const big = document.createElement('canvas'); big.width = W * SS; big.height = H * SS; const bx = big.getContext('2d'), img = bx.createImageData(W * SS, H * SS), row = W * SS * 4;
     let any = false; for (let y = 0; y < H * SS; y++) { const src = (H * SS - 1 - y) * row, dst = y * row; for (let i = 0; i < row; i += 4) { const al = buf[src + i + 3]; if (al) any = true; img.data[dst + i] = LUT[buf[src + i]]; img.data[dst + i + 1] = LUT[buf[src + i + 1]]; img.data[dst + i + 2] = LUT[buf[src + i + 2]]; img.data[dst + i + 3] = al; } }   // (flipped: GL's rows run bottom-up)
     if (!any) return null;   // (nothing drawn — a context lost, a model without its textures yet: the silhouette)
