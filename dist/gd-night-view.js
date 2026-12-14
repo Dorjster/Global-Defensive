@@ -15,8 +15,8 @@
 //  · The goggles (bought: arena-defuse.js 'buy-nv'): V switches them while you own them (gd-nv-pass.js, the composer's
 //    one extra pass); they go off when you lose them.
 import * as THREE from './three.module.js';
-import { BAKED } from './cs2-render.js';
-import { GD_LOOK } from './gd-exposure.js';
+import { BAKED, DAY_LIGHT } from './cs2-render.js';
+import { GD_LOOK, GD_LOOK_DAY } from './gd-exposure.js';
 import { coneAt, NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
 import { NV_U, NV_GAIN } from './gd-nv-pass.js';
 import { isNight, moonOf, moonScale, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
@@ -30,8 +30,8 @@ const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground:
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
 export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {} }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;
-  const keep = { fogOn: false, sun: new THREE.Color(), sunSet: false, fogG: new THREE.Color(), fogC: new THREE.Color(), fogSet: false, look: null, lookVer: -1, outdoor: null, myOut: null };
-  const moonNow = new THREE.Color(), fogGNow = new THREE.Color(), fogCNow = new THREE.Color();
+  const keep = { lookVer: -1, outdoor: null, myOut: null };
+  const moonNow = new THREE.Color(0, 0, 0), fogGNow = new THREE.Color(), fogCNow = new THREE.Color();
   // ── the glows and beams of the others' flashlights (pools made once; hidden by day) ──
   const group = new THREE.Group(); group.visible = false; group.userData.keep = true; group.userData.fx = true; group.userData.gd = true; scene.add(group);
   const glowTex = (() => { if (typeof document === 'undefined') return null; const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,250,235,1)'); g.addColorStop(.25, 'rgba(255,240,210,.55)'); g.addColorStop(1, 'rgba(255,230,200,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
@@ -56,27 +56,28 @@ export function createNightView({ scene, camera, game, players = () => [], model
     if (!H || !NIGHT_LAMPS[id]) return; const box = maskBox(H); mask = lampMask(lampsFor(NIGHT_LAMPS[id], H), box, 256);
     maskTex = new THREE.DataTexture(mask.data, mask.N, mask.N, THREE.RGBAFormat); maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter; maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping; maskTex.colorSpace = THREE.NoColorSpace; maskTex.needsUpdate = true;
     NIGHT_U.uNLamp.value = maskTex; NIGHT_U.uNBox.value.set(box.x0 + ARENA.cx, box.z0 + ARENA.cz, 1 / box.w, 1 / box.d); NIGHT_U.uNY.value.set(mask.y0, mask.ys); NIGHT_RT.mask = mask; }
-  // Each item stashed when it holds a day value (anything but what night put there: a new map's look overwrote it) and
-  // set to night; put back on leaving only if night's value is still there.
+  // (1.9.8) Night is built from the map's day profile (cs2-render.js DAY_LIGHT, gd-exposure.js GD_LOOK_DAY: the values its
+  // loader set, which nothing here writes) and the day is rebuilt from it on leaving — before, each value was stashed from
+  // whatever was live and put back only if night's value was still there, so a night on one map then another could leave a
+  // value behind (the fog switch: on for a day map that has none).
   function look() {
-    const S = BAKED.uSun.value; if (!keep.sunSet || !S.equals(moonNow)) { keep.sun.copy(S); keep.sunSet = true; const l = .2126 * S.r + .7152 * S.g + .0722 * S.b; moonNow.setRGB(0, 0, 0); S.copy(moonNow); }   // (owner, 1.9.6: no moonlight — its patches read as light from nowhere; MOON l unused)
-    if (BAKED.uFogOn.value > .5) { keep.fogOn = true; BAKED.uFogOn.value = 0; }   // (owner, 1.9.6: "remove fog" — a dark night, the map's own fog off)
-    const G = BAKED.uFogGc.value, C = BAKED.uFogCc.value; if (!keep.fogSet || !G.equals(fogGNow) || !C.equals(fogCNow)) { keep.fogG.copy(G); keep.fogC.copy(C); keep.fogSet = true; fogGNow.copy(G).multiplyScalar(FOG_K).lerp(SKY, .5); fogCNow.copy(SKY); G.copy(fogGNow); C.copy(fogCNow); }
-    if (GD_LOOK.ver !== keep.lookVer) { keep.look = { lo: GD_LOOK.lo, hi: GD_LOOK.hi, use: GD_LOOK.use, bloom: GD_LOOK.bloom }; nightLook(); }
+    const S = BAKED.uSun.value; if (!S.equals(moonNow)) S.copy(moonNow);   // (owner, 1.9.6: no moonlight — its patches read as light from nowhere)
+    if (BAKED.uFogOn.value > .5) BAKED.uFogOn.value = 0;   // (owner, 1.9.6: "remove fog" — a dark night, the map's own fog off)
+    if (DAY_LIGHT.set) { fogGNow.copy(DAY_LIGHT.fogG).multiplyScalar(FOG_K).lerp(SKY, .5); fogCNow.copy(SKY); }
+    const G = BAKED.uFogGc.value, C = BAKED.uFogCc.value; if (DAY_LIGHT.set && (!G.equals(fogGNow) || !C.equals(fogCNow))) { G.copy(fogGNow); C.copy(fogCNow); }
+    if (GD_LOOK.ver !== keep.lookVer) nightLook();
     const ms = moonScale(moonOf(game())), O = scene.userData.outdoor; if (O && (O !== keep.myOut || keep.ms !== ms)) { if (O !== keep.myOut) keep.outdoor = O; keep.ms = ms; keep.myOut = { ...keep.outdoor, ...NIGHT_OUT, sunK: NIGHT_OUT.sunK * ms, hemiK: NIGHT_OUT.hemiK * ms }; scene.userData.outdoor = keep.myOut; }
     NIGHT_RT.moonK = ms; NV_U.uGain.value = NV_GAIN / Math.max(.25, ms);   // (the host's Moonlight; the goggles' gain the other way, so they show the same)
     NIGHT_U.uNight.value = 1; NIGHT_U.uNAmb.value.copy(AMB).multiplyScalar(ms); NIGHT_U.uNLampK.value = NIGHT_LOOK.lampK; NIGHT_WATER_U.uNWater.value = .1; NIGHT_RT.on = true;
     scene.userData.gdNight = true; scene.userData.gdSmoke?.nightK?.(.14); }
   // The exposure held at the bottom of the map's range (min of lo / hi: Nuke's range is reversed), and the bloom: its
   // threshold lowered (lamps, beams, muzzle flashes glow), stronger through the goggles.
-  function nightLook() { const L = keep.look; if (GD_LOOK.id !== null && L) { const e = Math.min(L.lo, L.hi); GD_LOOK.lo = GD_LOOK.hi = GD_LOOK.use = e;
+  function nightLook() { const L = GD_LOOK_DAY; if (GD_LOOK.id !== null && L.id === GD_LOOK.id) { const e = Math.min(L.lo, L.hi); GD_LOOK.lo = GD_LOOK.hi = GD_LOOK.use = e;
       const B = L.bloom; GD_LOOK.bloom = B ? Object.freeze({ ...B, strength: Math.max(B.strength, .22) * (nv ? 2.2 : 1), lo: Math.min(B.lo, .5), hi: Math.min(Math.max(B.hi, .55), .85) }) : null; }
     GD_LOOK.ver++; keep.lookVer = GD_LOOK.ver; }
   function day() {
-    if (keep.sunSet && BAKED.uSun.value.equals(moonNow)) BAKED.uSun.value.copy(keep.sun); keep.sunSet = false;
-    if (keep.fogOn && BAKED.uFogOn.value < .5) BAKED.uFogOn.value = 1; keep.fogOn = false;
-    if (keep.fogSet && BAKED.uFogGc.value.equals(fogGNow) && BAKED.uFogCc.value.equals(fogCNow)) { BAKED.uFogGc.value.copy(keep.fogG); BAKED.uFogCc.value.copy(keep.fogC); } keep.fogSet = false;
-    if (keep.look && GD_LOOK.ver === keep.lookVer) { Object.assign(GD_LOOK, keep.look); GD_LOOK.ver++; } keep.look = null; keep.lookVer = -1;
+    if (DAY_LIGHT.set) { BAKED.uSun.value.copy(DAY_LIGHT.sun); BAKED.uFogOn.value = DAY_LIGHT.fogOn; BAKED.uFogGc.value.copy(DAY_LIGHT.fogG); BAKED.uFogCc.value.copy(DAY_LIGHT.fogC); }   // (1.9.8: the day profile, always)
+    if (GD_LOOK_DAY.id !== null && GD_LOOK.id === GD_LOOK_DAY.id) { GD_LOOK.lo = GD_LOOK_DAY.lo; GD_LOOK.hi = GD_LOOK_DAY.hi; GD_LOOK.use = GD_LOOK_DAY.use; GD_LOOK.bloom = GD_LOOK_DAY.bloom; GD_LOOK.ver++; } keep.lookVer = -1;
     if (keep.myOut && scene.userData.outdoor === keep.myOut) scene.userData.outdoor = keep.outdoor; keep.myOut = keep.outdoor = null;
     NIGHT_U.uNight.value = 0; NIGHT_WATER_U.uNWater.value = 1; NIGHT_RT.on = false; NIGHT_RT.moonK = 1; NV_U.uGain.value = NV_GAIN; NIGHT_RT.fpAdd = 0; NIGHT_RT.spotAt = null; for (let k = 0; k < FLASH.slots; k++) spotOff(k);
     delete scene.userData.gdNight; scene.userData.gdSmoke?.nightK?.(1); group.visible = false; NV_U.on = false; nv = false; on = false; hudSync(); }

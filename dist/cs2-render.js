@@ -22,6 +22,9 @@ export const EXPOSURE_AT = 1;
 // props CS2 lights from probes. A surface's light = irradiance + the sun (its colour × brightness × facing × reach),
 // rolled off softly (CS2 tone-maps its scenes), times its texture. No light loop, no shadow map: the cheapest shading
 // there is, and CS2's own light and shadows (props sit in their shadows instead of floating on flat light).
+// (1.9.8) The day profile: the map's own sun colour and fog as its loader set them (prepare, below) — never written by Night
+// Defuse, which builds its look from it and rebuilds the day from it (gd-night-view.js). set: a CS2 map's look is loaded.
+export const DAY_LIGHT = { set: false, id: null, sun: new THREE.Color(1, 1, 1), fogOn: 0, fogG: new THREE.Color(), fogC: new THREE.Color() };
 export const BAKED = { uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSun: { value: new THREE.Color(1, 1, 1) }, uLScale: { value: 4 }, uExposure: { value: .6 }, uWhite: { value: 4 }, uSunMask: { value: null }, uHasMask: { value: 0 },
   uPSh: { value: null }, uPShMat: { value: new THREE.Matrix4() }, uPShOn: { value: 0 }, uPShSpan: { value: 2048 }, uPShDebug: { value: 0 },
   uSunK: { value: 1 }, uExpTex: EXPOSURE_U.uExpTex, uExpOn: EXPOSURE_U.uExpOn, uBPLp: BAKED_LIGHTS_U.uBPLp, uBPLc: BAKED_LIGHTS_U.uBPLc, uGrade: { value: 0 }, uCurveA: { value: new THREE.Vector4() }, uCurveB: { value: new THREE.Vector4() }, uLut: { value: null }, uLutOn: { value: 0 },
@@ -515,6 +518,7 @@ function prepare(id, gltf, light, key = '') {
   if (light?.skyTex) { textures.add(light.skyTex); root.userData.sky = { tex: light.skyTex, yaw: light.sky?.yaw || 0, horizon: light.sky?.horizon || null }; }
   // (GD 1.1: the map's own fog, when its look.json has it — else none; arena-scene.js turns the scene's haze off on a baked look)
   root.userData.fog = light ? fogUniforms(light.fog, ARENA_MAPS[id]?.hammer, light.skyTex ? light.sky?.horizon : null) : (BAKED.uFogOn.value = 0, null);   // (1.9.5: the map's own CS2 fog, always)
+  DAY_LIGHT.set = true; DAY_LIGHT.id = id; DAY_LIGHT.sun.copy(BAKED.uSun.value); DAY_LIGHT.fogOn = BAKED.uFogOn.value; DAY_LIGHT.fogG.copy(BAKED.uFogGc.value); DAY_LIGHT.fogC.copy(BAKED.uFogCc.value);   // (1.9.8: the day profile — as loaded, before any night frame)
   // Movers the look has no node for (import-cs2-map.mjs: look 'bounds' — Nuke's vent grille on A, a prop CS2 opens and
   // breaks): theirs are the meshes wholly in the mover's box (game units, as placeRender puts the look's metres).
   const Mp = ARENA_MAPS[id], Hm = Mp?.hammer, claims = Hm ? (Mp.movers || []).filter(m => m.lookBounds && !m.pane).map(m => ({ e: m.e, b: m.box, pad: 8 * Hm.U })) : [];

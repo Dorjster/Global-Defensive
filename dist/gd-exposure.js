@@ -52,6 +52,10 @@ export const EXPOSURE_KEY_FIT = Object.freeze({ dust2: .129, mirage: .240, infer
 export const clampH = (x, lo, hi) => Math.min(Math.max(x, lo), hi);   // HLSL's clamp: lo > hi gives hi (Nuke)
 // The look of the map being played; cs2-render.js fills it when a map's look is prepared (setLook), graphics.js reads it.
 export const GD_LOOK = { ver: 0, id: null, lo: 1, hi: 1, up: 1, down: 1, use: 1, bias: 1, key: EXPOSURE_KEY, bloom: null, from: '' };
+// (1.9.8) The map's own day values as setLook made them — the day profile's exposure half (cs2-render.js DAY_LIGHT the rest).
+// Nothing but setLook writes it: Night Defuse (gd-night-view.js) builds its look from it and puts the day back from it.
+export const GD_LOOK_DAY = { id: null, lo: 1, hi: 1, use: 1, bloom: null };
+const keepDay = () => { GD_LOOK_DAY.id = GD_LOOK.id; GD_LOOK_DAY.lo = GD_LOOK.lo; GD_LOOK_DAY.hi = GD_LOOK.hi; GD_LOOK_DAY.use = GD_LOOK.use; GD_LOOK_DAY.bloom = GD_LOOK.bloom; };
 // The uniforms the map's materials read (shared objects: one value serves every program).
 export const EXPOSURE_U = { uExpTex: { value: null }, uExpOn: { value: 0 } };
 // The baked map's fixed point-light term (cs2-render.js BAKED_PARS gdPoints, BAKED_LIGHT_N = 6): position + range (0 =
@@ -72,12 +76,12 @@ export function adaptExposure(E, L, dt, look = GD_LOOK, key = look.key ?? EXPOSU
 // The map's post data (look.json's entry: { volume: {...}, bloom: {...} }) and its fitted exposure → GD_LOOK.
 export function setLook(id, entry, use) {
   const V = entry?.volume, B = entry?.bloom;
-  if (!V || !Number.isFinite(V.minexposure) || !Number.isFinite(V.maxexposure)) { GD_LOOK.id = null; GD_LOOK.bloom = null; GD_LOOK.ver++; return GD_LOOK; }
+  if (!V || !Number.isFinite(V.minexposure) || !Number.isFinite(V.maxexposure)) { GD_LOOK.id = null; GD_LOOK.bloom = null; GD_LOOK.ver++; keepDay(); return GD_LOOK; }
   GD_LOOK.id = id; GD_LOOK.lo = V.minexposure; GD_LOOK.hi = V.maxexposure;
   GD_LOOK.up = Number.isFinite(V.exposurespeedup) && V.exposurespeedup > 0 ? V.exposurespeedup : 1; GD_LOOK.down = Number.isFinite(V.exposurespeeddown) && V.exposurespeeddown > 0 ? V.exposurespeeddown : 1;
   GD_LOOK.use = clampH(Number.isFinite(use) ? use : Math.max(V.minexposure, V.maxexposure), V.minexposure, V.maxexposure);
   GD_LOOK.bias = 2 ** (Number.isFinite(entry.tone?.m_flExposureBias) ? entry.tone.m_flExposureBias : 0); GD_LOOK.key = EXPOSURE_KEY_FIT[id] ?? EXPOSURE_KEY;
-  GD_LOOK.bloom = bloomOf(B, entry.tone, GD_LOOK.use * GD_LOOK.bias); GD_LOOK.from = entry.vpost || ''; GD_LOOK.ver++; return GD_LOOK;
+  GD_LOOK.bloom = bloomOf(B, entry.tone, GD_LOOK.use * GD_LOOK.bias); GD_LOOK.from = entry.vpost || ''; GD_LOOK.ver++; keepDay(); return GD_LOOK;
 }
 // The map's filmic curve (CS2's Hable form, cs2-render.js cs2Hable) on one value: HDR scene light → the display value
 // (0–1) the map's grade gives it, before its colour table.
