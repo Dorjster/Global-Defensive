@@ -26,7 +26,7 @@ let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' +
   const d = {}; startArena(d, { map: 'mirage', kind: 'defuse', night: true, bots: 1 }); rematch(d, [], Date.now() + 1000); ok('a rematch keeps night', d.arena.night === true && isNight(d)); }
 // ── Keys: L the flashlight, V the goggles (both free by default) ──
 ok('L: flashlight', legacyKey('arena', 'KeyL') === 'flashlight'); ok('V: night vision', legacyKey('arena', 'KeyV') === 'nightvision');
-// ── The goggles: $1250, Night only, one pair, kept across rounds while alive, lost on death, refundable in buy time ──
+// ── The goggles: $3,500, Night only, one pair, kept across rounds while alive, lost on death, refundable in buy time ──
 { let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const M = ARENA_MAPS.dust2, at = ([x, z]) => ({ x: ARENA.cx + x, y: 9.7 + (M.nav ? M.nav.floorAt(x, z) || 0 : 0), z: ARENA.cz + z, yaw: 0 });
   let t = 7e9; const g = { levels: {} }; startArena(g, { map: 'dust2', kind: 'defuse', night: true, bots: 0 }, t); const d = g.combat.d;

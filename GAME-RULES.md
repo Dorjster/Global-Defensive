@@ -388,8 +388,9 @@ All money values in this section were checked against CS2 gamemode_competitive.c
 | Molotov | $400 | T only; one fire grenade in total |
 | Incendiary Grenade | $500 | CT only; one fire grenade in total |
 | Grenades in total | — | 4 |
+| Night Vision Goggles | $3,500 | Night Defuse only; either side; one pair (rule 2.10) |
 
-(weapons-data.js · ARMOR, ZEUS, NADE_MAX, FLASH_MAX, nadeRefusal; arena-defuse.js · PRICE)
+(weapons-data.js · ARMOR, ZEUS, NADE_MAX, FLASH_MAX, nadeRefusal; arena-defuse.js · PRICE; gd-night.js · NV_PRICE)
 
 Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
 
@@ -514,6 +515,26 @@ Gun prices [CS2 weapons.vdata] (weapons-data.js · CS2 `pr`):
 - Bots never buy armor or grenades, and ignore loadout slots (they can buy an M249 or SCAR-20). (arena-defuse.js · botBuy)
 - A CT bot without a kit buys one ($400) in about half its rounds, if it still has $400 after its gun.
   The choice is seeded per bot and round. [CS:GO buyDefuseKitChance 50%, from memory] (arena-defuse.js · botKit)
+
+### 2.10 Night vision goggles
+
+[GD 1.9.8; CS2 has none. CS 1.6 sold them for $1,250.] (gd-night.js · NV_PRICE; arena-defuse.js · 'buy-nv', newRound; arena-ui.js · nightGear)
+
+- Price $3,500. Either side may buy them; one pair per player ("You have night vision goggles").
+- Sold only in a Night Defuse match: they appear in the buy menu's Gear (equipment) column only then. In a day match they
+  are hidden and the host refuses the purchase ("Night vision goggles are sold in Night Defuse only").
+- The usual buy checks apply: buy time, your buy zone, alive. The purchase is all or nothing: without $3,500 nothing is charged.
+- They can be refunded for the full price during the same buy time (rule 2.7).
+- Re-Buy buys them again (they count as gear). Full/Auto buy never buys them.
+- Kept like armor: a survivor keeps them into the next round. Death, halftime, each overtime block and a side change remove them.
+- They are never dropped: not on death and not with G. Nothing about them lies on the ground.
+- Bots never buy them.
+- V switches them on and off while you own them. What they do is on your own screen only: a green amplified-light picture
+  (brighter, green, film grain, a light vignette; one extra drawing pass, skipped while they are off, so no cost on any preset).
+  Flashbang flashes and muzzle flashes bloom harder through them; how long a flashbang blinds you does not change.
+- The switch plays an on / off sound for the wearer only. Nobody else hears it.
+- Radar (rule 10, 1.9.7): at night an enemy shows on your radar only while your flashlight beam or your goggles (switched on)
+  reveal them. (gd-radar-spot.js · nightShows)
 
 ---
 
