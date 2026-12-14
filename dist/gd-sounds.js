@@ -53,7 +53,7 @@ export const VOICES = 40;
 // (lab / app) — tests read voiceCap.
 export let voiceCap = VOICES; export const setVoiceCap = n => { voiceCap = Math.max(1, Math.min(VOICES, +n || VOICES)); };
 // (v53 S3) Our own synthesized hit / headshot stand-ins (synthSamples below): the event's `syn` when no file is there.
-export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor', 'c4.beep', 'c4.beep10', 'c4.key', 'c4.trip', 'c4.warn2', 'zeus.charge', 'zeus.hit', 'zeus.ready', 'zeus.notready', 'nearmiss', 'c4.spark'];   // (zeus.* / nearmiss: v53 batch 4b)   // (c4.spark: b14 defuse — the defuse cut short)   // (hit.armor: v53 HITS — the kevlar tick; c4.*: the bomb's, when CS2's files aren't imported)
+export const SYNTH_KINDS = ['hit.body', 'hs.flesh', 'hs.helmet', 'hs.kill', 'hs.kill.helmet', 'hit.armor', 'c4.beep', 'c4.beep10', 'c4.key', 'c4.trip', 'c4.warn2', 'zeus.charge', 'zeus.hit', 'zeus.ready', 'zeus.notready', 'nearmiss', 'c4.spark', 'nvg.on', 'nvg.off'];   // (zeus.* / nearmiss: v53 batch 4b)   // (c4.spark: b14 defuse — the defuse cut short)   // (hit.armor: v53 HITS — the kevlar tick; c4.*: the bomb's, when CS2's files aren't imported)
 // The events. cs: CS2's event (game_sounds_*.vsndevts); f: shipped placeholders; cat; mix; pr: priority (0 … 3; 4: the bomb's one-shots);
 // pv / prate: the placeholder's own level and rate (never applied to a CS2 file); clip: CS2's first-person clip that
 // carries it (fp-sounds.js: models.fpSounds — CS2's clip events at their moments); far: the distant layer played with it;
@@ -292,6 +292,7 @@ E('ui.kill', 'Player.DeathBody.AttackerFeedback', take('kill'), { cat: 'ui', mix
 E('ui.kill.head.helmet', 'Player.DeathHeadShot.AttackerFeedback.Dink', [], { cat: 'ui', mix: 'ui', pr: 3, pv: .6, cap: 2, syn: 'hs.kill.helmet', with: 'ui.kill.head.helmet.flesh' });
 E('ui.kill.head.helmet.flesh', 'Player.DeathHeadShot.AttackerFeedback.Flesh', [], { cat: 'ui', mix: 'ui', pr: 3, cap: 2, layer: 1 });
 E('ui.buy', 'UIPanorama.buymenu_purchase', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.buy.fail', 'UIPanorama.buymenu_failure', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.menu', 'UIPanorama.buymenu_select', [], { cat: 'ui', mix: 'ui', pr: 1 });
+E('nvg.on', null, [], { cat: 'own', mix: 'ui', pr: 2, syn: 'nvg.on' }); E('nvg.off', null, [], { cat: 'own', mix: 'ui', pr: 2, syn: 'nvg.off' });   // (GD 1.9.8, ours — CS2 has no goggles: the wearer's switch sounds, synthesized; played on the wearer's page only)
 E('ui.ping', 'UI.PlayerPing', [], { cat: 'ui', mix: 'ui', pr: 2, cap: 2 });   // (b12 radar: CS2's player ping — game_sounds_ui.vsndevts UI.PlayerPing: volume 1, sounds/player/playerping.vsnd, flat to 300 HU, mixgroup UI)
 E('ui.round.won', 'UIPanorama.round_report_round_won', [], { cat: 'ui', mix: 'ui', pr: 2 }); E('ui.round.lost', 'UIPanorama.round_report_round_lost', [], { cat: 'ui', mix: 'ui', pr: 2 });
 E('world.glass.break', 'Glass.Break', take('glass'), { mix: 'impact', pr: 1, pv: 1 }); E('world.break', 'Wood.Break', take('wall'), { mix: 'impact', pr: 1, pv: .8 });
@@ -583,7 +584,7 @@ export function synthWhoosh(at = null) { try { const c = ctx ??= audioCtx(), t =
 //   c4.warn2        the warning (the 10 s call, the last second): two falling 0.2 s tones, 1.5 then 1 kHz (450 ms).
 // Ours, not CS2's recordings (CS2's come only from the user's install: tools/import-cs2-sounds.mjs).
 export function synthSamples(kind, sr = 48000) {
-  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12, 'c4.beep': .12, 'c4.beep10': .12, 'c4.key': .04, 'c4.trip': .06, 'c4.warn2': .45, 'zeus.charge': .6, 'zeus.hit': .35, 'zeus.ready': .3, 'zeus.notready': .16, nearmiss: .14, 'c4.spark': .3 }[kind]; if (!len) return null;
+  const len = { 'hit.body': .09, 'hs.flesh': .18, 'hs.helmet': .26, 'hs.kill': .45, 'hs.kill.helmet': .45, 'hit.armor': .12, 'c4.beep': .12, 'c4.beep10': .12, 'c4.key': .04, 'c4.trip': .06, 'c4.warn2': .45, 'zeus.charge': .6, 'zeus.hit': .35, 'zeus.ready': .3, 'zeus.notready': .16, nearmiss: .14, 'c4.spark': .3, 'nvg.on': .42, 'nvg.off': .2 }[kind]; if (!len) return null;
   const n = Math.ceil(sr * len), d = new Float32Array(n); let seed = 0x2545f491; const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648 - 1);
   const TAU = 2 * Math.PI, part = (f, a, tau, t0 = 0) => { for (let i = Math.floor(t0 * sr); i < n; i++) { const t = i / sr - t0; d[i] += a * Math.sin(TAU * f * t) * Math.exp(-t / tau); } };
   const sweep = (f0, f1, a, tau, att = .003) => { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = f1 + (f0 - f1) * Math.exp(-t / .05); ph += TAU * f / sr; d[i] += a * Math.sin(ph) * Math.min(1, t / att) * Math.exp(-t / tau); } };
@@ -607,6 +608,8 @@ export function synthSamples(kind, sr = 48000) {
   else if (kind === 'zeus.hit') { for (let k = 0; k < 9; k++) { const t0 = k * .033 + (k % 3) * .006, i0 = Math.floor(t0 * sr), i1 = Math.min(n, i0 + Math.floor(sr * .012)); for (let i = i0; i < i1; i++) d[i] += (noise()) * (1 - (i - i0) / (i1 - i0)) * (1 - t0 / len); } band(4200, .5, .12); part(120, .4, .08); }   // (crackling arcs: bursts every ~33 ms over a buzz and a low thump)
   else if (kind === 'zeus.ready') { sweep(2600, 900, .6, .12); click(3, .7); band(5000, .4, .05); }   // (a short bright zap up to ready)
   else if (kind === 'zeus.notready') { click(2, .8); band(3500, .6, .04); part(1800, .3, .02); }   // (a dry spark: not charged)
+  else if (kind === 'nvg.on') { click(2, .7); part(1400, .35, .012); let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr, f = 900 + 5600 * (1 - Math.exp(-t / .12)), e = Math.min(1, t / .02) * Math.exp(-t / .16); ph += TAU * f / sr; d[i] += .45 * e * Math.sin(ph); } }   // (1.9.8, ours: the goggles' switch and the tube's whine rising as it powers up)
+  else if (kind === 'nvg.off') { click(2, .8); part(1100, .4, .012); sweep(2400, 500, .3, .05); }   // (the switch, the whine falling away)
   else if (kind === 'nearmiss') { const i0 = Math.floor(sr * .004); for (let i = 0; i < n; i++) { const t = i / sr; d[i] += (i < i0 ? 1 : i < 2 * i0 ? -1 : 0) * .9 * Math.exp(-t / .006); } band(2500, .55, .03); dull(900, .25, .05); }   // (a supersonic crack: an N-wave's two halves, 4 ms each, then the whiz of air)
   else { if (kind === 'hs.kill.helmet') ping(.8); ding(1); sweep(110, 48, .9, .07); dull(200, .3, .04); }
   let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(d[i])); if (pk > 0) for (let i = 0; i < n; i++) d[i] *= .9 / pk;

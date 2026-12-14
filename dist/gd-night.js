@@ -5,8 +5,8 @@
 //    match is night on every computer from the host's one choice. isNight(game) is the one test.
 //  · The flashlight: on every gun (knife and pistol too), free, on at the start of each life; its state rides in the
 //    pose (fl: 1 — multiplayer.js / lan/room.mjs; bots always on: arena-logic.js botRoster).
-//  · Night vision goggles: bought in Night Defuse only (Gear column), NV_PRICE — CS 1.6's $1250 (GD's economy is CS2's,
-//    which never sold them: 1.6's price kept). One per life: kept from round to round while you live, like armour; lost
+//  · Night vision goggles: bought in Night Defuse only (Gear column), NV_PRICE — $3,500 (the owner, 1.9.8: CS2 never sold
+//    them and CS 1.6's $1250 made them a buy every round; at $3,500 they cost a rifle). One per life: kept from round to round while you live, like armour; lost
 //    on death (CS 1.6: goggles are never dropped) — game.combat.d.nv[key].
 //  · The lamps: CS2's own light entities (light_omni2 / light_barn / light_rect, the map's entity lump — tools/maps/
 //    night-lamps.mjs → gd-night-lamps.js, Hammer units) laid into a top-down mask (lampMask): each texel the lamps'
@@ -16,7 +16,7 @@
 //  · Bots in the dark (arena-logic.js): they see a foe only within NIGHT_SIGHT.darkHU unless the foe is lit — its
 //    flashlight on, in a lamp's pool, or fired within NIGHT_SIGHT.shotMs — or in the bot's own beam (botSeesAtNight).
 
-export const NV_PRICE = 1250;
+export const NV_PRICE = 3500;
 // The Tactical Flashlight (owner, 1.9.6: "add a strong flashlight to the buy menu"; OURS — CS never sold one): bought in
 // Night Defuse only (Gear column), kept while you live, lost on death, as the goggles — game.combat.d.sfl[key]. Every
 // page reads that table, so the others see your stronger beam too. STRONG: × the flashlight's power and range.

@@ -278,7 +278,7 @@ export function newRound(game, players, now) {
     for (const b of A.bots) b.weapon = null;
   }
   // Team changes asked for during the last round take effect now.
-  for (const [k, t] of Object.entries(d.pending || {})) { d.teams[k] = t; delete A.loadout[k]; delete (C.ammo ??= {})[k]; if (d.bomb?.carrier === k) d.bomb.carrier = null; } d.pending = {};
+  for (const [k, t] of Object.entries(d.pending || {})) { d.teams[k] = t; delete A.loadout[k]; delete (C.ammo ??= {})[k]; if (d.nv) delete d.nv[k]; if (d.sfl) delete d.sfl[k]; /* (1.9.8: a side swap takes the goggles, as halftime's does) */ if (d.bomb?.carrier === k) d.bomb.carrier = null; } d.pending = {};
   for (const bk of d.botMoves || []) if (d.teams[bk]) d.teams[bk] = d.teams[bk] === 't' ? 'ct' : 't'; d.botMoves = []; d.gave = {};
   for (const [bk, s] of Object.entries(d.botNext || {})) { const b = A.bots.find(x => key(x.name) === bk); if (b && d.teams[bk]) { d.teams[bk] = s; b.weapon = null; } } d.botNext = {};   // (the host's Manual bot moves made during the last round)
   if (A.freezeNext !== undefined) { A.freezeMs = A.freezeNext; delete A.freezeNext; }   // a freeze-time change made during the match: from this round on

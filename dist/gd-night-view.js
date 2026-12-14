@@ -19,7 +19,7 @@ import { BAKED } from './cs2-render.js';
 import { GD_LOOK } from './gd-exposure.js';
 import { coneAt, NIGHT_U, NIGHT_WATER_U, NIGHT_BLACK, setSpot, spotOff } from './gd-night-shade.js';
 import { NV_U, NV_GAIN } from './gd-nv-pass.js';
-import { isNight, moonOf, moonScale, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
+import { NV_PRICE, isNight, moonOf, moonScale, NIGHT_RT, NIGHT_LOOK, FLASH, STRONG, hasStrong, lampsFor, lampMask, maskBox, pickSpots } from './gd-night.js';
 import { NIGHT_LAMPS } from './gd-night-lamps.js';
 import { ARENA_MAPS } from './arena-maps.js';
 import { ARENA } from './facility-layout.js';
@@ -28,7 +28,7 @@ import { labelOf } from './input.js';
 const MOON = new THREE.Color(.55, .66, 1), AMB = new THREE.Vector3(.75, .9, 1.35).multiplyScalar(NIGHT_LOOK.amb), FOG_K = .01, SKY = new THREE.Color(.002, .0028, .006);
 const NIGHT_OUT = Object.freeze({ sun: 0x8fa3d6, sunK: 0, sky: 0x2b3a5c, ground: 0x0d0f14, hemiK: 0, zenith: 0x010102, horizon: 0x020203, fill: 0x8899bb });
 const OTHERS = 12;   // (glows drawn at most: everyone else in a 6 v 6)
-export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {} }) {
+export function createNightView({ scene, camera, game, players = () => [], models = () => null, selfId = () => null, myName = () => '', alive = () => true, owned = () => false, notify = () => {}, sound = null }) {
   let on = false, mapId = null, mask = null, maskTex = null, flash = true, nv = false, lifeKey = '', t0 = performance.now(), lastT = t0;
   const keep = { fogOn: false, sun: new THREE.Color(), sunSet: false, fogG: new THREE.Color(), fogC: new THREE.Color(), fogSet: false, look: null, lookVer: -1, outdoor: null, myOut: null };
   const moonNow = new THREE.Color(), fogGNow = new THREE.Color(), fogCNow = new THREE.Color();
@@ -121,7 +121,7 @@ export function createNightView({ scene, camera, game, players = () => [], model
     // …and its night-vision bit (nv): 1 while the goggles are on — the host's radar spotting reads it (gd-radar-spot.js).
     poseNv: () => on && nv ? 1 : undefined,
     toggleFlash() { if (!on) return false; flash = !flash; return true; },
-    toggleNV() { if (!on) return false; if (!owned()) { notify('No night vision goggles · buy them: B → Gear ($1250)'); return false; } nv = !nv; NV_U.on = nv; nightLook(); return true; },
+    toggleNV() { if (!on) return false; if (!owned()) { notify('No night vision goggles · buy them: B → Gear ($' + NV_PRICE + ')'); return false; } nv = !nv; NV_U.on = nv; nightLook(); sound?.(nv ? 'nvg.on' : 'nvg.off'); return true; },   // (1.9.8: the switch's sound, the wearer's own — never sent: the others hear nothing)
     frame() { const now = performance.now(), dt = Math.min(.1, (now - lastT) / 1000); lastT = now; const G = game(), want = isNight(G) && G.mode === 'arena';
       if (!want) { if (on) day(); return; }
       if (!on) { on = true; flash = true; }

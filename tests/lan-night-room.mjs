@@ -49,7 +49,7 @@ try {
   bo.fl = false; check('and its switching off', await until(() => host.players.find(p => p.name === 'Bo')?.pose && host.players.find(p => p.name === 'Bo').pose.fl === undefined, 6000));
   await until(() => !!bo.at, 8000); const b1 = await bo.act({ type: 'arena', action: { type: 'buy-sfl', ...(bo.at || {}) } }), b2 = await bo.act({ type: 'arena', action: { type: 'buy-nv', ...(bo.at || {}) } });
   check('Bo buys the Tactical Flashlight ($500 of his $800)', await until(() => hasStrong({ combat: host.combat }, 'Bo')), JSON.stringify(b1).slice(0, 160));
-  check('the goggles ($1250) are refused for money, not as an unknown item', !!b2?.error && !/unknown|night defuse only/i.test(b2.error), b2?.error || JSON.stringify(b2).slice(0, 160));
+  check('the goggles ($3,500) are refused for money, not as an unknown item', !!b2?.error && !/unknown|night defuse only/i.test(b2.error), b2?.error || JSON.stringify(b2).slice(0, 160));
   check('the host sees Bo’s Tactical Flashlight (others draw his stronger beam)', hasStrong({ combat: host.combat }, 'Bo'));
   const m0 = await bo.act({ type: 'arena', action: { type: 'settings', moon: 80 } }); check('Bo (not the host) cannot set Moonlight', /host/i.test(JSON.stringify(m0)) && moonOf(gameOf(host.world)) === 25, JSON.stringify(m0).slice(0, 160));
   const m1 = await host.act({ type: 'arena', action: { type: 'settings', moon: 60 } }); check('the host sets Moonlight 60 %, Bo gets it', await until(() => moonOf(gameOf(bo.world)) === 60), JSON.stringify(m1).slice(0, 160));
