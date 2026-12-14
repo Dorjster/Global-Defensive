@@ -1,4 +1,4 @@
-import { mouseMeter } from './gd-mouse.js'; import { gdSens } from './gd-display.js';   // (1.9.8: the mouse line — m_rawinput-style)
+import { mouseMeter } from './gd-mouse.js'; import { gdLatency } from './gd-latency.js'; import { gdSens } from './gd-display.js';   // (1.9.8: the mouse line — m_rawinput-style)
 // Global Defensive performance overlay: off by default; F9 in a match, or Settings → Global Defensive → "Performance
 // overlay". Rolling frame time p50 / p95 / p99 over the last 240 drawn frames (≈ 4 s at 60 fps), long frames (> 33 ms:
 // a missed 60 Hz refresh twice over; > 50 ms: a visible hitch) in that window and since the match started, FPS, draw calls
@@ -99,7 +99,7 @@ export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => nu
     // left), money (bottom 142), weapon / ammo (bottom right), kill feed (top right), score and alive (top centre) and the
     // crosshair — narrow, lines wrap rather than reach the screen's centre
     el.style.cssText = 'position:fixed;left:14px;top:calc(var(--gd-view-top, 0px) + var(--gd-radar-h, min(210px,26vh)) + 26px);z-index:80;pointer-events:none;font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e8f0f2;background:#05080cb8;padding:6px 9px;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;width:max-content;max-width:min(520px,34vw);max-height:calc(100vh - var(--gd-radar-h, min(210px,26vh)) - 210px);overflow:hidden;text-shadow:0 1px 2px #000';
-    for (let i = 0; i < 8; i++) { const t = document.createTextNode(''); nodes.push(t); el.append(t); if (i < 7) el.append(document.createElement('br')); }
+    for (let i = 0; i < 9; i++) { const t = document.createTextNode(''); nodes.push(t); el.append(t); if (i < 8) el.append(document.createElement('br')); }
     document.body.append(el);
   }
   const put = (i, s) => { if (nodes[i].data !== s) nodes[i].data = s; };
@@ -114,14 +114,14 @@ export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => nu
     put(3, (globalThis.__gdEmulation ? 'EMULATION: ' + String(globalThis.__gdEmulation).toUpperCase() + ' — not a Windows measurement · ' : '') + gpu.slice(0, 90) + ' · WebGL' + (webgl2 ? '2' : '1') + ' · ' + hw + (desktopGpu ? ' · rasterization ' + (desktopGpu.rasterization || '?') + ' · compositing ' + (desktopGpu.gpu_compositing || '?') : ''));
     put(4, (mem ? 'heap ' + Math.round(mem.usedJSHeapSize / 1048576) + ' MB · ' : '') + (N ? 'RTT ' + f1(N.rtt) + ' ms · jitter ' + f1(N.jitter) + ' · snapshot ' + N.snapshotAgeMs + ' ms · interp ' + Math.round(N.interpMs) + ' ms' : 'not connected'));
     put(5, N ? 'corrections ' + N.corrections + ' (max ' + f1(N.correctionMaxU) + ' u / 5 s) · host tick ' + f1(N.hostTickMs) + ' ms · in flight ' + N.queue + ' · last frame ' + f1(N.lastSnapshotBytes / 1024) + ' KB' : '');
-    const P = loadProgress, loading = P.label && performance.now() - P.at < 4000; put(7, mouseMeter.line(gdSens.v)); put(6, loading ? 'download: ' + P.label + ' · ' + (P.total ? Math.min(100, Math.round(P.got / P.total * 100)) + '%' : (P.got / 1048576).toFixed(0) + ' MB') : '');
+    const P = loadProgress, loading = P.label && performance.now() - P.at < 4000; put(7, mouseMeter.line(gdSens.v)); put(8, gdLatency.line()); put(6, loading ? 'download: ' + P.label + ' · ' + (P.total ? Math.min(100, Math.round(P.got / P.total * 100)) + '%' : (P.got / 1048576).toFixed(0) + ' MB') : '');
   }
   return {
     // every drawn Global Defensive frame: its interval on the display clock and the CPU time it took (ms)
     frame(now, ms, cpuMs) { mouseMeter.frame(now); frames.push(ms); cpu.push(cpuMs); total++; if (ms > 33.4) long33++; if (ms > 50) long50++; if (on && scene && (texCount.busy || now - texAt > 2000)) { const b = texCount.step(scene); if (b >= 0) { texAt = now; texMB = b / 1048576; } } if (on && now - textAt >= 250) { textAt = now; text(); } },   /* (the texture walk: a slice a frame, a pass every 2 s) */
     set(v) { v = !!v; if (v === on) return; on = v; if (on && !el) build(); if (el) el.hidden = !on; if (on) { textAt = 0; } },
     toggle() { this.set(!on); return on; },
-    resetMatch() { long33 = long50 = total = 0; frames.clear(); cpu.clear(); },
+    resetMatch() { long33 = long50 = total = 0; frames.clear(); cpu.clear(); gdLatency.reset(); },
     get on() { return on; },
     get rings() { return { frames, cpu }; },
   };

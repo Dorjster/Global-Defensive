@@ -45,3 +45,21 @@ export function createMouseMeter() {
   };
 }
 export const mouseMeter = createMouseMeter();
+// 1.9.8 — the held trigger and mouse moves (owner: "on Windows having trouble with mouse click spraying shots").
+// lab.js lets an automatic gun's trigger go on a mouse move whose `buttons` says the left button is up (b17: a release that
+// never arrived as an event must not leave the gun firing). On Windows, under pointer lock with raw input
+// (unadjustedMovement), Chromium builds each move's buttons from its own record of raw button transitions
+// (ui/views/win/hwnd_message_handler.cc, raw_input_button_state_), which starts empty when raw input starts: a press made
+// before that, or one the raw stream did not carry, reads "up" on every move — and a spray was cut by the first pull down.
+// So on Windows a move may end the hold only once a move of the same hold has shown the left button down (the moves are
+// then known to carry it); elsewhere as before. Releases from mouseup, the wheel, another button, blur and a lost lock are
+// untouched (lab.js). Pure: tests/gd-mouse.mjs.
+export function createTriggerGuard(windows = false) {
+  let seen = false;
+  return {
+    press() { seen = false; },                                    // the left button went down (a new hold)
+    // a mouse move during the hold: true → let the trigger go
+    move(buttons) { const down = !!(buttons & 1); if (down) { seen = true; return false; } return !windows || seen; },
+    get seen() { return seen; },
+  };
+}
