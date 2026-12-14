@@ -2645,6 +2645,22 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   came faster than 3/4 of a known display refresh (Chrome started by hand with the two switches at fps_max 0 never has the < 2 ms gaps the
   frame gate looks for); this is display only, the frame schedule is unchanged. [GD] (frame-gate.js · looksFree, PROBE; gd-vsync.js · VSYNC_LIVE)
 
+
+### 9.13 Night Defuse [GD; CS2 has no night mode]
+
+- Its own mode on the start screen: Defuse's rules and maps, at night. The host chooses it; every computer in the room
+  draws night from that one choice. (gd-night.js · isNight; gd-world.js · setMode)
+- The map is dark: no sun, no fog, no moonlit patches; CS2's own lamps light their pools. The host's Moonlight (0–100 %,
+  25 % by default) brightens or darkens it for everyone. (gd-night.js · moonOf, moonScale; gd-night-view.js)
+- A flashlight on every gun, free, on at the start of each life; L switches it. Others see your beam. The Tactical
+  Flashlight ($500, Gear column, Night Defuse only) gives a stronger, wider beam, kept like armor. (gd-night.js · FLASH, STRONG)
+- Night vision goggles: rule 2.10. Radar at night: rule 10 (an enemy shows only while your beam or your goggles reveal him).
+- Bots see an unlit enemy only up close, or in their own beam, or when he is lit or just fired. (gd-night.js · botSeesAtNight)
+- A night match never changes a day match (1.9.8): each map keeps its own day light as its loader set it (sun, fog,
+  exposure, bloom: the day profile). Night is built from that profile and never writes it, and leaving night rebuilds the
+  day from it. Nothing about night is saved between matches. (cs2-render.js · DAY_LIGHT; gd-exposure.js · GD_LOOK_DAY;
+  gd-night-view.js · look, day; tests/gd-day-after-night.mjs, tests/browser/gd-day-after-night-shots.mjs)
+
 ---
 
 ## 10. Radar and sound information
