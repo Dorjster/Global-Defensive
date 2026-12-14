@@ -849,6 +849,11 @@ Bots use a much simpler mover on the host (3.16).
 - Your own gun is drawn with its own field of view, CS2's viewmodel_fov: 68 by default, `viewmodel_fov 54–68` in the console (5.14).
 - Mouse: each count turns the view sensitivity × 0.022° (yaw and pitch); default sensitivity 1.25. Raw input: the pointer lock asks for unadjusted movement (no OS acceleration).
   [CS2 sensitivity 1.25, m_yaw / m_pitch 0.022 [WEB]] (gd-display.js · lookStep, SENS_DEFAULT; lab.js · lock)
+  Nothing else enters the turn: not the display scaling (100 / 125 / 150 % on Windows), not the frame time, no smoothing; the view turns
+  in the mouse event itself, so the next frame drawn shows it. Every count counts at any frame rate (1.9.8: before, one frame could turn at
+  most 1,200 counts, so a fast flick on a slow PC came up short). Only a pointer-lock glitch is cut: more than 1,200 counts in one sample,
+  or per 8 ms since the last event. [GD] (gd-mouse.js · lookSamples, lookTurn, spikeLimit)
+  The performance overlay (F9) shows the mouse: raw (m_rawinput 1) or not, counts per frame, events and samples per second. (gd-mouse.js · mouseMeter)
 - Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
 - Others are drawn from their poses on the sender's clock. Each pose is stamped with its frame's own moment (requestAnimationFrame time, 0.1 ms; the room keeps 0.1 ms),
   and the moment drawn never runs more than 2 % faster than real time while it is within 100 ms of where it should be (slower: up to 35 %, while the delay grows).
@@ -2656,6 +2661,11 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   Under a limit the next frame is drawn from a timer right after the last one (an empty rAF tick would make Chromium wait for the display),
   unless a frame keeps the main thread over 0.8 of the limit's slot (back under 0.6): then frames run as fast as they finish, as with fps_max 0. [GD]
   A browser always runs with VSync on (the option is disabled there). (desktop/main.mjs · switchesFor; frame-gate.js · free run, ahead; app.js · rafSleep)
+- Graphics backend (Settings → Video, the Windows desktop app only; 1.9.8): how WebGL reaches the graphics card. Direct3D 11,
+  Windows' own default, adds nothing; OpenGL or Vulkan start the app with --use-angle=gl / vulkan, for a PC whose Direct3D 11 driver
+  stutters. Saved with VSync, applies after a restart. The Windows app also draws on a low-latency canvas (frames reach the screen
+  without waiting for the page compositor) and never treats a covered window as hidden. (gd-vsync.js · ANGLE_BACKENDS, switchesFor;
+  desktop/main.mjs; app.js · desynchronized)
 - With VSync off the dynamic resolution still aims at the display's refresh at most (it never blurs the picture to draw frames the screen
   cannot show) and Auto graphics' FPS target may go above the refresh. [GD] (frame-gate.js · interval; gd-auto-quality.js · effectiveTarget)
 - Performance overlay (F9, Settings, or console cl_showfps 1 — CS2's fps meter cvar, default 0 [WEB convars.txt]): fps, frame time

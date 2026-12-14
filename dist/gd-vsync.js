@@ -18,10 +18,18 @@ export const VSYNC_FILE = 'video.json';
 export const VSYNC_OFF_SWITCHES = Object.freeze(['disable-gpu-vsync', 'disable-frame-rate-limit']);
 export const VSYNC_DEFAULT = true;
 // video.json's text → { vsync }: anything unreadable, missing or not exactly false is On (the safe default)
-export function parseVideo(text) { try { const o = JSON.parse(String(text)); return { vsync: !(o && o.vsync === false) }; } catch { return { vsync: VSYNC_DEFAULT }; } }
-export function videoText(cfg) { return JSON.stringify({ vsync: !(cfg && cfg.vsync === false) }) + '\n'; }
-// the Chromium switches a saved setting asks for at start-up (none with VSync on)
-export function switchesFor(cfg) { return cfg && cfg.vsync === false ? [...VSYNC_OFF_SWITCHES] : []; }
+// 1.9.8 — the graphics backend (Windows only: Settings → Video → Graphics backend). ANGLE turns WebGL into the system's own
+// API; on Windows its default is Direct3D 11 — 'd3d11', the default, adds no switch (a forced backend has no fallback on an old
+// driver: tests/desktop-flags.mjs). 'gl' (the driver's OpenGL) or 'vulkan' are for a PC whose Direct3D 11 driver is slow or
+// broken: --use-angle=<it> at the next start. Anything else reads as the default.
+export const ANGLE_BACKENDS = Object.freeze(['d3d11', 'gl', 'vulkan']);
+export const ANGLE_DEFAULT = 'd3d11';
+const angleOf = o => ANGLE_BACKENDS.includes(o?.angle) ? o.angle : ANGLE_DEFAULT;
+export function parseVideo(text) { try { const o = JSON.parse(String(text)); return { vsync: !(o && o.vsync === false), angle: angleOf(o) }; } catch { return { vsync: VSYNC_DEFAULT, angle: ANGLE_DEFAULT }; } }
+export function videoText(cfg) { return JSON.stringify({ vsync: !(cfg && cfg.vsync === false), angle: angleOf(cfg) }) + '\n'; }
+// the Chromium switches a saved setting asks for at start-up (none with VSync on and the default backend); the backend only
+// on Windows (platform: process.platform — macOS keeps Metal)
+export function switchesFor(cfg, platform = 'win32') { return [...(cfg && cfg.vsync === false ? VSYNC_OFF_SWITCHES : []), ...(platform === 'win32' && angleOf(cfg) !== ANGLE_DEFAULT ? ['use-angle=' + angleOf(cfg)] : [])]; }
 // What Settings shows: { can: the page may change it (the desktop app), on: VSync as running now, saved: as it will start next,
 // restart: a restart is needed for the saved value }. info: the desktop app's desktop:info (vsync, vsyncSaved), or null in a
 // browser; free: frame-gate.js saw rAF run free (Chrome started with the switches).
