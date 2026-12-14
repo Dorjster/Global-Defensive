@@ -45,7 +45,7 @@ try {
   await B.waitForFunction(() => __infra.lab.world.operations.game.combat?.d?.round?.phase === 'live' && __infra.lab.world.operations.game.combat.d.n >= 1, null, { timeout: 20000 }).catch(() => {});
   for (const P of [D, B]) await P.evaluate(() => { document.querySelector('#ar-buy [data-act="close"]')?.click(); try { __infra.lab.arenaUI?.buy?.(false); } catch {} });
   const info = await B.evaluate(() => ({ tris: __infra.renderer.info.render.triangles, map: __infra.lab.world.operations.game.arena?.map, phase: __infra.lab.world.operations.game.combat?.d?.round?.phase }));
-  check(`M1 the imported CS2 map is loaded (${MAP}: ${(info.tris / 1e6).toFixed(2)} M triangles a frame)`, info.map === MAP && (info.tris > 1e6 || /"file":\s*true/.test(slog.join(''))), JSON.stringify(info));
+  check(`M1 the imported CS2 map is loaded (${MAP}: ${(info.tris / 1e6).toFixed(2)} M triangles a frame)`, info.map === MAP && (info.tris > 1e6 || /"file":\s*true/.test(slog.join('')) || new RegExp('Map from file: ' + MAP + ' ').test(slog.join('')))   /* (the server's log line since 1.9.x: "Map from file: mirage (mirage.bsp)") */, JSON.stringify(info));
   for (const P of [D, B]) await P.evaluate(() => { const cv = __infra.renderer.domElement; Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => cv }); __infra.lab.enter(); });
   await B.waitForTimeout(800);
   // A straight free run from Bob's spawn: the lab copy of the movement (same module, the scene's own boxes) over 2 s, flat

@@ -75,12 +75,16 @@ try {
           if (along / ideal < .7) continue;   // (where the lab copy of the movement slides: is the game the same?)
           out.push({ px, pz, feet, nx, nz, tx, tz, wish, pred: along / (MEAS * TICK), ideal: ideal / (MEAS * TICK), off: +(Math.asin(Math.min(Math.abs(nx), Math.abs(nz))) * 180 / Math.PI).toFixed(1) }); break; }
         if (out.length && out[out.length - 1].px === px) break; } }
-    return out; }, NW);
+    return out; }, NW * 3);   // (more candidates than walls tested: a spot where the placement does not land on the wall's own floor is skipped)
   console.log(`INFO ${spots.length} wall spots found on ${MAP} (12–45° off the grid, room to slide)`);
-  let slid = 0, seenOk = 0;
-  for (const sp of spots) {
+  let slid = 0, seenOk = 0, tested = 0;
+  for (const sp of spots) { if (tested >= NW) break;
     await B.evaluate(sp => { const eye = sp.feet + 9.7; __infra.lab.look(sp.px, sp.pz, sp.px + sp.wish[0] * 50, eye, sp.pz + sp.wish[1] * 50, eye); }, sp);
     await B.waitForTimeout(700);   // (the room learns where Bob now stands)
+    // (Overpass has floors over floors: lab.look can set Bob on the floor below the wall's — then he is not at this wall at all
+    // (seen: feet 44 / 64, Bob at 0, "slid 0 u"). Such a spot is skipped, not counted, and another one is tested.)
+    const yNow = await B.evaluate(() => __infra.lab.move.am?.y); if (!(Math.abs(yNow - sp.feet) < 4)) { console.log(`INFO skipped (${sp.px.toFixed(1)}, ${sp.pz.toFixed(1)}): placed at height ${(+yNow).toFixed(1)}, the wall's floor is ${sp.feet.toFixed(1)}`); continue; }
+    tested++;
     const r = await B.evaluate(async sp => { const L = __infra.lab, smp = [], t0 = performance.now();
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true }));
       await new Promise(res => { const f = () => { const a = L.move.am; if (a) smp.push([performance.now() - t0, a.x, a.z, a.y]); if (performance.now() - t0 < 1150) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
@@ -95,8 +99,8 @@ try {
     report.walls.push({ ...sp, real: r, host: hp, gap, hostAlong, okSlide, okHost });
     console.log(`INFO wall ${sp.off}° off the grid at (${sp.px.toFixed(1)}, ${sp.pz.toFixed(1)}): pace along it ${(r.pace / sp.ideal * 100).toFixed(0)} % of a flat wall's (lab copy ${(sp.pred / sp.ideal * 100).toFixed(0)} %), slid ${r.slid.toFixed(1)} u · host sees Bob ${gap.toFixed(2)} u from his own pose, ${hostAlong.toFixed(1)} u along`);
   }
-  check(`W2 Bob slides along slanted CS2 walls in the real game (${slid}/${spots.length} at ≥ 70 % of a flat wall's pace at a 45° push; 75 % needed)`, spots.length >= Math.min(4, NW) && slid >= .75 * spots.length, `${slid}/${spots.length}`);
-  check(`W3 the host sees Bob where he is after each slide (${seenOk}/${spots.length} within 2.5 units, moved along the wall)`, spots.length > 0 && seenOk >= .75 * spots.length, `${seenOk}/${spots.length}`);
+  check(`W2 Bob slides along slanted CS2 walls in the real game (${slid}/${tested} at ≥ 70 % of a flat wall's pace at a 45° push; 75 % needed)`, tested >= Math.min(4, NW) && slid >= .75 * tested, `${slid}/${tested}`);
+  check(`W3 the host sees Bob where he is after each slide (${seenOk}/${tested} within 2.5 units, moved along the wall)`, tested > 0 && seenOk >= .75 * tested, `${seenOk}/${tested}`);
   check('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
 } catch (e) { check('the run finished', false, e.stack || e.message); }
 finally { writeFileSync(path.join(out, 'wallslide-lan-' + MAP + '.json'), JSON.stringify(report, null, 1)); for (const b of browsers) await b.close().catch(() => {}); server.kill(); }

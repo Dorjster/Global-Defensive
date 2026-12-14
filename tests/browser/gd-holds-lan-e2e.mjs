@@ -22,8 +22,10 @@ const measure = (p, which) => p.evaluate(async which => { const THREE = await im
   const turn = g.getObjectByName('wpn-turn'), gun = turn?.children[0]; if (!gun) return { noGun: true };
   const at = o => g.worldToLocal(o.getWorldPosition(new THREE.Vector3())).toArray(), q = gun.getWorldQuaternion(new THREE.Quaternion()), gq = g.getWorldQuaternion(new THREE.Quaternion()).invert();
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q).applyQuaternion(gq).toArray(), mz = g.worldToLocal(gun.localToWorld(new THREE.Vector3(0, 0, -4))).toArray();   // (a point 4 units down the barrel: the same model on both sides)
-  let verts = 0; gun.traverse(o => { if (o.isMesh) verts += o.geometry.attributes.position.count; });
-  return { fwd, mz, hR: at(g.getObjectByName('hand_R')), hL: at(g.getObjectByName('hand_L')), wpn: at(wpn), verts, visible: g.visible }; }, which);
+  // (the same model: counted at full detail — since 1.9.2 a gun is drawn at the level its screen size asks for (gd-weapon-lod.js),
+  // and a body seen from inside its own head picks another level than one seen across the room)
+  const { lodFamily } = await import('/gd-weapon-lod.js'); let verts = 0, drawn = 0; gun.traverse(o => { if (o.isMesh) { const f = lodFamily(o.geometry); verts += (f ? f[0] : o.geometry).attributes.position.count; drawn += o.geometry.attributes.position.count; } });
+  return { fwd, mz, hR: at(g.getObjectByName('hand_R')), hL: at(g.getObjectByName('hand_L')), wpn: at(wpn), verts, drawn, visible: g.visible }; }, which);
 try {
   const D = await open('Darja'), B = await open('Bob');
   await D.evaluate(() => document.querySelector('[data-start=arena]').click()); await D.waitForTimeout(400); await D.selectOption('#ss-ar-kind', 'dm'); await D.selectOption('#ss-ar-map', 'yard'); await D.selectOption('#ss-ar-bots', '0');
@@ -43,7 +45,7 @@ try {
     const mine = await measure(B, 'self'), seen = await measure(D, 'bob');
     if (id === 'ak') check('Bob\'s own third-person body is the character the room dresses him in (a CS2 agent, not the engineer avatar)', !mine.missing && !mine.notAgent && !mine.noGun, JSON.stringify(mine).slice(0, 200));
     const okBoth = mine.fwd && seen.fwd, dm = okBoth ? dist(mine.mz, seen.mz) : 9, dd = okBoth ? dot(mine.fwd, seen.fwd) : 0, dh = okBoth ? Math.max(dist(mine.hR, seen.hR), dist(mine.hL, seen.hL)) : 9;
-    check(`${id}: Darja sees Bob hold it as Bob sees himself (barrel point < 2 cm, line dot > .98, hands < 3 cm, same model)`, okBoth && dm < .12 && dd > .98 && dh < .18 && mine.verts === seen.verts, okBoth ? `point ${cm(dm)} · dot ${dd.toFixed(4)} · hands ${cm(dh)} · verts ${mine.verts}/${seen.verts}` : JSON.stringify({ mine, seen }).slice(0, 240));
+    check(`${id}: Darja sees Bob hold it as Bob sees himself (barrel point < 2 cm, line dot > .98, hands < 3 cm, same model)`, okBoth && dm < .12 && dd > .98 && dh < .18 && mine.verts === seen.verts, okBoth ? `point ${cm(dm)} · dot ${dd.toFixed(4)} · hands ${cm(dh)} · verts ${mine.verts}/${seen.verts} (drawn ${mine.drawn}/${seen.drawn})` : JSON.stringify({ mine, seen }).slice(0, 240));
     await B.screenshot({ path: path.join(out_dir, `bob-self-${id}.png`) }); await D.screenshot({ path: path.join(out_dir, `darja-sees-bob-${id}.png`) }); }
   check('no page errors', errs.length === 0, errs.slice(0, 4).join(' | '));
 } catch (e) { check('ran to the end', false, e.stack || e.message); }
