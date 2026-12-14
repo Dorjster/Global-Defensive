@@ -17,6 +17,7 @@
 //   lineups / clear / help / echo
 //   sensitivity [v]             → CS2's mouse sensitivity (v53 GUNS: any match; gd-display.js; no value prints it)
 //   cl_showfps [0|1]            → the performance overlay (F9) off / on, saved (1.9.2 ITEM 19; CS2's fps meter, default 0)
+//   gd_latency_test [0|1]       → 1.9.8: the click-to-screen test bar (gd-latency.js), any match, not saved
 //   fps_max [v|auto]            → the frame rate limit (any match; Settings' "Frame rate limit", saved): 0 unlimited, else
 //                                  60–1000 (below 60: 60, said); auto: the display's refresh, 120–240; no value prints it, CS2's way
 // Practice-only commands answer "practice only" outside a Practice session (CS2: sv_cheats). Nothing per frame: the
@@ -25,10 +26,11 @@ import { radioCall } from './gd-radio.js';   // (CS2's classic radio commands, t
 import { formatPos, parsePos, fromLook, toLook, EYE_HU } from './gd-lineups.js';
 import { gdSens, setSensitivity, SENS_DEFAULT } from './gd-display.js';   // (v53 GUNS: CS2's sensitivity)
 import { fpsMaxCommand, showFpsCommand } from './player-preferences.js';   // (fps_max: the frame rate limit — a client's own, never the host's: drawing only)
+import { gdLatency } from './gd-latency.js';   // (1.9.8: gd_latency_test — the click-to-screen bar)
 import { VM_FOV, VM_FOV_RANGE, VM_FOV_DEFAULT, setViewmodelFov } from './weapons-data.js';   // (1.9.2 ITEM 15: viewmodel_fov — your own view)
 
 const PRACTICE_ONLY = new Set(['setpos', 'setpos_exact', 'setang', 'setang_exact', 'noclip', 'god', 'sv_infinite_ammo', 'bot_kick', 'mp_roundtime', 'mp_freezetime', 'sv_rethrow_last_grenade', 'lineup_save']);
-export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity', 'fps_max', 'cl_showfps', 'viewmodel_fov'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2; fps_max neither)
+export const COMMANDS = ['getpos', 'getpos_exact', ...PRACTICE_ONLY, 'lineups', 'clear', 'help', 'echo', 'sensitivity', 'fps_max', 'cl_showfps', 'viewmodel_fov', 'gd_latency_test'];   // (sensitivity: v53 GUNS — any match, not a cheat in CS2; fps_max neither)
 const LIMITS = { mp_roundtime: [0, 60], mp_freezetime: [0, 60] };   // (minutes / seconds; CS2's own ranges are wider — a practice clock needs no more)
 
 // The player's getpos, CS2's numbers: ctx.me() = { x, y (feet), z, duck (0…1), pitch, yaw (game radians) } and
@@ -65,9 +67,12 @@ export function runCommand(line, ctx) {
     case 'fps_max': return fpsMaxCommand(args);   // (player-preferences.js: CS2's print + "min. 60" / "(auto)"; 0 unlimited; 60–1000 — below 60 set to 60 and said; auto)
     // (1.9.2 ITEM 15) viewmodel_fov [v]: CS2's view-model field of view, 54–68 (clamped); no value prints it, CS2's way
     case 'viewmodel_fov': { if (!args.length) return { lines: [`"viewmodel_fov" = "${VM_FOV.h}" ( def. "${VM_FOV_DEFAULT}" ) min. ${VM_FOV_RANGE[0]} max. ${VM_FOV_RANGE[1]}`] }; const v = +args[0]; if (!Number.isFinite(v)) return err(`viewmodel_fov ${VM_FOV_RANGE[0]}–${VM_FOV_RANGE[1]}`); return { lines: [`viewmodel_fov ${setViewmodelFov(v)}`] }; }
+    // (1.9.8) gd_latency_test [0|1]: a bar on the right edge, black, white for 120 ms on the first frame after a left click —
+    // film the mouse and the screen in slow motion; the frames from the click to white are click-to-screen (gd-latency.js)
+    case 'gd_latency_test': { if (args.length && !['0', '1'].includes(args[0])) return err('gd_latency_test 0 / 1'); if (args.length) gdLatency.test = args[0] === '1'; return { lines: [`gd_latency_test ${gdLatency.test ? 1 : 0}` + (gdLatency.test ? ' · the bar on the right edge turns white on the first frame after each left click: film the mouse and the screen in slow motion (240 fps) and count the frames from the click to white' : '')] }; }
     case 'echo': return { lines: [args.join(' ')] };
     case 'clear': return { lines: [], clear: true };
-    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v] · cl_showfps 0/1 · viewmodel_fov [54–68]'] };
+    case 'help': return { lines: ['getpos · setpos x y z;setang pitch yaw · setang pitch yaw · noclip · god · sv_infinite_ammo 0/1/2 · bot_kick [name] · mp_roundtime min · mp_freezetime s · sv_rethrow_last_grenade · lineup_save [name] [left|right|both] [stand|crouch|jump|runjump|walk] · lineups · clear · sensitivity [v] · fps_max [v] · cl_showfps 0/1 · viewmodel_fov [54–68] · gd_latency_test 0/1'] };
   }
   return err('?');
 }

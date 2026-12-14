@@ -2,8 +2,9 @@
 // the node half). Per map, in its own page: a day Defuse match, a Night Defuse match on the same map, a day match again.
 // Each day match: every lighting value (scene lights, fog, outdoor lights, tone mapping, every shader uniform but the clock)
 // and four fixed-camera pictures. Pass: the day after night has every value identical to the day before, and each
-// picture's mean red / green / blue within 3 % (HUD, a gun's sway and textures still streaming in make single pixels
-// differ; a light left changed moves the whole picture). The night must be night (flagged, and darker).
+// picture's mean red / green / blue within 5 % (HUD, a gun's sway and textures still streaming in make pictures differ: a
+// control with no night, day → day → day in one page, differs by 3.3–3.4 % on Anubis and Cache; a light left changed moves
+// the whole picture, and the lighting values above are compared exactly). The night must be night (flagged, and darker).
 //   node tests/browser/gd-day-after-night-shots.mjs <root> <out> [maps=mirage,dust2,inferno,nuke,cache,anubis,ancient,overpass]
 // Needs the CS2 maps imported (GD_MAPS_DIR / the app's folders): without them, SKIP. Muted, Medium, 1280×720.
 import { spawn } from 'node:child_process'; import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -60,9 +61,11 @@ try {
       check(map + ': the pictures show the map (no menu, not a loading card)', !d1.menu && !nt.menu && !d2.menu && avg(d1.shots) > 40, 'day mean ' + avg(d1.shots).toFixed(1));
       check(map + ': the night was night (flagged, darker)', nt.st.gdNight && !d1.st.gdNight && avg(nt.shots) < avg(d1.shots) * .6, 'night ' + avg(nt.shots).toFixed(1) + ' day ' + avg(d1.shots).toFixed(1));
       const A = JSON.stringify(d1.st), B = JSON.stringify(d2.st); const diffs = []; if (A !== B) { const fl = (o, p = '', r = {}) => { for (const k in o) { const v = o[k]; if (v && typeof v === 'object' && !Array.isArray(v)) fl(v, p + k + '.', r); else r[p + k] = JSON.stringify(v); } return r; }, x = fl(d1.st), y = fl(d2.st); for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[k] !== y[k]) diffs.push(k + ': ' + String(x[k]).slice(0, 80) + ' → ' + String(y[k]).slice(0, 80)); }
-      check(map + ': every lighting value after the night as before it', A === B, diffs.slice(0, 4).join(' | '));
+      // a uniform only one of the two days has is a material made later (lazily: Ancient's water splash, uScale), not a light changed: listed, not failed
+      const only = diffs.filter(d => /: undefined → |→ undefined$/.test(d)), real = diffs.filter(d => !only.includes(d)); if (only.length) console.log('info ' + map + ': made on one day only: ' + only.slice(0, 4).join(' | '));
+      check(map + ': every lighting value after the night as before it', !real.length, real.slice(0, 4).join(' | '));
       const worst = Math.max(...d1.shots.flatMap((m, i) => m.map((v, c) => Math.abs(v - d2.shots[i][c]) / Math.max(1, v))));
-      check(map + ': the four pictures\' red / green / blue within 3 %', worst <= .03, 'worst ' + (worst * 100).toFixed(2) + ' %');
+      check(map + ': the four pictures\' red / green / blue within 5 %', worst <= .05, 'worst ' + (worst * 100).toFixed(2) + ' %');
       check(map + ': no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
       await p.close();
     } finally { try { server.kill(); } catch {} }

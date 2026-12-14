@@ -3,7 +3,7 @@
 // frame time or the frame rate; every count of an event counts (no per-frame cut); only a pointer-lock spike is cut.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lookSamples, lookTurn, spikeLimit, SPIKE, createMouseMeter } from '../dist/gd-mouse.js';
+import { lookSamples, lookTurn, spikeLimit, SPIKE, createMouseMeter, createTriggerGuard } from '../dist/gd-mouse.js';
 import { lookStep } from '../dist/gd-display.js';
 let n = 0; const ok = (name, c, d = '') => { n++; assert(c, name + (d ? ' · ' + d : '')); };
 const src = f => readFileSync(new URL('../dist/' + f, import.meta.url), 'utf8');
@@ -43,4 +43,16 @@ ok('the spike limit grows with the time since the last event', spikeLimit(8) ===
   m.set('raw', 'accel'); ok('the plain lock is named as not raw', /NOT raw/.test(m.line(1))); }
 ok('the perf overlay shows the mouse line', /put\(7, mouseMeter\.line\(gdSens\.v\)\)/.test(src('gd-perf-overlay.js')) && /mouseMeter\.frame\(now\)/.test(src('gd-perf-overlay.js')));
 ok('lab.js tells the meter which lock it got', /mouseMeter\.set\('raw','raw'\)/.test(src('lab.js')) && /mouseMeter\.set\('raw','accel'\)/.test(src('lab.js')));
-console.log(`PASS: gd-mouse · ${n} checks (1:1 at 100 / 125 / 150 %, cm/360 as CS2, every count, spikes, the overlay line)`);
+// ── The held trigger and mouse moves (1.9.8: Windows spray cut by a move whose raw-input buttons read "up") ──
+{ const w = createTriggerGuard(true); w.press(); const cut = [0, 0, 0, 0].map(b => w.move(b));
+  ok('Windows: a spray whose moves never carry the button is never cut by a move', cut.every(c => !c));
+  w.press(); ok('Windows: moves that carried the button, then one without it, end the hold (the release the b17 guard is for)', !w.move(1) && !w.move(1) && w.move(0));
+  w.press(); ok('Windows: each hold starts unproven', !w.seen && !w.move(0));
+  const m = createTriggerGuard(false); m.press(); ok('Mac / Linux: a move without the button ends the hold, as before', m.move(0));
+  m.press(); ok('Mac / Linux: a move with it keeps it', !m.move(1)); }
+{ const L = src('lab.js');
+  ok('lab.js: a move lets the trigger go only through the guard', /triggerGuard\.move\(e\.buttons\)\)pistol\.release/.test(L) && !/if\(!\(e\.buttons&1\)&&inArena\(\)\)pistol\.release\?\.\(\);if\(spectator/.test(L));
+  ok('lab.js: a trigger press starts a new hold for the guard', /if\(e\.button===0\)\{triggerGuard\.press\(\);gdLatency\.click\(e\.timeStamp\);\}[^]{0,400}?if\(pistol\.equipped\)pistol\.button\(e\.button,true/.test(L));
+  ok('lab.js: the wheel (jump during a spray) goes through the guard too', /t==='wheel'\?triggerGuard\.move\(e\.buttons\)/.test(L));
+  ok('lab.js: the guard knows Windows from the user agent', /createTriggerGuard\(\/Windows\/\.test/.test(L)); }
+console.log(`PASS: gd-mouse · ${n} checks (1:1 at 100 / 125 / 150 %, cm/360 as CS2, every count, spikes, the overlay line, the held trigger)`);
