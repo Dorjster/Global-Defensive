@@ -36,7 +36,7 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 // occlusion) and Chromium stopped drawing it — the player froze for everyone, then jumped, while Discord or a browser was
 // over the game. Timers and the page stay at full speed in the background too.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-app.commandLine.appendSwitch('disable-renderer-backgrounding'); app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding'); app.commandLine.appendSwitch('disable-background-timer-throttling'); app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');   // (1.9.8: and a covered window is never treated as hidden)
 // A GPU on Chromium's blocklist (older Windows laptop drivers, often) is used anyway: blocklisted, WebGL ran on the CPU
 // (software) — single-digit frame rates, "laggy on every Windows PC".
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -48,8 +48,8 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 // desktop:relaunch). VSync On (the default) adds nothing. The frame rate limit (fps_max) then caps the frames (frame-gate.js).
 const { parseVideo, switchesFor, videoText, VSYNC_FILE } = await import(pathToFileURL(path.join(gameRoot, 'dist', 'gd-vsync.js')).href);
 const videoCfg = (() => { try { return parseVideo(readFileSync(path.join(app.getPath('userData'), VSYNC_FILE), 'utf8')); } catch { return parseVideo(''); } })();
-const vsyncLaunched = videoCfg.vsync; let vsyncSaved = videoCfg.vsync;
-for (const k of switchesFor(videoCfg)) app.commandLine.appendSwitch(k);   // (VSync off only: disable-gpu-vsync, disable-frame-rate-limit)
+const vsyncLaunched = videoCfg.vsync; let vsyncSaved = videoCfg.vsync; const angleLaunched = videoCfg.angle; let angleSaved = videoCfg.angle;
+for (const k of switchesFor(videoCfg, process.platform)) { const [n, v] = k.split('='); if (v === undefined) app.commandLine.appendSwitch(n); else app.commandLine.appendSwitch(n, v); }   // (VSync off: disable-gpu-vsync, disable-frame-rate-limit; 1.9.8, Windows: use-angle=gl / vulkan when chosen in Settings)
 // (Reviewed for v51: each switch above answers a measured Windows/macOS problem. Deliberately not used otherwise: vsync / frame-rate
 // limit switches — with VSync on the game paces its own frames on the display's refresh (frame-gate.js); --use-angle — Windows keeps
 // ANGLE's default Direct3D 11, macOS Metal; nothing that weakens the sandbox, web security or certificate checks. Whether
@@ -265,7 +265,8 @@ ipcMain.handle('desktop:stop-hosting', async () => { stopBeacon(); if (hosting) 
 ipcMain.handle('desktop:in-match', (_e, on) => { inMatch = !!on; keepAwake(); return inMatch; });
 // VSync (Settings → Video; dist/gd-vsync.js): true / false saves it for the next start; anything else only asks. launched: as
 // running now (the switches were set at start-up), saved: as the next start will be.
-ipcMain.handle('desktop:vsync', async (_e, on) => { if (on === true || on === false) { vsyncSaved = on; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: on })); } return { launched: vsyncLaunched, saved: vsyncSaved, restart: vsyncSaved !== vsyncLaunched }; });
+ipcMain.handle('desktop:angle', async (_e, b) => { if (typeof b === 'string') { angleSaved = parseVideo(JSON.stringify({ angle: b })).angle; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: vsyncSaved, angle: angleSaved })); } return { launched: angleLaunched, saved: angleSaved, restart: angleSaved !== angleLaunched }; });   // (1.9.8: Settings → Video → Graphics backend, Windows)
+ipcMain.handle('desktop:vsync', async (_e, on) => { if (on === true || on === false) { vsyncSaved = on; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: on, angle: angleSaved })); } return { launched: vsyncLaunched, saved: vsyncSaved, restart: vsyncSaved !== vsyncLaunched }; });
 // Restart now (Settings, after a VSync change): the same as Quit (in a match it asks first), then the app starts again with its arguments.
 ipcMain.handle('desktop:relaunch', async () => {
   if (inMatch && !quitting && win && !win.isDestroyed()) { const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Keep playing', 'Restart'], defaultId: 0, cancelId: 0, message: 'Leave the match and restart Global Defensive?' }); if (r.response === 0) return false; }
@@ -322,7 +323,7 @@ ipcMain.handle('desktop:find-cs-models', async () => {
 function displayHz() { try { const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); return Math.round(d?.displayFrequency || screen.getPrimaryDisplay().displayFrequency || 0); } catch { return 0; } }
 let hzSent = 0;
 function sendHz() { const hz = displayHz(); if (!hz || hz === hzSent || !win || win.isDestroyed()) return; hzSent = hz; win.webContents.send('desktop:hz', hz); }
-ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz, vsync: vsyncLaunched, vsyncSaved }; });
+ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz, vsync: vsyncLaunched, vsyncSaved, angle: angleLaunched, angleSaved }; });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {
