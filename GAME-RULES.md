@@ -854,6 +854,15 @@ Bots use a much simpler mover on the host (3.16).
   most 1,200 counts, so a fast flick on a slow PC came up short). Only a pointer-lock glitch is cut: more than 1,200 counts in one sample,
   or per 8 ms since the last event. [GD] (gd-mouse.js · lookSamples, lookTurn, spikeLimit)
   The performance overlay (F9) shows the mouse: raw (m_rawinput 1) or not, counts per frame, events and samples per second. (gd-mouse.js · mouseMeter)
+  It also shows the input latency (1.9.8): from the mouse event to the moment its frame is handed to the GPU, for a movement (p50 / p95) and a
+  click. The GPU, the compositor and the screen come on top; for those, gd_latency_test 1 in the console (any match, not saved) draws a bar on the
+  right edge of the picture, black, white for 120 ms from the first frame after a left click: film the mouse and the screen in slow motion and
+  count the frames from the click to white. [GD] (gd-latency.js · createLatency, drawLatencyBar)
+- A held trigger (automatic guns) lets go on the left button's release, a lost pointer lock, a lost focus, and on a mouse move or wheel turn
+  that says the left button is up (a release that never arrived as an event). On Windows a move or wheel turn ends the hold only once a move of
+  the same hold has shown the button down (1.9.8): Chromium's raw input gives moves the button only from the raw presses it saw, and the click
+  that takes the mouse also fires (one click, one action), before raw input starts, so a spray was cut at the first pull down. [GD]
+  (gd-mouse.js · createTriggerGuard; lab.js; tests/browser/gd-windows-spray-e2e.mjs)
 - Eye 64.06 HU over the feet standing (3.5). No view bob in a match: the camera only eases over steps (≈ 0.1 s). [CS2 has no cl_bob cvar [WEB]] (lab.js · amStepOff)
 - Others are drawn from their poses on the sender's clock. Each pose is stamped with its frame's own moment (requestAnimationFrame time, 0.1 ms; the room keeps 0.1 ms),
   and the moment drawn never runs more than 2 % faster than real time while it is within 100 ms of where it should be (slower: up to 35 %, while the delay grows).
