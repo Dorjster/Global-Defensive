@@ -17,6 +17,13 @@
 export const VSYNC_FILE = 'video.json';
 export const VSYNC_OFF_SWITCHES = Object.freeze(['disable-gpu-vsync', 'disable-frame-rate-limit']);
 export const VSYNC_DEFAULT = true;
+// 1.9.8 — the Windows app starts with VSync OFF (the owner: on a Windows office laptop "low or uneven FPS" with VSync on; the Mac
+// is fine and keeps it on). A laptop near 60 fps has frames just over the 16.7 ms refresh: with VSync on each such frame waits
+// for the next refresh and shows as 33 ms (60 / 30 / 60 — the unevenness), with it off it shows as it is done. Windows' own
+// compositor (DWM) still presents a windowed / borderless window once a refresh, so no tearing there. A choice the player saved
+// (video.json, Settings → Video → VSync) is kept: this is only the default.
+export const VSYNC_DEFAULT_WIN = false;
+export const vsyncDefaultFor = platform => platform === 'win32' ? VSYNC_DEFAULT_WIN : VSYNC_DEFAULT;
 // video.json's text → { vsync }: anything unreadable, missing or not exactly false is On (the safe default)
 // 1.9.8 — the graphics backend (Windows only: Settings → Video → Graphics backend). ANGLE turns WebGL into the system's own
 // API; on Windows its default is Direct3D 11 — 'd3d11', the default, adds no switch (a forced backend has no fallback on an old
@@ -25,7 +32,7 @@ export const VSYNC_DEFAULT = true;
 export const ANGLE_BACKENDS = Object.freeze(['d3d11', 'gl', 'vulkan']);
 export const ANGLE_DEFAULT = 'd3d11';
 const angleOf = o => ANGLE_BACKENDS.includes(o?.angle) ? o.angle : ANGLE_DEFAULT;
-export function parseVideo(text) { try { const o = JSON.parse(String(text)); return { vsync: !(o && o.vsync === false), angle: angleOf(o) }; } catch { return { vsync: VSYNC_DEFAULT, angle: ANGLE_DEFAULT }; } }
+export function parseVideo(text, platform) { const def = vsyncDefaultFor(platform); try { const o = JSON.parse(String(text)); return { vsync: o && typeof o.vsync === 'boolean' ? o.vsync : def, angle: angleOf(o) }; } catch { return { vsync: def, angle: ANGLE_DEFAULT }; } }   // (platform: process.platform — 1.9.8: the default VSync is the system's, vsyncDefaultFor)
 export function videoText(cfg) { return JSON.stringify({ vsync: !(cfg && cfg.vsync === false), angle: angleOf(cfg) }) + '\n'; }
 // the Chromium switches a saved setting asks for at start-up (none with VSync on and the default backend); the backend only
 // on Windows (platform: process.platform — macOS keeps Metal)

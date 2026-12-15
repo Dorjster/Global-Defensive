@@ -28,7 +28,7 @@ for (const bad of ['disable-gpu', 'disable-gpu-compositing', 'disable-software-r
 // default), read from <app data>/video.json synchronously before Chromium starts, appended before the first window
 { const at = main.indexOf('for (const k of switchesFor(videoCfg, process.platform))'), first = main.indexOf('function createWindow');
   ok(at > 0 && at < first, 'VSync off: switchesFor(video.json) appended at start-up, before the first window');
-  ok(/readFileSync\(path\.join\(app\.getPath\('userData'\), VSYNC_FILE\), 'utf8'\)/.test(main) && /catch \{ return parseVideo\(''\); \}/.test(main), 'video.json read synchronously from the app data folder; unreadable → parseVideo default (On)');
+  ok(/readFileSync\(path\.join\(app\.getPath\('userData'\), VSYNC_FILE\), 'utf8'\)/.test(main) && /catch \{ return parseVideo\('', process\.platform\); \}/.test(main), 'video.json read synchronously from the app data folder; unreadable → parseVideo default (the system\'s: Windows Off, the Mac On — 1.9.8)');
   ok(/ipcMain\.handle\('desktop:vsync'/.test(main) && /ipcMain\.handle\('desktop:relaunch'/.test(main) && /app\.relaunch\(\{ args: process\.argv\.slice\(1\) \}\)/.test(main), 'desktop:vsync saves, desktop:relaunch restarts with the same arguments');
   ok(/Leave the match and restart Global Defensive\?/.test(main), 'Restart in a match asks first (as Quit does)');
   ok(/vsync: vsyncLaunched, vsyncSaved, angle: angleLaunched, angleSaved \}/.test(main), 'desktop:info reports VSync as launched and as saved');

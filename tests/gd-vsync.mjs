@@ -13,6 +13,10 @@ const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 // the saved setting
 check('video.json: missing / unreadable / garbage / {} → VSync On (the safe default)', ['', 'nope', '{}', 'null', '{"vsync":"false"}', '{"vsync":0}'].every(t => parseVideo(t).vsync === true));
+check('1.9.8: the Windows app starts with VSync Off (no video.json, or none saved); the Mac and Linux On', parseVideo('', 'win32').vsync === false && parseVideo('{}', 'win32').vsync === false && parseVideo('nope', 'win32').vsync === false && parseVideo('', 'darwin').vsync === true && parseVideo('', 'linux').vsync === true);
+check('1.9.8: a VSync the player saved is kept on Windows too (On stays On)', parseVideo('{"vsync":true}', 'win32').vsync === true && parseVideo(videoText({ vsync: true, angle: 'gl' }), 'win32').vsync === true);
+check('1.9.8: VSync off on Windows by default adds its switches; the Mac none', JSON.stringify(switchesFor(parseVideo('', 'win32'), 'win32')) === JSON.stringify(['disable-gpu-vsync', 'disable-frame-rate-limit']) && JSON.stringify(switchesFor(parseVideo('', 'darwin'), 'darwin')) === '[]');
+check('main.mjs reads video.json with the platform', /parseVideo\(readFileSync\([^;]*process\.platform\)/.test(readFileSync(new URL('../desktop/main.mjs', import.meta.url), 'utf8')));
 check('video.json {"vsync":false} → Off; {"vsync":true} → On', parseVideo('{"vsync":false}').vsync === false && parseVideo('{"vsync":true}').vsync === true);
 check('videoText round-trips (On / Off), one JSON line', parseVideo(videoText({ vsync: false })).vsync === false && parseVideo(videoText({ vsync: true })).vsync === true && videoText({ vsync: false }) === '{"vsync":false,"angle":"d3d11"}\n');
 // 1.9.8: the graphics backend (Windows): d3d11 the default and no switch; gl / vulkan → --use-angle=…, only on Windows; VSync's write keeps it

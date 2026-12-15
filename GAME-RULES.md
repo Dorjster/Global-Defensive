@@ -2675,6 +2675,10 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   stutters. Saved with VSync, applies after a restart. The Windows app also draws on a low-latency canvas (frames reach the screen
   without waiting for the page compositor) and never treats a covered window as hidden. (gd-vsync.js · ANGLE_BACKENDS, switchesFor;
   desktop/main.mjs; app.js · desynchronized)
+- VSync's default (1.9.8): Off in the Windows app, On on the Mac. On a Windows office laptop near 60 fps, VSync On held every
+  frame just over 16.7 ms to the next refresh (a 33 ms frame: uneven); Off shows it when it is done, and Windows' compositor still
+  presents a window once a refresh (no tearing in a window). Only the default: a VSync the player saved is kept. [GD]
+  (gd-vsync.js · vsyncDefaultFor, VSYNC_DEFAULT_WIN; desktop/main.mjs)
 - With VSync off the dynamic resolution still aims at the display's refresh at most (it never blurs the picture to draw frames the screen
   cannot show) and Auto graphics' FPS target may go above the refresh. [GD] (frame-gate.js · interval; gd-auto-quality.js · effectiveTarget)
 - Performance overlay (F9, Settings, or console cl_showfps 1 — CS2's fps meter cvar, default 0 [WEB convars.txt]): fps, frame time
