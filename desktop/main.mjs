@@ -47,7 +47,7 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 // 60 Hz Mac). They can only be set before Chromium starts, so the setting applies at the next start (desktop:vsync,
 // desktop:relaunch). VSync On (the default) adds nothing. The frame rate limit (fps_max) then caps the frames (frame-gate.js).
 const { parseVideo, switchesFor, videoText, VSYNC_FILE } = await import(pathToFileURL(path.join(gameRoot, 'dist', 'gd-vsync.js')).href);
-const videoCfg = (() => { try { return parseVideo(readFileSync(path.join(app.getPath('userData'), VSYNC_FILE), 'utf8'), process.platform); } catch { return parseVideo('', process.platform); } })();   // (1.9.8: Windows starts with VSync off, the Mac on — gd-vsync.js vsyncDefaultFor)
+const videoCfg = (() => { try { return parseVideo(readFileSync(path.join(app.getPath('userData'), VSYNC_FILE), 'utf8'), process.platform); } catch { return parseVideo('', process.platform); } })();   // (1.9.9: VSync On by default everywhere — gd-vsync.js vsyncDefaultFor)
 const vsyncLaunched = videoCfg.vsync; let vsyncSaved = videoCfg.vsync; const angleLaunched = videoCfg.angle; let angleSaved = videoCfg.angle;
 for (const k of switchesFor(videoCfg, process.platform)) { const [n, v] = k.split('='); if (v === undefined) app.commandLine.appendSwitch(n); else app.commandLine.appendSwitch(n, v); }   // (VSync off: disable-gpu-vsync, disable-frame-rate-limit; 1.9.8, Windows: use-angle=gl / vulkan when chosen in Settings)
 // (Reviewed for v51: each switch above answers a measured Windows/macOS problem. Deliberately not used otherwise: vsync / frame-rate

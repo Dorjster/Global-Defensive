@@ -22,7 +22,7 @@ export const VSYNC_DEFAULT = true;
 // for the next refresh and shows as 33 ms (60 / 30 / 60 — the unevenness), with it off it shows as it is done. Windows' own
 // compositor (DWM) still presents a windowed / borderless window once a refresh, so no tearing there. A choice the player saved
 // (video.json, Settings → Video → VSync) is kept: this is only the default.
-export const VSYNC_DEFAULT_WIN = false;
+export const VSYNC_DEFAULT_WIN = true;   // (1.9.9: back On — the owner's Windows laptop stuttered worse with 1.9.8's Off: frames on GD's own clock beat against the compositor's refresh)
 export const vsyncDefaultFor = platform => platform === 'win32' ? VSYNC_DEFAULT_WIN : VSYNC_DEFAULT;
 // video.json's text → { vsync }: anything unreadable, missing or not exactly false is On (the safe default)
 // 1.9.8 — the graphics backend (Windows only: Settings → Video → Graphics backend). ANGLE turns WebGL into the system's own
