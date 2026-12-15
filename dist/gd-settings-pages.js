@@ -7,7 +7,7 @@
 // settings_kbmouse.vxml: "Keyboard & Mouse Settings" (Reverse Mouse, Mouse Sensitivity) then the keys;
 // settings_crosshair.vxml). The Video tab is kept simple (the owner): the few rows that matter, the per-effect options
 // folded under "Advanced video".
-import { PRESET_NAMES } from './gd-preset.js';
+import { PRESET_NAMES, presetsFor } from './gd-preset.js';
 import { FPS_TARGETS, targetOf, AUTOQ_LIVE } from './gd-auto-quality.js';
 import { COLOR_LOOKS, COLOR_RANGE, COLOR_KEYS, colorOf, lookOf } from './gd-color.js';
 export const SETTINGS_TABS = Object.freeze([['video', 'Video'], ['audio', 'Audio'], ['game', 'Game'], ['kbm', 'Keyboard / Mouse'], ['crosshair', 'Crosshair / Scopes']]);
@@ -28,7 +28,7 @@ export function fpsTargetHTML(p, hz = 0) {
 // "Graphics quality": Auto (the FPS target decides — the preset it chose shown) or one quality, which is respected.
 // cur: the saved choice ('auto' or a preset); auto: { preset (in use / to start with), target, state, fps }.
 export function qualityHTML(cur, auto = {}) {
-  const a = auto.preset || 'Medium', opts = [['auto', `Auto · ${a} (target ${auto.target || 60} FPS)`], ...PRESET_NAMES.map(n => [n, n + ({ Ultra: ' (desktop GPU)', Low: ' · no graphics card', 'Very Low': ' · software rendering' }[n] || '')])];
+  const a = auto.preset || 'Medium', opts = [['auto', `Auto · ${a} (target ${auto.target || 60} FPS)`], ...presetsFor().map(n => [n, n + ({ Ultra: ' (desktop GPU)', Low: ' · no graphics card', 'Very Low': ' · software rendering', Lowest: ' · weak laptop (Windows)' }[n] || '')])];
   return `<label title="Auto: measures your matches and picks the highest quality that holds your FPS target (steps down quickly when frames are missed, up slowly when there is room, at a quiet moment — freeze time or a round's end). A quality you pick stays as you picked it">Graphics quality<select data-set="gdPreset">${opts.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 }
 // The line under the quality row: what Auto is doing now.

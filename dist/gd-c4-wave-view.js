@@ -22,7 +22,7 @@ import { gdPresetNow } from './gd-preset.js';
 // The Shockwave layer's gain on the world (1 − max of the boom's and the hit's layer amounts: boom 1 to .387 s, 0 at
 // 3.01 s; hit 0 → 1 at .512 s, held to 2.55 s, 0 at 5.07 s — game_sounds_weapons.vsndevts).
 export const SHOCK_DUCK = [[.02, 0], [2.55, 0], [5.07, 1]];
-export const isLow = () => { const n = gdPresetNow?.()?.name; return n === 'Low' || n === 'Very Low'; };
+export const isLow = () => { const n = gdPresetNow?.()?.name; return n === 'Low' || n === 'Very Low' || n === 'Lowest'; };
 let ringTex = null, lastBg = '';
 function ringTexture() { if (ringTex) return ringTex; const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);   // (a thick bright band at the front over a faint warm fill: visible on Low at the recording's radius)
   g.addColorStop(0, 'rgba(255,255,255,.06)'); g.addColorStop(.55, 'rgba(255,255,255,.14)'); g.addColorStop(.74, 'rgba(255,255,255,.6)'); g.addColorStop(.9, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); ringTex = new THREE.CanvasTexture(c); return ringTex; }

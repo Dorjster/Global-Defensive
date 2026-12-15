@@ -872,6 +872,13 @@ Bots use a much simpler mover on the host (3.16).
 
 - Render scale never changes play: hit boxes, aim, spread, recoil, sight lines, smokes and the clock are the same at any resolution or frame rate.
   Settings → Video → Dynamic resolution (b15): Auto (default) is on for Very Low, Low and Medium and off for High and Ultra; On / Off override it.
+- Auto preset on Windows (1.9.9): an ordinary integrated GPU (Intel office-laptop graphics) starts on Very Low, not Low;
+  the Mac and stronger GPUs keep their pick; a preset chosen in Settings is kept. [GD] (gd-preset.js · windowsAuto, autoPreset)
+- Lowest preset (1.9.9, Windows only, under Very Low): the picture at half size (dynamic resolution down to 40 %), no
+  post-processing at all (no sharpen or smoothing pass), 256 px textures, 16 decals, 2 ragdolls; everything else as Low.
+  Auto may step down to it on Windows when Very Low misses the FPS target. [GD] (gd-preset.js · Lowest, presetsFor; graphics.js · post)
+- The start screen (1.9.9): while it covers the window and no match is drawn, the 3D view under it is not drawn (it held
+  an office laptop's GPU at 100 % in the menu). [GD] (app.js · menuCovers)
   When on, the picture's render scale steps down only at a quiet moment (freeze time, round end, warmup, practice, dead, a loading card) to hold
   the frame rate target, and back up when it can; off, the preset's own render scale is kept (put back at the next quiet moment). Picking a
   graphics quality sets it back to Auto. [GD: CS2 has no dynamic resolution on PC] (gd-preset.js · dynResOn; app.js · scaleResolution; frame-gate.js · createScaler)

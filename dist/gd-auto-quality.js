@@ -17,7 +17,7 @@
 //     the next match starts at the preset found last time; another GPU starts again from the detected preset.
 // Nothing here runs per frame except frame(ms) (two adds and a compare). A preset the player picked by hand is never
 // touched (gd-preset.js resolveGdPreset reads the override only under Auto).
-export const AUTO_ORDER = Object.freeze(['Very Low', 'Low', 'Medium', 'High', 'Ultra']);
+export const AUTO_ORDER = Object.freeze(['Lowest', 'Very Low', 'Low', 'Medium', 'High', 'Ultra']);
 export const AUTOQ = Object.freeze({ win: 4000, downWins: 2, miss: .9, severe: .75, lateK: 1.5, lateFrac: .1, clean: .97, cleanFrac: .02, upClean: 60000, trial: 30000, settle: 6000, backoff: 300000, backoffMax: 3600000, forgive: 600000, applyWait: 20000, gpuShare: .6 });
 export const FPS_TARGETS = Object.freeze([60, 75, 90, 120, 144, 165, 240]);
 export const FPS_TARGET_DEFAULT = 60;

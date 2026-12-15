@@ -2,7 +2,7 @@
   "name": "global-defensive",
   "private": true,
   "type": "module",
-  "version": "1.9.8",
+  "version": "1.9.9",
   "description": "Global Defensive: a LAN tactical shooter (5 vs 5 defuse, deathmatch and practice) for the Mac, Windows and the browser.",
   "scripts": {
     "start": "node lan/server.mjs",

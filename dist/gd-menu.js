@@ -4,7 +4,7 @@
 // createCampaignUI(ctx) keeps that module's API (lab.js and the tests call it as lab.campaignUI): showStart,
 // panel('settings'), close, key, update, render, invite, isOpen, gdMenuOpen, gdMenuClose, onStartScreen, startOpen.
 // ctx keys read: world, lan, enter, settings, voice, characters.
-import { loadDevice as loadGdDevice, autoPreset as gdAutoPreset, PRESET_NAMES as GD_PRESET_NAMES, keptGraphics as gdKeptGraphics } from './gd-preset.js';   // (v53 stage 6: Settings → Graphics preset, GD only)
+import { loadDevice as loadGdDevice, autoPreset as gdAutoPreset, PRESET_NAMES as GD_PRESET_NAMES, keptGraphics as gdKeptGraphics, IS_WINDOWS as gdIsWindows } from './gd-preset.js';   // (v53 stage 6: Settings → Graphics preset, GD only)
 import { getVolumes, setVolumes } from './spatial-audio.js';
 import { ARENA_MAPS, MAP_LIST, mapOffered } from './arena-maps.js';
 import { userMapList, refreshUserMaps } from './user-maps.js';
@@ -73,7 +73,7 @@ export function joinRefusal(room, reachable) {
 function gdPresetHTML(p) {
   const d = loadGdDevice(), kept = gdKeptGraphics(d), cur = GD_PRESET_NAMES.includes(p.gdPreset) ? p.gdPreset : p.gdPreset === 'auto' || !kept ? 'auto' : kept;   /* (kept: a High / Ultra saved before v53 only) */
   const auto = gdAutoPreset(d), tier = { dedicated: 'graphics card', integrated: 'integrated graphics', software: 'software rendering', unknown: 'unknown GPU' }[d?.tier] || 'not detected yet';
-  const opts = [['auto', 'Auto · ' + auto + ' (' + tier + ')'], ['Ultra', 'Ultra (desktop GPU)'], ['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low · no graphics card'], ['Very Low', 'Very Low · software rendering']];
+  const opts = [['auto', 'Auto · ' + auto + ' (' + tier + ')'], ['Ultra', 'Ultra (desktop GPU)'], ['High', 'High'], ['Medium', 'Medium'], ['Low', 'Low · no graphics card'], ['Very Low', 'Very Low · software rendering'], ...(gdIsWindows ? [['Lowest', 'Lowest · weak laptop (Windows)']] : [])];
   return `<label title="Auto: from this computer's graphics (detected once: the GPU's name and a 2-second test). Low / Very Low: a smaller picture sharpened, no shadows or glow, fewer effects — for laptops without a graphics card">Graphics preset<select data-set="gdPreset">${opts.map(([v, t]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
 }
 
@@ -145,7 +145,7 @@ export function createCampaignUI(ctx) {
   async function roomInfo() { try { const r = await fetch('/api/room'); if (!r.ok || !r.headers.get('content-type')?.includes('json')) return null; const d = await r.json(); return d.protocol === ROOM_PROTOCOL ? d : null; } catch { return null; } }
   // ss-lo: the Low presets' start screen (body.gd-lo comes only once a GD match is drawn, so the first start screen on a
   // weak laptop would keep the glass blur and the title shine): from the saved preset, or the one this GPU was detected as.
-  function showStart(yes = true) { startOpen = yes; $('start-screen').hidden = !yes; document.body.classList.toggle('at-start', yes); if (yes) { fromStart = false; close(); $('ss-sub').hidden = true; $('start-screen').classList.remove('ss-has-sub'); { const lp = GD_PRESET_NAMES.includes(settings?.gdPreset) ? settings.gdPreset : gdAutoPreset(loadGdDevice()); $('start-screen').classList.toggle('ss-lo', lp === 'Low' || lp === 'Very Low'); } renderStart(); showArt(); if (document.pointerLockElement) document.exitPointerLock(); requestAnimationFrame(() => { if (startOpen && !open && !document.activeElement?.closest?.('#start-screen')) $('start-screen').querySelector('[data-start=arena]')?.focus({ preventScroll: true }); }); } }   // (the menu takes the keyboard at once: ↑ ↓ and Enter)
+  function showStart(yes = true) { startOpen = yes; $('start-screen').hidden = !yes; document.body.classList.toggle('at-start', yes); if (yes) { fromStart = false; close(); $('ss-sub').hidden = true; $('start-screen').classList.remove('ss-has-sub'); { const lp = GD_PRESET_NAMES.includes(settings?.gdPreset) ? settings.gdPreset : gdAutoPreset(loadGdDevice()); $('start-screen').classList.toggle('ss-lo', lp === 'Low' || lp === 'Very Low' || lp === 'Lowest'); } renderStart(); showArt(); if (document.pointerLockElement) document.exitPointerLock(); requestAnimationFrame(() => { if (startOpen && !open && !document.activeElement?.closest?.('#start-screen')) $('start-screen').querySelector('[data-start=arena]')?.focus({ preventScroll: true }); }); } }   // (the menu takes the keyboard at once: ↑ ↓ and Enter)
   function begin() { showStart(false); close(); document.body.classList.add('in-game'); enter(); render(); }
   function subPanel(html, bind) { sub = html; const el = $('ss-sub'); el.hidden = false; el.innerHTML = html; $('start-screen').classList.add('ss-has-sub'); el.classList.remove('ss-in'); void el.offsetWidth; el.classList.add('ss-in'); bind?.(el); el.scrollIntoView?.({ block: 'nearest' }); }   // (ss-in: its entrance again for each panel — a reflow once per click, not per frame)
   // Back from a panel to the menu (Esc on the start screen): the hero again, focus on the card that opened it.

@@ -27,7 +27,7 @@ export const portraitSource = side => hasAgent(side) ? 'agent' : 'soldier';
 // The side's portrait: resolves an object URL (cached per side and model source), or null — the caller keeps SILHOUETTE.
 export function sidePortrait(side, { renderer = globalThis.__infra?.renderer } = {}) {
   if (side !== 't' && side !== 'ct') return Promise.resolve(null);
-  if (!renderer?.readRenderTargetPixelsAsync || typeof document === 'undefined' || gdPresetNow()?.name === 'Very Low') return Promise.resolve(null);
+  if (!renderer?.readRenderTargetPixelsAsync || typeof document === 'undefined' || /^(Very Low|Lowest)$/.test(gdPresetNow()?.name || '')) return Promise.resolve(null);
   return loadAgents().catch(() => null).then(() => { const k = side + ':' + portraitSource(side); let p = cache.get(k); if (!p) { p = (queue = queue.then(() => nextFrame()).then(() => render(renderer, side))).catch(e => { console.warn('team portrait', side, e?.message); return null; }); cache.set(k, p); } return p; });
 }
 // (in its own animation frame: the menu is drawn first, the picture lands a frame later — never inside the game's render)

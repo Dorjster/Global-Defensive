@@ -75,7 +75,7 @@ const GRAVITY = 800 * U, MAX_V = 2000 * U, MAX_W = 30, BODY_R = 16 * U, BODY_H =
 export const BULLET_J = 2400, PELLET_J = 600, BLAST_J_PER_DMG = 300, BLAST_J_MAX = 30000, KNIFE_J = 24000, NADE_KG = .4, NADE_DMG = 10, NADE_THROUGH = .4;
 export const MAX_SHOT_GAP = 8;   // (v53 PROPS final: a pose's shot number that jumps by more than this in one room tick is a restarted counter — a reload of the page — not bullets)
 const WORLD_E = .25, WORLD_F = .8, ROLL = .12, REST_V = .5 * U, REST_W = .05, FALLBACK_DENS = .0018;   // (WORLD_*: CS2's "default" surface physics; ROLL: a round prop lying on its side rolls — our share of its friction)
-export const LOW_DRAW_CAP = Object.freeze({ Low: 12, 'Very Low': 8 });   // (v53 PROPS: on Low / Very Low at most this many moving props are redrawn every frame; the rest every other frame)
+export const LOW_DRAW_CAP = Object.freeze({ Low: 12, 'Very Low': 8, Lowest: 6 });   // (v53 PROPS: on Low / Very Low at most this many moving props are redrawn every frame; the rest every other frame)
 
 // ── CS2's model data (the host loads user-assets/gd-props/props.json: lan/room.mjs) ──
 let MODELS = null;

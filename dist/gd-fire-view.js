@@ -499,7 +499,7 @@ export function createFireView({ scene = null, quality = () => 'Medium', hostNow
   const off = i => put(i, 0, -1e4, 0, 0, 0, 1e9, -1e9, 0, 0, 1e9, 0, 0);
   const hash = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
   const vnoise = x => { const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f), a = hash(i, 1.7), b = hash(i + 1, 1.7); return a + (b - a) * s; };   // (1D smooth noise in 0–1: the light's flicker)
-  const presetName = () => { const q = String(quality() || 'Medium'); if (/low/i.test(q)) { let p = preset?.() ?? null; if (!p) try { p = gdPresetNow()?.name; } catch {} return p === 'Very Low' ? 'Very Low' : 'Low'; } return DENSITY[q] ? q : 'Medium'; };
+  const presetName = () => { const q = String(quality() || 'Medium'); if (/low/i.test(q)) { let p = preset?.() ?? null; if (!p) try { p = gdPresetNow()?.name; } catch {} return p === 'Very Low' || p === 'Lowest' ? 'Very Low' : 'Low'; } return DENSITY[q] ? q : 'Medium'; };
   const lodOf = p => p === 'Ultra' ? 3 : p === 'High' ? 2 : p === 'Medium' ? 1 : 0;   // (CS2's detail levels 0–3: the files' m_flLOD0…3)
   const lightsOn = () => { const p = presetName(); return p === 'High' || p === 'Ultra' || p === 'Medium'; };
   const fakeFloor = () => !lightsOn() || !(BAKED_LIGHT_N > 0 || scene?.userData?.gdLightHook);   // (the light's stand-in where no point light reaches the floor: Low / Very Low, or a build without LOOK's baked light term)

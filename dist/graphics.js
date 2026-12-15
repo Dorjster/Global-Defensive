@@ -97,7 +97,7 @@ export function createGraphics({ renderer, scene, camera, sun, preset, prefs = (
     // 1.9.5: asked for by name — scene.userData.gdSmooth (app.js: a GPU, not a phone) — not read off the canvas, which has
     // no MSAA of its own any more; and in every GD match, a map without the CS2 look too (it drew straight to the canvas's
     // MSAA before: now through this pass). An embedder that sets no flag: the canvas's attribute, as before.)
-    const gdFx = !!gdLast && !software && !gdSharp && !G.aa /* (1.9.5: with the glow too — High had the glow's plain output pass and no smoothing at all) */ && (scene.userData.gdSmooth ?? !!renderer.getContextAttributes?.()?.antialias) && (gdL || scene.userData.gdSmooth === true);
+    const gdFx = !!gdLast && gdLast.post !== false /* (1.9.9 Lowest: no composer at all — not even the smoothing pass) */ && !software && !gdSharp && !G.aa /* (1.9.5: with the glow too — High had the glow's plain output pass and no smoothing at all) */ && (scene.userData.gdSmooth ?? !!renderer.getContextAttributes?.()?.antialias) && (gdL || scene.userData.gdSmooth === true);
     const needPost = G.glow || G.aa > 0 || gdSharp || gdBloom || gdSsao || gdFx;
     if (composer && (!needPost || composer.renderTarget1.samples !== G.aa || gdFxOn !== gdFx || gdSharpOn !== gdSharp || (G.glow && !bloom) || gdLookOn !== gdKey)) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); bloom?.dispose(); gdExpPass?.dispose(); gdSsaoPass?.dispose(); composer = null; bloom = null; gdExpPass = gdSsaoPass = null; }   // (v53 LOOK: and its GD passes)
     if (needPost && !composer) {

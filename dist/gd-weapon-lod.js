@@ -34,7 +34,7 @@ export const LOD_CELLS = Object.freeze([110, 44]);
 // Screen fraction (bounding radius / half the view's height) under which LOD1 / LOD2 are drawn. A rifle (r ≈ 2.7 units)
 // at fov 73.74°: LOD1 past ≈ 33 units (5.4 m), LOD2 past ≈ 90 units (15 m).
 export const LOD_SWITCH = Object.freeze([0.11, 0.04]);
-export const LOD_BIAS = Object.freeze({ Ultra: 0.7, High: 1, Medium: 1, Low: 1.6, 'Very Low': 2.2 });
+export const LOD_BIAS = Object.freeze({ Ultra: 0.7, High: 1, Medium: 1, Low: 1.6, 'Very Low': 2.2, Lowest: 2.6 });
 export const LOD_HYST = 1.15;
 
 // A small open-addressing table of int pairs → int (no Map of doubles: ~10× faster on 180 000 vertices).

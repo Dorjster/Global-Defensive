@@ -75,6 +75,11 @@ ok(presetFor('integrated', P.PROBE_REF.m3, true) === 'Medium' && presetFor('inte
   ok(autoPreset({ renderer: M3, tier: 'integrated', strong: false, probeMs: .109, preset: 'Medium', rule: 2 }, M3) === 'Medium', 'a record of this rule is used as stored');
   ok(autoPreset({ renderer: PRO, tier: 'integrated', strong: true, probeMs: .2, preset: 'Medium' }, PRO) === 'Medium', 'an old M3 Pro record stays Medium');
   ok(autoPreset({ renderer: PRO, tier: 'integrated', strong: true, probeMs: 3, preset: 'Low' }, PRO) === 'Low', 'an old record never moves up (its slow probe: Low stays Low)');
+  { const INTEL = 'ANGLE (Intel, Intel(R) Graphics (0x00007D45) Direct3D11 vs_5_0 ps_5_0, D3D11)', NV = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';   // (1.9.9: Windows only — Auto puts an office laptop's Intel graphics on Very Low)
+    ok(autoPreset(null, INTEL, true) === 'Very Low' && autoPreset({ renderer: INTEL, tier: 'integrated', strong: false, preset: 'Low', rule: 2 }, INTEL, true) === 'Very Low', '1.9.9: Windows + ordinary integrated graphics → Auto Very Low (new and stored records)');
+    ok(autoPreset(null, INTEL, false) === 'Low' && autoPreset(null, M3, false) === autoPreset(null, M3), '1.9.9: the same chip off Windows (the Mac) keeps Low');
+    ok(autoPreset(null, NV, true) === 'High' && autoPreset(null, PRO, true) !== 'Very Low', '1.9.9: Windows with a dedicated or strong chip is not lowered');
+    ok(resolveGdPreset({ gdPreset: 'Low' }, null, INTEL) === 'Low', '1.9.9: Low chosen in Settings stays Low on Windows'); }
   ok(autoPreset({ renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002560) Direct3D11 vs_5_0 ps_5_0, D3D11)', preset: 'High' }) === 'High', 'an old dedicated-GPU record stays High');
   ok(resolveGdPreset({ gdPreset: 'Medium' }, { renderer: M3, preset: 'Low', rule: 2 }, M3) === 'Medium', 'a preset the player set is kept (Settings → Graphics preset Medium)'); }
 
@@ -112,7 +117,10 @@ for (const r of lo) {
 }
 ok(GD_PRESETS.Low.scale > GD_PRESETS['Very Low'].scale && GD_PRESETS.Low.texCap > GD_PRESETS['Very Low'].texCap, 'Very Low is below Low (scale, textures)');
 for (const k of ['Medium', 'High', 'Ultra']) { const r = GD_PRESETS[k]; ok(r.scale === null && r.hudBlur === true && r.sharpen === false && r.voices === 40 && r.radarHz === 0 && r.texCap === 0 && r.base === k, `${k}: v52's own sizing and look (blur on, all voices, radar every frame)`); }
-ok(JSON.stringify(PRESET_NAMES) === JSON.stringify(['Ultra', 'High', 'Medium', 'Low', 'Very Low']), 'the presets, best first');
+ok(JSON.stringify(PRESET_NAMES) === JSON.stringify(['Ultra', 'High', 'Medium', 'Low', 'Very Low', 'Lowest']), 'the presets, best first (1.9.9: Lowest last)');
+{ const L = GD_PRESETS.Lowest, V = GD_PRESETS['Very Low'];   // (1.9.9: Windows only — under Very Low, no post-processing at all)
+  ok(L.base === 'Low' && L.scale < V.scale && L.floor < V.floor && L.texCap < V.texCap && L.sharpen === false && L.post === false && L.decals <= V.decals && L.ragdolls <= V.ragdolls, '1.9.9 Lowest: below Very Low (scale, floor, textures), no sharpen and no composer, runs as Low');
+  ok(P.presetsFor(true).includes('Lowest') && !P.presetsFor(false).includes('Lowest') && P.presetsFor(false).length === 5, '1.9.9 Lowest: offered on Windows only'); }
 const soft = presetRow('Very Low', true);
 ok(soft.fps === 30 && soft.sharpen === false && soft.software === true && soft.scale === .6, 'software: 30 fps target and no post-processing at all (no sharpen)');
 ok(presetRow('Very Low', true) === soft, 'the software row made once');

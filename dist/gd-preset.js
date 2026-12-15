@@ -67,13 +67,19 @@
 // RUNTIME: app.js calls setGdPresetNow(name) whenever the preset or the match changes; modules read gdPresetNow() (a
 // frozen table row: nothing made per frame). body.gd-lo is set on Low / Very Low (the HUD's blur rule below).
 
-export const PRESET_NAMES = Object.freeze(['Ultra', 'High', 'Medium', 'Low', 'Very Low']);
+export const IS_WINDOWS = /Windows/.test(globalThis.navigator?.userAgent || '');   // (1.9.9: Windows-only preset rules — Lowest, windowsAuto)
+export const PRESET_NAMES = Object.freeze(['Ultra', 'High', 'Medium', 'Low', 'Very Low', 'Lowest']);
+// 1.9.9 'Lowest' (offered on Windows only — presetsFor): under Very Low for office laptops whose Intel graphics sat at 100 %
+// on Low (the owner's Latitude 5550): half the picture's size (down to 40 %), no sharpen pass (no composer at all: one
+// full-screen half-float pass less), the smallest textures, fewest decals and ragdolls. Runs as Low everywhere `base` is read.
+export const presetsFor = (win = IS_WINDOWS) => win ? PRESET_NAMES : PRESET_NAMES.filter(n => n !== 'Lowest');
 const row = o => Object.freeze(o);
 export const GD_PRESETS = Object.freeze({
   Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, dynRes: true, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
   Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 9, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
+  Lowest: row({ name: 'Lowest', base: 'Low', scale: .5, floor: .4, fps: 60, dynRes: true, sharpen: false, post: false, hudBlur: false, texCap: 256, lodM: 15, decals: 16, ragdolls: 2, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 9, fpCap: 512, fpStandby: 256, armsCap: 512 }),
   'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 9, fpCap: 512, fpStandby: 256, armsCap: 512 }),
 });
 // The render scale is of the screen's own pixels, but never more than a 1080p screen's (a Retina laptop on Low would
@@ -205,12 +211,17 @@ export function resolveGdPreset(prefs = {}, device = null, rendererString = '') 
 export const AUTO_OVR = { name: null };
 export function setAutoOverride(name) { AUTO_OVR.name = PRESET_NAMES.includes(name) ? name : null; return AUTO_OVR.name; }
 export const isAutoPreset = (prefs = {}, device = null) => !PRESET_NAMES.includes(prefs?.gdPreset) && !(prefs?.gdPreset !== 'auto' && keptGraphics(device));
-export function autoPreset(device, rendererString = '') {
+// 1.9.9, Windows only: Auto starts an ordinary integrated chip (Intel's office-laptop graphics) on Very Low, not Low.
+// The owner's Dell Latitude 5550 (Core Ultra U, "Intel(R) Graphics") held its GPU at 100 % on Low and stuttered in play;
+// the Mac is fine on its own preset and keeps it. Only Auto's pick: a preset chosen in Settings stays as chosen.
+export function windowsAuto(preset, renderer, win = IS_WINDOWS) {
+  if (!win || preset !== 'Low') return preset; const c = classifyRenderer(renderer); return c.tier === 'integrated' && !c.strong ? 'Very Low' : preset; }
+export function autoPreset(device, rendererString = '', win = IS_WINDOWS) {
   if (device?.preset && PRESET_NAMES.includes(device.preset) && (!rendererString || device.renderer === rendererString)) {   // (another GPU since: detect again)
-    if (device.rule === AUTO_RULE || device.preset !== 'Medium') return device.preset;
-    const d = classifyRenderer(device.renderer); return d.tier === 'integrated' && !d.strong ? 'Low' : device.preset;   // (an older rule's record: the one thing rule 2 changed — an integrated chip Medium by its name alone is Low now)
+    if (device.rule === AUTO_RULE || device.preset !== 'Medium') return windowsAuto(device.preset, device.renderer, win);
+    const d = classifyRenderer(device.renderer); return windowsAuto(d.tier === 'integrated' && !d.strong ? 'Low' : device.preset, device.renderer, win);   // (an older rule's record: the one thing rule 2 changed — an integrated chip Medium by its name alone is Low now)
   }
-  const c = classifyRenderer(rendererString); return presetFor(c.tier, null, c.strong);
+  const c = classifyRenderer(rendererString); return windowsAuto(presetFor(c.tier, null, c.strong), rendererString, win);
 }
 export const needsDetection = (device, rendererString) => !device?.preset || device.renderer !== rendererString;
 // The row in use, with the software renderer's changes folded in (no sharpen, 30 fps resolution target).

@@ -31,7 +31,7 @@ ok('resetAdvanced: the saved per-effect overrides back to auto; isCustom sees th
 ok('no saved overrides (defaults) is not Custom', !S.isCustom({ graphics: 'Medium' }) && !S.isCustom({ antialias: 'auto' }));
 { const h = S.fpsTargetHTML({}, 60), opts = [...h.matchAll(/<option value="(\d+)" ?(selected)?/g)].map(m => m[1] + (m[2] ? '*' : ''));
   ok('FPS target: 60 by default, 60–240; above a 60 Hz display greyed "above your display"', opts[0] === '60*' && opts.length === AQ.FPS_TARGETS.length && (h.match(/· above your display/g) || []).length === AQ.FPS_TARGETS.length - 1, opts.join(',')); }
-{ const h = S.qualityHTML('auto', { preset: 'Low', target: 60 }); ok('Graphics quality: "Auto · Low (target 60 FPS)" selected, then every preset', /value="auto" selected>Auto · Low \(target 60 FPS\)/.test(h) && P.PRESET_NAMES.every(n => h.includes(`value="${n}"`)));
+{ const h = S.qualityHTML('auto', { preset: 'Low', target: 60 }); ok('Graphics quality: "Auto · Low (target 60 FPS)" selected, then every preset', /value="auto" selected>Auto · Low \(target 60 FPS\)/.test(h) && P.presetsFor().every(n => h.includes(`value="${n}"`)) && h.includes('value="Lowest"') === P.IS_WINDOWS);   // (1.9.9: Lowest on Windows only)
   ok('a quality picked by hand shows selected', /value="Medium" selected/.test(S.qualityHTML('Medium', {}))); }
 
 // ── 2. the controller (pure, fake clock) ──
