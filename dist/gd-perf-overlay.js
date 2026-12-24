@@ -118,7 +118,7 @@ export function createPerfOverlay({ renderer, preferences = {}, gpuMs = () => nu
   }
   return {
     // every drawn Global Defensive frame: its interval on the display clock and the CPU time it took (ms)
-    frame(now, ms, cpuMs) { mouseMeter.frame(now); frames.push(ms); cpu.push(cpuMs); total++; if (ms > 33.4) long33++; if (ms > 50) long50++; if (on && scene && (texCount.busy || now - texAt > 2000)) { const b = texCount.step(scene); if (b >= 0) { texAt = now; texMB = b / 1048576; } } if (on && now - textAt >= 250) { textAt = now; text(); } },   /* (the texture walk: a slice a frame, a pass every 2 s) */
+    frame(now, ms, cpuMs) { mouseMeter.frame(now); frames.push(ms); cpu.push(cpuMs); total++; if (ms > 33.4) long33++; if (ms > 50) long50++; if (on && scene && (texCount.busy || now - texAt > 2000)) { const b = texCount.step(scene); if (b >= 0) { texAt = now; texMB = b / 1048576; } } if (on && now - textAt >= 250) { textAt = now; try { text(); } catch (e) { put(0, 'overlay error: ' + String(e?.message || e).slice(0, 160)); } } },   /* (1.9.10: a line that fails says so — on the owner's Windows laptop the box never showed) */   /* (the texture walk: a slice a frame, a pass every 2 s) */
     set(v) { v = !!v; if (v === on) return; on = v; if (on && !el) build(); if (el) el.hidden = !on; if (on) { textAt = 0; } },
     toggle() { this.set(!on); return on; },
     resetMatch() { long33 = long50 = total = 0; frames.clear(); cpu.clear(); gdLatency.reset(); },

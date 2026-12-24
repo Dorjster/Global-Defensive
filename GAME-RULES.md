@@ -879,6 +879,10 @@ Bots use a much simpler mover on the host (3.16).
   Auto may step down to it on Windows when Very Low misses the FPS target. [GD] (gd-preset.js · Lowest, presetsFor; graphics.js · post)
 - The start screen (1.9.9): while it covers the window and no match is drawn, the 3D view under it is not drawn (it held
   an office laptop's GPU at 100 % in the menu). [GD] (app.js · menuCovers)
+- Performance test (1.9.10): Esc in a match → Performance test (25 s): five steps of 5 s (as is, no HUD, half size, empty
+  scene, empty + half size; the first second of each not counted), each step's fps, p50 / p95 frame ms, CPU ms and GPU ms
+  (timer queries, where the browser has them), shown as a table selected for copying. The dynamic resolution and Auto
+  graphics hold still while it runs; leaving the match stops it. [GD] (gd-perf-test.js; app.js · ptest)
   When on, the picture's render scale steps down only at a quiet moment (freeze time, round end, warmup, practice, dead, a loading card) to hold
   the frame rate target, and back up when it can; off, the preset's own render scale is kept (put back at the next quiet moment). Picking a
   graphics quality sets it back to Auto. [GD: CS2 has no dynamic resolution on PC] (gd-preset.js · dynResOn; app.js · scaleResolution; frame-gate.js · createScaler)

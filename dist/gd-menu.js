@@ -4,6 +4,7 @@
 // createCampaignUI(ctx) keeps that module's API (lab.js and the tests call it as lab.campaignUI): showStart,
 // panel('settings'), close, key, update, render, invite, isOpen, gdMenuOpen, gdMenuClose, onStartScreen, startOpen.
 // ctx keys read: world, lan, enter, settings, voice, characters.
+import { gdPerfTest } from './gd-perf-test.js';   // (1.9.10: Esc → Performance test)
 import { loadDevice as loadGdDevice, autoPreset as gdAutoPreset, PRESET_NAMES as GD_PRESET_NAMES, keptGraphics as gdKeptGraphics, IS_WINDOWS as gdIsWindows } from './gd-preset.js';   // (v53 stage 6: Settings → Graphics preset, GD only)
 import { getVolumes, setVolumes } from './spatial-audio.js';
 import { ARENA_MAPS, MAP_LIST, mapOffered } from './arena-maps.js';
@@ -337,13 +338,14 @@ export function createCampaignUI(ctx) {
   }
   function gdMenu(on) {
     let m = document.getElementById('gd-menu');
-    if (!m) { document.body.insertAdjacentHTML('beforeend', '<div id="gd-menu" hidden role="dialog" aria-label="Global Defensive menu"><div class="gm-card"><h2>GLOBAL DEFENSIVE</h2><p class="gm-sub"></p><p class="gm-invite" hidden></p><div class="gm-practice" hidden></div><button data-gm="resume">Resume <small>Esc</small></button><button data-gm="settings">Settings</button><button data-gm="loadout">Loadout</button><button data-gm="leave">Leave match</button></div></div>'); m = document.getElementById('gd-menu');
+    if (!m) { document.body.insertAdjacentHTML('beforeend', '<div id="gd-menu" hidden role="dialog" aria-label="Global Defensive menu"><div class="gm-card"><h2>GLOBAL DEFENSIVE</h2><p class="gm-sub"></p><p class="gm-invite" hidden></p><div class="gm-practice" hidden></div><button data-gm="resume">Resume <small>Esc</small></button><button data-gm="settings">Settings</button><button data-gm="loadout">Loadout</button><button data-gm="ptest">Performance test <small>25 s</small></button><button data-gm="leave">Leave match</button></div></div>'); m = document.getElementById('gd-menu');
       m.addEventListener('click', async e => { const b = e.target.closest('[data-gm]'); if (!b) return; const act = b.dataset.gm; gdMenu(false);
         if (act === 'collision') { COLLISION_VIEW.on = !COLLISION_VIEW.on; gdMenu(true); return; }   // (this screen only: what collides, drawn over the map — gd-collision-view.js)
         if (act === 'practice') { const P = g().arena?.practice || {}, k = b.dataset.k, next = k === 'bots' ? { bots: ({ stand: 'move', move: 'fight', fight: 'stand' })[P.bots] || 'stand' } : { [k]: !P[k] };
           const r = await lan.act({ type: 'arena', action: { type: 'practice', settings: next } }); if (r?.error) notify(r.error); gdMenu(true); return; }   // stays open: the next setting
         if (act === 'bot') { const r = await lan.act({ type: 'arena', action: { type: b.dataset.k === 'add' ? 'add-bot' : 'remove-bot' } }); notify(r?.error || (typeof r === 'string' ? r : r?.message) || ''); gdMenu(true); return; }
-        if (act === 'resume') enter(); else if (act === 'settings') panel('settings'); else if (act === 'loadout') openLoadout(() => gdMenu(true)); else if (act === 'leave') await gdLeave(b.dataset.role || 'solo'); }); }
+        if (act === 'resume') enter(); else if (act === 'ptest') { enter(); gdPerfTest?.start(); }   // (1.9.10: back into the match, then the 25 s test — gd-perf-test.js)
+        else if (act === 'settings') panel('settings'); else if (act === 'loadout') openLoadout(() => gdMenu(true)); else if (act === 'leave') await gdLeave(b.dataset.role || 'solo'); }); }
     m.hidden = !on; document.body.classList.toggle('gd-menu-open', !!on); if (!on) return;
     { const P = g().arena?.practice, box = m.querySelector('.gm-practice'); box.hidden = !P;   // practice: its settings, changed here
       if (P) box.innerHTML = '<h3>Practice</h3>' + `<button data-gm="practice" data-k="bots">Bots: ${({ stand: 'stand still', move: 'move, don\'t shoot', fight: 'fight back' })[P.bots]}</button>` + [['ammo', 'Infinite ammo'], ['impacts', 'Bullet impacts'], /* GD practice, v53 HITS final: the recoil-dots toggle went with its panel (open-B #9) */ ['paths', 'Grenade paths']].map(([k, t]) => `<button data-gm="practice" data-k="${k}">${t}: ${P[k] ? 'on' : 'off'}</button>`).join('') + `<button data-gm="collision">Collision shapes: ${COLLISION_VIEW.on ? 'on' : 'off'}</button>` + '<button data-gm="bot" data-k="add">Add a bot</button><button data-gm="bot" data-k="remove">Remove a bot</button>'; }
