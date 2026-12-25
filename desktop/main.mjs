@@ -97,6 +97,10 @@ function createWindow(firstUrl) {
   // The frame rate limit's Auto follows the refresh of the screen the window is on (displayHz below): told again when the
   // window moves to another screen (desktop:hz; the page's player-preferences.js noteDisplayHz). Not a Chromium switch.
   win.on('moved', sendHz);
+  // 1.9.12 (Windows only; the Mac is unchanged): fullscreen hides the menu bar. Electron kept it there, so the page stood 26 px short of the screen
+  // (owner's Latitude 5550: window 1920×1054 in Fullscreen). A picture that does not cover the screen cannot go to it directly:
+  // Windows blended it with the menu bar every frame. Windowed keeps the menu bar (File → Copy models and maps).
+  if (process.platform === 'win32') { const bar = () => { if (!win.isDestroyed()) win.setMenuBarVisibility(!win.isFullScreen()); }; for (const ev of ['enter-full-screen', 'leave-full-screen', 'enter-html-full-screen', 'leave-html-full-screen']) win.on(ev, bar); }
   // The page reloaded or went to another address (a reload, joining a host, the renderer restarted): whatever match it was in is
   // over — it says so again if it enters one (desktop:in-match) — so the sleep blocker follows (keepAwake).
   win.webContents.on('did-start-navigation', (d, _url, inPlace, isMain) => { if ((d?.isMainFrame ?? isMain) && !(d?.isSameDocument ?? inPlace) && inMatch) { inMatch = false; keepAwake(); } });   // (Electron 33: the details on the event; the positional ones deprecated)

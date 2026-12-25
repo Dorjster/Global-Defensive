@@ -31,7 +31,7 @@ export function stepStats(frames, cpu = [], gpu = []) {
 const f1 = v => v === null || v === undefined ? '  -  ' : (Math.round(v * 10) / 10).toFixed(1).padStart(5);
 // Pure: the table's text.
 export function reportText(info, rows) {
-  const head = ['Global Defensive ' + (info.version || '?') + ' · performance test', 'GPU: ' + (info.gpu || '?'), 'preset: ' + (info.preset || '?') + ' · picture ' + (info.size || '?') + ' · window ' + (info.window || '?') + ' · DPR ' + (info.dpr || '?') + ' · VSync ' + (info.vsync === false ? 'off' : 'on') + (info.hz ? ' · ' + info.hz + ' Hz' : '') + ' · ' + (info.platform || '') + (info.desync ? ' · low-latency canvas' : '') + (info.backend ? ' · backend ' + info.backend : '')];
+  const head = ['Global Defensive ' + (info.version || '?') + ' · performance test', 'GPU: ' + (info.gpu || '?'), 'preset: ' + (info.preset || '?') + ' · picture ' + (info.size || '?') + ' · window ' + (info.window || '?') + (info.screen ? ' · screen ' + info.screen : '') + ' · DPR ' + (info.dpr || '?') + ' · VSync ' + (info.vsync === false ? 'off' : 'on') + (info.hz ? ' · ' + info.hz + ' Hz' : '') + ' · ' + (info.platform || '') + (info.desync ? ' · low-latency canvas' : '') + (info.backend ? ' · backend ' + info.backend : '')];
   const t = ['step                       fps   p50   p95   CPU   GPU (ms)'];
   for (const r of rows) t.push(r.label.padEnd(26) + String(r.fps).padStart(4) + ' ' + f1(r.p50) + ' ' + f1(r.p95) + ' ' + f1(r.cpu) + ' ' + f1(r.gpu));
   return head.concat(t).join('\n');

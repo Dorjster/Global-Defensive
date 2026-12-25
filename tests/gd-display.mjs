@@ -84,4 +84,6 @@ ok('camera FOV per layout: 4:3 bars → 90° across, 16:9 → 106.26°, 16:10 �
   ok('browser fullscreen: the Fullscreen API asked', applyDisplayMode('fullscreen', { document: doc }) === 'asked' && asked === 1);
   doc.fullscreenElement = {}; ok('browser windowed while fullscreen: exits', applyDisplayMode('windowed', { document: doc }) === 'exit' && exited === 1);
   ok('browser fullscreen while already: nothing more', applyDisplayMode('fullscreen', { document: doc }) === 'already' && asked === 1); }
+{ const main = (await import('node:fs')).readFileSync(new URL('../desktop/main.mjs', import.meta.url), 'utf8');
+  ok('1.9.12 desktop: fullscreen hides the menu bar on Windows only (the page covers the screen), windowed shows it', /process\.platform === 'win32'\) \{ const bar = \(\) => \{ if \(!win\.isDestroyed\(\)\) win\.setMenuBarVisibility\(!win\.isFullScreen\(\)\); \}; for \(const ev of \['enter-full-screen', 'leave-full-screen', 'enter-html-full-screen', 'leave-html-full-screen'\]\) win\.on\(ev, bar\); \}/.test(main)); }
 console.log(n + '/' + n + ' gd-display');
