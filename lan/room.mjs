@@ -352,6 +352,6 @@ const api={get port(){return port;},get securePort(){return securePort;},get bin
  // Switch between local-only (127.0.0.1) and LAN hosting (0.0.0.0) without losing the match. Connected
  // clients reconnect on their own (their SSE stream drops and the client rejoins).
  async rebind(bind,newPort=port){for(const p of players.values())p.stream?.end();await new Promise(r=>server.close(()=>r()));server.closeAllConnections?.();await new Promise(r=>secureServer.close(()=>r()));secureServer.closeAllConnections?.();host=bind;port=await listen(newPort,bind);securePort=await listenSecure(bind);return port;},
- async close(){clearInterval(tick);for(const p of players.values())p.stream?.end();await saveSkins(true);await new Promise(r=>server.close(()=>r()));server.closeAllConnections?.();await new Promise(r=>secureServer.close(()=>r()));secureServer.closeAllConnections?.();}};
+ async close(){clearInterval(tick);for(const p of players.values())p.stream?.end();await saveSkins(true);/* 1.9.13: every open connection closed right after close() is asked, not after it resolves — close() waits for them, so one request the page still held open kept the app from quitting (Windows smoke: Quit, still running after 20 s) */const shut=srv=>new Promise(r=>{srv.close(()=>r());srv.closeAllConnections?.();});await shut(server);await shut(secureServer);}};
 return api;
 }

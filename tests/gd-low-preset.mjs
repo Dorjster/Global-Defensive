@@ -28,7 +28,7 @@ globalThis.document = { body: { classList: { toggle: (c, on) => { if (on) cls.ad
 const store = new Map(); globalThis.localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
 
 const P = await import('../dist/gd-preset.js');
-const { classifyRenderer, presetFor, resolveGdPreset, autoPreset, GD_PRESETS, PRESET_NAMES, presetRow, presetRatio, setGdPresetNow, gdPresetNow, noteFirstRun, loadDevice, saveDevice, PROBE_MS, LOW_PIXEL_CAP, gdTexSize } = P;
+const { windowsMedium, classifyRenderer, presetFor, resolveGdPreset, autoPreset, GD_PRESETS, PRESET_NAMES, presetRow, presetRatio, setGdPresetNow, gdPresetNow, noteFirstRun, loadDevice, saveDevice, PROBE_MS, LOW_PIXEL_CAP, gdTexSize } = P;
 
 // ── 1. renderer strings ──
 const R = {
@@ -116,6 +116,10 @@ for (const r of lo) {
   ok(r.lodM === 15 && r.voices === 24 && r.radarHz === 0 && r.draws === 400 && r.decals <= 64 && r.ragdolls <= 4, `${r.name}: LOD past 15 m, 24 voices, radar every frame (b13), < 400 draws, decals ${r.decals}, ragdolls ${r.ragdolls}`);
 }
 ok(GD_PRESETS.Low.scale > GD_PRESETS['Very Low'].scale && GD_PRESETS.Low.texCap > GD_PRESETS['Very Low'].texCap, 'Very Low is below Low (scale, textures)');
+{ const M = GD_PRESETS.Medium, W = windowsMedium(M, true);   // 1.9.13: Medium on Windows only
+  ok(windowsMedium(M, false) === M && M.hudBlur === true && M.floor === null && M.lightCap === 8192, 'Medium off Windows (the Mac) is unchanged');
+  ok(W.name === 'Medium' && W.base === 'Medium' && W.hudBlur === false && W.floor === .6 && W.lightCap === 4096 && W.dynRes === true && W.fps === 60, 'Windows Medium: flat HUD fill, dynamic resolution down to 0.6, light map capped at 4096, holding 60');
+  ok(W.bloom === M.bloom && W.mapLow === false && W.decals === M.decals && W.ragdolls === M.ragdolls && W.texCap === M.texCap && W.armsCap === M.armsCap, 'Windows Medium keeps the full map, bloom, textures, decals and ragdolls'); }
 for (const k of ['Medium', 'High', 'Ultra']) { const r = GD_PRESETS[k]; ok(r.scale === null && r.hudBlur === true && r.sharpen === false && r.voices === 40 && r.radarHz === 0 && r.texCap === 0 && r.base === k, `${k}: v52's own sizing and look (blur on, all voices, radar every frame)`); }
 ok(JSON.stringify(PRESET_NAMES) === JSON.stringify(['Ultra', 'High', 'Medium', 'Low', 'Very Low', 'Lowest']), 'the presets, best first (1.9.9: Lowest last)');
 { const L = GD_PRESETS.Lowest, V = GD_PRESETS['Very Low'];   // (1.9.9: Windows only — under Very Low, no post-processing at all)

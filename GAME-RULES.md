@@ -2686,6 +2686,25 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
   stutters. Saved with VSync, applies after a restart. The Windows app also draws on a low-latency canvas (frames reach the screen
   without waiting for the page compositor) and never treats a covered window as hidden. (gd-vsync.js · ANGLE_BACKENDS, switchesFor;
   desktop/main.mjs; app.js · desynchronized)
+- Graphics backend Auto (1.9.13, the Windows desktop app): until the player picks a backend in Settings, the app checks the active
+  graphics chip at start-up. On Intel graphics it uses OpenGL, else Vulkan if OpenGL gave no WebGL on the GPU, else Direct3D 11. When
+  that is not the backend it started with, it saves it and restarts once, before any window opens. Other graphics chips keep Direct3D 11.
+  A backend picked in Settings (or a non-default one saved before 1.9.13) is never changed. The page reports the WebGL renderer it got;
+  a software renderer, no WebGL, or a start that never reported back moves Auto to the next backend. [GD: measured on a Dell Latitude
+  5550 with Intel graphics, 1.9.12's performance test — Direct3D 11 55–56 fps with a frame a refresh late several times a second,
+  even with an empty scene; OpenGL and Vulkan a steady 60.] Settings shows the backend in use with "(Auto)".
+  (gd-vsync.js · autoAngle, softwareRenderer; desktop/main.mjs · autoBackend, desktop:renderer)
+- Shooting as CS:GO (1.9.13): every gun's accuracy, recoil and spray seed are CS:GO's (its last items_game.txt, CS:GO 1568).
+  CS2 kept them for 30 of 35 guns; the MP9, MP7, MP5-SD, FAMAS and Zeus take CS:GO's. The recoil index recovers as the accuracy
+  does, ×0.1 per the gun's recovery time (crouched or standing, toward its Final value deep in a spray); under 0.05 it is 0
+  (bolt and pump guns: one step per 0.6 cycle, as before). The view shows 45 % of the aim punch at once. [GD: Valve never
+  published the index's reset rule; the gun's own CS:GO recovery times, matching the ~0.5 s players measure.]
+  (weapons-data.js · recoilRest, CS2 table; lab.js · viewPunch; tests/gd-csgo-shooting.mjs)
+- Medium on Windows (1.9.13): the HUD's backdrop blur off (Low's flat fill), the baked light map capped at 4096, and the dynamic
+  resolution's floor 0.6 of the preset's pixels (instead of 0.75), to hold 60 fps on a laptop's Intel graphics. Full map, live sun
+  shadows, bloom, textures, decals and ragdolls as on Medium elsewhere; macOS unchanged. [GD] (gd-preset.js · windowsMedium)
+- Quitting the desktop app closes the room's open connections at once (1.9.13), so a request still in flight never keeps the app
+  open. (lan/room.mjs · close)
 - VSync's default: On everywhere (1.9.9). 1.9.8 started the Windows app with VSync Off; on a real Windows office laptop that
   stuttered worse than On (frames timed on GD's own clock beat against the compositor's refresh). A VSync the player saved is
   kept. [GD]

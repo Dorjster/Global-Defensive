@@ -32,8 +32,25 @@ export const vsyncDefaultFor = platform => platform === 'win32' ? VSYNC_DEFAULT_
 export const ANGLE_BACKENDS = Object.freeze(['d3d11', 'gl', 'vulkan']);
 export const ANGLE_DEFAULT = 'd3d11';
 const angleOf = o => ANGLE_BACKENDS.includes(o?.angle) ? o.angle : ANGLE_DEFAULT;
-export function parseVideo(text, platform) { const def = vsyncDefaultFor(platform); try { const o = JSON.parse(String(text)); return { vsync: o && typeof o.vsync === 'boolean' ? o.vsync : def, angle: angleOf(o) }; } catch { return { vsync: def, angle: ANGLE_DEFAULT }; } }   // (platform: process.platform — 1.9.8: the default VSync is the system's, vsyncDefaultFor)
-export function videoText(cfg) { return JSON.stringify({ vsync: !(cfg && cfg.vsync === false), angle: angleOf(cfg) }) + '\n'; }
+// 1.9.13 — the backend Auto picks on Windows (the owner's Latitude 5550, Intel graphics, 1.9.12's performance test: Direct3D 11
+// 55–56 fps with a frame a refresh late several times a second even with an empty scene; OpenGL and Vulkan a steady 60 on every
+// step). A backend the player chose in Settings (angleChosen, or any non-default backend saved before 1.9.13) is never changed.
+// Otherwise, on Intel graphics, Auto tries AUTO_ANGLE_ORDER in turn: a backend that gave no WebGL on the GPU (the page reports
+// software rendering, or the start never reported back) goes into autoTried and the next one is used; Direct3D 11 when none is left.
+// Other GPUs keep Direct3D 11 (not measured).
+export const AUTO_ANGLE_ORDER = Object.freeze(['gl', 'vulkan']);   // (OpenGL first: the owner's choice; Vulkan its fallback)
+export const INTEL_VENDOR = 0x8086;
+const triedOf = o => Array.isArray(o?.autoTried) ? o.autoTried.filter(b => AUTO_ANGLE_ORDER.includes(b)) : [];
+export function parseVideo(text, platform) { const def = vsyncDefaultFor(platform); try { const o = JSON.parse(String(text)); const angle = angleOf(o); return { vsync: o && typeof o.vsync === 'boolean' ? o.vsync : def, angle, angleChosen: o?.angleChosen === true || (o?.angleChosen !== false && angle !== ANGLE_DEFAULT), autoTried: triedOf(o), autoPending: AUTO_ANGLE_ORDER.includes(o?.autoPending) ? o.autoPending : null }; } catch { return { vsync: def, angle: ANGLE_DEFAULT, angleChosen: false, autoTried: [], autoPending: null }; } }
+// The backend Auto wants for this GPU ({ vendorId } of the active GPU, app.getGPUInfo('basic')): null — leave the saved one.
+export function autoAngle(cfg, gpu, platform = 'win32') {
+  if (platform !== 'win32' || !cfg || cfg.angleChosen) return null;
+  if (gpu?.vendorId !== INTEL_VENDOR) return ANGLE_DEFAULT;
+  return AUTO_ANGLE_ORDER.find(b => !cfg.autoTried.includes(b)) || ANGLE_DEFAULT;
+}
+// A WebGL renderer string that is not the GPU (Chromium's software fallback, Windows' basic display driver), or none at all.
+export const softwareRenderer = r => !r || /SwiftShader|llvmpipe|Software|Basic Render/i.test(String(r));   // (platform: process.platform — 1.9.8: the default VSync is the system's, vsyncDefaultFor)
+export function videoText(cfg) { const o = { vsync: !(cfg && cfg.vsync === false), angle: angleOf(cfg) }; if (cfg && typeof cfg.angleChosen === 'boolean') o.angleChosen = cfg.angleChosen; const t = triedOf(cfg); if (t.length) o.autoTried = t; if (AUTO_ANGLE_ORDER.includes(cfg?.autoPending)) o.autoPending = cfg.autoPending; return JSON.stringify(o) + '\n'; }
 // the Chromium switches a saved setting asks for at start-up (none with VSync on and the default backend); the backend only
 // on Windows (platform: process.platform — macOS keeps Metal)
 export function switchesFor(cfg, platform = 'win32') { return [...(cfg && cfg.vsync === false ? VSYNC_OFF_SWITCHES : []), ...(platform === 'win32' && angleOf(cfg) !== ANGLE_DEFAULT ? ['use-angle=' + angleOf(cfg)] : [])]; }

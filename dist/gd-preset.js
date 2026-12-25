@@ -74,10 +74,16 @@ export const PRESET_NAMES = Object.freeze(['Ultra', 'High', 'Medium', 'Low', 'Ve
 // full-screen half-float pass less), the smallest textures, fewest decals and ragdolls. Runs as Low everywhere `base` is read.
 export const presetsFor = (win = IS_WINDOWS) => win ? PRESET_NAMES : PRESET_NAMES.filter(n => n !== 'Lowest');
 const row = o => Object.freeze(o);
+// 1.9.13 — Medium on Windows (the owner: "medium should achieve 60fps … no matter what"; their Latitude 5550, Intel graphics):
+// the same Medium (full map, live sun shadows, bloom) with the costs that buy least on screen taken off. The HUD's backdrop
+// blur becomes Low's flat fill (batch B: ~4 fps), the map's baked light pictures cap at 4096 (8192 on Dust II: a quarter of
+// the light map's memory and bandwidth), and the
+// dynamic resolution may step down to 0.6 of the pixels to hold 60 (macOS Medium: its own floor). The Mac keeps Medium as it was.
+export const windowsMedium = (r, win = IS_WINDOWS) => win ? row({ ...r, hudBlur: false, floor: .6, lightCap: 4096 }) : r;
 export const GD_PRESETS = Object.freeze({
   Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
-  Medium: row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, dynRes: true, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 }),
+  Medium: windowsMedium(row({ name: 'Medium', base: 'Medium', scale: null, floor: null, fps: 60, dynRes: true, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: false, lightCap: 8192, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 256, armsCap: 1024 })),
   Low: row({ name: 'Low', base: 'Low', scale: .8, floor: .6, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 1024, lodM: 15, decals: 64, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 4096, mapLow: true, tiles: 9, fpCap: 1024, fpStandby: 256, armsCap: 512 }),
   Lowest: row({ name: 'Lowest', base: 'Low', scale: .5, floor: .4, fps: 60, dynRes: true, sharpen: false, post: false, hudBlur: false, texCap: 256, lodM: 15, decals: 16, ragdolls: 2, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 9, fpCap: 512, fpStandby: 256, armsCap: 512 }),
   'Very Low': row({ name: 'Very Low', base: 'Low', scale: .6, floor: .5, fps: 60, dynRes: true, sharpen: true, hudBlur: false, texCap: 512, lodM: 15, decals: 32, ragdolls: 4, voices: 24, radarHz: 0, draws: 400, bloom: false, ssao: false, lightCap: 2048, mapLow: true, tiles: 9, fpCap: 512, fpStandby: 256, armsCap: 512 }),

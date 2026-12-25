@@ -46,13 +46,16 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 // display refresh, so without these two switches nothing goes above the screen's refresh (Low stopped at exactly 60 fps on a
 // 60 Hz Mac). They can only be set before Chromium starts, so the setting applies at the next start (desktop:vsync,
 // desktop:relaunch). VSync On (the default) adds nothing. The frame rate limit (fps_max) then caps the frames (frame-gate.js).
-const { parseVideo, switchesFor, videoText, VSYNC_FILE } = await import(pathToFileURL(path.join(gameRoot, 'dist', 'gd-vsync.js')).href);
+const { parseVideo, switchesFor, videoText, VSYNC_FILE, autoAngle, softwareRenderer, ANGLE_DEFAULT } = await import(pathToFileURL(path.join(gameRoot, 'dist', 'gd-vsync.js')).href);
 const videoCfg = (() => { try { return parseVideo(readFileSync(path.join(app.getPath('userData'), VSYNC_FILE), 'utf8'), process.platform); } catch { return parseVideo('', process.platform); } })();   // (1.9.9: VSync On by default everywhere — gd-vsync.js vsyncDefaultFor)
 const vsyncLaunched = videoCfg.vsync; let vsyncSaved = videoCfg.vsync; const angleLaunched = videoCfg.angle; let angleSaved = videoCfg.angle;
+// 1.9.13 Auto backend (Windows, dist/gd-vsync.js autoAngle): whether the player chose one, the ones Auto saw fail, the one it waits to hear from.
+const autoCfg = { angleChosen: videoCfg.angleChosen, autoTried: [...videoCfg.autoTried], autoPending: videoCfg.autoPending }, AUTO_ARG = '--gd-angle-auto';
+const saveVideo = () => writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: vsyncSaved, angle: angleSaved, ...autoCfg }));
 for (const k of switchesFor(videoCfg, process.platform)) { const [n, v] = k.split('='); if (v === undefined) app.commandLine.appendSwitch(n); else app.commandLine.appendSwitch(n, v); }   // (VSync off: disable-gpu-vsync, disable-frame-rate-limit; 1.9.8, Windows: use-angle=gl / vulkan when chosen in Settings)
 // (Reviewed for v51: each switch above answers a measured Windows/macOS problem. Deliberately not used otherwise: vsync / frame-rate
 // limit switches — with VSync on the game paces its own frames on the display's refresh (frame-gate.js); --use-angle — Windows keeps
-// ANGLE's default Direct3D 11, macOS Metal; nothing that weakens the sandbox, web security or certificate checks. Whether
+// ANGLE's default Direct3D 11 except on Intel graphics, where 1.9.13's Auto picks OpenGL / Vulkan (autoBackend, with a fallback), macOS Metal; nothing that weakens the sandbox, web security or certificate checks. Whether
 // WebGL ended up on the GPU is reported by desktop:info → gpu and shown in the Global Defensive performance overlay, F9.)
 // (v53 stage 6, spec §5.3 — checked by tests/desktop-flags.mjs: the high-performance GPU (force_high_performance_gpu above), ANGLE left on
 // its Windows default Direct3D 11 (no --use-angle: a forced backend has no fallback on an old driver), ignore-gpu-blocklist (the
@@ -269,8 +272,33 @@ ipcMain.handle('desktop:stop-hosting', async () => { stopBeacon(); if (hosting) 
 ipcMain.handle('desktop:in-match', (_e, on) => { inMatch = !!on; keepAwake(); return inMatch; });
 // VSync (Settings → Video; dist/gd-vsync.js): true / false saves it for the next start; anything else only asks. launched: as
 // running now (the switches were set at start-up), saved: as the next start will be.
-ipcMain.handle('desktop:angle', async (_e, b) => { if (typeof b === 'string') { angleSaved = parseVideo(JSON.stringify({ angle: b })).angle; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: vsyncSaved, angle: angleSaved })); } return { launched: angleLaunched, saved: angleSaved, restart: angleSaved !== angleLaunched }; });   // (1.9.8: Settings → Video → Graphics backend, Windows)
-ipcMain.handle('desktop:vsync', async (_e, on) => { if (on === true || on === false) { vsyncSaved = on; await writeFile(path.join(dataDir(), VSYNC_FILE), videoText({ vsync: on, angle: angleSaved })); } return { launched: vsyncLaunched, saved: vsyncSaved, restart: vsyncSaved !== vsyncLaunched }; });
+ipcMain.handle('desktop:angle', async (_e, b) => { if (typeof b === 'string') { angleSaved = parseVideo(JSON.stringify({ angle: b })).angle; autoCfg.angleChosen = true; autoCfg.autoPending = null; await saveVideo(); } return { launched: angleLaunched, saved: angleSaved, restart: angleSaved !== angleLaunched }; });   // (1.9.8: Settings → Video → Graphics backend, Windows)
+ipcMain.handle('desktop:vsync', async (_e, on) => { if (on === true || on === false) { vsyncSaved = on; await saveVideo(); } return { launched: vsyncLaunched, saved: vsyncSaved, restart: vsyncSaved !== vsyncLaunched }; });
+// 1.9.13 Auto backend, Windows. At start-up (before the room and the window): on Intel graphics the backend Auto wants — OpenGL,
+// then Vulkan (1.9.12's test on the owner's Latitude: Direct3D 11 missed a refresh several times a second, both others a steady
+// 60) — and, when it is not the one this start has, video.json says so and the app restarts once (AUTO_ARG: never a loop). A
+// backend the player chose in Settings is never touched. An Auto backend stays pending until the page reports a WebGL renderer on
+// the GPU; software (or no WebGL), or a start that never reported back, puts it in autoTried and the next one is used.
+const activeGpu = async () => { try { const i = await app.getGPUInfo('basic'); const d = i?.gpuDevice || []; return d.find(x => x.active) || d[0] || null; } catch { return null; } };
+async function autoBackend() {
+  if (process.platform !== 'win32' || autoCfg.angleChosen) return;
+  const again = process.argv.includes(AUTO_ARG);
+  if (autoCfg.autoPending && autoCfg.autoPending === angleLaunched && !again) { autoCfg.autoTried.push(angleLaunched); autoCfg.autoPending = null; await saveVideo().catch(() => {}); }   // (the last start with it never reported a GPU renderer)
+  const want = autoAngle({ angleChosen: false, autoTried: autoCfg.autoTried }, await activeGpu(), process.platform);
+  if (!want || want === angleLaunched || again) return;
+  angleSaved = want; autoCfg.autoPending = want === ANGLE_DEFAULT ? null : want;
+  try { await saveVideo(); } catch { return; }   // (not saved: no restart — it would start the same)
+  app.relaunch({ args: [...process.argv.slice(1), AUTO_ARG] }); app.exit(0);
+}
+ipcMain.handle('desktop:renderer', async (_e, r) => {
+  if (process.platform !== 'win32' || autoCfg.angleChosen || !autoCfg.autoPending || autoCfg.autoPending !== angleLaunched) return null;
+  if (!softwareRenderer(r)) { autoCfg.autoPending = null; await saveVideo().catch(() => {}); return 'ok'; }
+  autoCfg.autoTried.push(angleLaunched); autoCfg.autoPending = null;
+  const next = autoAngle({ angleChosen: false, autoTried: autoCfg.autoTried }, await activeGpu(), process.platform) || ANGLE_DEFAULT;
+  angleSaved = next; autoCfg.autoPending = next === ANGLE_DEFAULT ? null : next;
+  try { await saveVideo(); } catch { return 'unsaved'; }
+  quitting = true; app.relaunch({ args: process.argv.includes(AUTO_ARG) ? process.argv.slice(1) : [...process.argv.slice(1), AUTO_ARG] }); setImmediate(() => app.quit()); return 'restart';
+});
 // Restart now (Settings, after a VSync change): the same as Quit (in a match it asks first), then the app starts again with its arguments.
 ipcMain.handle('desktop:relaunch', async () => {
   if (inMatch && !quitting && win && !win.isDestroyed()) { const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Keep playing', 'Restart'], defaultId: 0, cancelId: 0, message: 'Leave the match and restart Global Defensive?' }); if (r.response === 0) return false; }
@@ -327,7 +355,7 @@ ipcMain.handle('desktop:find-cs-models', async () => {
 function displayHz() { try { const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); return Math.round(d?.displayFrequency || screen.getPrimaryDisplay().displayFrequency || 0); } catch { return 0; } }
 let hzSent = 0;
 function sendHz() { const hz = displayHz(); if (!hz || hz === hzSent || !win || win.isDestroyed()) return; hzSent = hz; win.webContents.send('desktop:hz', hz); }
-ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz, vsync: vsyncLaunched, vsyncSaved, angle: angleLaunched, angleSaved }; });
+ipcMain.handle('desktop:info', () => { let gpu = null; try { gpu = app.getGPUFeatureStatus(); } catch {} const hz = displayHz(); if (hz) hzSent = hz; return { version: app.getVersion(), platform: process.platform, hosting, port: room?.port, dataDir: dataDir(), gpu, hz, angleAuto: !autoCfg.angleChosen, vsync: vsyncLaunched, vsyncSaved, angle: angleLaunched, angleSaved }; });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(async () => {
@@ -347,6 +375,7 @@ app.whenReady().then(async () => {
   ]));
   // First start: models and maps the player already imported into Infra Simulator are offered BEFORE the room starts
   // (the room reads them at start-up), on a splash with a progress line.
+  await autoBackend();   // (1.9.13: Windows on Intel graphics — may restart once with OpenGL / Vulkan, before anything opens)
   if (await infraImportOffered()) { createWindow(splashUrl('Starting…')); await new Promise(r => win.once('ready-to-show', r)); await importFromInfra({ first: true }); }
   await openRoom(); listen();
   screen.on('display-metrics-changed', () => sendHz()); screen.on('display-removed', () => sendHz());   // (a refresh rate changed in the system settings, a screen unplugged: Auto follows)

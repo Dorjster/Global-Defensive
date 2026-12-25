@@ -182,7 +182,7 @@ export function createWeapons({ scene, camera, effects, arsenal, targets, report
   let lastZs = false;
   function advance(t) { const dt = (t - A.t) / 1000; if (!(dt > 0)) return; recoilAdvance(A, t); const w = current, zs = scopedMode() || !!altNow(), a = isFirearm(w) ? accOf(w, zs) : null;
     if (zs !== lastZs) { if (zs && a && w.acc) { const f0 = accFloor(w.acc, MV.ducked, MV.ladder), f1 = accFloor(a, MV.ducked, MV.ladder); A.pen = Math.max(f1, A.pen - Math.max(0, f0 - f1)); } lastZs = zs; }
-    if (a) { accuracyDecay(A, a, dt, MV.ducked, MV.ladder); const rest = (t - A.lastShot - restAfterMs(w)) / 1000; if (rest > 0) recoilRest(A, w, Math.min(dt, rest)); }
+    if (a) { accuracyDecay(A, a, dt, MV.ducked, MV.ladder); const rest = (t - A.lastShot - restAfterMs(w)) / 1000; if (rest > 0) recoilRest(A, w, Math.min(dt, rest), a, MV.ducked, MV.ladder); }
     flinchRest(A, dt); A.t = t; }
   // b11 feel (S2 — CS2's sub-tick shot): a click fires at its own moment (the event's timeStamp, ms on performance.now()'s
   // clock), not when a busy frame let its handler run — at 30 fps up to 33 ms later. That moment drives the inaccuracy

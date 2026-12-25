@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('infraDesktop', {
   quit: () => ipcRenderer.invoke('desktop:quit'),   // (the main menu's Quit: in a match it asks first, like closing the window)
   vsync: on => ipcRenderer.invoke('desktop:vsync', on === true || on === false ? on : null),
   angle: b => ipcRenderer.invoke('desktop:angle', typeof b === 'string' ? b : null),   // (1.9.8: Settings → Video → Graphics backend, Windows; null only asks)   // (Settings → Video → VSync: saved for the next start; null only asks)
+  renderer: r => ipcRenderer.invoke('desktop:renderer', typeof r === 'string' ? r.slice(0, 300) : ''),   // (1.9.13: the WebGL renderer the page got — Windows' Auto backend checks it is the GPU)
   relaunch: () => ipcRenderer.invoke('desktop:relaunch'),   // (Restart now, after a VSync change: in a match it asks first)
   importInfra: () => ipcRenderer.invoke('desktop:import-infra'),   // (Settings: copy models and maps from Infra Simulator, as File menu does)
   findCsModels: () => ipcRenderer.invoke('desktop:find-cs-models')
