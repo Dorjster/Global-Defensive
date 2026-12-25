@@ -13,6 +13,7 @@ ok(STEP_MS === 5000 && SKIP_MS === 1000 && /STEPS = \[[\s\S]*'as-is'[\s\S]*'no-h
 const app = src('app.js'), menu = src('gd-menu.js');
 ok(/function scaleResolution\(\)\{if\(gdPerfTest\?\.hold\)return;/.test(app) && /const meas=auto&&gdFrame&&!gdPerfTest\?\.hold&&/.test(app), 'the dynamic resolution and Auto graphics hold still during the test');
 ok(/gdPerfTest\?\.gpu\(ms\)/.test(app) && /gdPerfTest\?\.frame\(frameMs,performance\.now\(\)-frameStart\)/.test(app) && /if\(!gdFrame&&gdPerfTest\?\.running\)gdPerfTest\.stop\(\);/.test(app), 'app.js feeds it every drawn GD frame and GPU timer result; leaving the match stops it');
+ok(/let tailPre=0,tailMs=0;\/\*[^*]*\*\/if\(!menuCovers\(\)\)\{/.test(app) && !/(const|let) tailPre=tailOn/.test(app) && !/\*\/let tailMs=0;if\(tailOn\)/.test(app) && /-tailPre-tailMs;/.test(app), '1.9.11: tailPre / tailMs declared before the menu block — the CPU line after it reads them (inside it, every match frame threw and skipped the overlay and this test)');
 ok(/ptest:\{ratio\(r\)\{renderer\.setPixelRatio\(r\);gfx\?\.setSize\(innerWidth,innerHeight\);\}/.test(app), 'half size goes through the renderer and the composer together');
 ok(/data-gm="ptest"/.test(menu) && /act === 'ptest'\) \{ enter\(\); gdPerfTest\?\.start\(\); \}/.test(menu), 'Esc menu: Performance test → back into the match, then the test');
 console.log((bad ? 'FAIL' : 'PASS') + ': gd-perf-test · ' + (n - bad) + '/' + n + ' checks (the performance test: numbers, table, wiring)'); if (bad) process.exit(1);
