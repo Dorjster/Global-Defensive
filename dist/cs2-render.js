@@ -424,9 +424,14 @@ export const nmCap = (P = gdPresetNow()) => !nmPreset(P) || P.ssao ? 0 : 512;
 // The look's file for preset row P: the light geometry (models.maps.<id>.low — ~500k triangles, 512 px pictures, no normal
 // maps: look_all.sh) on a preset with mapLow (Low, Very Low) when the import made one; else the full one. (A LAN guest on
 // Low downloads only the light file.)
-export const lookFile = (v, P) => { const low = typeof v?.low === 'string' ? v.low : v?.low?.file; return P?.mapLow && low ? low : v?.file; };
+// (1.9.14) the Windows Medium look (models.maps.<id>.mid — Mirage's triangle count, ~1.2M, with the full look's pictures and
+// normal maps: look_all.sh MID) on a preset with mapMid when the import made one; a map already that light (Mirage) has none.
+// No mid look installed yet (assets from before 1.9.14): a dense map's light look stands in on Windows Medium (~1.5M
+// triangles, what Low holds 60 with); Mirage, light already (MID_FULL), keeps its full look.
+const MID_FULL = /(^|\/)mirage\.glb$/;
+export const lookFile = (v, P) => { const low = typeof v?.low === 'string' ? v.low : v?.low?.file, mid = typeof v?.mid === 'string' ? v.mid : v?.mid?.file; return P?.mapLow && low ? low : P?.mapMid && mid ? mid : P?.mapMid && low && !MID_FULL.test(v?.file || '') ? low : v?.file; };
 // What a kept look was prepared for: a preset with other caps, geometry or tiles loads it again (behind a loading card).
-const lookKey = () => { const P = gdPresetNow(); return [mapTexCap(), lightCapNow(), P.mapLow ? 1 : 0, P.tiles | 0].join('|'); };
+const lookKey = () => { const P = gdPresetNow(); return [mapTexCap(), lightCapNow(), P.mapLow ? 1 : P.mapMid ? 2 : 0, P.tiles | 0].join('|'); };
 const fitData = async (img, size) => { const w = img?.width || 0, h = img?.height || 0; if (!w || !h || Math.max(w, h) <= size) return img; const k = size / Math.max(w, h);
   const out = await createImageBitmap(img, { resizeWidth: Math.max(1, Math.round(w * k)), resizeHeight: Math.max(1, Math.round(h * k)), resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); img.close?.(); return out; };
 async function capMapTextures(gltf, cap, light = null, lightCap = 0) {

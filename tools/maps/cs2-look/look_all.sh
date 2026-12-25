@@ -44,6 +44,13 @@ LOW_MID=${LOW_MID-}; LOW_MID_TRIS=${LOW_MID_TRIS:-800000}
 #  never cut. Blender's collapse opened the gaps at curbs, stairs, arches and door frames, and read the light map across
 #  its chart seams (the blotchy, banded light on Inferno's B site, Low).)
 SIMP_HELD=${SIMP_HELD-dust2 mirage}; SIMP_FULL=${SIMP_FULL:-seam}; SIMP_LOW=${SIMP_LOW:-seam}
+# (1.9.14: the Windows Medium look — render/<id>_mid.glb, models.maps.<id>.mid. The owner's Latitude (Intel graphics) holds 60
+#  on Medium on Mirage, whose full look is 1.16–1.23M triangles, and drops to 37 on Dust II's 3M (its own log: CPU 7 ms, the
+#  empty scene 60 — the triangles). MID_MAPS each get one at MID_TRIS (1.2M) with the full look's pictures (TEX, its big
+#  surfaces at twice), normal maps (KEEP_MAPS) and WebP quality, cut by the seam simplifier (SIMP_MID: no seam opened —
+#  a map may stay a little over, said in the log). Mirage is not in the list: its full look is already that light.
+#  MID=0: none made. FULL=0 LOW=0: only the mid look made again.)
+MID=${MID:-1}; MID_TRIS=${MID_TRIS:-1200000}; MID_MAPS=${MID_MAPS-dust2 inferno ancient nuke anubis overpass cache}; SIMP_MID=${SIMP_MID:-seam}
 for id in "$@"; do
   LOW_TRIS=$LOW_BASE; [ -z "$LOW_TRIS_FIXED" ] && [[ " $LOW_DENSE " == *" $id "* ]] && LOW_TRIS=$LOW_DENSE_TRIS
   [ -z "$LOW_TRIS_FIXED" ] && [[ " $LOW_MID " == *" $id "* ]] && LOW_TRIS=$LOW_MID_TRIS
@@ -66,4 +73,10 @@ const lo=[0,1].map(k=>Math.min(...P.map(p=>p[k]))),hi=[0,1].map(k=>Math.max(...P
     SEAM_EMAX=${LOW_SEAM_EMAX:-$SEAM_EMAX} SEAM_THIN_K=${LOW_SEAM_THIN_K:-$SEAM_THIN_K} SEAM_PRUNE=${LOW_SEAM_PRUNE:-$SEAM_PRUNE} SIMP=$SIMP_LOW BIG_N=64 BIG_SHARE=.5 IMG_Q=80 $B -b --factory-startup -P $HERE/convert_world.py -- $O/world.glb ${OUT:-$H/render}/${id}_low.glb $BOX $LOW_TRIS $LOW_TEX $H/export/$id 0 2>&1 | grep -E "$F"
     rm -f ${OUT:-$H/render}/${id}_low_sun.json   # (the sun is the full look's: render/<id>_sun.json)
   else rm -f ${OUT:-$H/render}/${id}_low.glb; fi
+  rm -f ${OUT:-$H/render}/${id}_mid.glb
+  if [ "$MID" != 0 ] && [[ " $MID_MAPS " == *" $id "* ]]; then
+    echo "-- $id mid (Windows Medium): $TEX px, $MID_TRIS triangles, normal maps $KEEP_MAPS, simplifier $SIMP_MID"
+    SIMP=$SIMP_MID BIG_N=${BIG_N:-128} BIG_SHARE=${BIG_SHARE:-.75} IMG_Q=${IMG_Q:-88} $B -b --factory-startup -P $HERE/convert_world.py -- $O/world.glb ${OUT:-$H/render}/${id}_mid.glb $BOX $MID_TRIS $TEX $H/export/$id $KEEP_MAPS 2>&1 | grep -E "$F"
+    rm -f ${OUT:-$H/render}/${id}_mid_sun.json   # (the sun is the full look's: render/<id>_sun.json)
+  fi
 done

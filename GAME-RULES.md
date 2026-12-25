@@ -2975,3 +2975,7 @@ These settings are each player's own and are never sent. (1.9.2 ITEM 19)
 - The desktop LAN list labels a Practice room "Deathmatch".
 - In the lobby warmup, guns and knives do no damage, but grenades and falls do.
 - Unused code: the "one head shot kills" path, the friendly-fire headshot cap, the old linear C4 damage (1750 HU), the ladder look-down constant, and the movement spread multiplier.
+
+## 1.9.14 — Windows Medium at Mirage's weight [GD]
+- Windows Medium draws each map's mid look (`models.maps.<id>.mid`: ~1.2M triangles, Mirage's count, full pictures and normal maps — look_all.sh MID). Without one installed, a dense map's light look stands in; Mirage keeps its full look. The Mac and every other preset are unchanged.
+- Windows Medium sizes like Low: 0.8 of the screen's pixels (capped at 1080p's count), sharpened, the dynamic resolution down to 0.6 (app.js mediumOn leaves a preset with its own scale to the general scaler).

@@ -79,7 +79,14 @@ const row = o => Object.freeze(o);
 // blur becomes Low's flat fill (batch B: ~4 fps), the map's baked light pictures cap at 4096 (8192 on Dust II: a quarter of
 // the light map's memory and bandwidth), and the
 // dynamic resolution may step down to 0.6 of the pixels to hold 60 (macOS Medium: its own floor). The Mac keeps Medium as it was.
-export const windowsMedium = (r, win = IS_WINDOWS) => win ? row({ ...r, hudBlur: false, floor: .6, lightCap: 4096 }) : r;
+// 1.9.14 — the floor alone never acted: Medium sized itself on its own path (app.js mediumOn: 100 / 90 / 80 % of its pixels,
+// only between rounds), so 1.9.13's Windows Medium still drew nearly full size (the owner, Latitude: 40 fps, worse than
+// 1.9.12). Windows Medium now sizes like Low, which holds 60 there: 0.8 of the screen's pixels (capped at 1080p's count),
+// sharpened, the dynamic resolution stepping down to 0.6 at quiet moments. And the map's Windows Medium look (mapMid:
+// cs2-render.js lookFile): the owner's Dust II log — 37 fps on open ground, CPU 7.1 ms, half size 41, the empty scene 60 —
+// is the full look's 3M triangles on the Intel chip; Mirage's full look (1.23M) holds 60 there ("make all maps like mirage").
+// The mid look is each map cut to Mirage's count with the full look's pictures and normal maps. Shadows, bloom stay.
+export const windowsMedium = (r, win = IS_WINDOWS) => win ? row({ ...r, hudBlur: false, scale: .8, floor: .6, sharpen: true, lightCap: 4096, mapMid: true }) : r;
 export const GD_PRESETS = Object.freeze({
   Ultra: row({ name: 'Ultra', base: 'Ultra', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),
   High: row({ name: 'High', base: 'High', scale: null, floor: null, fps: 60, dynRes: false, sharpen: false, hudBlur: true, texCap: 0, lodM: 0, decals: 128, ragdolls: 10, voices: 40, radarHz: 0, draws: 0, bloom: true, ssao: true, lightCap: 0, mapLow: false, tiles: 9, fpCap: 2048, fpStandby: 512, armsCap: 2048 }),

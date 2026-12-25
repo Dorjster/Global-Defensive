@@ -51,6 +51,11 @@ if 'light' in entry:
 lg, ldst = base + '_low.glb', os.path.join(ua, 'maps', mid + '_low.glb')
 if os.path.exists(lg): shutil.copyfile(lg, ldst); entry['low'] = {'file': 'maps/' + mid + '_low.glb', 'bytes': os.path.getsize(ldst)}
 elif os.path.exists(ldst): os.remove(ldst)
+# 1.9.14: the Windows Medium look (look_all.sh MID: render/<id>_mid.glb — Mirage's ~1.2M triangles, the full pictures and
+# normal maps) → <assets>/maps/<id>_mid.glb as `mid` (dist/cs2-render.js lookFile). None made (a map already that light): none.
+mg, mdst = base + '_mid.glb', os.path.join(ua, 'maps', mid + '_mid.glb')
+if os.path.exists(mg): shutil.copyfile(mg, mdst); entry['mid'] = {'file': 'maps/' + mid + '_mid.glb', 'bytes': os.path.getsize(mdst)}
+elif os.path.exists(mdst): os.remove(mdst)
 m['models'].setdefault('maps', {})[mid] = entry
 m['hash'] = hashlib.sha1((m.get('hash', '') + str(time.time())).encode()).hexdigest()[:12]
 json.dump(m, open(mp, 'w'), indent=1); print('installed', dst, round(os.path.getsize(dst) / 2**20, 1), 'MB' + (' + baked light' if 'light' in entry else '') + (' + light direction' if entry.get('light', {}).get('dir') else '') + (f" + low {round(entry['low']['bytes'] / 2**20, 1)} MB" if 'low' in entry else '') + ', hash', m['hash'])

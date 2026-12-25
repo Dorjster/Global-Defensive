@@ -22,7 +22,7 @@ def webp(buf, out):
 for mid, e in m['models'].get('maps', {}).items():
     if only and mid not in only: continue
     say = []
-    for what, ent in (('look', e), ('low look', e.get('low'))):   # (GD 1.1: and the light look for Low, models.maps.<id>.low)
+    for what, ent in (('look', e), ('low look', e.get('low')), ('mid look', e.get('mid'))):   # (GD 1.1: and the light look for Low, models.maps.<id>.low; 1.9.14: the Windows Medium look, .mid)
         g = os.path.join(ua, ent['file']) if ent else None
         if g and os.path.exists(g) and 'EXT_meshopt_compression' not in glb_json(g).get('extensionsUsed', []):
             tmp = g + '.mopt.glb'; r = subprocess.run([GLTFPACK, '-i', g, '-o', tmp, '-cc', '-noq', '-kn', '-km', '-ke', '-kv'], capture_output=True, text=True)

@@ -16,6 +16,7 @@ const has = cmd => spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status ===
 const la = readFileSync(path.join(LOOK, 'look_all.sh'), 'utf8');
 ok(/TEX=\$\{TEX:-1024\}/.test(la) && /TRIS=\$\{TRIS:-3000000\}/.test(la) && /KEEP_MAPS=\$\{KEEP_MAPS:-1\}/.test(la) && /LOW_TRIS=\$\{LOW_TRIS:-500000\}/.test(la) && /LOW_TEX=\$\{LOW_TEX:-512\}/.test(la), 'look_all.sh: full look 1024 px (2048 on the largest surfaces), 3M triangles, normal maps kept; low look 500k, 512 px');
 ok(/convert_world\.py -- \$O\/world\.glb \$\{OUT:-\$H\/render\}\/\$id\.glb \$BOX \$TRIS \$TEX \$H\/export\/\$id \$KEEP_MAPS/.test(la) && /convert_world\.py -- \$O\/world\.glb \$\{OUT:-\$H\/render\}\/\$\{id\}_low\.glb \$BOX \$LOW_TRIS \$LOW_TEX \$H\/export\/\$id 0/.test(la), 'look_all.sh: the two conversions (the low one never keeps normal maps)');
+ok(/MID_TRIS=\$\{MID_TRIS:-1200000\}/.test(la) && /MID_MAPS=\$\{MID_MAPS-dust2 inferno ancient nuke anubis overpass cache\}/.test(la) && /convert_world\.py -- \$O\/world\.glb \$\{OUT:-\$H\/render\}\/\$\{id\}_mid\.glb \$BOX \$MID_TRIS \$TEX \$H\/export\/\$id \$KEEP_MAPS/.test(la), '1.9.14 look_all.sh: the Windows Medium look — 1.2M triangles (Mirage\'s), the full pictures and normal maps, every map but Mirage');
 ok(/LOW_DENSE=\$\{LOW_DENSE:-dust2 mirage inferno ancient nuke anubis overpass cache\}/.test(la) && /LOW_DENSE_TRIS=\$\{LOW_DENSE_TRIS:-1500000\}/.test(la) && /\[ -z "\$LOW_TRIS_FIXED" \]/.test(la), 'look_all.sh: every map (GD 1.5 mapfix3: Mirage too) gets a light look of at most 1.5M triangles unless --low-tris was given');
 // GD 1.5 mapfix-boxes: Mirage's light look 800k (a light cut of its 1.16M: held, clean, 1/160 see-through) — the
 // look_all.sh lines run in zsh for each map, and with a hand-picked count (LOW_TRIS_FIXED) that wins everywhere.
@@ -49,12 +50,13 @@ if (has('python3')) { for (const f of ['convert_world.py', 'install_look.py', 'c
     ok(spawnSync('python3', ['-I', '-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', path.join(LOOK, f)]).status === 0, `${f}: parses`);
   // install_look.py for real, on dummy files (no light: nothing of CS2's needed)
   const T = mkdtempSync(path.join(os.tmpdir(), 'gd-maplook-')), R = path.join(T, 'render'), UA = path.join(T, 'ua'); mkdirSync(R); mkdirSync(UA);
-  try { writeFileSync(path.join(R, 'testmap.glb'), Buffer.alloc(64, 1)); writeFileSync(path.join(R, 'testmap_low.glb'), Buffer.alloc(32, 2));
+  try { writeFileSync(path.join(R, 'testmap.glb'), Buffer.alloc(64, 1)); writeFileSync(path.join(R, 'testmap_low.glb'), Buffer.alloc(32, 2)); writeFileSync(path.join(R, 'testmap_mid.glb'), Buffer.alloc(48, 3));
     const run = () => spawnSync('python3', ['-I', path.join(LOOK, 'install_look.py'), path.join(R, 'testmap.glb'), 'testmap', UA], { encoding: 'utf8', env: { ...process.env, CS2_EXTRACT: T } });
     let r = run(), m = JSON.parse(readFileSync(path.join(UA, 'manifest.json'), 'utf8')).models.maps.testmap;
     ok(r.status === 0 && m.file === 'maps/testmap.glb' && m.low?.file === 'maps/testmap_low.glb' && m.low.bytes === 32 && existsSync(path.join(UA, 'maps/testmap_low.glb')), 'install_look.py: the light look installed as models.maps.<id>.low', (r.stdout + r.stderr).trim().split('\n').pop());
-    rmSync(path.join(R, 'testmap_low.glb')); r = run(); m = JSON.parse(readFileSync(path.join(UA, 'manifest.json'), 'utf8')).models.maps.testmap;
-    ok(r.status === 0 && !m.low && !existsSync(path.join(UA, 'maps/testmap_low.glb')), 'install_look.py: none made (LOW=0) — the old light look removed, Low draws the full one');
+    ok(m.mid?.file === 'maps/testmap_mid.glb' && m.mid.bytes === 48 && existsSync(path.join(UA, 'maps/testmap_mid.glb')), '1.9.14 install_look.py: the Windows Medium look installed as models.maps.<id>.mid');
+    rmSync(path.join(R, 'testmap_low.glb')); rmSync(path.join(R, 'testmap_mid.glb')); r = run(); m = JSON.parse(readFileSync(path.join(UA, 'manifest.json'), 'utf8')).models.maps.testmap;
+    ok(r.status === 0 && !m.low && !existsSync(path.join(UA, 'maps/testmap_low.glb')) && !m.mid && !existsSync(path.join(UA, 'maps/testmap_mid.glb')), 'install_look.py: none made (LOW=0) — the old light look removed, Low draws the full one');
   } finally { rmSync(T, { recursive: true, force: true }); } }
 else console.log('  (no python3: the Python scripts not run)');
 // GD 1.5 mapfix3: seam_simplify.mjs (convert_world.py SIMP=seam) run for real on a made-up map, when the player's
